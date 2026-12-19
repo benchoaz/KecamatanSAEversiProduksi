@@ -19,8 +19,6 @@ class AiHandler
 {
     protected \App\Services\WeatherService $weatherService;
 
-    protected \App\Models\MasterLayanan $masterLayanan;
-
     public function __construct(\App\Services\WeatherService $weatherService)
     {
         $this->weatherService = $weatherService;
@@ -276,8 +274,8 @@ class AiHandler
             'gemini-flash-lite-latest',
             'gemini-3.1-flash-lite',
             'gemini-2.5-flash-lite',
-            'gemini-3.7-flash',
-            'gemini-3.8-flash',
+            'gemini-2.5-flash',
+            'gemini-2.0-flash',
         ];
 
         foreach ($models as $model) {

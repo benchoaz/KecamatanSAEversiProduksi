@@ -14,7 +14,7 @@
 | `traefik-gateway` | ✅ Up 5 days (healthy) | 80, 443 | Reverse Proxy & SSL |
 | `kecamatan-nginx` | ✅ Up 5 days | 80 (internal) | Web Server |
 | `kecamatan-app` | ✅ Up 28 hours (healthy) | 9000 (PHP-FPM) | Laravel Application |
-| `kecamatan-db` | ✅ Up 5 days (healthy) | 5432 | PostgreSQL 17 |
+| `kecamatan-db` | ✅ Up 5 days (healthy) | 3306 | MariaDB 10.11 |
 | `kecamatan-redis` | ✅ Up 5 days (healthy) | 6379 | Cache & Session |
 | `kecamatan-scheduler` | ✅ Up 2 days (healthy) | 9000 | Laravel Scheduler |
 
@@ -74,7 +74,7 @@ Dokumen ini adalah **"Peta Navigasi"** dan **"Kitab Aturan"** bagi siapapun (man
                               │
                     ┌─────────┴──────────┐
                     │                    │
-              [PostgreSQL]            [Redis]
+              [MariaDB]               [Redis]
               (Database)         (Cache & Session)
 ```
 
@@ -286,7 +286,7 @@ ln -s /var/www/storage/app/public /var/www/public/storage
 
 ## 🗃️ DATABASE
 
-- **Driver**: PostgreSQL 17
+- **Driver**: MariaDB 10.11 (`DB_CONNECTION=mysql`)
 - **Session**: Redis (BUKAN file PHP default)
 - **Cache**: Redis
 

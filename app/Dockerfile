@@ -2,8 +2,8 @@
 # Multi-Stage Optimized Laravel Dockerfile
 # ============================================================
 
-# --- Stage 1: Base Runtime ---
-FROM php:8.1-fpm-alpine AS base
+# --- Stage 1: Base Runtime (PHP 8.3 for active security patches) ---
+FROM php:8.3-fpm-alpine AS base
 
 # Install runtime system dependencies
 RUN apk add --no-cache \

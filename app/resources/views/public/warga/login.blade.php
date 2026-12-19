@@ -96,7 +96,7 @@
                                 <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/6/6b/WhatsApp.svg/1200px-WhatsApp.svg.png" class="w-4 h-4 mr-2" style="filter: grayscale(0.5)">
                                 <span class="text-xs font-bold text-slate-600">+62</span>
                             </div>
-                            <input type="text" name="no_wa" required placeholder="8123xxxx" autofocus
+                            <input type="text" name="no_wa" value="{{ old('no_wa') }}" required placeholder="8123xxxx" autofocus
                                 class="w-full bg-slate-50/30 border border-slate-200 rounded-2xl pl-24 pr-5 py-4 text-sm font-bold text-slate-800 focus:bg-white focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition-all outline-none placeholder:text-slate-300">
                         </div>
                     </div>

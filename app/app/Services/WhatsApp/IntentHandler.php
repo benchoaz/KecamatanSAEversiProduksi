@@ -104,19 +104,8 @@ class IntentHandler
             ];
         }
 
-        // 3. AI-PRIORITY KEYWORDS: Direct to AI for complaints & general chat (NOT 'umkm'/'produk'/'ekonomi' so UmkmHandler handles real DB search!)
-        $aiPriorityKeywords = [
-            'laporan', 'mengadu', 'curhat', 'aduan', 'lapor',
-            'jasa',
-        ];
-        if ($this->containsIntent($messageLower, $aiPriorityKeywords)) {
-            $aiResponse = $this->aiHandler->handle($phone, $message);
-            if ($aiResponse) {
-                return $aiResponse;
-            }
-        }
-
-        // 3. EMERGENCY DETECTOR: Handle emergency keywords (CONTAIN matching for safety)
+        // 3. EMERGENCY DETECTOR: Handle emergency keywords FIRST (CONTAIN matching for safety)
+        // Must run BEFORE aiPriorityKeywords so "lapor kebakaran" / "lapor maling" always get instant emergency numbers
         $emergencyKeywords = [
             'kebakaran', 'api', 'bom',
             'ambulance', 'ambulans', 'kecelakaan', 'darurat', 'pingsan', 'sekarat', 'kritis',
@@ -126,6 +115,18 @@ class IntentHandler
         ];
         if ($this->containsIntent($messageLower, $emergencyKeywords)) {
             return $this->handleEmergencyResponse($messageLower);
+        }
+
+        // 4. AI-PRIORITY KEYWORDS: Direct to AI for complaints & general chat
+        // Exclude 'umkm'/'produk'/'ekonomi' and 'jasa' so UmkmHandler & JasaHandler handle real DB searches!
+        $aiPriorityKeywords = [
+            'laporan', 'mengadu', 'curhat', 'aduan', 'lapor',
+        ];
+        if ($this->containsIntent($messageLower, $aiPriorityKeywords)) {
+            $aiResponse = $this->aiHandler->handle($phone, $message);
+            if ($aiResponse) {
+                return $aiResponse;
+            }
         }
 
         // 4. STATE NAVIGATION: Handle Nested Menus (HIGHER PRIORITY THAN ROOT)
@@ -150,7 +151,7 @@ class IntentHandler
 
         if ($session && $session->state === 'MENU_ADMIN') {
             if ($this->isSelection($messageLower, '1')) {
-                return $this->syaratHandler->search(null);
+                return $this->syaratHandler->search('');
             }
             if ($this->isSelection($messageLower, '2')) {
                 return $this->statusHandler->handle($phone, null);
@@ -237,7 +238,7 @@ class IntentHandler
             return [
                 'success' => true,
                 'intent' => 'jasa_link',
-                'reply' => "🔧 *Direktori Jasa & Tenaga AhlI*\n\n".
+                'reply' => "🔧 *Direktori Jasa & Tenaga Ahli*\n\n".
                     "Temukan tukang, tenaga harian, dan penyedia jasa lokal:\n".
                     "{$baseUrl}/ekonomi?tab=jasa\n\n".
                     'Ketik *MENU* untuk kembali.',

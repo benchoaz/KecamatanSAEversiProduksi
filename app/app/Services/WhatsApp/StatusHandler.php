@@ -32,12 +32,19 @@ class StatusHandler
                 return $this->handleForgotPin($phone);
             }
 
-            // Try cache first for PIN/UUID lookup
+            $senderPhone = $this->normalizePhone($phone);
+            // Try cache first for PIN/UUID lookup (store base reply without sender-specific securityWarning)
             $cacheKey = $this->getCacheKey('pin', $query);
             $cached = Cache::get($cacheKey);
 
-            if ($cached) {
-                return $cached;
+            if ($cached && isset($cached['record_phone'], $cached['result'])) {
+                $securityWarning = ($senderPhone !== $cached['record_phone'])
+                    ? "⚠️ _Perhatian: Anda melacak berkas yang terdaftar dengan nomor WhatsApp lain._\n\n"
+                    : '';
+                $result = $cached['result'];
+                $result['reply'] = $securityWarning.$result['reply'];
+
+                return $result;
             }
 
             $service = PublicService::where('tracking_code', $query)
@@ -45,29 +52,30 @@ class StatusHandler
                 ->first();
 
             if ($service) {
-                // SECURITY CHECK: Warn if the sender's phone doesn't match, but still allow tracking since they have the PIN
-                $senderPhone = $this->normalizePhone($phone);
                 $recordPhone = $this->normalizePhone($service->whatsapp);
 
-                $securityWarning = '';
-                if ($senderPhone !== $recordPhone) {
-                    $securityWarning = "⚠️ _Perhatian: Anda melacak berkas yang terdaftar dengan nomor WhatsApp lain._\n\n";
-                }
-
-                $result = [
+                $baseResult = [
                     'success' => true,
                     'intent' => 'status',
-                    'reply' => $securityWarning.$this->formatSingleStatus($service),
+                    'reply' => $this->formatSingleStatus($service),
                     'state_update' => 'ADM_SUBMENU',
                 ];
 
                 // Update AI Memory with the name from the record
                 $this->updateAiMemory($senderPhone, $service->nama_pemohon);
 
-                // Cache the result
-                Cache::put($cacheKey, $result, self::CACHE_TTL);
+                // Cache base result without sender-specific warning so owners never see a stale non-owner warning
+                Cache::put($cacheKey, [
+                    'record_phone' => $recordPhone,
+                    'result' => $baseResult,
+                ], self::CACHE_TTL);
 
-                return $result;
+                $securityWarning = ($senderPhone !== $recordPhone)
+                    ? "⚠️ _Perhatian: Anda melacak berkas yang terdaftar dengan nomor WhatsApp lain._\n\n"
+                    : '';
+                $baseResult['reply'] = $securityWarning.$baseResult['reply'];
+
+                return $baseResult;
             }
         }
 
@@ -183,12 +191,6 @@ class StatusHandler
         // If starts with 0, convert to 62
         if (str_starts_with($clean, '0')) {
             $clean = '62'.substr($clean, 1);
-        }
-
-        // ALIAS MAPPING UNTUK TESTING
-        // Mengalihkan nomor virtual/testing ke nomor asli yang terdaftar di database
-        if ($clean === '90735512682536') {
-            $clean = '6282231203765';
         }
 
         return $clean;

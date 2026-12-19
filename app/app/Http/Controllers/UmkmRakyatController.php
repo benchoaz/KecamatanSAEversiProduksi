@@ -64,9 +64,10 @@ class UmkmRakyatController extends Controller
             'no_wa.unique' => 'Nomor WhatsApp ini sudah terdaftar sebagai UMKM. Satu nomor hanya diperbolehkan mengelola satu toko resmi.',
         ]);
 
-        $umkm = new Umkm($request->except('foto_usaha'));
+        $umkm = new Umkm($request->except('foto_usaha', 'allow_social_promo'));
         $umkm->status = Umkm::STATUS_PENDING;
         $umkm->source = Umkm::SOURCE_SELF;
+        $umkm->allow_social_promo = $request->boolean('allow_social_promo', false);
 
         if ($request->hasFile('foto_usaha')) {
             $path = $this->optimizeAndStore($request->file('foto_usaha'), 'umkm/usaha');

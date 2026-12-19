@@ -30,11 +30,23 @@ class PublicServiceController extends Controller
             return response()->json(['message' => 'Spam detected.'], 422);
         }
 
-        // 2. Rate Limiting (2 reports / 24h per WA number)
+        // Normalize WhatsApp number early for consistent rate limiting & storage
+        $normalizedWa = preg_replace('/[^0-9]/', '', (string) $request->whatsapp);
+        if (str_starts_with($normalizedWa, '0')) {
+            $normalizedWa = '62'.substr($normalizedWa, 1);
+        } elseif ($normalizedWa !== '' && ! str_starts_with($normalizedWa, '62')) {
+            $normalizedWa = '62'.$normalizedWa;
+        }
+
+        // 2. Rate Limiting (2 reports / 24h per normalized WA number)
         // Skip rate limiting for chatbox handoff requests (source=chatbox)
         $isChatboxHandoff = $request->input('source') === 'chatbox';
-        if (! $isChatboxHandoff) {
-            $count = PublicService::where('whatsapp', $request->whatsapp)
+        if (! $isChatboxHandoff && $normalizedWa !== '') {
+            $suffix = strlen($normalizedWa) >= 10 ? substr($normalizedWa, -10) : $normalizedWa;
+            $count = PublicService::where(function ($q) use ($normalizedWa, $suffix) {
+                $q->where('whatsapp', $normalizedWa)
+                    ->orWhere('whatsapp_suffix', $suffix);
+            })
                 ->where('created_at', '>=', Carbon::now()->subDay())
                 ->count();
             if ($count >= 2) {
@@ -46,11 +58,13 @@ class PublicServiceController extends Controller
         $isHandoff = Str::startsWith($request->uraian, '[Diteruskan dari Bot FAQ]') ||
                      Str::startsWith($request->uraian, '[Chatbot]') ||
                      $request->input('source') === 'chatbox';
+        $forceSubmit = $request->boolean('force_submit', false);
+        $categoryInput = $request->input('category', PublicService::CATEGORY_PELAYANAN);
 
-        if (! $isHandoff) {
+        if (! $isHandoff && ! $forceSubmit) {
             $securityKeywords = ['korupsi', 'suap', 'pencurian', 'pidana', 'dana desa'];
             foreach ($securityKeywords as $keyword) {
-                if (Str::contains(strtolower($request->uraian), $keyword)) {
+                if (Str::contains(strtolower((string) $request->uraian), $keyword)) {
                     return response()->json([
                         'type' => 'security_referral',
                         'message' => 'Informasi: Untuk laporan terkait indikasi tata kelola keuangan atau penyimpangan berat, disarankan menggunakan kanal resmi SP4N-LAPOR! demi perlindungan data Anda.',
@@ -59,21 +73,23 @@ class PublicServiceController extends Controller
                 }
             }
 
-            // 4. SIAK keyword filtering (Passive redirection)
-            $siakKeywords = ['ktp', 'kk', 'kartu keluarga', 'akta', 'capil', 'siak', 'domisili'];
-            foreach ($siakKeywords as $keyword) {
-                if (Str::contains(strtolower($request->uraian), $keyword)) {
-                    return response()->json([
-                        'type' => 'siak_referral',
-                        'message' => 'Informasi: Untuk layanan kependudukan (KTP, KK, Akta), silakan merujuk ke portal resmi SIAK atau layanan Dispendukcapil Kabupaten.',
-                        'link' => 'https://siakterpusat.kemendagri.go.id',
-                    ], 200);
+            // 4. SIAK keyword filtering (only for non-complaint service requests so complaints about KTP/KK still enter inbox)
+            if ($categoryInput !== PublicService::CATEGORY_PENGADUAN) {
+                $siakKeywords = ['ktp', 'kk', 'kartu keluarga', 'akta', 'capil', 'siak', 'domisili'];
+                foreach ($siakKeywords as $keyword) {
+                    if (Str::contains(strtolower((string) $request->uraian), $keyword)) {
+                        return response()->json([
+                            'type' => 'siak_referral',
+                            'message' => 'Informasi: Untuk layanan kependudukan (KTP, KK, Akta), silakan merujuk ke portal resmi SIAK atau layanan Dispendukcapil Kabupaten.',
+                            'link' => 'https://siakterpusat.kemendagri.go.id',
+                        ], 200);
+                    }
                 }
             }
         }
 
-        // 5. FAQ Logic Integration
-        if ($request->filled('uraian')) {
+        // 5. FAQ Logic Integration (skippable via force_submit=1 so citizens are never stuck in a loop)
+        if ($request->filled('uraian') && ! $forceSubmit && ! $isHandoff) {
             $userQuestion = strtolower($request->uraian);
             $matchingFaq = \App\Models\PelayananFaq::where('is_active', true)->get()->first(function ($faq) use ($userQuestion) {
                 $keywords = explode(',', strtolower($faq->keywords));
@@ -90,15 +106,11 @@ class PublicServiceController extends Controller
                 return response()->json([
                     'type' => 'faq_match',
                     'question' => $matchingFaq->question,
-                    'message' => "Jawaban Otomatis:\n".$matchingFaq->answer."\n\nInformasi ini bersifat umum. Jika Anda masih ingin mengirim laporan resmi, silakan ubah sedikit deskripsi Anda atau sampaikan detail lainnya.",
+                    'message' => "Jawaban Otomatis:\n".$matchingFaq->answer."\n\nInformasi ini bersifat umum. Jika Anda masih ingin mengirim laporan resmi, silakan tekan kirim ulang atau tambahkan detail lainnya.",
                     'answer' => $matchingFaq->answer,
+                    'can_force_submit' => true,
                 ], 200);
             }
-        }
-
-        // Honeypot check for bots
-        if ($request->filled('website')) {
-            return response()->json(['message' => 'Layanan tidak dapat diproses (Spam detected).'], 422);
         }
 
         // 5. Validation
@@ -163,83 +175,88 @@ class PublicServiceController extends Controller
             $nik = null;
         }
 
-        // 6. Create record (Status: Menunggu Verification)
-        $service = PublicService::create([
-            'uuid' => (string) Str::uuid(),
-            'nama_pemohon' => $namaPemohon,
-            'nik' => $nik,
-            'desa_id' => $desaId,
-            'jenis_layanan' => $request->jenis_layanan,
-            'uraian' => $request->uraian,
-            'whatsapp' => $request->whatsapp,
-            'is_agreed' => $request->boolean('is_agreed', true),
-            'ip_address' => $request->ip(),
-            'status' => PublicService::STATUS_MENUNGGU,
-            'category' => $request->input('category', PublicService::CATEGORY_PELAYANAN),
-            'source' => $request->input('source', 'web_form'),
-            'privacy_type' => $request->input('privacy_type', PublicService::PRIVACY_NORMAL),
-        ]);
-
-        // 6b. GUEST BOOK INTEGRATION: Create record in pengunjung_kecamatan
-        try {
-            PengunjungKecamatan::create([
-                'nama' => $request->nama_pemohon ?? 'Warga (Bot)',
-                'nik' => $request->nik,
-                'desa_asal_id' => $desaId,
-                'alamat_luar' => ($request->desa_id == '999') ? 'Luar Wilayah '.appProfile()->full_region_name : null,
-                'no_hp' => $request->whatsapp,
-                'tujuan_bidang' => 'Pelayanan Umum', // Aligned with visitor dropdown
-                'keperluan' => '['.$request->jenis_layanan.'] '.$request->uraian,
-                'jam_datang' => now(),
-                'status' => 'menunggu',
+        // 6. Create record, guest book entry & attachments atomically inside DB transaction
+        $service = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $namaPemohon, $nik, $desaId, $normalizedWa) {
+            $created = PublicService::create([
+                'uuid' => (string) Str::uuid(),
+                'nama_pemohon' => $namaPemohon,
+                'nik' => $nik,
+                'desa_id' => $desaId,
+                'jenis_layanan' => $request->jenis_layanan,
+                'uraian' => $request->uraian,
+                'whatsapp' => $normalizedWa ?: $request->whatsapp,
+                'is_agreed' => $request->boolean('is_agreed', true),
+                'ip_address' => $request->ip(),
+                'status' => PublicService::STATUS_MENUNGGU,
+                'category' => $request->input('category', PublicService::CATEGORY_PELAYANAN),
+                'source' => $request->input('source', 'web_form'),
+                'privacy_type' => $request->input('privacy_type', PublicService::PRIVACY_NORMAL),
             ]);
-        } catch (\Exception $e) {
-            \Log::error('Gagal mencatat buku tamu (PublicService): '.$e->getMessage());
-        }
 
-        // 7. Handle uploads (Dynamic Multi-File)
-        if ($request->hasFile('foto')) {
-            $files = $request->file('foto');
-            $labels = $request->input('foto_labels', []);
+            // 6b. GUEST BOOK INTEGRATION: Create record in pengunjung_kecamatan
+            try {
+                PengunjungKecamatan::create([
+                    'nama' => $request->nama_pemohon ?? 'Warga (Bot)',
+                    'nik' => $request->nik,
+                    'desa_asal_id' => $desaId,
+                    'alamat_luar' => ($request->desa_id == '999') ? 'Luar Wilayah '.appProfile()->full_region_name : null,
+                    'no_hp' => $normalizedWa ?: $request->whatsapp,
+                    'tujuan_bidang' => 'Pelayanan Umum', // Aligned with visitor dropdown
+                    'keperluan' => '['.$request->jenis_layanan.'] '.$request->uraian,
+                    'jam_datang' => now(),
+                    'status' => 'menunggu',
+                ]);
+            } catch (\Exception $e) {
+                \Log::error('Gagal mencatat buku tamu (PublicService): '.$e->getMessage());
+            }
 
-            foreach ($files as $i => $file) {
-                if ($file->isValid()) {
-                    $filename = $file->hashName();
-                    $path = $file->storeAs('private/public_services/'.$service->id, $filename, 'local');
-                    $label = $labels[$i] ?? 'Berkas '.($i + 1);
+            // 7. Handle uploads (Dynamic Multi-File)
+            if ($request->hasFile('foto')) {
+                $files = $request->file('foto');
+                $labels = $request->input('foto_labels', []);
 
-                    PublicServiceAttachment::create([
-                        'public_service_id' => $service->id,
-                        'label' => $label,
-                        'file_path' => $path,
-                        'original_name' => $file->getClientOriginalName(),
-                        'file_type' => $file->getClientMimeType(),
-                    ]);
+                foreach ($files as $i => $file) {
+                    if ($file->isValid()) {
+                        $filename = $file->hashName();
+                        $path = $file->storeAs('private/public_services/'.$created->id, $filename, 'local');
+                        $label = $labels[$i] ?? 'Berkas '.($i + 1);
 
-                    // Fallback for old system (Keep first 2 as file_path_1 and file_path_2 for basic compatibility)
-                    if ($i === 0) {
-                        $service->update(['file_path_1' => $path]);
-                    }
-                    if ($i === 1) {
-                        $service->update(['file_path_2' => $path]);
+                        PublicServiceAttachment::create([
+                            'public_service_id' => $created->id,
+                            'label' => $label,
+                            'file_path' => $path,
+                            'original_name' => $file->getClientOriginalName(),
+                            'file_type' => $file->getClientMimeType(),
+                        ]);
+
+                        // Fallback for old system (Keep first 2 as file_path_1 and file_path_2 for basic compatibility)
+                        if ($i === 0) {
+                            $created->update(['file_path_1' => $path]);
+                        }
+                        if ($i === 1) {
+                            $created->update(['file_path_2' => $path]);
+                        }
                     }
                 }
             }
-        }
 
-        // 8. Send WhatsApp notification to reporter, operator & OLD village confirmation
-        try {
-            // Send to reporter
-            $this->portalService->sendComplaintConfirmation($service);
+            return $created;
+        });
 
-            // Send to operator (newly added for Pengaduan)
-            $this->sendToOperator($service);
-
-            // Initiate Operator Layanan Desa confirmation (fail-open, non-fatal)
-            app(\App\Services\DesaConfirmationService::class)->initiateIfRequired($service);
-        } catch (\Exception $e) {
-            \Log::warning('WA notification gagal (non-fatal): '.$e->getMessage());
-        }
+        // 8. Send WhatsApp notification to reporter, operator & OLD village confirmation after commit
+        \Illuminate\Support\Facades\DB::afterCommit(function () use ($service) {
+            try {
+                $fresh = PublicService::with('desa')->find($service->id);
+                if (! $fresh) {
+                    return;
+                }
+                $this->portalService->sendComplaintConfirmation($fresh);
+                $this->sendToOperator($fresh);
+                app(\App\Services\DesaConfirmationService::class)->initiateIfRequired($fresh);
+            } catch (\Exception $e) {
+                \Log::warning('WA notification gagal (non-fatal): '.$e->getMessage());
+            }
+        });
 
         return response()->json([
             'message' => 'Terima kasih. Laporan Anda telah kami terima dengan PIN Lacak: '.$service->tracking_code.'. Status awal: "Menunggu Klarifikasi".',

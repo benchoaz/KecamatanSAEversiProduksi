@@ -98,6 +98,7 @@ class LayananController extends Controller
             'nama_pemohon.required' => 'Nama lengkap wajib diisi sesuai KTP.',
             'nik.required' => 'Nomor NIK wajib diisi.',
             'nik.size' => 'Nomor NIK harus tepat 16 digit angka.',
+            'nik.regex' => 'Nomor NIK harus berupa angka.',
             'whatsapp.required' => 'Nomor WhatsApp wajib diisi untuk pengiriman PIN.',
             'whatsapp.min' => 'Nomor WhatsApp tidak valid (minimal 10 digit).',
             'desa_id.required' => 'Silakan pilih desa domisili Anda.',
@@ -112,7 +113,7 @@ class LayananController extends Controller
         $request->validate([
             'type' => 'required|string',
             'nama_pemohon' => 'required|string|max:255',
-            'nik' => 'required|string|size:16',
+            'nik' => 'required|string|size:16|regex:/^[0-9]+$/',
             'whatsapp' => 'required|string|min:10',
             'desa_id' => 'required|exists:desa,id',
             'uraian' => 'nullable|string|max:1000',
@@ -122,6 +123,14 @@ class LayananController extends Controller
 
         try {
             return DB::transaction(function () use ($request) {
+                $waLegacy = preg_replace('/[^0-9]/', '', (string) $request->whatsapp);
+                if (str_starts_with($waLegacy, '0')) {
+                    $waLegacy = '62'.substr($waLegacy, 1);
+                }
+                if ($waLegacy !== '' && ! str_starts_with($waLegacy, '62')) {
+                    $waLegacy = '62'.$waLegacy;
+                }
+
                 // 1. Create PublicService Record
                 $service = PublicService::create([
                     'uuid' => (string) Str::uuid(),
@@ -129,7 +138,7 @@ class LayananController extends Controller
                     'jenis_layanan' => strtoupper($request->type),
                     'nama_pemohon' => $request->nama_pemohon,
                     'nik' => $request->nik,
-                    'whatsapp' => $request->whatsapp,
+                    'whatsapp' => $waLegacy,
                     'desa_id' => $request->desa_id,
                     'uraian' => $request->uraian ?? 'Pengajuan online '.strtoupper($request->type),
                     'status' => PublicService::STATUS_MENUNGGU,
@@ -206,7 +215,7 @@ class LayananController extends Controller
             'no_kk.regex' => 'Nomor KK harus berupa angka.',
             'desa_id.required' => 'Silakan pilih desa domisili.',
             'is_agreed.accepted' => 'Anda harus menyetujui pernyataan kebenaran data.',
-            'attachments.*.max' => 'Ukuran file maksimal 10MB.',
+            'attachments.*.max' => 'Ukuran file maksimal 5MB.',
             'child_dob.date' => 'Format tanggal lahir anak tidak valid.',
         ];
 
@@ -220,7 +229,7 @@ class LayananController extends Controller
             'uraian' => 'nullable|string|max:1000',
             'is_agreed' => 'required|accepted',
             'attachments' => 'nullable|array',
-            'attachments.*' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
+            'attachments.*' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
             'attachment_req_ids' => 'nullable|array',
 
             // Applicant Extra Info
@@ -387,6 +396,14 @@ class LayananController extends Controller
                             'original_name' => $file->getClientOriginalName(),
                             'file_type' => $file->getClientMimeType(),
                         ]);
+
+                        // Backward compatibility for legacy views/exports reading file_path_1 / file_path_2
+                        if ($idx === 0) {
+                            $service->update(['file_path_1' => $path]);
+                        }
+                        if ($idx === 1) {
+                            $service->update(['file_path_2' => $path]);
+                        }
                     }
                 }
 

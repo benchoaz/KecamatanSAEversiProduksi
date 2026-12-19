@@ -26,13 +26,28 @@ class WargaPortalController extends Controller
     public function requestAccess(Request $request)
     {
         $request->validate([
-            'no_wa' => 'required|string|max:20',
+            'no_wa' => 'required|string|min:9|max:20',
         ]);
 
-        // Use service to handle the logic
-        $this->portalService->requestAccess($request->no_wa);
+        $status = $this->portalService->requestAccess($request->no_wa);
 
-        // ALWAYS return success view to prevent account enumeration (identity harvesting)
+        if ($status === 'not_found') {
+            // Add a realistic short delay (0.8s - 1.3s) to match real send latency and avoid instant enumeration
+            usleep(random_int(800000, 1300000));
+
+            return redirect()
+                ->route('portal_warga.login')
+                ->withInput($request->only('no_wa'))
+                ->with('error', 'Nomor WhatsApp tersebut belum terdaftar sebagai pemilik Toko UMKM atau penyedia Jasa di sistem kami. Silakan periksa kembali nomor Anda atau daftar terlebih dahulu.');
+        }
+
+        if ($status === 'send_failed') {
+            return redirect()
+                ->route('portal_warga.login')
+                ->withInput($request->only('no_wa'))
+                ->with('error', 'Nomor Anda terdaftar, namun pesan WhatsApp gagal terkirim saat ini. Silakan coba beberapa saat lagi.');
+        }
+
         return view('public.warga.login_success', ['phone' => $request->no_wa]);
     }
 
@@ -148,6 +163,56 @@ class WargaPortalController extends Controller
             $userName = $umkmLocals->first()->contact_person ?? 'Warga';
         }
 
+        $primaryUmkm = $umkms->first();
+
+        // Real sales, order status, and social media blasting metrics for primary UMKM
+        $salesToday = 0;
+        $salesYesterday = 0;
+        $orderStats = ['pending' => 0, 'processed' => 0, 'completed' => 0];
+        $salesChartLabels = [];
+        $salesChartValues = [];
+        $promoStats = [
+            'total_views' => 0,
+            'total_wa_clicks' => 0,
+            'by_platform' => [],
+            'latest_campaign' => null,
+        ];
+
+        if ($primaryUmkm) {
+            $salesToday = (float) $primaryUmkm->orders()
+                ->where('status', 'completed')
+                ->whereDate('created_at', today())
+                ->sum('total_price');
+            $salesYesterday = (float) $primaryUmkm->orders()
+                ->where('status', 'completed')
+                ->whereDate('created_at', today()->subDay())
+                ->sum('total_price');
+
+            $orderStats = [
+                'pending' => $primaryUmkm->orders()->where('status', 'pending')->count(),
+                'processed' => $primaryUmkm->orders()->whereIn('status', ['packing', 'sent'])->count(),
+                'completed' => $primaryUmkm->orders()->where('status', 'completed')->count(),
+            ];
+
+            for ($i = 6; $i >= 0; $i--) {
+                $day = now()->subDays($i);
+                $salesChartLabels[] = $day->format('d/m');
+                $salesChartValues[] = (float) $primaryUmkm->orders()
+                    ->where('status', 'completed')
+                    ->whereDate('created_at', $day)
+                    ->sum('total_price');
+            }
+
+            $promoStats['total_views'] = $primaryUmkm->blastClicks()->where('event_type', 'view_product')->count();
+            $promoStats['total_wa_clicks'] = $primaryUmkm->blastClicks()->where('event_type', 'click_whatsapp')->count();
+            $promoStats['by_platform'] = $primaryUmkm->blastClicks()
+                ->selectRaw('source_platform, COUNT(*) as total')
+                ->groupBy('source_platform')
+                ->pluck('total', 'source_platform')
+                ->toArray();
+            $promoStats['latest_campaign'] = $primaryUmkm->blastCampaigns()->first();
+        }
+
         return view('public.warga.dashboard', [
             'allAssets' => $allAssets,
             'userName' => $userName,
@@ -156,7 +221,13 @@ class WargaPortalController extends Controller
             'umkmLocals' => $umkmLocals,
             'services' => $services,
             'phone' => $phone,
-            'primaryUmkm' => $umkms->first(),
+            'primaryUmkm' => $primaryUmkm,
+            'salesToday' => $salesToday,
+            'salesYesterday' => $salesYesterday,
+            'orderStats' => $orderStats,
+            'salesChartLabels' => $salesChartLabels,
+            'salesChartValues' => $salesChartValues,
+            'promoStats' => $promoStats,
         ]);
     }
 
@@ -247,6 +318,42 @@ class WargaPortalController extends Controller
         $statusLabel = $request->is_on_holiday ? 'diliburkan' : 'diaktifkan kembali';
 
         return back()->with('success', "Status berhasil diperbarui! Toko/Jasa Anda kini {$statusLabel}.");
+    }
+
+    /**
+     * Toggle opt-in/opt-out for Kecamatan social media product blasting.
+     */
+    public function toggleSocialPromo(Request $request)
+    {
+        $request->validate([
+            'umkm_id' => 'required|string',
+            'allow_social_promo' => 'required|boolean',
+        ]);
+
+        $phone = session('warga_phone');
+        if (! $phone) {
+            return redirect()->route('portal_warga.login')->with('error', 'Sesi berakhir. Silakan login kembali.');
+        }
+
+        $umkm = Umkm::find($request->umkm_id);
+        if (! $umkm) {
+            return back()->with('error', 'Data UMKM tidak ditemukan.');
+        }
+
+        $basePhone = $this->portalService->normalizePhone($phone);
+        $umkmPhone = $this->portalService->normalizePhone((string) $umkm->no_wa);
+        if ($basePhone === '' || ! str_contains($umkmPhone, $basePhone)) {
+            return back()->with('error', 'Akses ditolak.');
+        }
+
+        $enabled = $request->boolean('allow_social_promo');
+        $umkm->update(['allow_social_promo' => $enabled]);
+
+        $msg = $enabled
+            ? 'Promosi media sosial Kecamatan diaktifkan! Toko Anda akan masuk antrean rotasi promosi gratis.'
+            : 'Promosi media sosial Kecamatan dinonaktifkan untuk sementara.';
+
+        return back()->with('success', $msg);
     }
 
     /**

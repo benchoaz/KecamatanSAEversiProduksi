@@ -16,16 +16,20 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-# Load .env dari root project
+# Load .env dari root project atau app/.env
 if [ -f "$ROOT_DIR/.env" ]; then
     # shellcheck disable=SC2046
     export $(grep -v '^#' "$ROOT_DIR/.env" | grep -v '^$' | xargs)
+elif [ -f "$ROOT_DIR/app/.env" ]; then
+    # shellcheck disable=SC2046
+    export $(grep -v '^#' "$ROOT_DIR/app/.env" | grep -v '^$' | xargs)
 fi
 
 BACKUP_DIR="${BACKUP_DIR:-/opt/backups/kecamatan-db}"
 DB_CONTAINER="kecamatan-db"
 DB_NAME="${DB_DATABASE:-dashboard_kecamatan}"
-DB_USER="${DB_USERNAME:-user}"
+DB_USER="${DB_USERNAME:-root}"
+DB_PASS="${DB_PASSWORD:-}"
 MAX_LOCAL_DAYS=7          # Simpan backup lokal selama N hari
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 
@@ -67,15 +71,21 @@ fi
 # ── Step 2: Buat direktori backup ──────────────────────────
 mkdir -p "$BACKUP_DIR"
 
-# ── Step 3: Dump & compress ────────────────────────────────
-echo "⏳ Dumping database '$DB_NAME'..."
+# ── Step 3: Dump & compress (MariaDB) ──────────────────────
+echo "⏳ Dumping database '$DB_NAME' (MariaDB)..."
 
-if docker exec "$DB_CONTAINER" \
-    pg_dump -U "$DB_USER" -d "$DB_NAME" \
-    --no-password \
-    --format=plain \
-    --no-owner \
-    --no-acl \
+DUMP_BIN="mariadb-dump"
+if ! docker exec "$DB_CONTAINER" sh -c "command -v mariadb-dump >/dev/null 2>&1"; then
+    DUMP_BIN="mysqldump"
+fi
+
+if docker exec -e MYSQL_PWD="$DB_PASS" "$DB_CONTAINER" \
+    "$DUMP_BIN" -u "$DB_USER" \
+    --single-transaction \
+    --quick \
+    --routines \
+    --triggers \
+    "$DB_NAME" \
     | gzip -9 > "$BACKUP_FILE"; then
 
     SIZE=$(du -sh "$BACKUP_FILE" | cut -f1)
@@ -86,9 +96,9 @@ else
     exit 1
 fi
 
-# ── Step 4: Verifikasi file tidak kosong ───────────────────
-if [ ! -s "$BACKUP_FILE" ]; then
-    echo "❌ File backup kosong! Ada masalah dengan pg_dump."
+# ── Step 4: Verifikasi file tidak kosong & gzip valid ──────
+if [ ! -s "$BACKUP_FILE" ] || ! gzip -t "$BACKUP_FILE" 2>/dev/null; then
+    echo "❌ File backup kosong atau rusak! Ada masalah dengan $DUMP_BIN."
     rm -f "$BACKUP_FILE"
     exit 1
 fi
@@ -139,5 +149,5 @@ echo "────────────────────────�
 echo ""
 echo "💡 Restore dengan:"
 echo "   zcat $BACKUP_FILE | \\"
-echo "     docker exec -i $DB_CONTAINER psql -U $DB_USER -d $DB_NAME"
+echo "     docker exec -i -e MYSQL_PWD=\"\$DB_PASSWORD\" $DB_CONTAINER mariadb -u $DB_USER $DB_NAME"
 echo ""

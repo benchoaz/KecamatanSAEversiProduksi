@@ -54,7 +54,7 @@ return [
              * The values of the configuration options are used to connect to the database.
              */
             'databases' => [
-                'pgsql',
+                env('DB_CONNECTION', 'mysql'),
             ],
         ],
 
@@ -81,7 +81,6 @@ return [
              */
             'disks' => [
                 'local',
-                'google',
             ],
         ],
 

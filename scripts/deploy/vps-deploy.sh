@@ -79,7 +79,7 @@ echo "  💾 Storage setelah cleanup: ${FREE_GB_AFTER} GB"
 # ── STEP 3: Pull images ────────────────────────────────────
 echo ""
 echo "📦 [3/7] Pull base images (sequential, hemat RAM)..."
-CORE_IMAGES=("traefik:v2.10" "postgres:17-alpine" "redis:7-alpine" "nginx:alpine")
+CORE_IMAGES=("traefik:v2.10" "mariadb:10.11" "redis:7-alpine" "nginx:alpine")
 for img in "${CORE_IMAGES[@]}"; do
     echo "  ⬇  $img"
     docker pull "$img" --quiet || echo "  ⚠️  Gagal pull $img, akan pakai cache"

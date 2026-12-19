@@ -64,7 +64,7 @@ class WhatsappSession extends Model
     }
 
     /**
-     * Check if session is stale (older than 30 seconds for active, 30 mins for idle)
+     * Check if session is stale (older than 10 minutes for active, 30 mins for idle)
      */
     public function isStale(): bool
     {
@@ -74,7 +74,8 @@ class WhatsappSession extends Model
                 return $this->updated_at->diffInSeconds(Carbon::now()) > 300;
             }
 
-            return $this->updated_at->diffInSeconds(Carbon::now()) > 30;
+            // Active citizen flows (menu navigation, complaint form, status PIN) need 10 minutes
+            return $this->updated_at->diffInSeconds(Carbon::now()) > 600;
         }
 
         return $this->updated_at->diffInMinutes(Carbon::now()) > 30;

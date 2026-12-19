@@ -3,8 +3,9 @@
 
 @section('content')
 @php
-    $waRaw = preg_replace('/[^0-9]/', '', appProfile()->whatsapp_bot_number ?? '628123456789');
-    $waLink = str_starts_with($waRaw,'0') ? '62'.substr($waRaw,1) : $waRaw;
+    $waFallback = \App\Models\WahaN8nSetting::getSettings()?->bot_number ?: (appProfile()->whatsapp_bot_number ?? '');
+    $waRaw = preg_replace('/[^0-9]/', '', (string) $waFallback);
+    $waLink = str_starts_with($waRaw, '0') ? '62'.substr($waRaw, 1) : $waRaw;
 @endphp
 
 <div class="sn-wrapper">
@@ -22,7 +23,7 @@
 
             {{-- Icon + Title --}}
             <div class="sn-hero-title-row">
-                <div class="sn-hero-icon" style="background:{{ str_replace('bg-','',str_replace('-50','',$layanan->warna_bg??'')) }}">
+                <div class="sn-hero-icon" style="background:rgba(255,255,255,0.18); backdrop-filter:blur(6px);">
                     <i class="fas {{ $layanan->ikon ?? 'fa-file-alt' }}"></i>
                 </div>
                 <div>

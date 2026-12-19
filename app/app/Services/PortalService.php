@@ -50,6 +50,17 @@ class PortalService
     public function findAssetsByPhone(string $phone): array
     {
         $basePhone = $this->normalizePhone($phone);
+
+        // Guard against short/invalid inputs causing false-positive LIKE matches across citizen records
+        if (strlen($basePhone) < 9) {
+            return [
+                'umkm' => null,
+                'jasa' => null,
+                'umkmLocal' => null,
+                'services' => collect(),
+            ];
+        }
+
         $likeClause = '%'.$basePhone.'%';
 
         return [
@@ -61,9 +72,11 @@ class PortalService
     }
 
     /**
-     * Request and send a magic link access
+     * Request and send a magic link access.
+     *
+     * @return string 'sent' | 'not_found' | 'send_failed'
      */
-    public function requestAccess(string $inputPhone): bool
+    public function requestAccess(string $inputPhone): string
     {
         $assets = $this->findAssetsByPhone($inputPhone);
         $umkm = $assets['umkm'];
@@ -73,7 +86,7 @@ class PortalService
         if (! $umkm && ! $jasa && ! $umkmLocal) {
             Log::info('PortalService: No assets found for phone '.$inputPhone);
 
-            return false;
+            return 'not_found';
         }
 
         // Authoritative data
@@ -100,53 +113,42 @@ class PortalService
                 'expires_at' => $expiresAt,
             ]);
 
-            return $this->sendWhatsApp($phoneSend, $this->buildMagicLinkMessage($name, $signedUrl));
+            return $this->sendWhatsApp($phoneSend, $this->buildMagicLinkMessage($name, $signedUrl))
+                ? 'sent'
+                : 'send_failed';
         }
 
-        return false;
+        return 'send_failed';
     }
 
     /**
-     * Send generic WhatsApp message using relaxed bot check
+     * Send generic WhatsApp message via the active WhatsAppManager provider (GOWA/WAHA/Fonnte/etc.)
      */
     public function sendWhatsApp(string $phone, string $message): bool
     {
         try {
             $wahaSettings = WahaN8nSetting::getSettings();
 
-            // RELAXED CHECK: Only check if bot is enabled.
             if (! $wahaSettings || ! $wahaSettings->bot_enabled) {
                 Log::warning('PortalService: Bot is disabled or settings missing.');
 
                 return false;
             }
 
-            $wahaUrl = $wahaSettings->waha_api_url;
-            $wahaKey = $wahaSettings->waha_api_key;
-            $session = $wahaSettings->waha_session_name ?? 'default';
+            $formattedPhone = $this->formatForWA($phone);
+            $result = \App\Services\WhatsApp\WhatsAppManager::send($formattedPhone, $message);
 
-            if ($wahaUrl) {
-                $headers = ['Content-Type' => 'application/json'];
-                if ($wahaKey) {
-                    $headers['X-Api-Key'] = $wahaKey;
-                }
-
-                $response = Http::withHeaders($headers)->timeout(8)->post(rtrim($wahaUrl, '/').'/api/sendText', [
-                    'session' => $session,
-                    'chatId' => $this->formatForWA($phone).'@c.us',
-                    'text' => $message,
+            if (! ($result['success'] ?? false)) {
+                Log::error('PortalService: WhatsApp send failed', [
+                    'phone' => $formattedPhone,
+                    'provider' => $wahaSettings->active_provider ?? 'waha',
+                    'message' => $result['message'] ?? 'Unknown error',
                 ]);
 
-                if (! $response->successful()) {
-                    Log::error('PortalService: WAHA API Error: '.$response->body());
-
-                    return false;
-                }
-
-                return true;
+                return false;
             }
 
-            return false;
+            return true;
         } catch (\Exception $e) {
             Log::error('PortalService: WhatsApp failed to send: '.$e->getMessage());
 

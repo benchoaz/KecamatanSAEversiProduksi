@@ -308,6 +308,15 @@
 
                         <!-- Submit Button -->
                         <div class="pt-2">
+                            <label class="flex items-start gap-3 bg-emerald-50/70 border border-emerald-200/80 p-4 rounded-2xl mb-4 cursor-pointer hover:bg-emerald-50 transition-colors">
+                                <input type="checkbox" name="allow_social_promo" value="1" checked
+                                    class="mt-1 w-4 h-4 rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500">
+                                <span class="text-[11px] text-slate-700 leading-relaxed font-medium">
+                                    <strong class="text-emerald-800 block mb-0.5">Izinkan Promosi Gratis di Media Sosial Kecamatan</strong>
+                                    Saya mengizinkan foto & data produk usaha saya dibuatkan poster serta dipromosikan secara bergilir di akun Facebook, Instagram, TikTok, dan WhatsApp Bot resmi Kecamatan (dapat diubah kapan saja di dashboard).
+                                </span>
+                            </label>
+
                             <div
                                 class="bg-gradient-to-r from-slate-50 to-white border border-slate-100 p-4 rounded-2xl mb-6 flex gap-3 shadow-sm">
                                 <div class="flex-shrink-0 text-amber-500 mt-0.5"><i

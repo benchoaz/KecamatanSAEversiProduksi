@@ -36,18 +36,31 @@ class DesaConfirmationService
 
     public function resolveMasterLayanan(PublicService $service): ?MasterLayanan
     {
+        // Prefer exact relation via service_node_id when submitted via ServiceNavigator tree
+        if (! empty($service->service_node_id)) {
+            $node = \App\Models\ServiceNode::with('masterLayanan')->find($service->service_node_id);
+            if ($node?->masterLayanan) {
+                return $node->masterLayanan;
+            }
+        }
+
         $jenis = trim((string) $service->jenis_layanan);
         if ($jenis === '') {
             return null;
         }
 
-        $lower = strtolower($jenis);
+        // Split combined node-based label ("Master Name — Node Name") to match master service name
+        $baseJenis = trim(explode(' — ', $jenis)[0]);
+        $lowerBase = strtolower($baseJenis);
+        $lowerFull = strtolower($jenis);
 
         return MasterLayanan::query()
-            ->where(function ($q) use ($jenis, $lower) {
-                $q->whereRaw('LOWER(slug) = ?', [$lower])
-                    ->orWhereRaw('LOWER(nama_layanan) = ?', [$lower])
-                    ->orWhere('nama_layanan', 'like', "%{$jenis}%");
+            ->where(function ($q) use ($baseJenis, $lowerBase, $lowerFull) {
+                $q->whereRaw('LOWER(slug) = ?', [$lowerBase])
+                    ->orWhereRaw('LOWER(nama_layanan) = ?', [$lowerBase])
+                    ->orWhereRaw('LOWER(slug) = ?', [$lowerFull])
+                    ->orWhereRaw('LOWER(nama_layanan) = ?', [$lowerFull])
+                    ->orWhere('nama_layanan', 'like', "%{$baseJenis}%");
             })
             ->first();
     }

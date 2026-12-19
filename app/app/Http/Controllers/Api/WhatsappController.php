@@ -125,6 +125,13 @@ class WhatsappController extends Controller
         ]);
 
         $phone = $request->input('phone');
+        // Normalize phone consistently before session lookup (avoids duplicate session rows for 08xx vs 628xx)
+        $phone = explode('@', $phone)[0];
+        $phone = explode(':', $phone)[0];
+        $phone = preg_replace('/[^0-9]/', '', $phone);
+        if (str_starts_with($phone, '0')) {
+            $phone = '62'.substr($phone, 1);
+        }
         $message = trim($request->input('message'));
 
         $startTime = microtime(true);
