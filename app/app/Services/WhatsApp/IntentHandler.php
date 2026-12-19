@@ -166,9 +166,11 @@ class IntentHandler
             $activeMenu = $this->getActiveMenuMapping();
             foreach ($activeMenu as $number => $item) {
                 if ($this->isSelection($messageLower, (string) $number)) {
-                    // If this is a submenu, enter it
+                    // If this is a submenu, enter it using ORIGINAL index (safe when items above are disabled)
                     if (($item['action'] ?? '') === 'submenu') {
-                        return $this->enterSubmenu($phone, (string) ($number - 1), $item);
+                        $origIdx = $item['_original_index'] ?? ($number - 1);
+
+                        return $this->enterSubmenu($phone, (string) $origIdx, $item);
                     }
 
                     // Otherwise execute the direct action
@@ -179,9 +181,12 @@ class IntentHandler
 
         // --- KEYWORD FALLBACKS ---
 
-        // Direct PIN check (6 digits)
-        if (preg_match('/^[0-9]{6}$/', $messageLower)) {
-            return $this->statusHandler->handle($phone, $messageLower);
+        // Direct tracking code check (legacy 6-digit OR new 8-char alphanumeric containing at least 1 digit)
+        if (
+            preg_match('/^[0-9]{6}$/', $messageLower)
+            || (strlen($messageLower) === 8 && preg_match('/^[a-z0-9]{8}$/', $messageLower) && preg_match('/[0-9]/', $messageLower))
+        ) {
+            return $this->statusHandler->handle($phone, strtoupper($messageLower));
         }
 
         // Status check intent
@@ -339,10 +344,11 @@ class IntentHandler
 
         $mapping = [];
         $numbering = 1;
-        foreach ($menuItems as $item) {
+        foreach ($menuItems as $origIndex => $item) {
             if (! ($item['enabled'] ?? true)) {
                 continue;
             }
+            $item['_original_index'] = $origIndex;
             $mapping[$numbering] = $item;
             $numbering++;
         }
@@ -377,7 +383,9 @@ class IntentHandler
             if ($this->isSelection($message, (string) $number)) {
                 $action = $item['action'] ?? 'custom';
                 if ($action === 'submenu' && ! empty($item['children'])) {
-                    return $this->enterSubmenu($phone, $path.'.'.($number - 1), $item);
+                    $origIdx = $item['_original_index'] ?? ($number - 1);
+
+                    return $this->enterSubmenu($phone, $path.'.'.$origIdx, $item);
                 }
                 if ($action === 'back') {
                     $newPath = count($indices) > 1 ? implode('.', array_slice($indices, 0, -1)) : null;
@@ -494,7 +502,7 @@ class IntentHandler
     {
         return [
             ['number' => '1', 'label' => 'LAYANAN DAN BERKAS',    'description' => 'Cek Syarat dan Lacak Berkas Anda',    'action' => 'administrasi',   'enabled' => true],
-            ['number' => '2', 'label' => 'BELANJA PRODUK LOKAL',  'description' => 'Etalase UMKM dan Produk Unggulan',    'action' => 'umkm_produk',    'enabled' => true],
+            ['number' => '2', 'label' => 'PROMOSI UMKM LOKAL',    'description' => 'Kenali Usaha & Produk Unggulan Warga', 'action' => 'umkm_produk',   'enabled' => true],
             ['number' => '3', 'label' => 'JASA DAN TENAGA AHLI',  'description' => 'Cari Tukang, Ojek, dan Tenaga Harian', 'action' => 'jasa',           'enabled' => true],
             ['number' => '4', 'label' => 'PENGADUAN DAN ASPIRASI', 'description' => 'Sampaikan Laporan atau Saran Anda',   'action' => 'pengaduan',      'enabled' => true],
             ['number' => '5', 'label' => 'DAFTARKAN TOKO ATAU JASA', 'description' => 'Kelola Profil Usaha dan Jasa Anda', 'action' => 'kelola_profil',  'enabled' => true],
@@ -552,7 +560,16 @@ class IntentHandler
         return [
             'success' => true,
             'intent' => 'syarat_link',
-            'reply' => "🏛️ *LAYANAN ADMINISTRASI*\n\nAjukan Secara Online:\n👉 {$layananUrl}\n\nAtau ketik syarat yang Anda butuhkan (contoh: *syarat ktp*).\n\nKetik *MENU* untuk kembali.",
+            'reply' => "🏛️ *SYARAT & PENGAJUAN LAYANAN ONLINE*\n\n".
+                "Ajukan langsung via web:\n".
+                "👉 {$layananUrl}\n\n".
+                "Atau langsung ketik layanan yang dicari:\n".
+                "• *syarat ktp*\n".
+                "• *syarat kk*\n".
+                "• *syarat sktm*\n".
+                "• *syarat domisili*\n".
+                "• *syarat akta*\n\n".
+                'Ketik *MENU* untuk kembali.',
             'state_update' => 'ADM_SUBMENU',
         ];
     }

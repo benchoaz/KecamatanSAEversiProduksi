@@ -38,12 +38,12 @@ class UmkmHandler
             return [
                 'success' => true,
                 'intent' => 'umkm_featured',
-                'reply' => "🛍️ *PRODUK UMKM {$region}*\n\nSaat ini katalog produk UMKM sedang diperbarui. Kunjungi etalase resmi kami di:\n👉 {$baseUrl}/ekonomi?tab=produk\n\nKetik *MENU* untuk kembali.",
+                'reply' => "📣 *PROMOSI UMKM {$region}*\n\nSaat ini direktori promosi usaha warga sedang diperbarui. Kunjungi halaman etalase resmi kami di:\n👉 {$baseUrl}/ekonomi?tab=produk\n\nKetik *MENU* untuk kembali.",
                 'state_update' => null,
             ];
         }
 
-        $msg = "🛍️ *PRODUK & USAHA UMKM UNGGULAN*\n_{$region}_\n\n";
+        $msg = "📣 *PROMOSI USAHA & PRODUK WARGA*\n_{$region}_\n\n";
         $num = 1;
 
         foreach ($umkms as $u) {
@@ -54,8 +54,8 @@ class UmkmHandler
         }
 
         $msg .= "━━━━━━━━━━━━━━━━━\n";
-        $msg .= "🔎 *Cari produk atau desa lain:*\nLangsung ketik nama produk (contoh: *madu*, *bakso*, *kerupuk*) atau nama desa (contoh: *desa bago*).\n\n";
-        $msg .= "🌐 Etalase Lengkap: {$baseUrl}/ekonomi?tab=produk\n";
+        $msg .= "🔎 *Cari usaha atau desa lain:*\nKetik nama produk/usaha (contoh: *madu*, *bakso*, *kerupuk*) atau nama desa (contoh: *desa bago*).\n\n";
+        $msg .= "🌐 Direktori Promosi: {$baseUrl}/ekonomi?tab=produk\n";
         $msg .= '_Ketik MENU untuk kembali._';
 
         return [
@@ -146,7 +146,7 @@ class UmkmHandler
         }
 
         $message .= "━━━━━━━━━━━━━━━━━\n";
-        $message .= "💡 Klik tautan *Pesan & Foto Produk* di atas untuk langsung terhubung ke WhatsApp penjual.\n";
+        $message .= "💡 Klik tautan *Profil & Info Usaha* di atas untuk mengenal lebih dekat dan menghubungi pemilik usaha secara langsung.\n";
         $message .= '_Ketik kata kunci lain untuk mencari lagi, atau ketik MENU untuk kembali._';
 
         return [
@@ -182,7 +182,7 @@ class UmkmHandler
             ? "{$baseUrl}/go/umkm/{$umkm->slug}?src=wa_bot"
             : "{$baseUrl}/ekonomi?tab=produk&search=".urlencode($umkm->nama_usaha);
 
-        $text .= "   🔗 *Pesan & Foto Produk:* {$smartUrl}\n\n";
+        $text .= "   🔗 *Profil & Info Usaha:* {$smartUrl}\n\n";
 
         return $text;
     }
@@ -202,7 +202,7 @@ class UmkmHandler
         }
 
         $storeUrl = $baseUrl.'/ekonomi?tab=produk&search='.urlencode($local->name);
-        $text .= "   🔗 *Lihat Foto Produk:* {$storeUrl}\n\n";
+        $text .= "   🔗 *Profil & Info Usaha:* {$storeUrl}\n\n";
 
         return $text;
     }

@@ -15,11 +15,16 @@ class OwnerHandler
         return [
             'success' => true,
             'intent' => 'owner_portal_link',
-            'reply' => "🌟 *Halo Warga {$kecamatan}!* 🌟\n\n".
-                "Ingin mengubah jam buka Jasa atau mengelola produk UMKM Anda? Sekarang makin gampang lho!\n\n".
-                "Klik tautan pribadi di bawah ini untuk akses cepat ke Dashboard Anda:\n".
+            'reply' => "🌟 *Kelola Usaha & Jasa — {$kecamatan}*\n\n".
+                "1️⃣ *Ubah Status Buka/Libur (Cepat di WA)*\n".
+                "Langsung ketik *BUKA* atau *LIBUR* di chat ini (khusus nomor pemilik yang sudah terdaftar).\n\n".
+                "2️⃣ *Atur Profil, Jam Buka & Izin Promosi Medsos*\n".
+                "Masuk ke Portal Warga:\n".
                 "🌐 {$baseUrl}/portal-warga/masuk\n\n".
-                'Butuh bantuan lain? Ketik *MENU* kapan saja ya! 😊',
+                "3️⃣ *Belum Terdaftar?*\n".
+                "• Daftar UMKM: {$baseUrl}/umkm-rakyat/daftar\n".
+                "• Daftar Jasa: {$baseUrl}/ekonomi/daftar\n\n".
+                'Ketik *MENU* kapan saja untuk kembali. 😊',
             'state_update' => null,
         ];
     }
@@ -80,10 +85,16 @@ class OwnerHandler
         $total = $umkmCount + $jasaCount + $localCount;
 
         if ($total === 0) {
+            $baseUrl = $this->getPublicUrl();
+
             return [
                 'success' => true,
                 'intent' => 'owner_not_found',
-                'reply' => "Waduh, sepertinya nomor WhatsApp Anda belum terdaftar di sistem kami nih. 😊\n\nYuk, daftarkan usaha atau jasa Anda terlebih dahulu melalui menu *KELOLA PROFIL* agar bisa dikelola lewat sini!",
+                'reply' => "Nomor WhatsApp Anda belum terdaftar sebagai pemilik usaha/jasa.\n\n".
+                    "Silakan daftar terlebih dahulu:\n".
+                    "• Daftar UMKM: {$baseUrl}/umkm-rakyat/daftar\n".
+                    "• Daftar Jasa: {$baseUrl}/ekonomi/daftar\n\n".
+                    'Ketik *MENU* untuk kembali.',
                 'state_update' => null,
             ];
         }

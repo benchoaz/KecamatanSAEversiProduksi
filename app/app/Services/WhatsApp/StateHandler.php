@@ -53,18 +53,23 @@ class StateHandler
 
         $messageLower = strtolower(trim($message));
 
-        // Global commands & Keyword Overrides
+        // Global commands & Keyword Overrides (prevents getting trapped in MENU_JASA / WAITING_UMKM_SEARCH)
         if (
-            $messageLower === 'menu' ||
-            $messageLower === 'kembali' ||
-            $messageLower === '0' ||
+            in_array($messageLower, ['menu', 'kembali', '0', 'batal', 'stop', 'halo', 'hai', 'assalamualaikum'], true) ||
             str_starts_with($messageLower, 'syarat') ||
             str_starts_with($messageLower, 'umkm') ||
+            str_starts_with($messageLower, 'produk') ||
+            str_starts_with($messageLower, 'etalase') ||
             str_starts_with($messageLower, 'jasa') ||
             str_starts_with($messageLower, 'pengaduan') ||
+            str_starts_with($messageLower, 'lapor') ||
+            str_starts_with($messageLower, 'aduan') ||
             str_starts_with($messageLower, 'cek') ||
             str_starts_with($messageLower, 'status') ||
-            preg_match('/^[0-9]{6}$/', $messageLower)
+            str_starts_with($messageLower, 'lacak') ||
+            str_starts_with($messageLower, 'lupa') ||
+            preg_match('/^[0-9]{6}$/', $messageLower) ||
+            (strlen($messageLower) === 8 && preg_match('/^[a-z0-9]{8}$/', $messageLower) && preg_match('/[0-9]/', $messageLower))
         ) {
             \Log::info('StateHandler Keyword Override Triggered', ['message' => $message]);
 
@@ -109,9 +114,9 @@ class StateHandler
                 'success' => true,
                 'intent' => 'status',
                 'reply' => "🏛️ *CEK STATUS BERKAS*\n\n".
-                    "Silakan masukkan **PIN Lacak** (6 angka) untuk melihat perkembangan berkas Anda.\n\n".
-                    "💡 *Tips:* Jika Anda lupa PIN, silakan ketik **LUPA**.\n\n".
-                    'Ketik **MENU** atau **0** untuk kembali.',
+                    "Silakan masukkan *Kode Lacak* (6 angka lama atau 8 karakter kode baru) untuk melihat perkembangan berkas Anda.\n\n".
+                    "💡 *Tips:* Jika Anda lupa kode lacak, silakan ketik *LUPA*.\n\n".
+                    'Ketik *MENU* atau *0* untuk kembali.',
                 'state_update' => 'WAITING_STATUS_PIN',
             ];
         }
@@ -148,15 +153,7 @@ class StateHandler
         $baseUrl = env('PUBLIC_BASE_URL', config('app.url', 'https://localhost'));
 
         if ($this->isSelection($message, '1')) {
-            return [
-                'success' => true,
-                'intent' => 'umkm_link',
-                'reply' => "🛒 *Etalase Produk UMKM*\n\n".
-                    "Temukan produk unggulan karya warga sekitar:\n".
-                    "{$baseUrl}/ekonomi?tab=produk\n\n".
-                    'Ketik *MENU* untuk kembali.',
-                'state_update' => null,
-            ];
+            return $this->umkmHandler->browseFeatured();
         }
 
         if ($this->isSelection($message, '2')) {

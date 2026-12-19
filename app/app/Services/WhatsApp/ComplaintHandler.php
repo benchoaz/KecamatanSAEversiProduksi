@@ -70,14 +70,39 @@ class ComplaintHandler
         $messageTrim = trim($message);
         $messageLower = strtolower($messageTrim);
 
-        // Check for cancel
-        if (in_array($messageLower, ['tidak', 'batal', 'cancel', 'no'])) {
+        // Check for cancel or menu reset
+        if (in_array($messageLower, ['tidak', 'batal', 'cancel', 'no', '0', 'menu', 'kembali'], true)) {
             $session->clear();
+
             return [
                 'success' => true,
                 'intent' => 'complaint_cancelled',
-                'reply' => "Pengaduan dibatalkan.\n" .
-                    "Ketik *MENU* untuk kembali ke menu utama.",
+                'reply' => "Pengaduan dibatalkan.\n".
+                    'Ketik *MENU* untuk kembali ke menu utama.',
+                'state_update' => null,
+            ];
+        }
+
+        // UX fix: citizens often tap "1" or "2" because the prompt shows 1️⃣ and 2️⃣
+        if ($messageTrim === '1') {
+            return [
+                'success' => true,
+                'intent' => 'complaint_ask_name',
+                'reply' => "Baik, untuk membuat *Aduan Resmi Tingkat Kecamatan*, silakan ketik *nama lengkap* Anda sekarang.\n\n_(Ketik BATAL untuk membatalkan)_",
+                'state_update' => 'WAITING_COMPLAINT_NAME',
+            ];
+        }
+
+        if ($messageTrim === '2') {
+            $session->clear();
+
+            return [
+                'success' => true,
+                'intent' => 'complaint_halo_sae',
+                'reply' => "📢 *Aduan Resmi Tingkat Kabupaten (HALO SAE)*\n\n".
+                    "Silakan hubungi WhatsApp Bot resmi Kabupaten Probolinggo:\n".
+                    "👉 https://wa.me/6282131001001 (0821-3100-1001)\n\n".
+                    'Ketik *MENU* untuk kembali ke layanan Kecamatan.',
                 'state_update' => null,
             ];
         }
