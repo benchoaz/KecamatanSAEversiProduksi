@@ -1,3 +1,12 @@
+@php
+    $user = auth()->user();
+    $isSuperAdmin = $user && ($user->username === 'admin' || $user->hasRole('Super Admin') || $user->hasRole('super_admin_kabupaten'));
+    $can = fn (string $perm) => $isSuperAdmin || ($user && $user->can($perm));
+    $canAny = fn (array $perms) => $isSuperAdmin || ($user && $user->canAny($perms));
+    $ekbangMenu = \App\Models\Menu::where('kode_menu', 'ekbang')->first();
+    $ekbangActive = ! $ekbangMenu || $ekbangMenu->is_active;
+@endphp
+
 <aside class="sidebar" id="sidebar">
     <div class="sidebar-header">
         <div class="logo">
@@ -17,15 +26,12 @@
         <button class="sidebar-close" id="sidebarClose"><i class="fas fa-times"></i></button>
     </div>
 
-    @php
-        $ekbangMenu = \App\Models\Menu::where('kode_menu', 'ekbang')->first();
-    @endphp
-
     <nav class="sidebar-nav">
+        {{-- 1. UTAMA --}}
+        @if($can('view_dashboard'))
         <div class="nav-section">
-            <span class="nav-section-title text-slate-500 fw-black opacity-100" style="letter-spacing: 1px;">ADMINISTRASI & OTORITAS</span>
+            <span class="nav-section-title text-slate-500 fw-black opacity-100" style="letter-spacing: 1px;">UTAMA</span>
             <ul class="nav-menu">
-                @can('view_dashboard')
                 <li class="nav-item">
                     <a href="{{ route('kecamatan.dashboard') }}"
                         class="nav-link {{ request()->is('kecamatan/dashboard*') ? 'active' : '' }}">
@@ -33,24 +39,26 @@
                         <span class="nav-text">Beranda Pusat</span>
                     </a>
                 </li>
-                @endcan
             </ul>
         </div>
-        
+        @endif
+
+        {{-- 2. PELAYANAN PUBLIK --}}
+        @if($canAny(['view_inbox', 'view_pengaduan', 'view_layanan', 'view_faq', 'view_visitor', 'view_statistics', 'view_feedback', 'view_pelayanan_settings']))
         <div class="nav-section">
             <span class="nav-section-title text-slate-500 fw-black opacity-100" style="letter-spacing: 1px;">PELAYANAN PUBLIK</span>
             <ul class="nav-menu">
-                @can('view_inbox')
+                @if($can('view_inbox'))
                 <li class="nav-item">
                     <a href="{{ route('kecamatan.pelayanan.inbox') }}"
-                        class="nav-link {{ request()->fullUrlIs(route('kecamatan.pelayanan.inbox')) ? 'active' : '' }}">
+                        class="nav-link {{ request()->is('kecamatan/pelayanan/inbox*') ? 'active' : '' }}">
                         <span class="nav-icon"><i class="fas fa-inbox"></i></span>
                         <span class="nav-text">Inbox Terpadu</span>
                     </a>
                 </li>
-                @endcan
+                @endif
 
-                @can('view_pengaduan')
+                @if($can('view_pengaduan'))
                 <li class="nav-item">
                     <a href="{{ route('kecamatan.pelayanan.pengaduan') }}"
                         class="nav-link {{ request()->is('kecamatan/pelayanan/pengaduan*') ? 'active' : '' }}">
@@ -58,9 +66,46 @@
                         <span class="nav-text">Pengaduan Masyarakat</span>
                     </a>
                 </li>
-                @endcan
+                @endif
 
-                @can('view_statistics')
+                @if($can('view_layanan'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.pelayanan.layanan.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/pelayanan/layanan*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-concierge-bell"></i></span>
+                        <span class="nav-text">Daftar Layanan</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.pelayanan.operator-desa.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/pelayanan/operator-desa*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-user-check"></i></span>
+                        <span class="nav-text">Operator Layanan Desa</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($can('view_faq'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.pelayanan.faq.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/pelayanan/faq*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-robot"></i></span>
+                        <span class="nav-text">FAQ Administrasi</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($can('view_visitor'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.pelayanan.visitor.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/pelayanan/visitor*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-clipboard-user"></i></span>
+                        <span class="nav-text">Buku Tamu</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($can('view_statistics'))
                 <li class="nav-item">
                     <a href="{{ route('kecamatan.pelayanan.statistics') }}"
                         class="nav-link {{ request()->is('kecamatan/pelayanan/statistics*') ? 'active' : '' }}">
@@ -68,9 +113,9 @@
                         <span class="nav-text">Statistik Layanan</span>
                     </a>
                 </li>
-                @endcan
+                @endif
 
-                @can('view_feedback')
+                @if($can('view_feedback'))
                 <li class="nav-item">
                     <a href="{{ route('kecamatan.pelayanan.feedback.index') }}"
                         class="nav-link {{ request()->is('kecamatan/pelayanan/feedback*') ? 'active' : '' }}">
@@ -78,72 +123,291 @@
                         <span class="nav-text">Hasil Survei (Feedback)</span>
                     </a>
                 </li>
-                @endcan
+                @endif
 
-                @can('view_pelayanan_settings')
+                @if($can('view_pelayanan_settings'))
                 <li class="nav-item">
                     <a href="{{ route('kecamatan.settings.pelayanan') }}"
                         class="nav-link {{ request()->is('kecamatan/settings/pelayanan*') ? 'active' : '' }}">
-                        <span class="nav-icon"><i class="fas fa-cog text-indigo-500"></i></span>
+                        <span class="nav-icon"><i class="fas fa-cog"></i></span>
                         <span class="nav-text">Pengaturan Layanan</span>
                     </a>
                 </li>
-                @endcan
+                @endif
             </ul>
         </div>
-
-        {{-- Dynamic Menus Section --}}
-        @php
-            $navigationService = app(\App\Services\NavigationService::class);
-            $dynamicMenus = $navigationService->getMenus('kecamatan');
-        @endphp
-
-        @if(isset($dynamicMenus) && $dynamicMenus->count() > 0)
-            <div class="nav-section">
-                <span class="nav-section-title text-slate-500 fw-black opacity-100" style="letter-spacing: 1px;">MODUL OTORISASI (DINAMIS)</span>
-                <ul class="nav-menu">
-                    @foreach($dynamicMenus as $menu)
-                        @if($menu->subMenus->count() > 0)
-                            <li class="nav-item has-submenu {{ request()->is($menu->slug.'*') ? 'open' : '' }}">
-                                <a href="javascript:void(0)" class="nav-link submenu-toggle {{ request()->is($menu->slug.'*') ? 'active' : '' }}">
-                                    <span class="nav-icon"><i class="{{ $menu->icon ?? 'fas fa-circle' }}"></i></span>
-                                    <span class="nav-text">{{ $menu->name }}</span>
-                                    <span class="ms-auto small"><i class="fas fa-chevron-right nav-arrow"></i></span>
-                                </a>
-                                <ul class="nav-submenu">
-                                    @foreach($menu->subMenus as $sub)
-                                        <li class="nav-submenu-item">
-                                            <a href="{{ $sub->route_name ? route($sub->route_name) : '#' }}"
-                                               class="nav-sublink {{ request()->is($sub->slug.'*') ? 'active' : '' }}">
-                                                <i class="fas fa-dot-circle me-2 small"></i> {{ $sub->name }}
-                                            </a>
-                                        </li>
-                                    @endforeach
-                                </ul>
-                            </li>
-                        @else
-                            <li class="nav-item">
-                                <a href="{{ $menu->route_name ? route($menu->route_name) : ($menu->slug ? '#'.$menu->slug : '#') }}"
-                                   class="nav-link {{ request()->is($menu->slug.'*') ? 'active' : '' }}">
-                                    <span class="nav-icon"><i class="{{ $menu->icon ?? 'fas fa-circle' }}"></i></span>
-                                    <span class="nav-text">{{ $menu->name }}</span>
-                                </a>
-                            </li>
-                        @endif
-                    @endforeach
-                </ul>
-            </div>
         @endif
 
+        {{-- 3. BIDANG PENGAWASAN --}}
+        @if($canAny(['view_pemerintahan', 'view_pembangunan', 'view_kesra', 'view_trantibum', 'view_laporan']))
+        <div class="nav-section">
+            <span class="nav-section-title text-slate-500 fw-black opacity-100" style="letter-spacing: 1px;">BIDANG PENGAWASAN</span>
+            <ul class="nav-menu">
+                @if($can('view_pemerintahan'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.pemerintahan.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/pemerintahan*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-shield-halved"></i></span>
+                        <span class="nav-text">Pemerintahan</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($ekbangActive && $can('view_pembangunan'))
+                <li class="nav-item has-submenu {{ request()->is('kecamatan/pembangunan*') || request()->is('kecamatan/ekbang*') ? 'open' : '' }}">
+                    <a href="javascript:void(0)" class="nav-link submenu-toggle {{ request()->is('kecamatan/pembangunan*') || request()->is('kecamatan/ekbang*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-chart-line"></i></span>
+                        <span class="nav-text">Ekonomi & Pembangunan</span>
+                        <span class="ms-auto small"><i class="fas fa-chevron-right nav-arrow"></i></span>
+                    </a>
+                    <ul class="nav-submenu">
+                        <li class="nav-submenu-item">
+                            <a href="{{ route('kecamatan.pembangunan.index') }}"
+                                class="nav-sublink {{ request()->routeIs('kecamatan.pembangunan.index') ? 'active' : '' }}">
+                                <i class="fas fa-dot-circle me-2 small"></i> Monitoring Utama
+                            </a>
+                        </li>
+                        <li class="nav-submenu-item">
+                            <a href="{{ route('kecamatan.ekbang.index') }}"
+                                class="nav-sublink {{ request()->is('kecamatan/ekbang*') ? 'active' : '' }}">
+                                <i class="fas fa-dot-circle me-2 small"></i> Monitoring Ekbang
+                            </a>
+                        </li>
+                        <li class="nav-submenu-item">
+                            <a href="{{ route('kecamatan.pembangunan.referensi.ssh.index') }}"
+                                class="nav-sublink {{ request()->is('kecamatan/pembangunan/referensi/ssh*') ? 'active' : '' }}">
+                                <i class="fas fa-dot-circle me-2 small"></i> Master SSH
+                            </a>
+                        </li>
+                        <li class="nav-submenu-item">
+                            <a href="{{ route('kecamatan.pembangunan.referensi.sbu.index') }}"
+                                class="nav-sublink {{ request()->is('kecamatan/pembangunan/referensi/sbu*') ? 'active' : '' }}">
+                                <i class="fas fa-dot-circle me-2 small"></i> Master SBU
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                @endif
+
+                @if($can('view_kesra'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.kesra.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/kesra*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-dove"></i></span>
+                        <span class="nav-text">Kesejahteraan Sosial</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($can('view_trantibum'))
+                <li class="nav-item has-submenu {{ request()->is('kecamatan/trantibum*') ? 'open' : '' }}">
+                    <a href="javascript:void(0)" class="nav-link submenu-toggle {{ request()->is('kecamatan/trantibum*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-masks-theater"></i></span>
+                        <span class="nav-text">Trantibum & Linmas</span>
+                        <span class="ms-auto small"><i class="fas fa-chevron-right nav-arrow"></i></span>
+                    </a>
+                    <ul class="nav-submenu">
+                        <li class="nav-submenu-item">
+                            <a href="{{ route('kecamatan.trantibum.index') }}"
+                                class="nav-sublink {{ request()->routeIs('kecamatan.trantibum.index') ? 'active' : '' }}">
+                                <i class="fas fa-dot-circle me-2 small"></i> Dashboard Monitoring
+                            </a>
+                        </li>
+                        <li class="nav-submenu-item">
+                            <a href="{{ route('kecamatan.trantibum.kejadian') }}"
+                                class="nav-sublink {{ request()->is('kecamatan/trantibum/kejadian*') ? 'active' : '' }}">
+                                <i class="fas fa-dot-circle me-2 small"></i> Data Laporan
+                            </a>
+                        </li>
+                        <li class="nav-submenu-item">
+                            <a href="{{ route('kecamatan.trantibum.relawan') }}"
+                                class="nav-sublink {{ request()->is('kecamatan/trantibum/relawan*') ? 'active' : '' }}">
+                                <i class="fas fa-dot-circle me-2 small"></i> Relawan Tangguh
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                @endif
+
+                @if($can('view_laporan'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.laporan.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/laporan*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-file-invoice"></i></span>
+                        <span class="nav-text">Laporan Terpadu</span>
+                    </a>
+                </li>
+                @endif
+            </ul>
+        </div>
+        @endif
+
+        {{-- 4. PUBLIKASI & EKONOMI WARGA --}}
+        @if($canAny(['view_umkm', 'view_berita', 'view_announcements']))
+        <div class="nav-section">
+            <span class="nav-section-title text-slate-500 fw-black opacity-100" style="letter-spacing: 1px;">PUBLIKASI & EKONOMI WARGA</span>
+            <ul class="nav-menu">
+                @if($can('view_umkm'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.umkm.index') }}"
+                        class="nav-link {{ (request()->is('kecamatan/umkm*') && !request()->is('kecamatan/umkm/blasting*')) || request()->is('kecamatan/jasa*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-store"></i></span>
+                        <span class="nav-text">Etalase Usaha & Jasa</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.umkm.blasting.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/umkm/blasting*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-bullhorn"></i></span>
+                        <span class="nav-text">Blasting Medsos UMKM</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($can('view_berita'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.berita.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/berita*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-newspaper"></i></span>
+                        <span class="nav-text">Berita & Artikel</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($can('view_announcements'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.announcements.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/announcements*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-megaphone fa-bullhorn"></i></span>
+                        <span class="nav-text">Pengumuman</span>
+                    </a>
+                </li>
+                @endif
+            </ul>
+        </div>
+        @endif
+
+        {{-- 5. BOT & INTEGRASI --}}
+        @if($canAny(['view_settings_bot', 'view_settings_api_tokens']))
+        <div class="nav-section">
+            <span class="nav-section-title text-slate-500 fw-black opacity-100" style="letter-spacing: 1px;">BOT & INTEGRASI</span>
+            <ul class="nav-menu">
+                @if($can('view_settings_bot'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.settings.bot.index') }}"
+                        class="nav-link {{ request()->routeIs('kecamatan.settings.bot.index') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fab fa-whatsapp"></i></span>
+                        <span class="nav-text">BOT Manajemen</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.settings.bot.provider') }}"
+                        class="nav-link {{ request()->routeIs('kecamatan.settings.bot.provider') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-plug"></i></span>
+                        <span class="nav-text">Provider WA & Workflow</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($can('view_settings_api_tokens'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.settings.api-tokens.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/settings/api-tokens*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-key"></i></span>
+                        <span class="nav-text">Manajemen API Token</span>
+                    </a>
+                </li>
+                @endif
+            </ul>
+        </div>
+        @endif
+
+        {{-- 6. SISTEM & PENGATURAN --}}
+        @if($canAny(['view_users', 'view_master_desa', 'view_geospasial', 'view_settings_profile', 'view_settings_features', 'view_settings_backup', 'view_audit_logs']))
+        <div class="nav-section">
+            <span class="nav-section-title text-slate-500 fw-black opacity-100" style="letter-spacing: 1px;">SISTEM & PENGATURAN</span>
+            <ul class="nav-menu">
+                @if($can('view_users'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.users.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/users*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-user-gear"></i></span>
+                        <span class="nav-text">Manajemen Pengguna</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($can('view_master_desa'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.master.desa.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/master/desa*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-map-location-dot"></i></span>
+                        <span class="nav-text">Data Master Desa</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($can('view_geospasial'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.settings.geospasial') }}"
+                        class="nav-link {{ request()->is('kecamatan/settings/geospasial*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-globe-asia"></i></span>
+                        <span class="nav-text">Geospasial Wilayah</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($can('view_settings_profile'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.settings.profile') }}"
+                        class="nav-link {{ request()->is('kecamatan/settings/profile*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-sliders"></i></span>
+                        <span class="nav-text">Pengaturan Aplikasi</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($can('view_settings_features'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.settings.features') }}"
+                        class="nav-link {{ request()->is('kecamatan/settings/features*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-toggle-on"></i></span>
+                        <span class="nav-text">Manajemen Fitur</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($can('view_settings_backup'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.settings.backup.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/settings/backup*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-database"></i></span>
+                        <span class="nav-text">Backup & Recovery</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($can('view_audit_logs'))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.audit-logs.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/audit-logs*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-clipboard-list"></i></span>
+                        <span class="nav-text">Audit Aktivitas</span>
+                    </a>
+                </li>
+                @endif
+            </ul>
+        </div>
+        @endif
     </nav>
 
     <div class="sidebar-footer">
-        <div class="user-card border-0 shadow-sm" style="background: rgba(255,255,255,0.03);">
+        <div class="user-card border-0 shadow-sm" style="background: rgba(15,23,42,0.04);">
             <div class="user-avatar bg-brand-600 text-white"><i class="fas fa-user-tie"></i></div>
             <div class="user-info">
                 <span class="user-name text-truncate text-slate-900 fw-black">{{ auth()->user()->nama_lengkap }}</span>
                 <span
-                    class="user-role small text-slate-500 fw-bold text-uppercase tracking-tighter">{{ optional(auth()->user()->role)->nama_role }}</span>
+                    class="user-role small fw-bold text-uppercase tracking-tighter" style="color: #475569 !important; font-size: 11px; opacity: 1;">{{ optional(auth()->user()->role)->nama_role }}</span>
             </div>
         </div>
 

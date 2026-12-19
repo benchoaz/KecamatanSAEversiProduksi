@@ -14,24 +14,26 @@ class ComplaintHandler
      */
     protected function getComplaintFormUrl(?string $name = null, ?string $phone = null, ?string $category = null): string
     {
-        $profile = app(AppProfile::class);
-        $baseUrl = $profile->public_base_url ?? $profile->app_url ?? config('app.url', 'https://localhost');
-        $url = rtrim($baseUrl, '/') . '/#pengaduan';
+        $profile = appProfile();
+        $baseUrl = ! empty($profile->public_url)
+            ? $profile->public_url
+            : env('PUBLIC_BASE_URL', config('app.url', 'https://kecamatanbesuk.my.id'));
+        $url = rtrim((string) $baseUrl, '/').'/#pengaduan';
 
-        // Add pre-filled parameters if provided
+        // Add pre-filled parameters if provided (no double urlencode — http_build_query encodes automatically)
         $params = [];
         if ($name) {
-            $params['nama'] = urlencode($name);
+            $params['nama'] = $name;
         }
         if ($phone) {
-            $params['no_hp'] = urlencode($phone);
+            $params['no_hp'] = $phone;
         }
         if ($category) {
-            $params['kategori'] = urlencode($category);
+            $params['kategori'] = $category;
         }
 
-        if (!empty($params)) {
-            $url .= '?' . http_build_query($params);
+        if (! empty($params)) {
+            $url .= '?'.http_build_query($params);
         }
 
         return $url;
@@ -190,7 +192,7 @@ class ComplaintHandler
             "Ketik *MENU* untuk kembali.";
 
         // Replace placeholder with region name
-        $profile = app(AppProfile::class);
+        $profile = appProfile();
         $regionName = $profile->region_name ?? 'kecamatan kami';
         $reply = str_replace('{@region}', $regionName, $reply);
 

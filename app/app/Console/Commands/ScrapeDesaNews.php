@@ -54,7 +54,7 @@ class ScrapeDesaNews extends Command
             $this->info("Fetching news from {$desa->nama_desa} ({$apiUrl})");
 
             try {
-                $response = Http::withoutVerifying()->timeout(10)->get($apiUrl);
+                $response = Http::timeout(10)->get($apiUrl);
 
                 if (! $response->successful()) {
                     $this->error("Failed to fetch from {$domain}. Status: ".$response->status());
@@ -84,9 +84,48 @@ class ScrapeDesaNews extends Command
                         continue;
                     }
 
-                    // Prevent duplicates
+                    // Thumbnail extraction logic (TataDesa v1 uses featuredImage)
+                    $thumbnailUrl = null;
+                    if (! empty($item['featuredImage']) && is_string($item['featuredImage'])) {
+                        $thumbnailUrl = $item['featuredImage'];
+                    } elseif (! empty($item['thumbnail']) && is_string($item['thumbnail'])) {
+                        $thumbnailUrl = $item['thumbnail'];
+                    } elseif (! empty($item['media'])) {
+                        $media = is_string($item['media']) ? json_decode($item['media'], true) : $item['media'];
+                        if (is_array($media) && isset($media[0]['url']) && is_string($media[0]['url'])) {
+                            $thumbnailUrl = $media[0]['url'];
+                        }
+                    }
+
+                    // Fallback: extract first <img> from article HTML content if featuredImage is empty
+                    if (empty($thumbnailUrl) && ! empty($item['content']) && is_string($item['content'])) {
+                        if (preg_match('/<img[^>]+src=["\']([^"\']+)["\']/i', $item['content'], $imgMatch)) {
+                            $thumbnailUrl = $imgMatch[1];
+                        }
+                    }
+
+                    // Skip Tatadesa default demo/seed template articles
+                    $titleCheck = strtolower(trim($item['title'] ?? ''));
+                    $demoTitles = [
+                        'pengumuman penerimaan bantuan sosial',
+                        'peresmian jalan desa yang baru dibangun',
+                        'hasil musyawarah desa tentang rencana pembangunan 2026',
+                        'kegiatan posyandu bulan juni 2025',
+                        'tentang kami',
+                    ];
+                    if (
+                        in_array($titleCheck, $demoTitles, true)
+                        || ($thumbnailUrl && str_contains($thumbnailUrl, '/images/demo/'))
+                    ) {
+                        continue;
+                    }
+
+                    // Prevent duplicates (and backfill missing thumbnails on existing scraped articles)
                     $existing = Berita::where('external_id', $item['id'])->first();
                     if ($existing) {
+                        if (empty($existing->thumbnail) && ! empty($thumbnailUrl)) {
+                            $existing->update(['thumbnail' => $thumbnailUrl]);
+                        }
                         continue;
                     }
 
@@ -94,22 +133,18 @@ class ScrapeDesaNews extends Command
                     $title = $item['title'] ?? 'Berita Desa';
                     $slug = Str::slug($desa->nama_desa).'-'.($item['slug'] ?? Str::slug($title).'-'.Str::random(5));
 
-                    // Thumbnail extraction logic (handle array or string)
-                    $thumbnailUrl = null;
-                    if (! empty($item['thumbnail'])) {
-                        $thumbnailUrl = is_string($item['thumbnail']) ? $item['thumbnail'] : null;
-                    } elseif (! empty($item['media']) && is_array($item['media']) && isset($item['media'][0]['url'])) {
-                        $thumbnailUrl = $item['media'][0]['url'];
-                    }
-
-                    // Save directly as external URL for now to save user filesystem space,
-                    // or could use a fallback image. We map directly to external_url.
-                    $ringkasan = $item['shortDescription'] ?? Str::limit(strip_tags($item['content'] ?? ''), 150);
+                    // Save directly as external URL to save filesystem space
+                    $ringkasan = $item['summary']
+                        ?? $item['excerpt']
+                        ?? $item['shortDescription']
+                        ?? Str::limit(strip_tags($item['content'] ?? ''), 150);
                     $konten = $item['content'] ?? $ringkasan;
 
                     // Create clickbait headline
                     $clickbait_words = ['TERKINI', 'BARU', 'INFO DESA', 'KABAR DESA'];
                     $clickbait = $clickbait_words[array_rand($clickbait_words)].': '.Str::limit($title, 50);
+
+                    $pubDate = $item['publishedAt'] ?? $item['createdAt'] ?? null;
 
                     Berita::create([
                         'desa_id' => $desa->id,
@@ -127,7 +162,7 @@ class ScrapeDesaNews extends Command
                         'status' => 'published',
                         'view_count' => 0,
                         'author_id' => 1, // System admin
-                        'published_at' => ! empty($item['createdAt']) ? Carbon::parse($item['createdAt']) : now(),
+                        'published_at' => ! empty($pubDate) ? Carbon::parse($pubDate) : now(),
                         'clickbait_headline' => $clickbait,
                         'priority_level' => 3,
                     ]);

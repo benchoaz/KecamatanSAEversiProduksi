@@ -16,8 +16,11 @@
                 </div>
                 Analisis Tren Desil Kesejahteraan (DTSEN)
             </h3>
+            @php
+                $lastSyncedAt = $desas->max('updated_at');
+            @endphp
             <div class="bg-slate-50 border border-slate-100 px-4 py-2 rounded-xl text-[10px] font-bold text-slate-500 uppercase tracking-widest">
-                Update Otomatis: {{ now()->translatedFormat('d F Y') }}
+                Update Terakhir: {{ $lastSyncedAt ? \Carbon\Carbon::parse($lastSyncedAt)->translatedFormat('d F Y H:i') : 'Belum Sinkron' }}
             </div>
         </div>
 
@@ -40,8 +43,8 @@
                         $stats = json_decode($jsonRaw, true);
                         $trend = $stats['yearlyTrend'] ?? [];
                         
-                        // Sort trend by year desc
-                        usort($trend, function($a, $b) { return $b['tahun'] - $a['tahun']; });
+                        // Sort trend by year desc safely
+                        usort($trend, function($a, $b) { return ($b['tahun'] ?? 0) <=> ($a['tahun'] ?? 0); });
                         
                         $yearNow = $trend[0] ?? null;
                         $yearPrev = $trend[1] ?? null;
@@ -54,7 +57,10 @@
                     @endphp
                     <tr class="hover:bg-blue-50/50 transition-colors group bg-white">
                         <td class="px-6 py-4 font-bold text-slate-700 sticky left-0 z-10 bg-white group-hover:bg-blue-50/50 border-r border-slate-100">
-                            <button onclick="showDesilDetail('{{ addslashes($desa->nama_desa) }}', {{ $jsonRaw }})" 
+                            <button type="button"
+                                    data-desa="{{ $desa->nama_desa }}"
+                                    data-desil="{{ $jsonRaw }}"
+                                    onclick="openDesilFromBtn(this)"
                                     class="text-left hover:text-blue-600 transition-colors flex items-center gap-2 group/btn">
                                 <span>{{ $desa->nama_desa }}</span>
                                 <i class="fas fa-external-link-alt text-[8px] opacity-0 group-hover/btn:opacity-100 transition-opacity"></i>
@@ -223,6 +229,16 @@
             setTimeout(() => {
                 container.classList.remove('scale-95', 'opacity-0');
             }, 10);
+        }
+
+        function openDesilFromBtn(btn) {
+            try {
+                const name = btn.dataset.desa || '';
+                const data = JSON.parse(btn.dataset.desil || '{}');
+                showDesilDetail(name, data);
+            } catch (e) {
+                console.error('Failed to parse desil data', e);
+            }
         }
 
         function closeDesilModal() {

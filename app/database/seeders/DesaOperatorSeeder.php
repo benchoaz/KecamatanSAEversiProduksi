@@ -47,7 +47,7 @@ class DesaOperatorSeeder extends Seeder
                 ->first();
 
             if (!$existingUser) {
-                User::create([
+                $user = User::create([
                     'nama_lengkap' => 'Operator ' . $desa->nama_desa,
                     'username' => $username,
                     'password' => Hash::make('operator'),
@@ -55,9 +55,13 @@ class DesaOperatorSeeder extends Seeder
                     'desa_id' => $desa->id,
                     'status' => 'aktif',
                 ]);
+                $user->syncRoles(['Operator Desa']);
                 $this->command->info("✓ Berhasil membuat operator untuk: {$desa->nama_desa} ({$username})");
             } else {
-                $this->command->warn("! Operator untuk {$desa->nama_desa} sudah ada (Username: {$existingUser->username}). Dilewati.");
+                if (!$existingUser->hasRole('Operator Desa')) {
+                    $existingUser->assignRole('Operator Desa');
+                }
+                $this->command->warn("! Operator untuk {$desa->nama_desa} sudah ada (Username: {$existingUser->username}). Role disinkronkan.");
             }
         }
 

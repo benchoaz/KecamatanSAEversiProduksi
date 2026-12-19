@@ -55,8 +55,13 @@ class SyncTatadesaDemografi extends Command
             $this->info("Mengambil data untuk desa {$desa->nama_desa} ({$domain})...");
 
             try {
-                // Ensure domain doesn't have internal protocol
-                $domain = preg_replace('/^https?:\/\//', '', $domain);
+                // Ensure domain doesn't have internal protocol or path (basic SSRF guard)
+                $domain = preg_replace('/^https?:\/\//', '', trim($domain));
+                $domain = explode('/', $domain)[0];
+                if (! preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/i', $domain)) {
+                    $this->line("  <error>✗</error> Domain tidak valid: {$domain}");
+                    continue;
+                }
                 $baseUrl = "https://{$domain}/api/v1/public";
 
                 $responses = \Illuminate\Support\Facades\Http::pool(fn (\Illuminate\Http\Client\Pool $pool) => [
@@ -68,36 +73,60 @@ class SyncTatadesaDemografi extends Command
                     $pool->as('desil')->timeout(10)->get("{$baseUrl}/desil/statistik"),
                 ]);
 
-                if ($responses['demografi']->successful()) {
+                $isOk = fn ($key) => isset($responses[$key])
+                    && $responses[$key] instanceof \Illuminate\Http\Client\Response
+                    && $responses[$key]->successful();
+
+                $updated = [];
+
+                if ($isOk('demografi')) {
                     $demografiData = $responses['demografi']->json('data');
                     if ($demografiData) {
                         $desa->jumlah_penduduk = $demografiData['totalPenduduk'] ?? $desa->jumlah_penduduk;
                         $desa->jumlah_laki_laki = $demografiData['jumlahLakiLaki'] ?? $desa->jumlah_laki_laki;
                         $desa->jumlah_perempuan = $demografiData['jumlahPerempuan'] ?? $desa->jumlah_perempuan;
                         $desa->jumlah_kk = $demografiData['totalKepalaKeluarga'] ?? $desa->jumlah_kk;
+                        $updated[] = 'demografi';
                     }
                 }
 
                 // Pendidikan
-                if ($responses['pendidikan']->successful() && $responses['pendidikan']->json('data.pendidikan')) {
+                if ($isOk('pendidikan') && $responses['pendidikan']->json('data.pendidikan')) {
                     $desa->stat_pendidikan = $responses['pendidikan']->json('data.pendidikan');
+                    $updated[] = 'pendidikan';
                 }
 
                 // Pekerjaan
-                if ($responses['pekerjaan']->successful() && $responses['pekerjaan']->json('data.pekerjaan')) {
+                if ($isOk('pekerjaan') && $responses['pekerjaan']->json('data.pekerjaan')) {
                     $desa->stat_pekerjaan = $responses['pekerjaan']->json('data.pekerjaan');
+                    $updated[] = 'pekerjaan';
                 }
 
                 // Agama
-                if ($responses['agama']->successful() && $responses['agama']->json('data.agama')) {
+                if ($isOk('agama') && $responses['agama']->json('data.agama')) {
                     $desa->stat_agama = $responses['agama']->json('data.agama');
+                    $updated[] = 'agama';
                 }
 
-                // Kesehatan
-                if ($responses['kesehatan']->successful() && $responses['kesehatan']->json('data')) {
-                    // Cukup ambil data root nya seperti totalStunting, totalGiziNormal
+                // Kesehatan (fallback ke tahun sebelumnya jika tahun berjalan masih 0)
+                if ($isOk('kesehatan') && $responses['kesehatan']->json('data')) {
                     $hData = $responses['kesehatan']->json('data');
+                    $totalTerdaftar = (int) ($hData['totalTerdaftar'] ?? 0);
+                    $tahunData = (int) ($hData['tahun'] ?? date('Y'));
+
+                    if ($totalTerdaftar === 0) {
+                        $prevYear = $tahunData - 1;
+                        $prevResp = \Illuminate\Support\Facades\Http::timeout(8)
+                            ->get("{$baseUrl}/health/statistik/yearly", ['tahun' => $prevYear]);
+                        if ($prevResp->successful() && (int) ($prevResp->json('data.totalTerdaftar') ?? 0) > 0) {
+                            $hData = $prevResp->json('data');
+                            $tahunData = (int) ($hData['tahun'] ?? $prevYear);
+                        }
+                    }
+
                     $kesehatanSubset = [
+                        'tahun' => $tahunData,
+                        'totalTerdaftar' => $hData['totalTerdaftar'] ?? 0,
                         'totalStunting' => $hData['totalStunting'] ?? 0,
                         'totalGiziNormal' => $hData['totalGiziNormal'] ?? 0,
                         'totalGiziBuruk' => $hData['totalGiziBuruk'] ?? 0,
@@ -105,16 +134,27 @@ class SyncTatadesaDemografi extends Command
                         'persentaseGiziNormal' => $hData['persentaseGiziNormal'] ?? 0,
                     ];
                     $desa->stat_kesehatan = $kesehatanSubset;
+                    $updated[] = 'kesehatan';
                 }
 
                 // Desil Kesejahteraan
-                if ($responses['desil']->successful() && $responses['desil']->json('data')) {
+                if ($isOk('desil') && $responses['desil']->json('data')) {
                     $desa->stat_desil = $responses['desil']->json('data');
+                    $updated[] = 'desil';
                 }
 
-                $desa->save();
-                $this->line('  <info>✓</info> Data berhasil diupdate: Penduduk dkk + Statistik Lengkap.');
-            } catch (\Exception $e) {
+                if (count($updated) > 0) {
+                    $desa->save();
+                    $this->line('  <info>✓</info> Updated ('.count($updated).'/6): '.implode(', ', $updated));
+                } else {
+                    $statuses = [];
+                    foreach (['demografi', 'pendidikan', 'pekerjaan', 'agama', 'kesehatan', 'desil'] as $k) {
+                        $r = $responses[$k] ?? null;
+                        $statuses[] = $k.':'.($r instanceof \Illuminate\Http\Client\Response ? $r->status() : 'ERR');
+                    }
+                    $this->line('  <comment>!</comment> Tidak ada data tersinkron ('.implode(', ', $statuses).')');
+                }
+            } catch (\Throwable $e) {
                 $this->line('  <error>✗</error> Error: '.$e->getMessage());
             }
 
@@ -122,6 +162,7 @@ class SyncTatadesaDemografi extends Command
             sleep(1);
         }
 
+        \Illuminate\Support\Facades\Cache::forget('landing_statistik_desas');
         $this->info('Sinkronisasi selesai!');
     }
 }

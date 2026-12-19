@@ -6,6 +6,7 @@ use App\Models\WahaN8nSetting;
 use App\Services\WhatsApp\Contracts\WhatsAppProviderInterface;
 use App\Services\WhatsApp\Providers\FonnteProvider;
 use App\Services\WhatsApp\Providers\GenericHttpProvider;
+use App\Services\WhatsApp\Providers\GowaProvider;
 use App\Services\WhatsApp\Providers\UltraMsgProvider;
 use App\Services\WhatsApp\Providers\WahaProvider;
 use Illuminate\Support\Facades\Log;
@@ -50,6 +51,7 @@ class WhatsAppManager
         $settings = $settings ?? WahaN8nSetting::getSettings();
 
         return match ($type) {
+            'gowa' => self::buildGowa($settings),
             'fonnte' => self::buildFonnte($settings),
             'ultramsg' => self::buildUltraMsg($settings),
             'generic_http' => self::buildGenericHttp($settings),
@@ -67,6 +69,14 @@ class WhatsAppManager
             $settings?->waha_api_url ?? config('services.waha.url', 'http://localhost:3000'),
             $settings?->waha_api_key ?? config('services.waha.api_key'),
             $settings?->waha_session_name ?? config('services.waha.session', 'default'),
+        );
+    }
+
+    private static function buildGowa(?WahaN8nSetting $settings): GowaProvider
+    {
+        return new GowaProvider(
+            $settings?->waha_api_url ?: env('GOWA_API_URL', 'http://gowa:3000'),
+            $settings?->waha_api_key ?: env('GOWA_BASIC_AUTH', ''),
         );
     }
 
@@ -113,6 +123,7 @@ class WhatsAppManager
     public static function supportedProviders(): array
     {
         return [
+            'gowa' => 'GOWA (Go Lightweight — Hemat RAM)',
             'waha' => 'WAHA (Self-hosted)',
             'fonnte' => 'Fonnte',
             'ultramsg' => 'UltraMsg',

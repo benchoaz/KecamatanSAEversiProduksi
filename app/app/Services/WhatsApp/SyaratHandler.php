@@ -89,17 +89,17 @@ class SyaratHandler
         $answer = $result['answer'];
         $baseUrl = $this->getPublicUrl();
 
-        $reply = "✅ *{$title}*\n\n";
+        $reply = "*{$title}*\n\n";
         $reply .= $answer;
+        $reply .= "\n\nCatatan: Permohonan baru dapat diproses apabila seluruh foto/scan dokumen asli persyaratan sudah siap dilampirkan (maks. 2 MB per file). Jika ada dokumen yang belum Anda miliki, balas sebutkan nama dokumen tersebut agar kami bantu arahkan cara mengurusnya.";
 
         $link = $this->detectServiceLink($title);
         if ($link) {
-            $reply .= "\n\nAjukan Online:\n";
+            $reply .= "\n\nJika seluruh berkas sudah siap, ajukan melalui:\n";
             $reply .= "{$baseUrl}/{$link}";
         }
 
-        $reply .= "\n\nKetik *SYARAT* untuk lainnya.\n";
-        $reply .= 'Ketik *MENU* atau *0* untuk kembali.';
+        $reply .= "\n\nKetik *SYARAT* untuk layanan lain atau *MENU* untuk kembali.";
 
         return $reply;
     }
@@ -112,38 +112,51 @@ class SyaratHandler
         $serviceLink = $this->detectServiceLink($faq->keywords);
         $baseUrl = $this->getPublicUrl();
 
-        $reply = "{$faq->question}\n\n";
+        $reply = "*{$faq->question}*\n\n";
         $reply .= $faq->answer;
+        $reply .= "\n\nCatatan: Permohonan baru dapat diproses apabila seluruh foto/scan dokumen asli persyaratan sudah siap dilampirkan (maks. 2 MB per file).";
 
         if ($serviceLink) {
-            $reply .= "\n\nAjukan Permohonan Online:\n";
+            $reply .= "\n\nJika seluruh berkas sudah siap, ajukan melalui:\n";
             $reply .= "{$baseUrl}/{$serviceLink}";
         }
 
-        $reply .= "\n\nKetik *SYARAT* untuk lainnya.\n";
-        $reply .= 'Ketik *MENU* atau *0* untuk kembali.';
+        $reply .= "\n\nKetik *SYARAT* untuk layanan lain atau *MENU* untuk kembali.";
 
         return $reply;
     }
 
     /**
-     * Detect service link from keywords
+     * Detect canonical /layanan/{slug} route from keywords
      */
     protected function detectServiceLink(string $keywords): ?string
     {
+        // Ordered from most specific to general so 'akta kematian' matches before 'akta'
         $serviceLinks = [
-            'ktp' => 'ktp',
-            'kartu tanda penduduk' => 'ktp',
-            'kk' => 'kk',
-            'kartu keluarga' => 'kk',
-            'akta' => 'akta',
-            'akta lahir' => 'akta',
-            'kelahiran' => 'akta',
-            'sktm' => 'sktm',
-            'tidak mampu' => 'sktm',
-            'domisili' => 'domisili',
-            'nikah' => 'nikah',
-            'bpjs' => 'bpjs',
+            'akta kematian' => 'layanan/akta-kematian',
+            'kematian' => 'layanan/akta-kematian',
+            'meninggal' => 'layanan/akta-kematian',
+            'kartu identitas anak' => 'layanan/kia',
+            'kia' => 'layanan/kia',
+            'skpwni' => 'layanan/pindah',
+            'pindah keluar' => 'layanan/pindah',
+            'surat pindah' => 'layanan/pindah',
+            'pindah' => 'layanan/pindah',
+            'skdwni' => 'layanan/kedatangan',
+            'kedatangan' => 'layanan/kedatangan',
+            'pindah datang' => 'layanan/kedatangan',
+            'kartu tanda penduduk' => 'layanan/ktp',
+            'ktp' => 'layanan/ktp',
+            'kartu keluarga' => 'layanan/kk',
+            'kk' => 'layanan/kk',
+            'akta lahir' => 'layanan/akta',
+            'kelahiran' => 'layanan/akta',
+            'akta' => 'layanan/akta',
+            'tidak mampu' => 'layanan/sktm',
+            'sktm' => 'layanan/sktm',
+            'domisili' => 'layanan/domisili',
+            'nikah' => 'layanan/nikah',
+            'bpjs' => 'layanan/bpjs',
         ];
 
         $keywordsLower = strtolower($keywords);

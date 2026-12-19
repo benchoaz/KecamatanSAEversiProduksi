@@ -18,7 +18,7 @@ use App\Http\Controllers\Kecamatan\ServiceNodeController;
 use App\Http\Controllers\Kecamatan\TrantibumController;
 use App\Http\Controllers\Kecamatan\UserManagementController;
 use App\Http\Controllers\Kecamatan\VerifikasiController;
-use App\Http\Controllers\Kecamatan\WahaN8nController;
+use App\Http\Controllers\Kecamatan\BotSettingsController;
 use App\Http\Controllers\Master\DesaMasterController;
 use App\Http\Controllers\Pemerintahan\AparaturController; // Keep for now or move
 use Illuminate\Support\Facades\Route;
@@ -28,10 +28,6 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         return redirect()->route('kecamatan.dashboard');
     });
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
-
-    // System Settings - Allow all authenticated users in this group
-    Route::get('/settings/profile', [ApplicationProfileController::class, 'index'])->name('settings.profile');
-    Route::put('/settings/profile', [ApplicationProfileController::class, 'update'])->name('settings.profile.update');
 
     // Standardized Pelayanan Module (Akses: Seksi Pelayanan Umum)
     Route::middleware(['permission:view_seksi_pelayanan'])->prefix('pelayanan')->name('pelayanan.')->group(function () {
@@ -74,6 +70,17 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::post('/requirements', [ServiceNodeController::class, 'storeRequirement'])->name('requirements.store');
         });
 
+        // Operator Layanan Desa (OLD) Management (must sit BEFORE catch-all /{id})
+        Route::prefix('operator-desa')->name('operator-desa.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'index'])->name('index');
+            Route::post('/', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'store'])->name('store');
+            Route::put('/layanan-rules', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'updateLayananRules'])->name('layanan-rules.update');
+            Route::put('/{id}', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'update'])->name('update');
+            Route::delete('/{id}', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'destroy'])->name('destroy');
+            Route::post('/{id}/send-otp', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'sendOtp'])->middleware('throttle:5,1')->name('send-otp');
+            Route::post('/{id}/verify-otp', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'verifyOtp'])->middleware('throttle:10,1')->name('verify-otp');
+        });
+
         // Pelayanan Detail & Status Update: Catch-all ID routes moved to end
         // to avoid hijacking static prefixes like /visitor, /faq, /layanan
         Route::get('/{id}', [PelayananController::class, 'show'])->name('show');
@@ -82,15 +89,32 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         Route::post('/bulk-destroy', [PelayananController::class, 'bulkDestroy'])->name('bulk-destroy');
         Route::post('/clear-all', [PelayananController::class, 'clearAll'])->name('clear-all');
         Route::post('/{id}/history-comment', [PelayananController::class, 'addHistoryComment'])->name('history-comment');
-        Route::post('/attachment/{attachmentId}/validate', [PelayananController::class, 'validateAttachment'])->name('attachment.validate');
+        Route::post('/{id}/screen-documents', [PelayananController::class, 'screenDocuments'])
+            ->middleware('throttle:10,1')
+            ->name('screen-documents');
+        Route::post('/{id}/attachments', [PelayananController::class, 'storeAttachment'])->name('attachments.store');
+        Route::get('/attachment/{attachmentId}/file', [PelayananController::class, 'serveAttachment'])->name('attachment.file');
+        Route::delete('/attachment/{attachmentId}', [PelayananController::class, 'destroyAttachment'])->name('attachment.destroy');
+        Route::post('/attachment/{attachmentId}/validate', [PelayananController::class, 'validateAttachment'])
+            ->middleware('throttle:10,1')
+            ->name('attachment.validate');
         Route::get('/feedback/results', [PelayananController::class, 'feedbackIndex'])->name('feedback.index');
     });
 
-    // Announcements
-    Route::resource('announcements', AnnouncementController::class);
-
     // UMKM & Jasa (Layanan Publik) (Akses: Seksi Ekbang & Pembangunan)
     Route::middleware(['permission:view_seksi_ekbang'])->prefix('umkm')->name('umkm.')->group(function () {
+        // Media Sosial Product Blasting (MUST sit BEFORE catch-all /{id} routes)
+        Route::prefix('blasting')->name('blasting.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'index'])->name('index');
+            Route::post('/generate', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'generate'])->middleware('throttle:10,1')->name('generate');
+            Route::put('/settings/ai', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'updateSettings'])->name('settings.update');
+            Route::put('/{id}', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'update'])->name('update');
+            Route::post('/{id}/regenerate', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'regenerate'])->middleware('throttle:10,1')->name('regenerate');
+            Route::post('/{id}/send-wa-pack', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'sendWaPack'])->middleware('throttle:10,1')->name('send-wa-pack');
+            Route::post('/{id}/mark-published', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'markPublished'])->name('mark-published');
+            Route::delete('/{id}', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'destroy'])->name('destroy');
+        });
+
         Route::get('/', [LayananPublikController::class, 'umkmIndex'])->name('index');
         Route::get('/create', [LayananPublikController::class, 'umkmCreate'])->name('create');
         Route::post('/', [LayananPublikController::class, 'umkmStore'])->name('store');
@@ -185,8 +209,10 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         });
 
         // System Settings
+        Route::resource('announcements', AnnouncementController::class);
         Route::get('/settings/profile', [ApplicationProfileController::class, 'index'])->name('settings.profile');
         Route::put('/settings/profile', [ApplicationProfileController::class, 'update'])->name('settings.profile.update');
+        Route::post('/settings/ai/test', [ApplicationProfileController::class, 'testApiKey'])->name('settings.ai.test');
         Route::get('/settings/features', [ApplicationProfileController::class, 'features'])->name('settings.features');
         Route::post('/settings/features/toggle', [ApplicationProfileController::class, 'toggleFeature'])->name('settings.profile.toggle-feature');
 
@@ -196,6 +222,9 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         // Pelayanan / Public Service Settings
         Route::get('/settings/pelayanan', [ApplicationProfileController::class, 'pelayananSettings'])->name('settings.pelayanan');
         Route::put('/settings/pelayanan', [ApplicationProfileController::class, 'updatePelayananSettings'])->name('settings.pelayanan.update');
+        Route::post('/settings/pelayanan/test-document-ai', [ApplicationProfileController::class, 'testDocumentAiKey'])
+            ->middleware('throttle:10,1')
+            ->name('settings.pelayanan.test-document-ai');
 
         // API Token Management (Super Admin only)
         Route::prefix('settings/api-tokens')->name('settings.api-tokens.')->group(function () {
@@ -213,18 +242,37 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::post('/', [\App\Http\Controllers\Kecamatan\BackupController::class, 'update'])->name('update');
         });
 
-        // WAHA & n8n Management - Bot Number
-        Route::prefix('settings/waha-n8n')->name('settings.waha-n8n.')->group(function () {
-            Route::get('/', [WahaN8nController::class, 'index'])->name('index');
-            Route::put('/', [WahaN8nController::class, 'update'])->name('update');
+        // Bot WhatsApp & Integrasi Management (GOWA / WAHA / Multi-Provider)
+        Route::prefix('settings/bot')->name('settings.bot.')->group(function () {
+            Route::get('/', [BotSettingsController::class, 'index'])->name('index');
+            Route::put('/', [BotSettingsController::class, 'update'])->name('update');
 
             // Multi-provider WhatsApp settings
-            Route::get('/provider', [WahaN8nController::class, 'providerSettings'])->name('provider');
-            Route::put('/provider', [WahaN8nController::class, 'updateProvider'])->name('provider.update');
-            Route::post('/provider/test', [WahaN8nController::class, 'testProvider'])->name('provider.test');
-            Route::post('/sync-memory', [WahaN8nController::class, 'syncMemory'])->name('sync-memory');
-            Route::get('/workflow/download', [WahaN8nController::class, 'downloadN8nWorkflow'])->name('workflow.download');
+            Route::get('/provider', [BotSettingsController::class, 'providerSettings'])->name('provider');
+            Route::put('/provider', [BotSettingsController::class, 'updateProvider'])->name('provider.update');
+            Route::post('/provider/test', [BotSettingsController::class, 'testProvider'])->name('provider.test');
+            Route::post('/sync-memory', [BotSettingsController::class, 'syncMemory'])->name('sync-memory');
+            Route::get('/workflow/download', [BotSettingsController::class, 'downloadN8nWorkflow'])->name('workflow.download');
+
+            // BMKG Extreme Weather Broadcast & GOWA Group Picker
+            Route::get('/whatsapp-groups', [BotSettingsController::class, 'fetchWhatsappGroups'])->middleware('throttle:15,1')->name('whatsapp-groups');
+            Route::post('/weather/test-bmkg', [BotSettingsController::class, 'testBmkgConnection'])->middleware('throttle:15,1')->name('weather.test-bmkg');
+            Route::post('/weather/test-broadcast', [BotSettingsController::class, 'testWeatherBroadcast'])->middleware('throttle:5,1')->name('weather.test-broadcast');
+
+            // Trusted Numbers & Dynamic Global AI Memory Management
+            Route::get('/trusted-memory', [BotSettingsController::class, 'trustedMemoryIndex'])->name('trusted-memory.index');
+            Route::post('/trusted-numbers', [BotSettingsController::class, 'storeTrustedNumber'])->name('trusted-numbers.store');
+            Route::put('/trusted-numbers/{id}', [BotSettingsController::class, 'updateTrustedNumber'])->name('trusted-numbers.update');
+            Route::delete('/trusted-numbers/{id}', [BotSettingsController::class, 'destroyTrustedNumber'])->name('trusted-numbers.destroy');
+            Route::post('/memories', [BotSettingsController::class, 'storeGlobalMemory'])->name('memories.store');
+            Route::post('/memories/{id}/approve', [BotSettingsController::class, 'approveGlobalMemory'])->name('memories.approve');
+            Route::post('/memories/{id}/extend', [BotSettingsController::class, 'extendGlobalMemory'])->name('memories.extend');
+            Route::post('/memories/{id}/archive', [BotSettingsController::class, 'archiveGlobalMemory'])->name('memories.archive');
         });
+
+        // Legacy URL redirects (backward compatibility for old bookmarks)
+        Route::redirect('/settings/waha-n8n', '/kecamatan/settings/bot', 301);
+        Route::redirect('/settings/waha-n8n/provider', '/kecamatan/settings/bot/provider', 301);
 
         // Ekbang (Monitoring Side) (Akses: Seksi Ekbang & Pembangunan)
         Route::middleware(['menu.toggle:ekbang', 'permission:view_seksi_ekbang'])->prefix('ekbang')->name('ekbang.')->group(function () {
@@ -310,12 +358,14 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
 
         // Modul Master Data (Akses: Seksi Pemerintahan)
         Route::middleware(['permission:view_seksi_pemerintahan'])->prefix('master')->name('master.')->group(function () {
+            Route::post('desa/sync-demografi', [DesaMasterController::class, 'syncDemografi'])->name('desa.sync-demografi');
             Route::resource('desa', DesaMasterController::class)->except(['show']);
         });
 
         // Modul Berita & Informasi (Kecamatan Internal CRUD)
         Route::prefix('berita')->name('berita.')->group(function () {
             Route::get('/', [BeritaController::class, 'index'])->name('index');
+            Route::post('/sync-desa', [BeritaController::class, 'syncDesaNews'])->name('sync-desa');
             Route::get('/create', [BeritaController::class, 'create'])->name('create');
             Route::post('/', [BeritaController::class, 'store'])->name('store');
             Route::get('/{id}/edit', [BeritaController::class, 'edit'])->name('edit');

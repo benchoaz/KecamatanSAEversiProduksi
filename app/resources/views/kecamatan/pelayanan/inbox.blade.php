@@ -54,25 +54,36 @@
         <div class="card border-0 shadow-sm rounded-4 overflow-hidden border border-slate-100 mb-4 bg-white p-3">
             <form action="{{ route('kecamatan.pelayanan.inbox') }}" method="GET" class="row g-2 align-items-center m-0">
                 <input type="hidden" name="category" value="{{ $category }}">
-                <div class="col-md-5">
+                <div class="col-md-3">
                     <div class="input-group">
                         <span class="input-group-text bg-slate-50 border-slate-200 text-slate-400"><i class="fas fa-search"></i></span>
-                        <input type="text" name="search" class="form-control border-slate-200 bg-slate-50 text-sm" placeholder="Cari Nama, PIN, WA, NIK..." value="{{ request('search') }}">
+                        <input type="text" name="search" class="form-control border-slate-200 bg-slate-50 text-sm" placeholder="Cari Nama, Kode, WA, NIK..." value="{{ request('search') }}">
                     </div>
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <select name="status" class="form-select border-slate-200 bg-slate-50 text-sm">
-                        <option value="">-- Semua Status --</option>
-                        <option value="Menunggu Verifikasi" {{ request('status') == 'Menunggu Verifikasi' ? 'selected' : '' }}>⏳ Menunggu Verifikasi</option>
-                        <option value="Sedang Diproses" {{ request('status') == 'Sedang Diproses' ? 'selected' : '' }}>🔄 Sedang Diproses</option>
-                        <option value="Selesai" {{ request('status') == 'Selesai' ? 'selected' : '' }}>✅ Selesai</option>
-                        <option value="Ditolak / Tidak Valid" {{ request('status') == 'Ditolak / Tidak Valid' ? 'selected' : '' }}>❌ Ditolak / Tidak Valid</option>
+                        <option value="">Semua Status</option>
+                        <option value="{{ \App\Models\PublicService::STATUS_MENUNGGU }}" {{ request('status') === \App\Models\PublicService::STATUS_MENUNGGU ? 'selected' : '' }}>Menunggu Verifikasi</option>
+                        <option value="{{ \App\Models\PublicService::STATUS_MENUNGGU_KELENGKAPAN }}" {{ request('status') === \App\Models\PublicService::STATUS_MENUNGGU_KELENGKAPAN ? 'selected' : '' }}>Menunggu Kelengkapan Berkas</option>
+                        <option value="{{ \App\Models\PublicService::STATUS_DIPROSES }}" {{ request('status') === \App\Models\PublicService::STATUS_DIPROSES ? 'selected' : '' }}>Sedang Diproses</option>
+                        <option value="{{ \App\Models\PublicService::STATUS_SELESAI }}" {{ request('status') === \App\Models\PublicService::STATUS_SELESAI ? 'selected' : '' }}>Selesai</option>
+                        <option value="{{ \App\Models\PublicService::STATUS_DITOLAK }}" {{ request('status') === \App\Models\PublicService::STATUS_DITOLAK ? 'selected' : '' }}>Ditolak / Tidak Valid</option>
                     </select>
                 </div>
-                <div class="col-md-3 d-flex gap-2">
-                    <button type="submit" class="btn btn-primary w-100 rounded-3 text-sm fw-bold">Terapkan Filter</button>
-                    @if(request('search') || request('status'))
-                        <a href="{{ route('kecamatan.pelayanan.inbox', ['category' => $category]) }}" class="btn btn-light rounded-3 text-sm px-3 border border-slate-200" title="Hapus Filter"><i class="fas fa-times text-slate-400"></i></a>
+                <div class="col-md-3">
+                    <select name="desa_confirmation_status" class="form-select border-slate-200 bg-slate-50 text-sm">
+                        <option value="">Semua Konfirmasi Desa</option>
+                        <option value="menunggu" {{ request('desa_confirmation_status') === 'menunggu' ? 'selected' : '' }}>Menunggu Desa</option>
+                        <option value="terkonfirmasi" {{ request('desa_confirmation_status') === 'terkonfirmasi' ? 'selected' : '' }}>Terkonfirmasi OLD</option>
+                        <option value="ditolak" {{ request('desa_confirmation_status') === 'ditolak' ? 'selected' : '' }}>Ditolak OLD</option>
+                        <option value="dibatalkan_warga" {{ request('desa_confirmation_status') === 'dibatalkan_warga' ? 'selected' : '' }}>Dibatalkan Warga</option>
+                        <option value="kedaluwarsa_sla" {{ request('desa_confirmation_status') === 'kedaluwarsa_sla' ? 'selected' : '' }}>SLA Lewat</option>
+                    </select>
+                </div>
+                <div class="col-md-3 d-flex gap-2 align-items-center">
+                    <button type="submit" class="btn btn-primary flex-grow-1 rounded-3 text-sm fw-bold justify-content-center" style="min-height: 38px; width: auto !important;">Terapkan</button>
+                    @if(request('search') || request('status') || request('desa_confirmation_status'))
+                        <a href="{{ route('kecamatan.pelayanan.inbox', ['category' => $category]) }}" class="btn btn-light rounded-3 text-sm px-3 border border-slate-200 flex-shrink-0" style="min-height: 38px;" title="Hapus Filter"><i class="fas fa-times text-slate-400"></i></a>
                     @endif
                 </div>
             </form>
@@ -141,6 +152,31 @@
                                             @endif
                                             @if($item->attachments_count > 0)
                                                 <span class="badge bg-slate-100 text-slate-500 border border-slate-200 text-[8px] px-1 py-0"><i class="fas fa-paperclip me-1"></i>{{ $item->attachments_count }}</span>
+                                            @endif
+                                            @if($item->latestDocumentScreening)
+                                                @php
+                                                    $sc = $item->latestDocumentScreening;
+                                                    $scStyle = match($sc->tingkat_kecurigaan) {
+                                                        'TINGGI' => 'background:#fef2f2;color:#991b1b;border:1px solid #fecaca;',
+                                                        'SEDANG' => 'background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;',
+                                                        default => 'background:#f0fdf4;color:#166534;border:1px solid #bbf7d0;',
+                                                    };
+                                                @endphp
+                                                <span style="{{ $scStyle }} font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 4px; font-variant-numeric: tabular-nums;" title="Hasil pemeriksaan awal dokumen AI">
+                                                    AI: {{ $sc->tingkat_kecurigaan }} {{ $sc->skor }}
+                                                </span>
+                                            @endif
+                                            @if($item->desa_confirmation_status && $item->desa_confirmation_status !== 'tidak_perlu')
+                                                @php $oldBadge = $item->desa_confirmation_badge; @endphp
+                                                <span style="background:{{ $oldBadge['bg'] }};color:{{ $oldBadge['color'] }};font-size:9px;font-weight:700;padding:1px 6px;border-radius:4px;" title="{{ $oldBadge['label'] }}">
+                                                    <i class="fas {{ $oldBadge['icon'] }} me-1"></i>{{ $oldBadge['short'] }}
+                                                </span>
+                                            @endif
+                                            @if($item->source === 'operator_layanan_desa')
+                                                <span style="background:#e0f2fe;color:#075985;font-size:9px;font-weight:700;padding:1px 6px;border-radius:4px;">Diajukan OLD</span>
+                                            @endif
+                                            @if($item->risk_flag)
+                                                <span style="background:#fee2e2;color:#991b1b;font-size:9px;font-weight:700;padding:1px 6px;border-radius:4px;" title="Terdeteksi >3 NIK berbeda dari nomor WA yang sama dalam 24 jam">RISIKO TINGGI</span>
                                             @endif
                                         </div>
                                      </td>

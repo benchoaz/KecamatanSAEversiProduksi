@@ -27,9 +27,9 @@
 
     <!-- Styles -->
     <link rel="stylesheet" href="{{ asset('css/min/dashboard.min.css?v=2.1') }}">
-    <link rel="stylesheet" href="{{ asset('css/buttons-fix.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/buttons-fix.css?v=2.2') }}">
     <link rel="stylesheet" href="{{ asset('css/layout-fix.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/font-fix.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/font-fix.css?v=2.5') }}">
     <link rel="stylesheet" href="{{ asset('css/dashboard-premium.css') }}">
     <style>
         .ticker-move-internal {

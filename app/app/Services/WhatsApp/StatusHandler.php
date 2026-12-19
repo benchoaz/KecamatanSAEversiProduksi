@@ -321,6 +321,7 @@ class StatusHandler
     {
         return match (strtolower($status)) {
             'pending', 'menunggu_verifikasi' => '⏳ Menunggu Antrean',
+            'menunggu_kelengkapan' => '📎 Menunggu Kelengkapan Berkas',
             'diproses' => '⚙️ Sedang Dikerjakan',
             'selesai' => '✅ Selesai & Siap Diambil',
             'ditolak' => '❌ Perlu Perbaikan / Ditolak',
@@ -386,7 +387,7 @@ class StatusHandler
     /**
      * Update AI Memory with a detected name
      */
-    protected function updateAiMemory(string $phone, string $name): void
+    protected function updateAiMemory(string $phone, ?string $name): void
     {
         if (empty($phone) || empty($name)) {
             return;

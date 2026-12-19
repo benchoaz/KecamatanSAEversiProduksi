@@ -36,8 +36,7 @@
                                 </h1>
                                 <p class="text-slate-400 fs-5 mb-0 font-medium">
                                     Pusat Kendali Operasional Administrasi <span
-                                        class="text-slate-200 fw-bold">{{ appProfile()->region_level }}
-                                        {{ appProfile()->region_name }}</span>.
+                                        class="text-slate-200 fw-bold">{{ appProfile()->full_region_name }}</span>.
                                 </p>
                             </div>
                         </div>

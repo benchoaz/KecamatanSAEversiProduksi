@@ -71,7 +71,7 @@
                             <div>
                                 <h4 class="font-black text-slate-800 text-sm">Peta Interaktif</h4>
                                 <p class="text-[9px] text-slate-500 font-bold uppercase tracking-widest">
-                                    {{ appProfile()->region_level }} {{ appProfile()->region_name }}
+                                    {{ appProfile()->full_region_name }}
                                 </p>
                             </div>
                         </div>
@@ -228,9 +228,11 @@
             });
             map.addControl(new ResetControl());
 
-            // Premium Tiles (CartoDB Voyager)
-            L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png', { maxZoom: 19 }).addTo(map);
-            L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png', { maxZoom: 19, opacity: 0.6 }).addTo(map);
+            // Free OpenStreetMap Tiles (No API Key Required)
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
 
             const geoBaseDir = "/data/geo";
             const activeRegionName = "{{ strtoupper(appProfile()->region_name) }}";

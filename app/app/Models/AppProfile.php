@@ -74,6 +74,12 @@ class AppProfile extends Model
         'document_ai_key',
         'is_document_ai_active',
         'validation_sop_text',
+        'document_ai_extra_modes',
+        'umkm_ai_provider',
+        'umkm_ai_key',
+        'is_umkm_ai_active',
+        'umkm_blast_cooldown_days',
+        'umkm_blast_admin_wa',
     ];
 
     protected $casts = [
@@ -90,7 +96,40 @@ class AppProfile extends Model
         'openrouter_api_key' => 'encrypted',
         'alpha_vantage_api_key' => 'encrypted',
         'document_ai_key' => 'encrypted',
+        'is_document_ai_active' => 'boolean',
+        'umkm_ai_key' => 'encrypted',
+        'is_umkm_ai_active' => 'boolean',
+        'umkm_blast_cooldown_days' => 'integer',
     ];
+
+    /**
+     * Collect all configured WhatsApp Bot AI API keys for strict isolation checks.
+     *
+     * @return array<int, string>
+     */
+    public function getBotAiKeys(): array
+    {
+        $fields = [
+            'google_api_key',
+            'openai_api_key',
+            'anthropic_api_key',
+            'deepseek_api_key',
+            'xai_api_key',
+            'openrouter_api_key',
+            'dashscope_api_key',
+            'zhipu_api_key',
+        ];
+
+        $keys = [];
+        foreach ($fields as $field) {
+            $value = trim((string) ($this->{$field} ?? ''));
+            if ($value !== '') {
+                $keys[] = $value;
+            }
+        }
+
+        return array_values(array_unique($keys));
+    }
 
     public function editor()
     {

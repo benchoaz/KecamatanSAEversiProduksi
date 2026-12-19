@@ -1,0 +1,249 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AppProfile;
+use App\Models\Umkm;
+use App\Models\UmkmProduct;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use RuntimeException;
+
+class UmkmMarketingAiService
+{
+    public const BOT_KEY_FIELDS = [
+        'google_api_key',
+        'openai_api_key',
+        'anthropic_api_key',
+        'deepseek_api_key',
+        'xai_api_key',
+        'openrouter_api_key',
+        'dashscope_api_key',
+        'zhipu_api_key',
+    ];
+
+    /**
+     * Enforce strict 3-way isolation: UMKM Marketing AI key MUST differ from
+     * every WhatsApp Bot AI key AND the Document Screening AI key.
+     */
+    public function assertIsolatedUmkmAiKey(string $candidateKey, ?AppProfile $profile = null): void
+    {
+        $clean = trim($candidateKey);
+        if ($clean === '') {
+            return;
+        }
+
+        $profile = $profile ?? AppProfile::first();
+        if (! $profile) {
+            return;
+        }
+
+        foreach (self::BOT_KEY_FIELDS as $field) {
+            $existing = trim((string) ($profile->{$field} ?? ''));
+            if ($existing !== '' && hash_equals($existing, $clean)) {
+                throw new RuntimeException('API Key AI Promosi UMKM tidak boleh sama dengan API Key Bot WhatsApp. Gunakan API key terpisah.');
+            }
+        }
+
+        $docKey = trim((string) ($profile->document_ai_key ?? ''));
+        if ($docKey !== '' && hash_equals($docKey, $clean)) {
+            throw new RuntimeException('API Key AI Promosi UMKM tidak boleh sama dengan API Key AI Pemeriksa Dokumen. Gunakan API key terpisah.');
+        }
+    }
+
+    /**
+     * Reverse check helper for BotSettingsController / DocumentScreeningService.
+     */
+    public function assertNotUmkmAiKey(string $candidateKey, ?AppProfile $profile = null): void
+    {
+        $clean = trim($candidateKey);
+        if ($clean === '') {
+            return;
+        }
+
+        $profile = $profile ?? AppProfile::first();
+        $umkmKey = trim((string) ($profile?->umkm_ai_key ?? ''));
+        if ($umkmKey !== '' && hash_equals($umkmKey, $clean)) {
+            throw new RuntimeException('API Key ini sudah digunakan khusus untuk AI Promosi UMKM. Pisahkan API key antar modul AI.');
+        }
+    }
+
+    /**
+     * Generate multi-platform promotional copy + 15s TikTok video script.
+     * Falls back cleanly to deterministic local anti-slop copy when AI is inactive or unavailable.
+     *
+     * @return array{facebook: string, instagram: string, tiktok: string, whatsapp: string, tiktok_video_script: string, ai_source: string}
+     */
+    public function generateCampaignCopy(Umkm $umkm, ?UmkmProduct $product, string $smartUrl): array
+    {
+        $profile = AppProfile::first();
+        $rawRegion = trim((string) ($profile?->region_name ?: 'Besuk'));
+        $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
+        $namaUsaha = $umkm->nama_usaha;
+        $namaProduk = $product?->nama_produk ?: $umkm->jenis_usaha;
+        $hargaNum = $product?->discount_price ?: $product?->harga;
+        $hargaStr = $hargaNum ? 'Rp '.number_format((float) $hargaNum, 0, ',', '.') : 'Harga langsung via WA penjual';
+        $desa = $umkm->desa ?: $region;
+        $wa = $umkm->no_wa ?: '-';
+        $desc = trim((string) ($product?->deskripsi ?: $umkm->deskripsi ?: "{$namaProduk} lokal dari warga Desa {$desa}, Kecamatan {$region}."));
+
+        if ($profile && $profile->is_umkm_ai_active && ! empty($profile->umkm_ai_key)) {
+            try {
+                $aiResult = $this->callIsolatedAi($profile, [
+                    'kecamatan' => $region,
+                    'nama_usaha' => $namaUsaha,
+                    'nama_produk' => $namaProduk,
+                    'jenis_usaha' => $umkm->jenis_usaha,
+                    'desa' => $desa,
+                    'harga' => $hargaStr,
+                    'wa' => $wa,
+                    'deskripsi' => $desc,
+                    'link' => $smartUrl,
+                ]);
+                if ($aiResult !== null) {
+                    return $aiResult;
+                }
+            } catch (\Throwable $e) {
+                Log::warning('[UMKM Marketing AI] Fallback to template: '.$e->getMessage());
+            }
+        }
+
+        return $this->buildTemplateCopy($region, $namaUsaha, $namaProduk, $desa, $hargaStr, $wa, $desc, $smartUrl);
+    }
+
+    protected function callIsolatedAi(AppProfile $profile, array $ctx): ?array
+    {
+        $provider = strtolower((string) ($profile->umkm_ai_provider ?: 'gemini'));
+        $apiKey = trim((string) $profile->umkm_ai_key);
+
+        $prompt = "Anda adalah editor promosi UMKM lokal resmi Pemerintah Kecamatan {$ctx['kecamatan']}, Kabupaten Probolinggo.\n"
+            ."ATURAN WAJIB:\n"
+            ."- Gunakan bahasa Indonesia hangat, ringkas, jujur, tidak lebay/klise.\n"
+            ."- DILARANG mengarang diskon, sertifikasi Halal/BPOM/PIRT, alamat, atau testimoni yang tidak ada pada data.\n"
+            ."- Keluarkan HANYA JSON valid tanpa backtick dengan kunci: facebook, instagram, tiktok, whatsapp, tiktok_video_script.\n\n"
+            ."DATA RESMI UMKM:\n"
+            ."- Nama Usaha: {$ctx['nama_usaha']}\n"
+            ."- Produk/Jasa: {$ctx['nama_produk']} ({$ctx['jenis_usaha']})\n"
+            ."- Desa: {$ctx['desa']}\n"
+            ."- Harga: {$ctx['harga']}\n"
+            ."- WA Penjual: {$ctx['wa']}\n"
+            ."- Deskripsi: {$ctx['deskripsi']}\n"
+            ."- Tautan Pesan: {$ctx['link']}\n\n"
+            ."FORMAT TIAP PLATFORM:\n"
+            ."- facebook: 2-3 paragraf informatif + harga + lokasi desa + WA + link.\n"
+            ."- instagram: 1 hook baris pertama + poin singkat + CTA link di bio/WA + 8 hashtag lokal (#UMKMBesuk #KecamatanBesuk #ProbolinggoSAE dst).\n"
+            ."- tiktok: caption singkat maks 150 karakter + 5 hashtag lokal.\n"
+            ."- whatsapp: pesan ringkas siap kirim ke grup Pasar Besuk.\n"
+            .'- tiktok_video_script: panduan 3 shot video 15 detik sederhana untuk HP penjual.';
+
+        $text = null;
+        $client = Http::timeout(15)->withOptions(['force_ip_resolve' => 'v4']);
+
+        if ($provider === 'gemini') {
+            $resp = $client->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}", [
+                'contents' => [['parts' => [['text' => $prompt]]]],
+                'generationConfig' => ['responseMimeType' => 'application/json', 'temperature' => 0.5],
+            ]);
+            if ($resp->successful()) {
+                $text = (string) ($resp->json('candidates.0.content.parts.0.text') ?? '');
+            }
+        } elseif ($provider === 'openai') {
+            $resp = $client->withToken($apiKey)->post('https://api.openai.com/v1/chat/completions', [
+                'model' => 'gpt-4o-mini',
+                'messages' => [['role' => 'user', 'content' => $prompt]],
+                'response_format' => ['type' => 'json_object'],
+                'temperature' => 0.5,
+            ]);
+            if ($resp->successful()) {
+                $text = (string) ($resp->json('choices.0.message.content') ?? '');
+            }
+        } elseif ($provider === 'deepseek') {
+            $resp = $client->withToken($apiKey)->post('https://api.deepseek.com/chat/completions', [
+                'model' => 'deepseek-chat',
+                'messages' => [['role' => 'user', 'content' => $prompt]],
+                'response_format' => ['type' => 'json_object'],
+                'temperature' => 0.5,
+            ]);
+            if ($resp->successful()) {
+                $text = (string) ($resp->json('choices.0.message.content') ?? '');
+            }
+        }
+
+        if (! $text) {
+            return null;
+        }
+
+        $cleanJson = trim(preg_replace('/^```json|```$/m', '', $text));
+        $parsed = json_decode($cleanJson, true);
+        if (! is_array($parsed) || empty($parsed['facebook']) || empty($parsed['tiktok'])) {
+            return null;
+        }
+
+        return [
+            'facebook' => (string) $parsed['facebook'],
+            'instagram' => (string) ($parsed['instagram'] ?? $parsed['facebook']),
+            'tiktok' => (string) $parsed['tiktok'],
+            'whatsapp' => (string) ($parsed['whatsapp'] ?? $parsed['facebook']),
+            'tiktok_video_script' => (string) ($parsed['tiktok_video_script'] ?? ''),
+            'ai_source' => "umkm_ai:{$provider}",
+        ];
+    }
+
+    protected function buildTemplateCopy(
+        string $region,
+        string $namaUsaha,
+        string $namaProduk,
+        string $desa,
+        string $hargaStr,
+        string $wa,
+        string $desc,
+        string $smartUrl
+    ): array {
+        $tagKec = preg_replace('/[^a-zA-Z0-9]/', '', $region);
+        $tagDesa = preg_replace('/[^a-zA-Z0-9]/', '', $desa);
+
+        $fbUrl = preg_replace('/([?&])src=[^&]+/', '$1src=facebook', $smartUrl);
+        $igUrl = preg_replace('/([?&])src=[^&]+/', '$1src=instagram', $smartUrl);
+        $waUrl = preg_replace('/([?&])src=[^&]+/', '$1src=whatsapp', $smartUrl);
+
+        $facebook = "Dukung Produk Lokal Kecamatan {$region}!\n\n"
+            ."Kenalkan *{$namaUsaha}* dari Desa {$desa}, menyediakan {$namaProduk}.\n"
+            ."{$desc}\n\n"
+            ."Harga: {$hargaStr}\n"
+            ."Pesan langsung via WhatsApp penjual: {$wa}\n"
+            ."Info lengkap & foto produk: {$fbUrl}\n\n"
+            ."#UMKM{$tagKec} #Desa{$tagDesa} #ProbolinggoSAE #BeliProdukLokal";
+
+        $instagram = "Cari {$namaProduk} asli warga Desa {$desa}? Ini rekomendasinya.\n\n"
+            ."• Usaha: {$namaUsaha}\n"
+            ."• Harga: {$hargaStr}\n"
+            ."• Lokasi: Desa {$desa}, Kec. {$region}\n"
+            ."• Order langsung WA: {$wa}\n\n"
+            ."Klik tautan di bio atau buka: {$igUrl}\n\n"
+            ."#UMKM{$tagKec} #Kecamatan{$tagKec} #Desa{$tagDesa} #ProbolinggoSAE #KulinerProbolinggo #ProdukLokal #EkonomiWarga #BesukSAE";
+
+        $tiktok = "{$namaProduk} dari {$namaUsaha}, Desa {$desa}! Order WA: {$wa} #UMKM{$tagKec} #ProbolinggoSAE #ProdukLokal #Desa{$tagDesa} #JualanLokal";
+
+        $whatsapp = "🛍️ *PROMO UMKM PILIHAN — KEC. {$region}*\n"
+            ."*{$namaUsaha}* (Desa {$desa})\n"
+            ."Produk/Jasa: {$namaProduk}\n"
+            ."Harga: {$hargaStr}\n"
+            ."Pesan langsung: {$waUrl}\n\n"
+            ."_Dipromosikan bergiliran oleh Portal UMKM Kecamatan {$region}_";
+
+        $script = "Panduan Video 15 Detik (Rekam pakai HP):\n"
+            ."• Detik 0–4 (Hook): Sorot dekat {$namaProduk} paling menarik + teks layar \"{$namaProduk} Asli Desa {$desa}!\"\n"
+            ."• Detik 5–10 (Detail): Perlihatkan proses/tampilan {$namaUsaha} & sebutkan harga ({$hargaStr}).\n"
+            ."• Detik 11–15 (Ajakan): Tampilkan layar kontak WA ({$wa}) + ajak warga klik link di bio.\n"
+            .'• Saran Audio: Gunakan musik akustik/lokal ceria volume 20% di bawah suara asli.';
+
+        return [
+            'facebook' => $facebook,
+            'instagram' => $instagram,
+            'tiktok' => $tiktok,
+            'whatsapp' => $whatsapp,
+            'tiktok_video_script' => $script,
+            'ai_source' => 'template_fallback',
+        ];
+    }
+}

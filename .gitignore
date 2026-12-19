@@ -8,8 +8,11 @@
 **/node_modules/
 **/vendor/
 **/.env
+**/.env.bot
 **/.env.local
 **/.env.*.local
+*.sql
+*.sqlite
 **/.phpunit.result.cache
 
 # Git/Composer locks (optional, but keep for production stability)

@@ -53,6 +53,19 @@ class IntentHandler
         $session = WhatsappSession::where('phone', $phone)->first();
         $state = $session ? $session->state : null;
 
+        // 0. TRUSTED NUMBER COMMANDS & NATURAL MEMORY UPDATES (HIGHEST PRIORITY FOR VERIFIED ADMINS)
+        $trustedSession = $session ?? WhatsappSession::getOrCreate($phone);
+        $trustedResponse = app(TrustedCommandHandler::class)->tryHandle($phone, $message, $trustedSession);
+        if ($trustedResponse !== null) {
+            return $trustedResponse;
+        }
+
+        // 0b. OPERATOR LAYANAN DESA (OLD) & CITIZEN ANTI-CATUT COMMANDS (MUST RUN BEFORE GLOBAL 'batal')
+        $oldResponse = app(DesaConfirmationBotHandler::class)->tryHandle($phone, $message);
+        if ($oldResponse !== null) {
+            return $oldResponse;
+        }
+
         // 1. GLOBAL KEYWORDS: Reset to main menu (HIGHEST PRIORITY)
         if ($this->matchesIntent($messageLower, ['menu', 'daftar menu', 'lihat menu', 'tampilkan menu', 'help', 'bantuan', '0', 'batal', 'stop', 'berhenti', 'cancel'])) {
             // If it's a cancel keyword, clear session first
@@ -91,10 +104,10 @@ class IntentHandler
             ];
         }
 
-        // 3. AI-PRIORITY KEYWORDS: Direct to AI for these specific topics as requested by user
+        // 3. AI-PRIORITY KEYWORDS: Direct to AI for complaints & general chat (NOT 'umkm'/'produk'/'ekonomi' so UmkmHandler handles real DB search!)
         $aiPriorityKeywords = [
             'laporan', 'mengadu', 'curhat', 'aduan', 'lapor',
-            'umkm', 'jasa', 'masakan', 'makanan', 'ekonomi', 'produk',
+            'jasa',
         ];
         if ($this->containsIntent($messageLower, $aiPriorityKeywords)) {
             $aiResponse = $this->aiHandler->handle($phone, $message);
@@ -200,14 +213,11 @@ class IntentHandler
             return $this->syaratHandler->search($query);
         }
 
-        // UMK search intent - with link when no query
-        if ($this->matchesIntent($messageLower, ['umkm', 'umk', 'produk', 'etalase'])) {
-            // Extract query from message (remove keyword)
-            $query = str_replace(['umkm', 'umk', 'produk', 'etalase'], '', $messageLower);
-            $query = trim($query);
-            // If just keyword without query, show link
-            if (empty($query) || strlen($query) < 2) {
-                return $this->getUmkmLink();
+        // UMK search intent - interactive featured list when no query, unified DB search when query given
+        if (preg_match('/^(umkm|umk|produk|etalase)(?:\s+(.*))?$/iu', trim($message), $umkmMatch)) {
+            $query = trim((string) ($umkmMatch[2] ?? ''));
+            if ($query === '' || strlen($query) < 2) {
+                return $this->umkmHandler->browseFeatured();
             }
 
             return $this->umkmHandler->search($query);
@@ -408,14 +418,7 @@ class IntentHandler
             case 'administrasi':
                 return $this->getAdministrasiSubmenu($phone);
             case 'umkm_produk':
-                $baseUrl = $this->getPublicUrl();
-
-                return [
-                    'success' => true,
-                    'intent' => 'umkm_produk',
-                    'reply' => "🛍️ *PRODUK UMKM LOKAL*\n\nTemukan produk olahan dan kerajinan tangan karya warga lokal:\n\n👉 {$baseUrl}/ekonomi?tab=produk\n\nKetik *MENU* untuk kembali.",
-                    'state_update' => null,
-                ];
+                return $this->umkmHandler->browseFeatured();
             case 'jasa':
                 $baseUrl = $this->getPublicUrl();
 
@@ -447,13 +450,13 @@ class IntentHandler
 
     protected function getMainMenu(?string $phone = null): array
     {
-        $regionName = strtoupper(appProfile()->region_name ?? 'BESUK');
+        $regionTitle = strtoupper(appProfile()->full_region_name ?? 'KECAMATAN BESUK');
         $activeMapping = $this->getActiveMenuMapping();
 
         return [
             'success' => true,
             'intent' => 'menu',
-            'reply' => $this->renderMenu($activeMapping, "KECAMATAN {$regionName}", $phone),
+            'reply' => $this->renderMenu($activeMapping, $regionTitle, $phone),
             'state_update' => 'MAIN_MENU',
         ];
     }
@@ -537,15 +540,7 @@ class IntentHandler
 
     protected function getUmkmLink(): array
     {
-        $baseUrl = $this->getPublicUrl();
-        $umkmUrl = $baseUrl.'/ekonomi?tab=produk';
-
-        return [
-            'success' => true,
-            'intent' => 'umkm_link',
-            'reply' => "🛍️ *ETALASE PRODUK UMKM*\n\nLihat semua produk pilihan warga {$this->getRegionName()} di:\n\n👉 {$umkmUrl}\n\nKetik *MENU* untuk kembali.",
-            'state_update' => null,
-        ];
+        return $this->umkmHandler->browseFeatured();
     }
 
     public function getLayananLink(): array

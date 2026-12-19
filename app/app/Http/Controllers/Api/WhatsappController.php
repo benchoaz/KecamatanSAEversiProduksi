@@ -36,6 +36,15 @@ class WhatsappController extends Controller
             'method' => $request->method(),
         ]);
 
+        // 0. STRICT ANTI-GROUP & ANTI-BROADCAST GUARD (must run BEFORE payload.author overwrites payload.from)
+        if ($this->isGroupOrBroadcastEvent($request)) {
+            return response()->json([
+                'success' => true,
+                'ignored' => true,
+                'reason' => 'group_or_broadcast_ignored',
+            ]);
+        }
+
         // =====================================================
         // TRANSFORM WAHA WEBHOOK FORMAT
         // n8n sends: { phone: null, message: { payload: { from, body } } }
@@ -232,5 +241,226 @@ class WhatsappController extends Controller
             'reply' => $message,
             'state_update' => null,
         ]);
+    }
+
+    /**
+     * Health check endpoint for monitoring & orchestrators.
+     */
+    public function health(): JsonResponse
+    {
+        return response()->json([
+            'status' => 'ok',
+            'service' => 'whatsapp-bot-brain',
+            'provider' => \App\Models\WahaN8nSetting::getSettings()?->active_provider ?? 'waha',
+            'timestamp' => now()->toIso8601String(),
+        ]);
+    }
+
+    /**
+     * Direct webhook receiver for GOWA (go-whatsapp-web-multidevice).
+     * Eliminates the need for n8n (~450-750 MB RAM saved): receives GOWA event,
+     * runs the same handle() bot brain, and sends reply directly via WhatsAppManager.
+     */
+    public function handleGowaWebhook(Request $request): JsonResponse
+    {
+        // Optional HMAC-SHA256 verification when GOWA_WEBHOOK_SECRET is configured
+        $secret = env('GOWA_WEBHOOK_SECRET');
+        if (! empty($secret)) {
+            $sigHeader = (string) $request->header('X-Hub-Signature-256', '');
+            $expected = 'sha256='.hash_hmac('sha256', $request->getContent(), $secret);
+            if (! hash_equals($expected, $sigHeader)) {
+                return response()->json(['success' => false, 'message' => 'Invalid webhook signature'], 401);
+            }
+        }
+
+        // 1. Only process incoming message events (ignore ack, receipt, presence, call, etc.)
+        $event = strtolower((string) ($request->input('event') ?? $request->input('type') ?? ''));
+        if ($event !== '' && ! in_array($event, ['message', 'messages.upsert', 'chat_message'], true)) {
+            return response()->json(['success' => true, 'ignored' => true, 'reason' => 'non_message_event']);
+        }
+
+        // 2. Strict anti-group, anti-newsletter, anti-broadcast, and anti-self-loop guard
+        if ($this->isGroupOrBroadcastEvent($request)) {
+            return response()->json([
+                'success' => true,
+                'ignored' => true,
+                'reason' => 'group_or_broadcast_ignored',
+            ]);
+        }
+
+        $from = (string) ($request->input('from') ?? $request->input('sender_id') ?? $request->input('chat_id') ?? $request->input('payload.from') ?? '');
+        $isFromMe = filter_var($request->input('from_me') ?? $request->input('is_from_me') ?? $request->input('payload.fromMe') ?? false, FILTER_VALIDATE_BOOLEAN);
+        if (
+            $isFromMe
+            || empty($from)
+            || str_contains($from, '@g.us')
+            || str_contains($from, '@newsletter')
+            || str_contains($from, 'status@broadcast')
+        ) {
+            return response()->json(['success' => true, 'ignored' => true]);
+        }
+
+        // 3. Extract text & detect media attachments from GOWA payload variants
+        $mediaType = strtolower((string) ($request->input('media_type') ?? $request->input('message.type') ?? ''));
+        $hasMedia = (bool) (
+            $request->input('image')
+            || $request->input('document')
+            || $request->input('message.image')
+            || $request->input('message.document')
+            || $request->input('message.imageMessage')
+            || $request->input('message.documentMessage')
+            || $request->input('attachment')
+            || filter_var($request->input('payload.hasMedia') ?? false, FILTER_VALIDATE_BOOLEAN)
+            || in_array($mediaType, ['image', 'document', 'pdf'], true)
+        );
+
+        $text = $request->input('message.text')
+            ?? $request->input('message.conversation')
+            ?? $request->input('message.caption')
+            ?? $request->input('message.image.caption')
+            ?? $request->input('message.document.caption')
+            ?? $request->input('payload.body')
+            ?? $request->input('payload.caption')
+            ?? (is_string($request->input('message')) ? $request->input('message') : '');
+        $text = trim((string) $text);
+
+        if ($text === '' && ! $hasMedia) {
+            return response()->json(['success' => true, 'ignored' => true]);
+        }
+
+        $phone = explode(':', explode('@', $from)[0])[0];
+        $phone = preg_replace('/[^0-9]/', '', $phone);
+        if (str_starts_with($phone, '0')) {
+            $phone = '62'.substr($phone, 1);
+        }
+
+        // Guard against bot messaging its own number
+        $botNumber = preg_replace('/[^0-9]/', '', (string) (\App\Models\WahaN8nSetting::getSettings()?->bot_number ?? ''));
+        if ($botNumber !== '' && $phone === $botNumber) {
+            return response()->json(['success' => true, 'ignored' => true, 'reason' => 'self_number']);
+        }
+
+        // 4. Strict Idempotency / Deduplication Lock (prevents duplicate replies on GOWA webhook retries)
+        $msgId = (string) ($request->input('message.id') ?? $request->input('payload.id') ?? $request->input('id') ?? '');
+        if ($msgId !== '') {
+            if (! \Illuminate\Support\Facades\Cache::add("gowa_msgid_{$msgId}", 1, 3600)) {
+                return response()->json(['success' => true, 'duplicate' => true]);
+            }
+        }
+        $dedupeSignature = $text !== '' ? $text : '__MEDIA__'.$mediaType;
+        $windowKey = 'gowa_win_'.$phone.'_'.md5($dedupeSignature);
+        if (! \Illuminate\Support\Facades\Cache::add($windowKey, 1, 20)) {
+            return response()->json(['success' => true, 'duplicate' => true]);
+        }
+
+        // 5. Return 200 OK to GOWA immediately (<15ms) so GOWA never times out or retries,
+        //    then process AI & send WhatsApp reply right after flushing HTTP response.
+        dispatch(function () use ($phone, $text, $hasMedia) {
+            try {
+                // If citizen sent a document/photo without text, do NOT stay silent — guide them firmly
+                if ($hasMedia && $text === '') {
+                    $profile = appProfile();
+                    $baseUrl = rtrim($profile->public_url ?: config('app.url', 'https://kecamatanbesuk.my.id'), '/');
+                    $reply = "Kami menerima lampiran file/foto Anda, namun berkas yang dikirim langsung di chat WhatsApp *belum otomatis tercatat* sebagai pengajuan resmi.\n\n".
+                        "Untuk keamanan data dan verifikasi petugas, silakan unggah foto/scan dokumen asli (maks. 2 MB per file) melalui formulir layanan resmi:\n".
+                        "{$baseUrl}/#layanan\n\n".
+                        "Khusus cetak KTP-el Baru/Hilang (kirim via Pos):\n".
+                        "https://godigital-disdukcapil.probolinggokab.go.id/daftar_ktp\n\n".
+                        "Jika mengalami kendala unggah online, silakan datang membawa berkas asli ke Operator Desa atau Kantor Kecamatan Besuk. Ketik *SYARAT* diikuti jenis layanan (mis. *syarat KK*) untuk cek berkas wajib.";
+
+                    \App\Services\WhatsApp\WhatsAppManager::send($phone, $reply);
+                    WhatsappLog::logInteraction($phone, '[MEDIA_WITHOUT_CAPTION]', 'media_guidance', $reply, true);
+
+                    return;
+                }
+
+                $ctrl = app(self::class);
+                $internalReq = Request::create('/api/whatsapp/handle', 'POST', [
+                    'phone' => $phone,
+                    'message' => $text,
+                ]);
+                $brainResponse = $ctrl->handle($internalReq);
+                $data = $brainResponse->getData(true);
+
+                $finalReply = (string) ($data['reply'] ?? '');
+                if ($hasMedia && $finalReply !== '') {
+                    $profile = appProfile();
+                    $baseUrl = rtrim($profile->public_url ?: config('app.url', 'https://kecamatanbesuk.my.id'), '/');
+                    $finalReply .= "\n\nCatatan: Lampiran foto/dokumen di chat WA belum otomatis tersimpan sebagai berkas permohonan resmi. Pastikan dokumen asli diunggah melalui formulir di {$baseUrl}/#layanan agar dapat diverifikasi petugas.";
+                }
+
+                if ($finalReply !== '') {
+                    \App\Services\WhatsApp\WhatsAppManager::send($phone, $finalReply);
+                }
+            } catch (\Throwable $e) {
+                \Log::error('[GOWA Webhook Async Error] '.$e->getMessage());
+            }
+        })->afterResponse();
+
+        return response()->json([
+            'success' => true,
+            'queued' => true,
+        ]);
+    }
+
+    /**
+     * Detect WhatsApp group, newsletter, or status broadcast events across all webhook payload variants.
+     * Guarantees the bot NEVER replies inside WhatsApp groups.
+     */
+    private function isGroupOrBroadcastEvent(Request $request): bool
+    {
+        $boolPaths = [
+            'is_group',
+            'isGroup',
+            'payload.isGroup',
+            'payload.is_group',
+            'data.isGroup',
+            'data.is_group',
+            'message.isGroup',
+            'message.is_group',
+        ];
+
+        foreach ($boolPaths as $path) {
+            $val = $request->input($path);
+            if ($val !== null && filter_var($val, FILTER_VALIDATE_BOOLEAN)) {
+                return true;
+            }
+        }
+
+        $jidPaths = [
+            'from',
+            'chat_id',
+            'chatId',
+            'sender_id',
+            'group_id',
+            'room_id',
+            'chat.jid',
+            'payload.from',
+            'payload.chat_id',
+            'payload.chatId',
+            'payload.to',
+            'data.from',
+            'data.chat_id',
+            'message.chat_id',
+            'message.from',
+            'message.payload.from',
+            'key.remoteJid',
+        ];
+
+        foreach ($jidPaths as $path) {
+            $val = $request->input($path);
+            if (is_string($val) && $val !== '') {
+                $lower = strtolower($val);
+                if (
+                    str_contains($lower, '@g.us')
+                    || str_contains($lower, '@newsletter')
+                    || str_contains($lower, 'status@broadcast')
+                ) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 }

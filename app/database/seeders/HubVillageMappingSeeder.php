@@ -33,7 +33,7 @@ class HubVillageMappingSeeder extends Seeder
         // ✅ 17 Desa Kecamatan Besuk — Data Aktual dari Sistem VPS
         $desas = [
             ['village_name' => 'alas kandang',  'aliases' => ['alaskandang', 'alas kndang']],
-            ['village_name' => 'alas nylur',    'aliases' => ['alas nyiur', 'alasnyiur', 'alasniur', 'alas niur', 'alasnylur']],
+            ['village_name' => 'alas nyiur',    'aliases' => ['alas nylur', 'alasnyiur', 'alasniur', 'alas niur', 'alasnylur']],
             ['village_name' => 'alas sumur lor', 'aliases' => ['alas sumur', 'alassumur', 'alassumur lor']],
             ['village_name' => 'alas tengah',   'aliases' => ['alastengah']],
             ['village_name' => 'bago',           'aliases' => []],

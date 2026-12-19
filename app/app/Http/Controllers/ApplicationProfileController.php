@@ -88,6 +88,30 @@ class ApplicationProfileController extends Controller
 
         $profile = AppProfile::first() ?? new AppProfile;
 
+        // Reverse isolation guard: prevent Bot AI keys from reusing the dedicated Document AI key
+        $botKeyFields = [
+            'openai_api_key',
+            'google_api_key',
+            'anthropic_api_key',
+            'xai_api_key',
+            'deepseek_api_key',
+            'dashscope_api_key',
+            'zhipu_api_key',
+            'openrouter_api_key',
+        ];
+        $screeningService = app(\App\Services\DocumentScreeningService::class);
+        foreach ($botKeyFields as $keyField) {
+            if ($request->filled($keyField)) {
+                try {
+                    $screeningService->assertNotDocumentAiKey((string) $request->input($keyField), $profile);
+                } catch (\RuntimeException $e) {
+                    return redirect()->back()
+                        ->withErrors([$keyField => $e->getMessage()])
+                        ->withInput($request->except($botKeyFields));
+                }
+            }
+        }
+
         $data = $request->only([
             'app_name',
             'region_name',
@@ -235,17 +259,49 @@ class ApplicationProfileController extends Controller
             return response()->json(['success' => false, 'message' => 'API Key kosong.']);
         }
 
+        // Reverse isolation guard: Bot AI test must not accept or persist the Document AI key
+        try {
+            app(\App\Services\DocumentScreeningService::class)->assertNotDocumentAiKey((string) $apiKey);
+        } catch (\RuntimeException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
         try {
             if ($provider === 'gemini') {
-                $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={$apiKey}";
-                $response = \Illuminate\Support\Facades\Http::timeout(10)->post($url, [
-                    'contents' => [['parts' => [['text' => 'Pesan percobaan uji koneksi. Balas OK.']]]],
-                ]);
-                if ($response->successful()) {
-                    return response()->json(['success' => true]);
+                $apiKey = trim($apiKey);
+                // Validate API key directly via /v1beta/models (~0.25s, unaffected by per-model 503 GPU spikes)
+                $listResp = \Illuminate\Support\Facades\Http::timeout(10)
+                    ->connectTimeout(5)
+                    ->withOptions(['force_ip_resolve' => 'v4'])
+                    ->withHeaders(['x-goog-api-key' => $apiKey])
+                    ->get('https://generativelanguage.googleapis.com/v1beta/models?pageSize=20');
+
+                if ($listResp->successful()) {
+                    $available = collect($listResp->json('models', []))
+                        ->pluck('name')
+                        ->first(fn ($n) => str_contains((string) $n, 'flash')) ?? 'gemini-flash';
+
+                    // Auto-save validated Gemini key so it takes effect immediately
+                    if ($profile = \App\Models\AppProfile::first()) {
+                        $profile->update([
+                            'google_api_key' => $apiKey,
+                            'ai_provider' => 'gemini',
+                            'is_ai_active' => true,
+                        ]);
+                        app(\App\Services\ApplicationProfileService::class)->clearCache();
+                    }
+
+                    return response()->json([
+                        'success' => true,
+                        'saved' => true,
+                        'model' => str_replace('models/', '', $available),
+                    ]);
                 }
 
-                return response()->json(['success' => false, 'message' => 'Kunci Gemini tidak valid.']);
+                $errMsg = $listResp->json('error.message');
+                $lastMsg = $errMsg ? "({$listResp->status()}) {$errMsg}" : "HTTP {$listResp->status()}";
+
+                return response()->json(['success' => false, 'message' => $lastMsg]);
             } elseif ($provider === 'openai') {
                 $response = \Illuminate\Support\Facades\Http::withHeaders(['Authorization' => "Bearer {$apiKey}"])
                     ->timeout(10)->post('https://api.openai.com/v1/chat/completions', [
@@ -294,35 +350,96 @@ class ApplicationProfileController extends Controller
     public function pelayananSettings()
     {
         $profile = $this->profileService->getProfile();
+        $rawKey = trim((string) ($profile->document_ai_key ?? ''));
+        $hasDocumentAiKey = $rawKey !== '';
+        $maskedDocumentAiKey = null;
 
-        return view('kecamatan.settings.pelayanan', compact('profile'));
+        if ($hasDocumentAiKey) {
+            $len = strlen($rawKey);
+            if ($len <= 10) {
+                $maskedDocumentAiKey = str_repeat('•', max(4, $len - 2)).substr($rawKey, -2);
+            } else {
+                $maskedDocumentAiKey = substr($rawKey, 0, 6).str_repeat('•', 8).substr($rawKey, -4);
+            }
+        }
+
+        return view('kecamatan.settings.pelayanan', compact('profile', 'hasDocumentAiKey', 'maskedDocumentAiKey'));
     }
 
-    public function updatePelayananSettings(Request $request)
+    public function updatePelayananSettings(Request $request, \App\Services\DocumentScreeningService $screeningService)
     {
         $request->validate([
-            'document_ai_provider' => 'required|in:none,gemini,vision_api',
-            'document_ai_key' => 'nullable|string',
+            'document_ai_provider' => 'required|in:none,gemini,openai,anthropic',
+            'document_ai_key' => 'nullable|string|max:500',
+            'clear_document_ai_key' => 'nullable|in:0,1,on',
             'is_document_ai_active' => 'nullable|in:0,1,on',
-            'validation_sop_text' => 'nullable|string',
+            'validation_sop_text' => 'nullable|string|max:5000',
+            'document_ai_extra_modes' => 'nullable|string|max:4000',
         ]);
 
         $profile = AppProfile::first() ?? new AppProfile;
 
-        $data = $request->only([
-            'document_ai_provider',
-            'document_ai_key',
-            'validation_sop_text',
-        ]);
+        $data = [
+            'document_ai_provider' => $request->input('document_ai_provider'),
+            'validation_sop_text' => $request->input('validation_sop_text'),
+            'document_ai_extra_modes' => $request->input('document_ai_extra_modes'),
+            'is_document_ai_active' => $request->has('is_document_ai_active'),
+            'updated_by' => auth()->id(),
+        ];
 
-        $data['is_document_ai_active'] = $request->has('is_document_ai_active') ? true : false;
-        $data['updated_by'] = auth()->id();
+        $clearKey = $request->boolean('clear_document_ai_key');
+        $newKey = trim((string) $request->input('document_ai_key', ''));
+
+        if ($clearKey) {
+            $data['document_ai_key'] = null;
+            $data['is_document_ai_active'] = false;
+        } elseif ($newKey !== '') {
+            try {
+                $screeningService->assertKeyIsolated($newKey, $profile);
+            } catch (\RuntimeException $e) {
+                return redirect()->back()
+                    ->withErrors(['document_ai_key' => $e->getMessage()])
+                    ->withInput($request->except('document_ai_key'));
+            }
+            $data['document_ai_key'] = $newKey;
+        }
+        // When blank and clear checkbox is unchecked, existing document_ai_key is preserved untouched.
+
+        if ($data['document_ai_provider'] === 'none') {
+            $data['is_document_ai_active'] = false;
+        }
 
         $profile->fill($data);
         $profile->save();
 
         $this->profileService->clearCache();
 
-        return redirect()->back()->with('success', 'Pengaturan layanan publik berhasil diperbarui.');
+        return redirect()->back()->with('success', 'Pengaturan layanan publik & Pemeriksa Dokumen berhasil diperbarui.');
+    }
+
+    public function testDocumentAiKey(Request $request, \App\Services\DocumentScreeningService $screeningService)
+    {
+        $request->validate([
+            'provider' => 'required|in:gemini,openai,anthropic',
+            'api_key' => 'nullable|string|max:500',
+        ]);
+
+        $profile = AppProfile::first();
+        $candidateKey = trim((string) $request->input('api_key', ''));
+
+        if ($candidateKey === '') {
+            $candidateKey = trim((string) ($profile?->document_ai_key ?? ''));
+        }
+
+        if ($candidateKey === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Masukkan API Key khusus Pemeriksa Dokumen atau simpan terlebih dahulu.',
+            ], 422);
+        }
+
+        $result = $screeningService->testConnection((string) $request->input('provider'), $candidateKey);
+
+        return response()->json($result, $result['success'] ? 200 : 422);
     }
 }

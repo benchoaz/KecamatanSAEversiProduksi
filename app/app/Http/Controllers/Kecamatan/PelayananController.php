@@ -27,8 +27,9 @@ class PelayananController extends Controller
         $category = $request->query('category', 'pelayanan');
         $search = $request->query('search');
         $statusFilter = $request->query('status');
+        $desaConfirmFilter = $request->query('desa_confirmation_status');
 
-        $query = PublicService::with(['desa', 'previousSimilarSuccess'])->withCount('attachments');
+        $query = PublicService::with(['desa', 'previousSimilarSuccess', 'latestDocumentScreening', 'confirmedByOperator'])->withCount('attachments');
 
         // Mapping logic for strict separation
         if ($category === 'pelayanan') {
@@ -55,10 +56,14 @@ class PelayananController extends Controller
             $query->where('status', $statusFilter);
         }
 
+        if ($desaConfirmFilter) {
+            $query->where('desa_confirmation_status', $desaConfirmFilter);
+        }
+
         $complaints = $query->orderBy('created_at', 'desc')
             ->paginate(15)->withQueryString();
 
-        return view('kecamatan.pelayanan.inbox', compact('complaints', 'category', 'search', 'statusFilter'));
+        return view('kecamatan.pelayanan.inbox', compact('complaints', 'category', 'search', 'statusFilter', 'desaConfirmFilter'));
     }
 
     /**
@@ -66,7 +71,17 @@ class PelayananController extends Controller
      */
     public function show($id)
     {
-        $complaint = PublicService::with(['desa', 'handler', 'previousSimilarSuccess'])->findOrFail($id);
+        $complaint = PublicService::with([
+            'desa',
+            'handler',
+            'previousSimilarSuccess',
+            'attachments',
+            'histories.user',
+            'documentScreenings.screener',
+            'confirmedByOperator',
+            'desaConfirmations.operator',
+            'submittedByUser',
+        ])->findOrFail($id);
 
         if (in_array($complaint->category, [PublicService::CATEGORY_UMKM, PublicService::CATEGORY_PEKERJAAN])) {
             $workDir = \App\Models\WorkDirectory::where('contact_phone', $complaint->whatsapp)
@@ -77,7 +92,16 @@ class PelayananController extends Controller
             return view('kecamatan.pelayanan.ekonomi_show', compact('complaint', 'workDir'));
         }
 
-        return view('kecamatan.pelayanan.show', compact('complaint'));
+        $documentAiReady = false;
+        $documentAiReason = null;
+        try {
+            app(\App\Services\DocumentScreeningService::class)->ensureConfigured();
+            $documentAiReady = true;
+        } catch (\RuntimeException $e) {
+            $documentAiReason = $e->getMessage();
+        }
+
+        return view('kecamatan.pelayanan.show', compact('complaint', 'documentAiReady', 'documentAiReason'));
     }
 
     /**
@@ -99,6 +123,29 @@ class PelayananController extends Controller
         ]);
 
         $complaint = PublicService::findOrFail($id);
+
+        // FR-7: Block completing a submission rejected by Operator Layanan Desa without explicit override reason
+        if ($complaint->desa_confirmation_status === PublicService::DESA_CONFIRM_DITOLAK && $request->status === PublicService::STATUS_SELESAI) {
+            $overrideChecked = $request->boolean('override_desa_rejection');
+            $overrideReason = trim((string) $request->input('override_reason', ''));
+            if (! $overrideChecked || mb_strlen($overrideReason) < 10) {
+                return redirect()->back()
+                    ->withErrors(['override_reason' => 'Berkas ini ditolak oleh Operator Layanan Desa. Untuk tetap menyelesaikan (override), centang persetujuan override dan isi alasan minimal 10 karakter.'])
+                    ->withInput();
+            }
+
+            \App\Models\DesaConfirmation::create([
+                'public_service_id' => $complaint->id,
+                'desa_id' => $complaint->desa_id,
+                'operator_id' => null,
+                'decision' => 'override',
+                'reason' => $overrideReason,
+                'responded_from' => auth()->user()->username ?? 'admin',
+                'channel' => 'override',
+                'responded_at' => now(),
+                'meta' => ['user_id' => auth()->id()],
+            ]);
+        }
 
         // Custom backend validation for digital completion
         if ($request->status === PublicService::STATUS_SELESAI && $request->completion_type === 'digital') {
@@ -587,13 +634,49 @@ class PelayananController extends Controller
     }
 
     /**
+     * Delete physical files associated with a service from both private and legacy public disks.
+     */
+    private function deletePhysicalFile(?string $path): void
+    {
+        if (! $path) {
+            return;
+        }
+        $clean = ltrim(str_replace('\\', '/', $path), '/');
+        if ($clean === '' || str_contains($clean, '..')) {
+            return;
+        }
+
+        $localDisk = \Illuminate\Support\Facades\Storage::disk('local');
+        if ($localDisk->exists($clean)) {
+            $localDisk->delete($clean);
+        }
+
+        $publicDisk = \Illuminate\Support\Facades\Storage::disk('public');
+        if ($publicDisk->exists($clean)) {
+            $publicDisk->delete($clean);
+        }
+    }
+
+    private function deleteServiceFiles(PublicService $service): void
+    {
+        $service->loadMissing('attachments');
+        foreach ($service->attachments as $att) {
+            $this->deletePhysicalFile($att->file_path);
+        }
+        $this->deletePhysicalFile($service->file_path_1);
+        $this->deletePhysicalFile($service->file_path_2);
+        $this->deletePhysicalFile($service->result_file_path);
+    }
+
+    /**
      * Delete a single service record
      */
     public function destroy($id)
     {
         $service = PublicService::findOrFail($id);
 
-        // Delete related data
+        // Delete physical files and related records
+        $this->deleteServiceFiles($service);
         $service->attachments()->delete();
         $service->histories()->delete();
         $service->delete();
@@ -612,6 +695,7 @@ class PelayananController extends Controller
         }
 
         PublicService::whereIn('id', $ids)->each(function ($service) {
+            $this->deleteServiceFiles($service);
             $service->attachments()->delete();
             $service->histories()->delete();
             $service->delete();
@@ -643,6 +727,7 @@ class PelayananController extends Controller
         $count = $query->count();
 
         $query->each(function ($service) {
+            $this->deleteServiceFiles($service);
             $service->attachments()->delete();
             $service->histories()->delete();
             $service->delete();
@@ -652,91 +737,216 @@ class PelayananController extends Controller
     }
 
     /**
-     * Validate attachment using AI (Gemini Vision)
+     * Store an additional attachment directly from the service detail view (private disk).
      */
-    public function validateAttachment(\Illuminate\Http\Request $request, $attachmentId)
+    public function storeAttachment(Request $request, $id)
+    {
+        $service = PublicService::findOrFail($id);
+
+        $validated = $request->validate([
+            'label' => 'required|string|max:120',
+            'file' => 'required|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
+        ]);
+
+        $file = $request->file('file');
+        $filename = $file->hashName();
+        $path = $file->storeAs('private/public_services/'.$service->id, $filename, 'local');
+
+        $attachment = \App\Models\PublicServiceAttachment::create([
+            'public_service_id' => $service->id,
+            'label' => trim($validated['label']),
+            'file_path' => $path,
+            'original_name' => $file->getClientOriginalName(),
+            'file_type' => $file->getClientMimeType(),
+        ]);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Berkas berhasil ditambahkan.',
+                'attachment' => $attachment,
+            ]);
+        }
+
+        return redirect()->back()->with('success', 'Berkas "'.$attachment->label.'" berhasil ditambahkan.');
+    }
+
+    /**
+     * Serve an attachment securely to authenticated pelayanan staff only.
+     */
+    public function serveAttachment($attachmentId)
     {
         $attachment = \App\Models\PublicServiceAttachment::findOrFail($attachmentId);
-        $profile = appProfile();
+        $cleanRel = ltrim(str_replace('\\', '/', (string) $attachment->file_path), '/');
 
-        if (! $profile->is_document_ai_active || ! $profile->document_ai_key) {
-            return response()->json(['success' => false, 'message' => 'Layanan AI belum dikonfigurasi atau sedang dinonaktifkan.']);
+        if ($cleanRel === '' || str_contains($cleanRel, '..') || str_contains($cleanRel, "\0")) {
+            abort(404);
+        }
+
+        $candidate = null;
+        $roots = [
+            storage_path('app/private') => str_starts_with($cleanRel, 'private/') ? substr($cleanRel, 8) : $cleanRel,
+            storage_path('app/public') => $cleanRel,
+        ];
+
+        foreach ($roots as $rootPath => $rel) {
+            $realRoot = realpath($rootPath);
+            if (! $realRoot) {
+                continue;
+            }
+            $realCandidate = realpath($rootPath.'/'.$rel);
+            if ($realCandidate && is_file($realCandidate) && str_starts_with($realCandidate, $realRoot.DIRECTORY_SEPARATOR)) {
+                $candidate = $realCandidate;
+                break;
+            }
+        }
+
+        if (! $candidate) {
+            abort(404, 'File lampiran tidak ditemukan.');
+        }
+
+        return response()->file($candidate, [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store, max-age=0',
+        ]);
+    }
+
+    /**
+     * Delete a single attachment (both physical file and database record).
+     */
+    public function destroyAttachment($attachmentId)
+    {
+        $attachment = \App\Models\PublicServiceAttachment::findOrFail($attachmentId);
+        $label = $attachment->label;
+        $this->deletePhysicalFile($attachment->file_path);
+        $attachment->delete();
+
+        return redirect()->back()->with('success', 'Lampiran "'.$label.'" berhasil dihapus.');
+    }
+
+    /**
+     * Run initial document authenticity screening across all attachments of a submission.
+     */
+    public function screenDocuments(Request $request, $id, \App\Services\DocumentScreeningService $screeningService)
+    {
+        $service = PublicService::findOrFail($id);
+
+        $validated = $request->validate([
+            'tahun_terbit' => 'nullable|string|max:20',
+            'instansi_penerbit' => 'nullable|string|max:150',
+            'tempat_tanggal_lahir' => 'nullable|string|max:150',
+            'nama_orang_tua_pasangan' => 'nullable|string|max:255',
+            'catatan_petugas' => 'nullable|string|max:500',
+        ]);
+
+        $lock = \Illuminate\Support\Facades\Cache::lock("doc_screen_service_{$service->id}", 60);
+        if (! $lock->get()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pemeriksaan untuk berkas ini sedang berjalan. Tunggu hingga proses sebelumnya selesai.',
+            ], 429);
         }
 
         try {
-            $apiKey = $profile->document_ai_key;
-            $filePath = storage_path('app/public/'.$attachment->file_path);
+            $screening = $screeningService->screenService($service, $validated, auth()->id());
 
-            if (! file_exists($filePath)) {
-                $filePath = public_path('storage/'.$attachment->file_path);
-                if (! file_exists($filePath)) {
-                    return response()->json(['success' => false, 'message' => 'File tidak ditemukan di server.']);
-                }
-            }
-
-            $fileData = base64_encode(file_get_contents($filePath));
-            $mimeType = mime_content_type($filePath);
-
-            $prompt = "Tolong analisa dokumen ini untuk membantu tugas operator pelayanan publik kecamatan. 
-            Dokumen ini seharusnya adalah: {$attachment->label}.
-            Tugas Anda:
-            1. Verifikasi apakah foto/file ini benar adalah {$attachment->label}.
-            2. Periksa apakah ada indikasi manipulasi digital (editan Photoshop/tempelan) yang mencurigakan secara visual.
-            3. Berikan skor status: 'valid' (jika aman), 'suspicious' (jika ada keraguan/buram/mirip editan), atau 'invalid' (jika salah dokumen).
-            4. Berikan penjelasan singkat kenapa Anda memberikan status tersebut.
-
-            PENTING: Balas HANYA dengan format JSON seperti ini:
-            {
-              \"status\": \"valid|suspicious|invalid\",
-              \"reason\": \"penjelasan singkat bahasa indonesia max 20 kata\"
-            }";
-
-            $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={$apiKey}";
-
-            $payload = [
-                'contents' => [
-                    [
-                        'parts' => [
-                            ['text' => $prompt],
-                            [
-                                'inline_data' => [
-                                    'mime_type' => $mimeType,
-                                    'data' => $fileData,
-                                ],
-                            ],
-                        ],
-                    ],
+            return response()->json([
+                'success' => true,
+                'screening' => [
+                    'id' => $screening->id,
+                    'provider' => $screening->provider,
+                    'model_used' => $screening->model_used,
+                    'attachments_count' => $screening->attachments_count,
+                    'attachment_id' => $screening->attachment_id,
+                    'tingkat_kecurigaan' => $screening->tingkat_kecurigaan,
+                    'skor' => $screening->skor,
+                    'keyakinan' => $screening->keyakinan,
+                    'ringkasan' => $screening->ringkasan,
+                    'screened_by_name' => $screening->screener?->nama_lengkap ?? $screening->screener?->username ?? 'Petugas',
+                    'created_at_formatted' => $screening->created_at->format('d M Y, H:i').' WIB',
                 ],
-                'generationConfig' => [
-                    'response_mime_type' => 'application/json',
+                'result' => $screening->result_json,
+            ]);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Document screening error', [
+                'service_id' => $service->id,
+                'user_id' => auth()->id(),
+                'exception' => $e,
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Terjadi kesalahan teknis pada server saat memeriksa dokumen. Silakan coba lagi atau periksa log server.',
+            ], 500);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Validate a single attachment using the isolated Document Screening AI.
+     */
+    public function validateAttachment(\Illuminate\Http\Request $request, $attachmentId, \App\Services\DocumentScreeningService $screeningService)
+    {
+        $attachment = \App\Models\PublicServiceAttachment::findOrFail($attachmentId);
+
+        $lock = \Illuminate\Support\Facades\Cache::lock("doc_screen_att_{$attachment->id}", 60);
+        if (! $lock->get()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pemeriksaan untuk lampiran ini sedang berjalan. Tunggu hingga proses sebelumnya selesai.',
+            ], 429);
+        }
+
+        try {
+            $screening = $screeningService->screenAttachment($attachment, [], auth()->id());
+            $attachment->refresh();
+
+            return response()->json([
+                'success' => true,
+                'status' => $attachment->ai_status,
+                'suspicion_level' => $screening->tingkat_kecurigaan,
+                'score' => $screening->skor,
+                'confidence' => $screening->keyakinan,
+                'reason' => $screening->ringkasan,
+                'screening' => [
+                    'id' => $screening->id,
+                    'provider' => $screening->provider,
+                    'model_used' => $screening->model_used,
+                    'attachments_count' => $screening->attachments_count,
+                    'attachment_id' => $screening->attachment_id,
+                    'tingkat_kecurigaan' => $screening->tingkat_kecurigaan,
+                    'skor' => $screening->skor,
+                    'keyakinan' => $screening->keyakinan,
+                    'ringkasan' => $screening->ringkasan,
+                    'screened_by_name' => $screening->screener?->nama_lengkap ?? $screening->screener?->username ?? 'Petugas',
+                    'created_at_formatted' => $screening->created_at->format('d M Y, H:i').' WIB',
                 ],
-            ];
+                'result' => $screening->result_json,
+            ]);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Attachment screening error', [
+                'attachment_id' => $attachment->id,
+                'user_id' => auth()->id(),
+                'exception' => $e,
+            ]);
 
-            $response = \Illuminate\Support\Facades\Http::timeout(30)->post($url, $payload);
-
-            if ($response->successful()) {
-                $result = $response->json();
-                $textResult = $result['candidates'][0]['content']['parts'][0]['text'] ?? '';
-                $jsonResult = json_decode($textResult, true);
-
-                if ($jsonResult) {
-                    $attachment->update([
-                        'ai_status' => $jsonResult['status'],
-                        'ai_analysis_result' => $jsonResult['reason'],
-                    ]);
-
-                    return response()->json([
-                        'success' => true,
-                        'status' => $jsonResult['status'],
-                        'reason' => $jsonResult['reason'],
-                    ]);
-                }
-            }
-
-            return response()->json(['success' => false, 'message' => 'AI gagal menganalisis dokumen. Coba lagi nanti.']);
-
-        } catch (\Exception $e) {
-            return response()->json(['success' => false, 'message' => 'Terjadi kesalahan teknis: '.$e->getMessage()]);
+            return response()->json([
+                'success' => false,
+                'message' => 'Terjadi kesalahan teknis pada server saat memeriksa dokumen. Silakan coba lagi atau periksa log server.',
+            ], 500);
+        } finally {
+            $lock->release();
         }
     }
 }

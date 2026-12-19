@@ -9,7 +9,7 @@
                 <h4 class="mb-1 fw-bold">
                     <i class="fas fa-key me-2 text-primary"></i>Manajemen API Token
                 </h4>
-                <p class="text-muted mb-0">Kelola token akses untuk integrasi eksternal (n8n, bot WhatsApp, dll)</p>
+                <p class="text-muted mb-0">Kelola token akses untuk integrasi eksternal (Bot WhatsApp GOWA/WAHA, n8n, API eksternal)</p>
             </div>
             <a href="{{ route('kecamatan.settings.api-tokens.create') }}" class="btn btn-primary shadow-sm">
                 <i class="fas fa-plus me-2"></i>Buat Token Baru
@@ -189,7 +189,7 @@
             <div class="col-md-6">
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-header bg-white border-bottom">
-                        <h6 class="mb-0 fw-semibold"><i class="fas fa-code me-2 text-primary"></i>Cara Pakai di n8n / Bot
+                        <h6 class="mb-0 fw-semibold"><i class="fas fa-code me-2 text-primary"></i>Cara Pakai di Bot / Integrasi API
                         </h6>
                     </div>
                     <div class="card-body">

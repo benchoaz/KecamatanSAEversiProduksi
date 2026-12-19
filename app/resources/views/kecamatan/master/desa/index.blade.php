@@ -10,11 +10,21 @@
                 <h4 class="fw-bold mb-1">Master Data Desa</h4>
                 <p class="text-muted small">Fondasi referensi wilayah untuk seluruh modul aplikasi</p>
             </div>
-            <button type="button" class="btn btn-primary d-flex align-items-center gap-2" data-bs-toggle="modal"
-                data-bs-target="#addDesaModal" style="background-color: #4f46e5; border-color: #4f46e5; color: white;">
-                <i class="fas fa-plus-circle"></i>
-                <span>Tambah Desa Baru</span>
-            </button>
+            <div class="d-flex align-items-center gap-2">
+                <form action="{{ route('kecamatan.master.desa.sync-demografi') }}" method="POST"
+                    onsubmit="const b=this.querySelector('button'); b.disabled=true; b.innerHTML='<i class=\'fas fa-spinner fa-spin\'></i> <span>Menyinkronkan...</span>';">
+                    @csrf
+                    <button type="submit" class="btn btn-outline-success d-flex align-items-center gap-2">
+                        <i class="fas fa-sync-alt"></i>
+                        <span>Sinkronkan Statistik 17 Desa</span>
+                    </button>
+                </form>
+                <button type="button" class="btn btn-primary d-flex align-items-center gap-2" data-bs-toggle="modal"
+                    data-bs-target="#addDesaModal" style="background-color: #4f46e5; border-color: #4f46e5; color: white;">
+                    <i class="fas fa-plus-circle"></i>
+                    <span>Tambah Desa Baru</span>
+                </button>
+            </div>
         </div>
 
         <!-- Stats Section -->

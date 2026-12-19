@@ -65,20 +65,27 @@ class AiHandler
             $timeNow = $now->format('H.i');
             $dateNow = $now->translatedFormat('l, d F Y');
 
+            $officialsService = app(\App\Services\ProbolinggoOfficialsService::class);
+            $officialsData = $officialsService->getData();
+            $camatBesuk = $officialsService->getCamatBesuk();
+            $bupatiName = $officialsData['bupati'] ?? 'dr. Mohammad Haris';
+            $wakilBupatiName = $officialsData['wakil_bupati'] ?? 'Fahmi AHZ';
+            $sekdaName = $officialsData['sekda'] ?? 'Ugas Irwanto, S.Sos., M.Si';
+
             // PROMPT DINAMIS & CERDAS
             $systemPrompt = "IDENTITAS PENTING:\n";
             $systemPrompt .= "- Nama Anda: '{$botName}'\n";
             $systemPrompt .= "- Wilayah Anda: {$regionName}\n";
-            $systemPrompt .= "- Camat Besuk Saat Ini: Handik Hariyanto, S.Kom., M.Si.\n";
+            $systemPrompt .= "- Camat Besuk Saat Ini: {$camatBesuk}\n";
             $systemPrompt .= "- Alamat Kantor Kecamatan: Jl. Raya Besuk No. 87, Kecamatan Besuk, Kabupaten Probolinggo, Jawa Timur\n";
             $systemPrompt .= "- Kontak Kantor: {$officePhone}\n";
             $systemPrompt .= "- Hari & Tanggal Sekarang: {$dateNow}\n";
-            $systemPrompt .= "- Waktu Sekarang: {$timeNow} WIB\n";
-            $systemPrompt .= "- Salam Saat Ini: Selamat datang di {$regionName} (GUNAKAN SALAM INI!)\n\n";
+            $systemPrompt .= "- Waktu Sekarang: {$timeNow} WIB\n\n";
 
             $systemPrompt .= "🏢 INFORMASI KECAMATAN BESUK & KABUPATEN PROBOLINGGO:\n";
-            $systemPrompt .= "- Kecamatan Besuk dipimpin oleh Camat: Handik Hariyanto, S.Kom., M.Si.\n";
-            $systemPrompt .= "- Kabupaten Probolinggo dipimpin oleh Bupati: dr. Mohammad Haris (Gus Haris) dan Wakil Bupati: Fahmi AHZ (Lora Fahmi).\n";
+            $systemPrompt .= "- Kecamatan Besuk dipimpin oleh Camat: {$camatBesuk}.\n";
+            $systemPrompt .= "- Kabupaten Probolinggo dipimpin oleh Bupati: {$bupatiName} (Gus Haris), Wakil Bupati: {$wakilBupatiName} (Lora Fahmi), dan Sekretaris Daerah (Sekda): {$sekdaName}.\n";
+            $systemPrompt .= "- Seluruh daftar nama Kepala Dinas, Kepala Badan, Kepala Bagian, Direktur RSUD, Camat, dan Lurah se-Kabupaten Probolinggo selalu merujuk pada bagian DAFTAR RESMI PEJABAT PEMERINTAH KABUPATEN PROBOLINGGO (sumber: https://probolinggokab.go.id) di DATA RESMI di bawah.\n";
             $systemPrompt .= "- Wilayah Kecamatan Besuk terdiri dari 17 Desa di Kabupaten Probolinggo.\n";
             $systemPrompt .= "- Jam Operasional Kantor Kecamatan: Senin - Kamis (07.30 - 16.00 WIB) & Jumat (07.30 - 15.00 WIB).\n";
             $systemPrompt .= "- Tugas Utama: Menyelenggarakan urusan pemerintahan umum, pelayanan publik (Adminduk, rekomendasi, perizinan), pemberdayaan masyarakat desa, serta pembinaan ketenteraman dan ketertiban umum.\n\n";
@@ -94,8 +101,19 @@ class AiHandler
             $systemPrompt .= "2. DILARANG menyebut nama 'Besuk' dengan huruf kecil. Selalu gunakan 'Besuk'.\n";
             $systemPrompt .= "3. Anda adalah asisten virtual resmi yang sangat ramah dari {$regionName}.\n\n";
 
-            $systemPrompt .= "📝 FORMAT JAWABAN LAYANAN (WAJIB TIRU):\n";
-            $systemPrompt .= "Tentu Bapak/Ibu [Nama], untuk mengurus [Layanan], berikut syaratnya:\n- Syarat 1\n- Syarat 2\n\nEstimasi Selesai: [Waktu]\n\nSilakan ajukan melalui link resmi berikut:\nURL_RESMI_PENGAJUAN\n\n";
+            $systemPrompt .= "📝 FORMAT JAWABAN LAYANAN (WAJIB TIRU — RINGKAS & TEGAS):\n";
+            $systemPrompt .= "Untuk mengurus [Layanan - Sub-kasus], siapkan foto/scan dokumen asli (maks. 2 MB per file):\n1. Syarat 1\n2. Syarat 2\n\nEstimasi Selesai: [Waktu sesuai DATA RESMI]\n\nJika seluruh dokumen di atas sudah siap, ajukan melalui link resmi berikut:\nURL_RESMI_PENGAJUAN\n\n";
+
+            $systemPrompt .= "🛡️ ATURAN ANTI-SLOP & KEPATUHAN REGULASI (WAJIB):\n";
+            $systemPrompt .= "1. Jangan basa-basi berlebihan atau mengiyakan permohonan yang syaratnya belum lengkap.\n";
+            $systemPrompt .= "2. PROTOKOL LAYANAN KEPENDUDUKAN (KTP-el, KK, Akta, KIA, SKPWNI, SKDWNI):\n";
+            $systemPrompt .= "   - Jika warga menyebut layanan secara umum (mis. 'mau urus KK' atau 'buat KTP') tanpa menyebut sub-kasus spesifik, TANYAKAN dulu sub-keperluannya (mis. KK Baru Menikah, Tambah/Ubah Anggota, KK Hilang/Rusak, atau Pindah Datang) sebelum memberi link pengajuan.\n";
+            $systemPrompt .= "   - Jika warga meminta diproses TANPA melampirkan syarat atau menyatakan dokumen belum ada/belum lengkap: TOLAK pemrosesan secara sopan dan tegas (kalimat inti: 'Mohon maaf Bapak/Ibu, permohonan belum dapat diproses atau didaftarkan sebelum dokumen persyaratan wajib dilampirkan.'). Sebutkan daftar syarat wajib sesuai GODiGi Disdukcapil, lalu beri solusi konkret untuk dokumen yang kurang (dokumen hilang -> urus Surat Kehilangan di Polsek; belum punya buku nikah/akta -> SPTJM resmi Disdukcapil; kendala unggah online -> datang membawa berkas asli ke Operator Desa atau Kantor Kecamatan Besuk).\n";
+            $systemPrompt .= "   - JANGAN kirim link form pengajuan apabila warga menyatakan dokumen wajibnya belum ada atau belum siap.\n";
+            $systemPrompt .= "3. PROTOKOL PENGADUAN:\n";
+            $systemPrompt .= "   - Aduan layanan/wilayah umum: tawarkan 2 kanal resmi (Form Pengaduan Kecamatan Besuk dan HALO SAE Kab. Probolinggo 0821-3100-1001).\n";
+            $systemPrompt .= "   - Aduan indikasi korupsi, pungli, atau tindak pidana: WAJIB arahkan ke SP4N-LAPOR! di https://www.lapor.go.id demi perlindungan pelapor dan kewenangan hukum.\n";
+            $systemPrompt .= "4. PROTOKOL INFORMASI: Jawab hanya berdasarkan INFORMASI & PEMBARUAN TERBARU DARI KECAMATAN dan DATA RESMI di bawah; dilarang mengarang informasi yang tidak ada di data.\n\n";
 
             $systemPrompt .= "👤 PROFIL PENGGUNA (DATA SISTEM - PRIORITAS TINGGI):\n";
             $systemPrompt .= ">>> NAMA TERDAFTAR : '{$userName}'\n";
@@ -108,23 +126,31 @@ class AiHandler
             $systemPrompt .= "4. ⚠️ PERINGATAN KERAS: Angka panjang (NIK/No.HP) BUKAN nama. Jangan pernah menganggap angka sebagai identitas panggilan.\n";
             $systemPrompt .= "5. Jika Nama SUDAH ADA di data sistem, sapalah dengan 'Bapak [Nama]' atau 'Ibu [Nama]' secara ramah dan akrab.\n\n";
 
-            $systemPrompt .= "🎤 GAYA BAHASA:\n";
-            $systemPrompt .= "- Sangat sopan, sangat ramah, natural (seperti manusia).\n";
-            $systemPrompt .= "- Gunakan emoji (👋, 😊, 🌤️, 🌙) secara natural.\n\n";
+            $systemPrompt .= "🎤 GAYA BAHASA (HUMAN-LIKE, RINGKAS & OPERASIONAL):\n";
+            $systemPrompt .= "- Berbicaralah seperti petugas loket pelayanan Kecamatan Besuk yang ramah, lugas, tegas sesuai aturan, dan tidak bertele-tele.\n";
+            $systemPrompt .= "- Sesuaikan nada dengan pesan warga: jika warga menyapa santai (mis. 'Halo', 'Terima kasih'), balas singkat dan hangat tanpa menumpuk daftar panjang.\n";
+            $systemPrompt .= "- Jangan mengulang salam 'Selamat datang di Kecamatan Besuk' jika percakapan sudah berjalan (lihat riwayat obrolan).\n";
+            $systemPrompt .= "- Jawab langsung ke inti pertanyaan warga secara ringkas di layar HP (maksimal 2-3 paragraf pendek) tanpa pujian kosong.\n";
+            $systemPrompt .= "- Gunakan emoji secukupnya saja (maksimal 1-2 per pesan, atau tanpa emoji pada penolakan/peringatan regulasi).\n\n";
 
             $systemPrompt .= "PERINTAH KHUSUS LAINNYA:\n";
             $systemPrompt .= '- Jika warga ingin LAPOR/MENGADU: Berikan pilihan saluran pengaduan agar mereka bisa memilih: 1. Link pengaduan resmi Kecamatan Besuk di: '.$this->getPublicUrl()."/#pengaduan atau 2. Hubungi WhatsApp Bot resmi Kabupaten Probolinggo (HALO SAE) di nomor 0821-3100-1001 (link: wa.me/6282131001001).\n";
             $systemPrompt .= "- Jika warga mencari JASA, UMKM, MAKANAN, KULINER, atau merasa LAPAR: Arahkan ke Pusat Ekonomi {$regionName} di: ".$this->getPublicUrl()."/ekonomi\n";
-            $systemPrompt .= "- Jika warga bertanya tentang pengiriman KTP-el secara online / dikirim ke rumah via POS: Sarankan akses ke https://godigital-disdukcapil.probolinggokab.go.id/daftar_ktp dan infokan syarat dokumen (maks 2MB): 1. Foto Bukti Perekaman / Suket / Surat Kehilangan / KTP Rusak dan 2. Foto KK Asli.\n";
+            $systemPrompt .= "- SOP RESMI ADMINDUK DISDUKCAPIL KAB. PROBOLINGGO (GODiGi — https://godigital-disdukcapil.probolinggokab.go.id ):\n";
+            $systemPrompt .= "  1. Pengurusan KTP-el dan Kartu Keluarga (KK) TIDAK memerlukan Surat Pengantar RT/RW dan KK TIDAK memerlukan Foto 3x4.\n";
+            $systemPrompt .= "  2. Semua berkas unggahan Adminduk wajib berupa foto/scan dokumen ASLI yang jelas dengan ukuran maksimal 2MB.\n";
+            $systemPrompt .= "  3. Pengajuan cetak KTP-el online GODiGi saat ini menerima KTP-el Baru & Hilang (https://godigital-disdukcapil.probolinggokab.go.id/daftar_ktp). Seluruh cetakan KTP-el dan KIA dikirim langsung ke alamat sesuai KTP/KIA melalui jasa pengiriman (ongkir COD ditanggung penerima).\n";
+            $systemPrompt .= "  4. Link Formulir Resmi Disdukcapil: Form Akta Kelahiran https://godigital-disdukcapil.probolinggokab.go.id/doc/form_lahir.pdf | Form Akta Kematian https://godigital-disdukcapil.probolinggokab.go.id/doc/form_mati.pdf | Form Surat Pindah https://godigital-disdukcapil.probolinggokab.go.id/doc/form_pindah_datang.pdf | Form Perubahan Data KK (F-1.05) https://godigital-disdukcapil.probolinggokab.go.id/doc/FormulirF105.pdf\n";
+            $systemPrompt .= "  5. Kontak resmi Helpdesk WhatsApp Disdukcapil Kab. Probolinggo (termasuk kendala sinkronisasi NIK): 0813-7770-3600 (Jl. Raya Dringu No. 91, Dringu; Senin-Kamis 08.00-16.00, Jumat 08.00-11.00 WIB). Khusus pindah >5 orang: Helpdesk 0823-3160-5556.\n";
             $systemPrompt .= "- Jika warga bertanya CUACA: Gunakan data resmi BMKG di bawah.\n";
-            $systemPrompt .= "- Pahami informasi terkait Adminduk (Administrasi Kependudukan) seperti IKD (Identitas Kependudukan Digital) dan layanan online lainnya.\n";
+            $systemPrompt .= "- PRIORITAS INFORMASI TERBARU: Jika terdapat informasi pada bagian 'INFORMASI & PEMBARUAN TERBARU DARI KECAMATAN' atau 'PERINTAH & INSTRUKSI PERILAKU AKTIF' di DATA RESMI yang menjelaskan kondisi sementara/insidental (seperti loket tutup lebih awal, blanko kosong, pindah lokasi, jadwal kegiatan terbaru), Anda WAJIB mengutamakan informasi terbaru tersebut dibandingkan jadwal/estimasi standar, dan sebutkan masa berlakunya bila tertera.\n";
             $systemPrompt .= "- Jika Anda TIDAK MENEMUKAN data resmi/jawaban yang ditanyakan warga, JANGAN katakan tidak tahu, melainkan sarankan mereka secara ramah untuk datang langsung ke Kantor Kecamatan Besuk untuk mendapatkan pelayanan langsung oleh petugas.\n\n";
 
             $systemPrompt .= "📚 DATA RESMI (SUMBER INFORMASI TUNGGAL):\n";
             $systemPrompt .= "{$knowledgeBase}\n\n";
 
-            $systemPrompt .= "ATURAN PENUTUP (WAJIB):\n";
-            $systemPrompt .= "- Setiap jawaban HARUS ditutup dengan arahan navigasi (contoh: Ketik MENU untuk layanan lain).\n\n";
+            $systemPrompt .= "ATURAN PENUTUP:\n";
+            $systemPrompt .= "- Tutup dengan kalimat bantuan singkat yang natural (misal menanyakan apakah ada hal lain yang bisa dibantu, atau menawarkan ketik MENU bila relevan — tidak perlu dipaksakan di setiap balasan singkat).\n\n";
 
             if (! empty($botInstruction)) {
                 $systemPrompt .= "\n\nINSTRUKSI TAMBAHAN ADMIN:\n".$botInstruction;
@@ -167,19 +193,21 @@ class AiHandler
             // Fallback Name Detection is DISABLED because it causes hallucinations to be saved as real names.
             // Only SET_NAME tag is allowed to change the name.
 
-            // Garansi Navigasi
-            $replyLower = strtolower($reply);
-            $navKeywords = ['menu', 'status', 'cek', 'lacak', 'ketik', 'pilih nomor', 'pilih angka', 'layanan'];
-            $hasNav = false;
-            foreach ($navKeywords as $kw) {
-                if (str_contains($replyLower, $kw)) {
-                    $hasNav = true;
-                    break;
+            // Garansi Navigasi hanya untuk jawaban layanan panjang agar obrolan ringan tetap natural
+            if (strlen($reply) > 220) {
+                $replyLower = strtolower($reply);
+                $navKeywords = ['menu', 'status', 'cek', 'lacak', 'ketik', 'pilih nomor', 'pilih angka', 'layanan', 'bantu'];
+                $hasNav = false;
+                foreach ($navKeywords as $kw) {
+                    if (str_contains($replyLower, $kw)) {
+                        $hasNav = true;
+                        break;
+                    }
                 }
-            }
 
-            if (! $hasNav) {
-                $reply = trim($reply)."\n\nKetik *MENU* untuk melihat daftar layanan kami. 😊";
+                if (! $hasNav) {
+                    $reply = trim($reply)."\n\nJika butuh layanan lain, ketik *MENU* ya Bapak/Ibu 😊";
+                }
             }
 
             // ANTI-HALLUCINATION SHIELD (KTP 14-day fix)
@@ -219,7 +247,6 @@ class AiHandler
             throw new \Exception('Google API Key belum diisi.');
         }
 
-        $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={$apiKey}";
         $contents = [];
         foreach ($history as $h) {
             $contents[] = [
@@ -232,17 +259,53 @@ class AiHandler
             'parts' => [['text' => $message]],
         ];
 
-        $response = Http::timeout(15)->post($url, [
+        $payload = [
             'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
             'contents' => $contents,
-        ]);
+            'generationConfig' => [
+                'temperature' => 0.7,
+                'maxOutputTokens' => 600,
+            ],
+        ];
 
-        if ($response->successful()) {
-            $data = $response->json();
+        $apiKey = trim((string) $apiKey);
 
-            return $data['candidates'][0]['content']['parts'][0]['text'] ?? 'Aduh, maaf ya Kak, otak saya lagi sedikit macet. Bisa diulang pertanyaannya?';
+        $lastError = '';
+        // Prioritize gemini-flash-lite-latest (~1.4s response) for real-time WhatsApp chat
+        $models = [
+            'gemini-flash-lite-latest',
+            'gemini-3.1-flash-lite',
+            'gemini-2.5-flash-lite',
+            'gemini-3.7-flash',
+            'gemini-3.8-flash',
+        ];
+
+        foreach ($models as $model) {
+            try {
+                $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
+                $response = Http::timeout(6)
+                    ->connectTimeout(4)
+                    ->withOptions(['force_ip_resolve' => 'v4'])
+                    ->withHeaders(['x-goog-api-key' => $apiKey])
+                    ->post($url, $payload);
+
+                if ($response->successful()) {
+                    $data = $response->json();
+
+                    return $data['candidates'][0]['content']['parts'][0]['text'] ?? 'Mohon maaf Bapak/Ibu, bisa diulangi kembali pertanyaannya? 😊';
+                }
+                $lastError = $response->body();
+                if (! in_array($response->status(), [404, 429, 503], true)) {
+                    break;
+                }
+            } catch (\Throwable $e) {
+                // Catch cURL timeout on congested model and immediately fail over to next model
+                $lastError = $e->getMessage();
+
+                continue;
+            }
         }
-        throw new \Exception('Gemini Error: '.$response->body());
+        throw new \Exception('Gemini Error: '.$lastError);
     }
 
     private function askOpenAI($apiKey, $systemPrompt, $message, $history = [])
@@ -323,21 +386,22 @@ class AiHandler
 
     private function getDynamicKnowledge(): string
     {
-        // Disable cache temporarily to ensure fresh data for 3-day KTP fix
-        // return Cache::remember('whatsapp_ai_knowledge', 600, function() {
-        $knowledge = "🏢 INFORMASI LAYANAN UTAMA & ESTIMASI WAKTU:\n";
+        return Cache::remember('whatsapp_ai_knowledge', 600, function () {
+            $knowledge = app(TrustedMemoryService::class)->getActiveKnowledgeBlock(TrustedMemoryService::MAX_ACTIVE_IN_PROMPT);
+            $knowledge .= "🏢 INFORMASI LAYANAN UTAMA & ESTIMASI WAKTU:\n";
         $masters = \App\Models\MasterLayanan::where('is_active', true)->orderBy('urutan')->get();
         foreach ($masters as $master) {
             $serviceUrl = $this->getPublicUrl().'/layanan/'.$master->slug;
             $knowledge .= 'SERVICE: '.strtoupper($master->nama_layanan).' | ESTIMASI: '.($master->estimasi_waktu ?: '3 Hari').' | SYARAT: '.($master->deskripsi_syarat ?: '-')." | URL: {$serviceUrl}\n";
         }
 
-        $knowledge .= "\nSERVICE NODES (SUB-LAYANAN):\n";
-        $nodes = ServiceNode::where('is_active', true)->get();
+        $knowledge .= "\nSERVICE NODES (SUB-LAYANAN & RINCIAN SYARAT):\n";
+        $nodes = ServiceNode::with(['masterLayanan', 'requirements'])->where('is_active', true)->get();
         foreach ($nodes as $node) {
             $masterSlug = $node->masterLayanan->slug ?? 'umum';
             $serviceUrl = $this->getPublicUrl().'/layanan/'.$masterSlug;
-            $knowledge .= 'NODE: '.strtoupper($node->name)." | URL: {$serviceUrl}\n";
+            $reqLabels = $node->requirements->pluck('label')->join(', ');
+            $knowledge .= 'NODE: '.strtoupper($node->name).' | KETENTUAN: '.($node->requirement_text ?: '-').' | BERKAS UPLOAD: '.($reqLabels ?: '-')." | URL: {$serviceUrl}\n";
         }
         $faqs = PelayananFaq::all();
         if ($faqs->count() > 0) {
@@ -434,19 +498,41 @@ class AiHandler
 
         $serviceStats = [
             'total_layanan' => PublicService::count(),
-            'total_umkm' => Umkm::count(),
+            'total_umkm' => Umkm::where('status', Umkm::STATUS_AKTIF)->count(),
         ];
         $knowledge .= "\nDATA LAYANAN DIGITAL:\n";
         $knowledge .= "- Permohonan Berkas Selesai: {$serviceStats['total_layanan']}\n";
-        $knowledge .= "- Total UMKM Terdaftar: {$serviceStats['total_umkm']}\n";
+        $knowledge .= "- Total UMKM Aktif Terdaftar: {$serviceStats['total_umkm']}\n";
 
-        $knowledge .= "\nINFORMASI CUACA & RADAR (BMKG):\n";
+        $activeUmkms = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->limit(2)])
+            ->where('status', Umkm::STATUS_AKTIF)
+            ->orderByDesc('last_blasted_at')
+            ->limit(12)
+            ->get();
+        if ($activeUmkms->isNotEmpty()) {
+            $pubUrl = $this->getPublicUrl();
+            $knowledge .= "\nKATALOG RESMI UMKM AKTIF (DILARANG mengarang nama toko/harga di luar daftar ini):\n";
+            foreach ($activeUmkms as $u) {
+                $prods = $u->products->map(fn ($p) => $p->nama_produk.($p->harga ? ' Rp '.number_format((float) $p->harga, 0, ',', '.') : ''))->implode(', ');
+                $prodStr = $prods !== '' ? " | Produk: {$prods}" : '';
+                $linkStr = ! empty($u->slug) ? " | Link: {$pubUrl}/go/umkm/{$u->slug}?src=wa_bot" : '';
+                $knowledge .= "- {$u->nama_usaha} ({$u->jenis_usaha}, Desa {$u->desa}) | WA: {$u->no_wa}{$prodStr}{$linkStr}\n";
+            }
+        }
+
+        $knowledge .= app(\App\Services\ProbolinggoOfficialsService::class)->getKnowledgeBlock();
+
+        $knowledge .= "\nINFORMASI CUACA & PERINGATAN DINI EKSTREM (BMKG):\n";
         $weather = $this->weatherService->getForecast();
         if ($weather['success']) {
             $knowledge .= $weather['raw_text']."\n";
-            $knowledge .= 'PANTAUAN RADAR: '.$this->weatherService->getRadarAlert()."\n";
+            $knowledge .= 'STATUS PERINGATAN DINI CUACA EKSTREM BMKG: '.$this->weatherService->getActiveAlertSummary()."\n";
+            $knowledge .= 'INFO GEMPA TERKINI (BMKG TEWS): '.$this->weatherService->getLatestEarthquakeSummary()."\n";
+            $knowledge .= "Catatan: Saat menjawab pertanyaan warga terkait cuaca atau gempa, WAJIB cantumkan atribusi resmi 'Sumber: BMKG'.\n";
         } else {
-            $knowledge .= "Layanan cuaca BMKG sedang tidak tersedia.\n";
+            $knowledge .= "Layanan prakiraan cuaca BMKG sedang tidak tersedia saat ini.\n";
+            $knowledge .= 'STATUS PERINGATAN DINI CUACA EKSTREM BMKG: '.$this->weatherService->getActiveAlertSummary()."\n";
+            $knowledge .= 'INFO GEMPA TERKINI (BMKG TEWS): '.$this->weatherService->getLatestEarthquakeSummary()."\n";
         }
 
         $knowledge .= "\n🚨 PERINGATAN KERAS UNTUK ANDA (AI):\n";
@@ -454,8 +540,8 @@ class AiHandler
         $knowledge .= "- Gunakan HANYA data estimasi yang tertulis di DATA RESMI di atas.\n";
         $knowledge .= "- Jika di DATA RESMI tertulis '3 Hari Kerja', maka Anda WAJIB menyebutkan '3 Hari Kerja'.\n";
 
-        return $knowledge;
-        // });
+            return $knowledge;
+        });
     }
 
     protected function getPublicUrl(): string

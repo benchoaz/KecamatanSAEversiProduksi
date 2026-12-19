@@ -70,8 +70,10 @@ class EconomyController extends Controller
         }
         $officialUmkms = $officialQuery->latest()->limit(4)->get();
 
-        // Ambil UMKM Lokal (Quick Directory)
-        $localQuery = \App\Models\UmkmLocal::where('is_active', true)
+        // Ambil UMKM Lokal (Quick Directory) — khusus produk UMKM terverifikasi (bukan jasa)
+        $localQuery = \App\Models\UmkmLocal::where('module', UmkmLocal::MODULE_UMKM)
+            ->where('is_active', true)
+            ->where('is_verified', true)
             ->where('is_flagged', false); // Tambahan keamanan: jangan tampilkan yang di-flag
 
         if ($request->filled('q')) {

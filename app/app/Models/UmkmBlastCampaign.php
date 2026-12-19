@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class UmkmBlastCampaign extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'umkm_id',
+        'umkm_product_id',
+        'title',
+        'status',
+        'scheduled_at',
+        'poster_square_path',
+        'poster_vertical_path',
+        'captions',
+        'tiktok_video_script',
+        'ai_source',
+        'approved_by',
+        'approved_at',
+    ];
+
+    protected $casts = [
+        'captions' => 'array',
+        'scheduled_at' => 'datetime',
+        'approved_at' => 'datetime',
+    ];
+
+    public function umkm(): BelongsTo
+    {
+        return $this->belongsTo(Umkm::class, 'umkm_id', 'id');
+    }
+
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(UmkmProduct::class, 'umkm_product_id');
+    }
+
+    public function targets(): HasMany
+    {
+        return $this->hasMany(UmkmBlastTarget::class, 'campaign_id');
+    }
+
+    public function clicks(): HasMany
+    {
+        return $this->hasMany(UmkmBlastClick::class, 'campaign_id');
+    }
+
+    public function approver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approved_by');
+    }
+}

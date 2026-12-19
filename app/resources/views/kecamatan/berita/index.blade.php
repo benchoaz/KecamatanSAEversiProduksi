@@ -11,6 +11,13 @@
             </div>
             <div class="d-flex gap-2">
                 @if($activeTab === 'news')
+                    <form action="{{ route('kecamatan.berita.sync-desa') }}" method="POST"
+                        onsubmit="const b=this.querySelector('button'); b.disabled=true; b.innerHTML='<i class=\'fas fa-spinner fa-spin me-2\'></i> Menarik Berita...';">
+                        @csrf
+                        <button type="submit" class="btn btn-outline-success px-3 rounded-3 fw-bold shadow-sm">
+                            <i class="fas fa-sync-alt me-2"></i> Tarik Berita 17 Desa
+                        </button>
+                    </form>
                     <a href="{{ route('kecamatan.berita.create') }}" class="btn btn-primary px-4 rounded-3 fw-bold shadow-sm">
                         <i class="fas fa-plus me-2"></i> Buat Berita Baru
                     </a>
@@ -91,7 +98,7 @@
                                         <div class="d-flex align-items-center">
                                             <div class="flex-shrink-0 me-3">
                                                 @if($item->thumbnail)
-                                                    <img src="{{ asset('storage/' . $item->thumbnail) }}"
+                                                    <img src="{{ $item->thumbnail_url }}"
                                                         class="rounded-3 object-cover" width="60" height="40" alt="">
                                                 @else
                                                     <div class="bg-slate-100 rounded-3 d-flex align-items-center justify-content-center"

@@ -21,10 +21,10 @@ class DatabaseSeeder extends Seeder
                 // AspekSeeder::class,
                 // IndikatorSeeder::class,
             BeritaSeeder::class,
-            WorkDirectorySeeder::class,
+                // WorkDirectorySeeder::class, // Dinonaktifkan agar data dummy jasa tidak masuk lagi
             PelayananFaqSeeder::class,
-            UmkmLocalSeeder::class,
-            UmkmRakyatSeeder::class,
+                // UmkmLocalSeeder::class, // Dinonaktifkan agar data dummy UMKM tidak masuk lagi
+                // UmkmRakyatSeeder::class, // Dinonaktifkan agar data dummy UMKM tidak masuk lagi
             LokerSeeder::class,
             PublicServiceSeeder::class,
             WhatsAppSettingsSeeder::class,

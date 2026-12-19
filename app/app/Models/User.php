@@ -69,6 +69,8 @@ class User extends Authenticatable implements FilamentUser, HasName
 
     const ROLE_OPERATOR_DESA = 'Operator Desa';
 
+    const ROLE_OPERATOR_LAYANAN_DESA = 'operator_layanan_desa';
+
     const ROLE_VERIFIKATOR = 'Verifikator';
 
     const ROLE_AUDITOR = 'Auditor';
@@ -161,6 +163,11 @@ class User extends Authenticatable implements FilamentUser, HasName
     public function isOperatorDesa()
     {
         return $this->hasRole(self::ROLE_OPERATOR_DESA);
+    }
+
+    public function isOperatorLayananDesa(): bool
+    {
+        return $this->hasRole(self::ROLE_OPERATOR_LAYANAN_DESA);
     }
 
     public function isVerifikator()

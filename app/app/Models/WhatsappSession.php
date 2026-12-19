@@ -37,10 +37,11 @@ class WhatsappSession extends Model
      */
     public function updateState(?string $state, ?array $tempData = null): void
     {
-        $this->update([
-            'state' => $state,
-            'temp_data' => $tempData ?? $this->temp_data,
-        ]);
+        $payload = ['state' => $state];
+        if ($tempData !== null) {
+            $payload['temp_data'] = $tempData;
+        }
+        $this->update($payload);
     }
 
     /**
@@ -68,6 +69,11 @@ class WhatsappSession extends Model
     public function isStale(): bool
     {
         if ($this->isActive()) {
+            // Trusted admin confirmation/PIN flows need 5 minutes to read preview & reply
+            if (str_starts_with((string) $this->state, 'TRUSTED_')) {
+                return $this->updated_at->diffInSeconds(Carbon::now()) > 300;
+            }
+
             return $this->updated_at->diffInSeconds(Carbon::now()) > 30;
         }
 

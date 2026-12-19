@@ -9,9 +9,8 @@ class OwnerHandler
      */
     public function initiate(string $phone): array
     {
-        $baseUrl = env('PUBLIC_BASE_URL', config('app.url', 'https://babette-nonslanderous-randi.ngrok-free.dev'));
-
-        $kecamatan = env('KECAMATAN_NAME', 'Besuk');
+        $baseUrl = $this->getPublicUrl();
+        $kecamatan = $this->getRegionName();
 
         return [
             'success' => true,
@@ -30,7 +29,7 @@ class OwnerHandler
      */
     public function handleForgotOwnerPin(string $phone): array
     {
-        $baseUrl = env('PUBLIC_BASE_URL', config('app.url', 'https://babette-nonslanderous-randi.ngrok-free.dev'));
+        $baseUrl = $this->getPublicUrl();
 
         return [
             'success' => true,
@@ -44,7 +43,7 @@ class OwnerHandler
     }
 
     /**
-     * Quick toggle holiday status for all assets owned by this phone
+     * Quick toggle holiday status for assets strictly owned by this phone (exact 10-digit suffix match).
      */
     public function toggleHolidayStatus(string $phone, string $action): array
     {
@@ -52,20 +51,31 @@ class OwnerHandler
         $isHoliday = ($action === 'libur');
         $newStatusLabel = $isHoliday ? 'DILIBURKAN 🔴' : 'DIBUKA KEMBALI 🟢';
 
-        // Normalize phone for searching
+        // Strict phone normalization & minimum length guard (prevents wildcard LIKE '%%' updating every row!)
         $cleanPhone = preg_replace('/[^0-9]/', '', $phone);
-        $basePhone = $cleanPhone;
-        if (str_starts_with($cleanPhone, '62')) {
-            $basePhone = substr($cleanPhone, 2);
-        } elseif (str_starts_with($cleanPhone, '0')) {
-            $basePhone = substr($cleanPhone, 1);
+        if (strlen($cleanPhone) < 9) {
+            return [
+                'success' => false,
+                'intent' => 'owner_invalid_phone',
+                'reply' => 'Nomor WhatsApp tidak valid untuk memperbarui status usaha/jasa.',
+                'state_update' => null,
+            ];
         }
-        $likeClause = '%'.ltrim($basePhone, '0').'%';
 
-        // Update all related assets
-        $umkmCount = \App\Models\Umkm::where('no_wa', 'like', $likeClause)->update(['is_on_holiday' => $isHoliday]);
-        $jasaCount = \App\Models\WorkDirectory::where('contact_phone', 'like', $likeClause)->update(['is_on_holiday' => $isHoliday]);
-        $localCount = \App\Models\UmkmLocal::where('contact_wa', 'like', $likeClause)->update(['is_on_holiday' => $isHoliday]);
+        $targetSuffix = substr($cleanPhone, -10);
+        $matchesPhone = function (?string $stored) use ($targetSuffix): bool {
+            $digits = preg_replace('/[^0-9]/', '', (string) $stored);
+
+            return strlen($digits) >= 9 && substr($digits, -10) === $targetSuffix;
+        };
+
+        $umkmIds = \App\Models\Umkm::query()->get(['id', 'no_wa'])->filter(fn ($r) => $matchesPhone($r->no_wa))->pluck('id')->all();
+        $jasaIds = \App\Models\WorkDirectory::query()->get(['id', 'contact_phone'])->filter(fn ($r) => $matchesPhone($r->contact_phone))->pluck('id')->all();
+        $localIds = \App\Models\UmkmLocal::query()->get(['id', 'contact_wa'])->filter(fn ($r) => $matchesPhone($r->contact_wa))->pluck('id')->all();
+
+        $umkmCount = ! empty($umkmIds) ? \App\Models\Umkm::whereIn('id', $umkmIds)->update(['is_on_holiday' => $isHoliday]) : 0;
+        $jasaCount = ! empty($jasaIds) ? \App\Models\WorkDirectory::whereIn('id', $jasaIds)->update(['is_on_holiday' => $isHoliday]) : 0;
+        $localCount = ! empty($localIds) ? \App\Models\UmkmLocal::whereIn('id', $localIds)->update(['is_on_holiday' => $isHoliday]) : 0;
 
         $total = $umkmCount + $jasaCount + $localCount;
 
@@ -108,5 +118,22 @@ class OwnerHandler
             'reply' => 'Terjadi kesalahan sistem. Silakan coba lagi nanti.',
             'state_update' => null,
         ];
+    }
+
+    protected function getPublicUrl(): string
+    {
+        $profile = appProfile();
+        if ($profile && ! empty($profile->public_url)) {
+            return rtrim($profile->public_url, '/');
+        }
+
+        return rtrim((string) config('app.url'), '/');
+    }
+
+    protected function getRegionName(): string
+    {
+        $profile = appProfile();
+
+        return $profile?->region_name ?: 'Besuk';
     }
 }

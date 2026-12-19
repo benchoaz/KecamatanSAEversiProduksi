@@ -14,16 +14,18 @@ use App\Http\Controllers\Desa\SubmissionController;
 
 use Illuminate\Support\Facades\Route;
 
-Route::apiResource('submissions', SubmissionController::class);
-Route::post('submissions/{id}/status', [SubmissionController::class, 'changeStatus']);
+Route::middleware(['auth:sanctum', 'throttle:60,1'])->group(function () {
+    Route::apiResource('submissions', SubmissionController::class);
+    Route::post('submissions/{id}/status', [SubmissionController::class, 'changeStatus']);
 
-// SPJ Template & Draft Routes
-Route::get('/spj-template/{id}/download', [\App\Http\Controllers\SpjTemplateController::class, 'downloadDraft'])->name('spj.download');
-Route::delete('/spj-template/{id}', [\App\Http\Controllers\SpjTemplateController::class, 'destroy'])->name('spj.destroy');
+    // SPJ Template & Draft Routes
+    Route::get('/spj-template/{id}/download', [\App\Http\Controllers\SpjTemplateController::class, 'downloadDraft'])->name('spj.download');
+    Route::delete('/spj-template/{id}', [\App\Http\Controllers\SpjTemplateController::class, 'destroy'])->name('spj.destroy');
 
-// Real-time Assistant Routes (SAE Helper)
-Route::post('/assistant/predict-docs', [\App\Http\Controllers\Desa\PembangunanController::class, 'predictDocs']);
-Route::post('/assistant/estimate-tax', [\App\Http\Controllers\Desa\PembangunanController::class, 'estimateTax']);
+    // Real-time Assistant Routes (SAE Helper)
+    Route::post('/assistant/predict-docs', [\App\Http\Controllers\Desa\PembangunanController::class, 'predictDocs']);
+    Route::post('/assistant/estimate-tax', [\App\Http\Controllers\Desa\PembangunanController::class, 'estimateTax']);
+});
 
 // WhatsApp Integration API
 Route::post('/inbox/whatsapp', [\App\Http\Controllers\PublicServiceController::class, 'storeFromWhatsapp'])
@@ -89,6 +91,12 @@ Route::prefix('whatsapp')->middleware(['api.token', 'throttle:60,1'])->group(fun
     // Kabupaten Gateway Hub Routing
     Route::post('/hub/route', [\App\Http\Controllers\Api\HubWhatsappController::class, 'route'])
         ->name('api.whatsapp.hub.route');
+
+    // Direct GOWA webhook (no n8n needed; verified via GOWA_WEBHOOK_SECRET HMAC)
+    Route::post('/gowa-webhook', [WhatsappController::class, 'handleGowaWebhook'])
+        ->withoutMiddleware(['api.token'])
+        ->middleware(['throttle:120,1'])
+        ->name('api.whatsapp.gowa-webhook');
 });
 
 // Global health check for n8n (compatibility alias)
@@ -97,7 +105,11 @@ Route::get('/health', [WhatsappController::class, 'health'])->name('api.health')
 // AI Assistant Webhook for n8n
 use App\Http\Controllers\Api\AiAssistantController;
 
-Route::post('/webhook/ai-chat', [AiAssistantController::class, 'handleChat'])->name('api.webhook.aichat');
+Route::post('/webhook/ai-chat', [AiAssistantController::class, 'handleChat'])
+    ->middleware(['api.token', 'throttle:60,1'])
+    ->name('api.webhook.aichat');
 
-// API Key Tester
-Route::post('/settings/ai/test', [\App\Http\Controllers\ApplicationProfileController::class, 'testApiKey'])->name('api.settings.ai.test');
+// API Key Tester (requires Sanctum auth)
+Route::post('/settings/ai/test', [\App\Http\Controllers\ApplicationProfileController::class, 'testApiKey'])
+    ->middleware(['auth:sanctum', 'throttle:30,1'])
+    ->name('api.settings.ai.test');

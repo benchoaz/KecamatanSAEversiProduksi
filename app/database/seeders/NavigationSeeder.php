@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\NavMenu;
 use App\Models\NavSubMenu;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Schema;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
@@ -13,8 +14,10 @@ class NavigationSeeder extends Seeder
     public function run(): void
     {
         // Clear existing data to avoid duplicates/confusion
+        Schema::disableForeignKeyConstraints();
         NavSubMenu::truncate();
         NavMenu::truncate();
+        Schema::enableForeignKeyConstraints();
 
         $this->seedKecamatanMenus();
         $this->seedDesaMenus();
@@ -70,7 +73,10 @@ class NavigationSeeder extends Seeder
         $this->createMenu('Geospasial Wilayah', 'fas fa-map-location-dot', 'kecamatan-geospasial', 180, 'view_geospasial', 'kecamatan', 'kecamatan.settings.geospasial');
         $this->createMenu('Pengaturan Aplikasi', 'fas fa-sliders', 'kecamatan-settings', 190, 'view_settings_profile', 'kecamatan', 'kecamatan.settings.profile');
         $this->createMenu('Manajemen Fitur', 'fas fa-toggle-on', 'kecamatan-features', 200, 'view_settings_features', 'kecamatan', 'kecamatan.settings.features');
-        $this->createMenu('BOT Manajemen', 'fab fa-whatsapp', 'kecamatan-bot', 210, 'view_settings_bot', 'kecamatan', 'kecamatan.settings.waha-n8n.index');
+        $mBot = $this->createMenu('BOT Manajemen', 'fab fa-whatsapp', 'kecamatan-bot', 210, 'view_settings_bot', 'kecamatan', 'kecamatan.settings.bot.index');
+        $this->createSubMenu($mBot->id, 'Provider WA & Workflow', 'kecamatan.settings.bot.provider', 'kecamatan-bot-provider', 1, 'view_settings_bot');
+        $this->createMenu('Manajemen API Token', 'fas fa-key', 'kecamatan-api-tokens', 215, 'view_settings_api_tokens', 'kecamatan', 'kecamatan.settings.api-tokens.index');
+        $this->createMenu('Backup & Recovery', 'fas fa-database', 'kecamatan-backup', 218, 'view_settings_backup', 'kecamatan', 'kecamatan.settings.backup.index');
         $this->createMenu('Audit Aktivitas', 'fas fa-file-invoice', 'kecamatan-audit', 220, 'view_audit_logs', 'kecamatan', 'kecamatan.audit-logs.index');
     }
 
@@ -134,21 +140,23 @@ class NavigationSeeder extends Seeder
         $allPermissions = Permission::all()->pluck('name')->toArray();
         
         // Roles to get all kecamatan permissions
-        $kecamatanRoles = ['admin_kecamatan', 'verifikator_kecamatan', 'super_admin_kabupaten'];
+        $kecamatanRoles = ['Operator Kecamatan', 'Verifikator', 'admin_kecamatan', 'verifikator_kecamatan', 'super_admin_kabupaten'];
         foreach ($kecamatanRoles as $roleName) {
             $role = Role::where('name', $roleName)->first();
             if ($role) {
-                // Filter permissions that start with 'view_' or other relevant prefixes
-                $role->givePermissionTo($allPermissions);
+                $kecamatanPerms = array_filter($allPermissions, function ($p) {
+                    return ! str_starts_with($p, 'view_desa');
+                });
+                $role->givePermissionTo($kecamatanPerms);
             }
         }
 
         // Roles to get desa permissions
-        $desaRoles = ['operator_desa', 'kepala_desa'];
+        $desaRoles = ['Operator Desa', 'operator_desa', 'kepala_desa'];
         foreach ($desaRoles as $roleName) {
             $role = Role::where('name', $roleName)->first();
             if ($role) {
-                $desaPerms = array_filter($allPermissions, function($p) {
+                $desaPerms = array_filter($allPermissions, function ($p) {
                     return str_starts_with($p, 'view_desa');
                 });
                 $role->givePermissionTo($desaPerms);

@@ -12,7 +12,11 @@ class DashboardController extends Controller
      */
     public function index()
     {
-        if (auth()->user()->desa_id !== null) {
+        $user = auth()->user();
+        if ($user->isOperatorLayananDesa()) {
+            return redirect()->route('desa.layanan.index');
+        }
+        if ($user->desa_id !== null) {
             return redirect()->route('desa.dashboard');
         }
 

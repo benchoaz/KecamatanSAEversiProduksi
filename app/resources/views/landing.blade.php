@@ -268,7 +268,7 @@
             
             <!-- Slide 1: Welcome & WhatsApp Call Center -->
             <div class="swiper-slide hero-slide">
-                <div class="slide-bg opacity-85" style="background-image: url('{{ $heroBg ?? 'https://images.unsplash.com/photo-1596328330776-6d9b4b0e503b?q=80&w=1600' }}');"></div>
+                <div class="slide-bg opacity-85" style="{{ $heroBg ? "background-image: url('" . e($heroBg) . "');" : 'background: linear-gradient(135deg, #f8f7f4 0%, #e8f3f0 100%);' }}"></div>
                 <div class="slide-overlay"></div>
                 
                 <div class="container mx-auto px-6 hero-content">
@@ -457,20 +457,25 @@
                                 $iconBg = 'bg-slate-100';
                             }
                             
+                            $cardAction = 'modal';
+                            $cardUrl = '';
                             if ($svc->has_nodes) {
-                                $onClick = "window.location.href='" . route('apply.layanan', $svc->slug) . "'";
+                                $cardAction = 'redirect';
+                                $cardUrl = route('apply.layanan', $svc->slug);
                             } elseif ($svc->link_type === 'loker') {
-                                $onClick = "window.location.href='" . route('public.loker.create') . "'";
-                            } elseif ($svc->link_type === 'umkm') {
-                                // Specific UMKM modal call if different
-                                $onClick = "openSubmissionModal('{$svc->nama_layanan}', '{$svc->deskripsi_syarat}', " . json_encode($svc->attachment_requirements ?? []) . ")";
+                                $cardAction = 'redirect';
+                                $cardUrl = route('public.loker.create');
                             } elseif ($svc->link_type === 'external') {
-                                $onClick = "window.location.href='{$svc->custom_link}'";
-                            } else {
-                                $onClick = "openSubmissionModal('{$svc->nama_layanan}', '{$svc->deskripsi_syarat}', " . json_encode($svc->attachment_requirements ?? []) . ")";
+                                $cardAction = 'redirect';
+                                $cardUrl = $svc->custom_link ?? '';
                             }
                         @endphp
-                        <div onclick="{!! $onClick !!}"
+                        <div onclick="handlePopularServiceClick(this)"
+                            data-action="{{ $cardAction }}"
+                            data-url="{{ $cardUrl }}"
+                            data-name="{{ $svc->nama_layanan }}"
+                            data-desc="{{ $svc->deskripsi_syarat }}"
+                            data-reqs="{{ json_encode($svc->attachment_requirements ?? []) }}"
                             class="bg-white/90 backdrop-blur-xl p-5 md:p-6 rounded-[2rem] md:rounded-[2.5rem] shadow-lg border border-white hover:scale-105 transition-all cursor-pointer group flex flex-col items-center text-center">
                             <div
                                 class="w-12 h-12 md:w-14 md:h-14 {{ $svc->warna_bg ?? 'bg-emerald-50' }} {{ $svc->warna_text ?? 'text-emerald-600' }} rounded-2xl flex items-center justify-center mb-3 md:mb-4 group-hover:{{ str_replace('text-', 'bg-', $svc->warna_text ?? 'text-emerald-600') }} group-hover:text-white transition-all duration-500 shadow-sm">
@@ -1153,8 +1158,12 @@
                                     class="text-center text-[10px] font-black text-slate-400 uppercase tracking-widest mt-6">
                                     Scan untuk Menilai</p>
                                 <div class="mt-4 pt-4 border-t border-slate-50 flex items-center justify-center gap-2">
-                                    <img src="{{ appProfile()->logo_path ? asset('storage/' . appProfile()->logo_path) : asset('img/logo-default.png') }}"
-                                        class="h-6 w-auto opacity-50 gray-scale grayscale" alt="Logo">
+                                    @if(appProfile()->logo_path)
+                                        <img src="{{ asset('storage/' . appProfile()->logo_path) }}"
+                                            class="h-6 w-auto opacity-70" alt="Logo">
+                                    @else
+                                        <i class="fas fa-landmark text-xs text-[#0f5c4d]"></i>
+                                    @endif
                                     <span class="text-[8px] font-bold text-slate-300 uppercase tracking-tighter">Portal
                                         SUKMA JATIM</span>
                                 </div>
@@ -2095,6 +2104,20 @@
         const submissionForm = document.getElementById('submissionForm');
         const dynamicAttachments = document.getElementById('dynamicAttachments');
 
+        function handlePopularServiceClick(el) {
+            const action = el.dataset.action || 'modal';
+            if (action === 'redirect') {
+                const url = (el.dataset.url || '').trim();
+                if (url && /^(https?:\/\/|\/)/i.test(url)) {
+                    window.location.href = url;
+                }
+                return;
+            }
+            let reqs = [];
+            try { reqs = JSON.parse(el.dataset.reqs || '[]'); } catch (e) {}
+            openSubmissionModal(el.dataset.name || '', el.dataset.desc || '', reqs);
+        }
+
         function openSubmissionModal(serviceName, requirements = '', attachmentsJson = []) {
             document.getElementById('modalServiceTitle').innerText = 'Ajukan: ' + serviceName;
             document.getElementById('inputJenisLayanan').value = serviceName;
@@ -2657,7 +2680,7 @@
         // === END FILE PREVIEW LOGIC ===
 
         // Inline complaint form submission
-        document.getElementById('inlineComplaintForm').addEventListener('submit', async function (e) {
+        document.getElementById('inlineComplaintForm')?.addEventListener('submit', async function (e) {
             e.preventDefault();
 
             const form = e.target;
@@ -2835,8 +2858,9 @@
         });
 
         // Pre-fill inline form with stored WhatsApp or URL parameter
-        if (!document.getElementById('inlineComplaintWa').value) {
-            document.getElementById('inlineComplaintWa').value = defaultWa;
+        const inlineComplaintWaEl = document.getElementById('inlineComplaintWa');
+        if (inlineComplaintWaEl && !inlineComplaintWaEl.value) {
+            inlineComplaintWaEl.value = defaultWa;
         }
 
         // Scroll to pengaduan section if wa parameter exists
@@ -2928,8 +2952,11 @@
             });
             map.addControl(new ResetControl());
 
-            L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png', { maxZoom: 19 }).addTo(map);
-            L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png', { maxZoom: 19, opacity: 0.6 }).addTo(map);
+            // Free OpenStreetMap Tiles (No API Key Required)
+            L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
 
             const activeRegionName = "{{ strtoupper(appProfile()->region_name) }}";
             const geoBaseDir = "/data/geo";

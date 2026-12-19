@@ -17,6 +17,7 @@ RUN apk add --no-cache \
     libwebp \
     imagemagick \
     shadow \
+    poppler-utils \
     mysql-client \
     postgresql-client
 

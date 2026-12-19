@@ -23,11 +23,26 @@ class PublicService extends Model
     // Statuses (Standardized Lowercase for API/n8n)
     public const STATUS_MENUNGGU = 'menunggu_verifikasi';
 
+    public const STATUS_MENUNGGU_KELENGKAPAN = 'menunggu_kelengkapan';
+
     public const STATUS_DIPROSES = 'diproses';
 
     public const STATUS_SELESAI = 'selesai';
 
     public const STATUS_DITOLAK = 'ditolak';
+
+    // Konfirmasi Operator Layanan Desa (OLD) Statuses
+    public const DESA_CONFIRM_TIDAK_PERLU = 'tidak_perlu';
+
+    public const DESA_CONFIRM_MENUNGGU = 'menunggu';
+
+    public const DESA_CONFIRM_TERKONFIRMASI = 'terkonfirmasi';
+
+    public const DESA_CONFIRM_DITOLAK = 'ditolak';
+
+    public const DESA_CONFIRM_DIBATALKAN_WARGA = 'dibatalkan_warga';
+
+    public const DESA_CONFIRM_KEDALUWARSA = 'kedaluwarsa_sla';
 
     // Privacy Types
     public const PRIVACY_NORMAL = 'normal';
@@ -66,6 +81,10 @@ class PublicService extends Model
         'handled_at' => 'datetime',
         'ready_at' => 'datetime',
         'feedback_at' => 'datetime',
+        'desa_confirmed_at' => 'datetime',
+        'desa_sla_reminded_at' => 'datetime',
+        'desa_sla_escalated_at' => 'datetime',
+        'risk_flag' => 'boolean',
     ];
 
     public function histories()
@@ -109,15 +128,86 @@ class PublicService extends Model
     }
 
     /**
-     * Generate a unique 6-digit numeric tracking code.
+     * Generate a unique 8-character ambiguous-free alphanumeric tracking code (random_int).
      */
-    public static function generateUniqueTrackingCode()
+    public static function generateUniqueTrackingCode(): string
     {
+        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        $max = strlen($alphabet) - 1;
+
         do {
-            $code = str_pad(mt_rand(0, 999999), 6, '0', STR_PAD_LEFT);
+            $code = '';
+            for ($i = 0; $i < 8; $i++) {
+                $code .= $alphabet[random_int(0, $max)];
+            }
         } while (static::where('tracking_code', $code)->exists());
 
         return $code;
+    }
+
+    public function desaConfirmations()
+    {
+        return $this->hasMany(DesaConfirmation::class, 'public_service_id')->orderByDesc('created_at');
+    }
+
+    public function confirmedByOperator()
+    {
+        return $this->belongsTo(DesaServiceOperator::class, 'desa_confirmed_by');
+    }
+
+    public function submittedByUser()
+    {
+        return $this->belongsTo(User::class, 'submitted_by_user_id');
+    }
+
+    public function getDesaConfirmationBadgeAttribute(): array
+    {
+        $desaName = $this->desa?->nama_desa ?? 'Desa';
+
+        return match ($this->desa_confirmation_status) {
+            self::DESA_CONFIRM_MENUNGGU => [
+                'label' => "Menunggu Konfirmasi {$desaName}",
+                'short' => 'Menunggu Desa',
+                'bg' => '#fef3c7',
+                'color' => '#92400e',
+                'icon' => 'fa-clock',
+            ],
+            self::DESA_CONFIRM_TERKONFIRMASI => [
+                'label' => "Terkonfirmasi OLD Desa {$desaName}",
+                'short' => 'Terkonfirmasi OLD',
+                'bg' => '#dcfce7',
+                'color' => '#166534',
+                'icon' => 'fa-check-circle',
+            ],
+            self::DESA_CONFIRM_DITOLAK => [
+                'label' => "Ditolak OLD Desa {$desaName}",
+                'short' => 'Ditolak OLD',
+                'bg' => '#fee2e2',
+                'color' => '#991b1b',
+                'icon' => 'fa-exclamation-triangle',
+            ],
+            self::DESA_CONFIRM_DIBATALKAN_WARGA => [
+                'label' => 'Dibatalkan Pemohon',
+                'short' => 'Dibatalkan Warga',
+                'bg' => '#f1f5f9',
+                'color' => '#334155',
+                'icon' => 'fa-ban',
+            ],
+            self::DESA_CONFIRM_KEDALUWARSA => [
+                'label' => 'Belum Direspons Desa (Verifikasi Manual)',
+                'short' => 'SLA Lewat',
+                'bg' => '#ffedd5',
+                'color' => '#9a3412',
+                'icon' => 'fa-hourglass-end',
+            ],
+            default => [
+                'label' => 'Tidak Diperlukan',
+                'short' => '—',
+                'bg' => 'transparent',
+                'color' => '#64748b',
+                'icon' => 'fa-minus',
+            ],
+        };
     }
 
     public function desa()
@@ -128,6 +218,16 @@ class PublicService extends Model
     public function attachments()
     {
         return $this->hasMany(PublicServiceAttachment::class, 'public_service_id');
+    }
+
+    public function documentScreenings()
+    {
+        return $this->hasMany(DocumentScreening::class, 'public_service_id')->orderByDesc('created_at');
+    }
+
+    public function latestDocumentScreening()
+    {
+        return $this->hasOne(DocumentScreening::class, 'public_service_id')->latestOfMany();
     }
 
     public function handler()
@@ -142,6 +242,7 @@ class PublicService extends Model
     {
         return match ($this->status) {
             self::STATUS_MENUNGGU => 'Menunggu Verifikasi',
+            self::STATUS_MENUNGGU_KELENGKAPAN => 'Menunggu Kelengkapan Berkas',
             self::STATUS_DIPROSES => 'Sedang Diproses',
             self::STATUS_SELESAI => 'Selesai',
             self::STATUS_DITOLAK => 'Ditolak / Tidak Valid',
@@ -153,6 +254,7 @@ class PublicService extends Model
     {
         return match ($this->status) {
             self::STATUS_MENUNGGU => 'amber',
+            self::STATUS_MENUNGGU_KELENGKAPAN => 'amber',
             self::STATUS_DIPROSES => 'blue',
             self::STATUS_SELESAI => 'emerald',
             self::STATUS_DITOLAK => 'rose',
@@ -173,6 +275,10 @@ class PublicService extends Model
 
         if ($this->public_response) {
             return $this->public_response;
+        }
+
+        if ($this->status === self::STATUS_MENUNGGU_KELENGKAPAN) {
+            return 'Berkas persyaratan belum lengkap. Mohon lengkapi dokumen wajib sesuai catatan petugas agar permohonan dapat diproses.';
         }
 
         if (in_array($this->status, [self::STATUS_MENUNGGU, self::STATUS_DIPROSES])) {

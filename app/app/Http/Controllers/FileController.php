@@ -11,20 +11,23 @@ class FileController extends Controller
     {
         // 1. Find Submission
         // DesaScope is automatically applied here!
-        // If user is operator_desa, they can only find submissions from their own desa.
-        // If they try to access another desa's uuid, this will return null (404).
         $submission = Submission::where('uuid', $uuid)->firstOrFail();
 
-        // 2. Construct Path
-        // Matches the structure in SubmissionWebController: bukti_dukung/{uuid}/{filename}
-        $path = 'bukti_dukung/'.$uuid.'/'.$filename;
+        // 2. Prevent Path Traversal on filename
+        $safeFilename = basename((string) $filename);
+        if ($safeFilename !== (string) $filename || str_contains($safeFilename, '..')) {
+            abort(400, 'Invalid filename.');
+        }
 
-        // 3. Check Existence
-        if (! Storage::disk('local')->exists($path)) {
+        // 3. Verify canonical path stays within submission directory
+        $baseDir = realpath(storage_path('app/bukti_dukung/'.$submission->uuid));
+        $targetPath = $baseDir ? realpath($baseDir.DIRECTORY_SEPARATOR.$safeFilename) : false;
+
+        if (! $baseDir || ! $targetPath || ! str_starts_with($targetPath, $baseDir.DIRECTORY_SEPARATOR) || ! is_file($targetPath)) {
             abort(404);
         }
 
         // 4. Return File Securely
-        return response()->file(storage_path('app/'.$path));
+        return response()->file($targetPath, ['X-Content-Type-Options' => 'nosniff']);
     }
 }

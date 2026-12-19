@@ -14,12 +14,22 @@ class Kernel extends ConsoleKernel
     {
         $schedule->command('desa:sync-demografi')->dailyAt('00:00')->withoutOverlapping();
 
-        // Polling APIs & Scraping for news updates
+        // Polling APIs & Scraping for news updates & Kabupaten Probolinggo officials
         $schedule->command('scrape:desa-news')->everyTwoHours()->withoutOverlapping();
         $schedule->command('scrape:kecamatan-news')->cron('0 */6 * * *')->withoutOverlapping();
+        $schedule->command('probolinggo:sync-pejabat')->twiceDaily(1, 13)->withoutOverlapping();
 
-        // Check BMKG weather alerts every 15 minutes
+        // Check BMKG extreme weather alerts every 15 minutes
         $schedule->command('app:check-weather-alerts')->everyFifteenMinutes()->withoutOverlapping();
+
+        // Check BMKG TEWS earthquakes (Haversine distance filter) every 10 minutes
+        $schedule->command('app:check-earthquake-alerts')->everyTenMinutes()->withoutOverlapping();
+
+        // Process Operator Layanan Desa (OLD) SLA reminders, escalations, and expiry
+        $schedule->command('app:process-old-sla')->everyThirtyMinutes()->withoutOverlapping();
+
+        // Automatically expire outdated global AI memories every hour
+        $schedule->command('ai:expire-memories')->hourly()->withoutOverlapping();
 
         // Automated Google Drive Backup Strategy
         try {

@@ -192,6 +192,24 @@ class BeritaController extends Controller
     }
 
     /**
+     * Sinkronisasi manual berita dari portal Tatadesa 17 desa.
+     */
+    public function syncDesaNews()
+    {
+        set_time_limit(180);
+
+        try {
+            \Illuminate\Support\Facades\Artisan::call('scrape:desa-news');
+
+            return redirect()->route('kecamatan.berita.index')
+                ->with('success', 'Sinkronisasi berita dari 17 desa berhasil dijalankan.');
+        } catch (\Throwable $e) {
+            return redirect()->route('kecamatan.berita.index')
+                ->with('error', 'Gagal menarik berita desa: '.$e->getMessage());
+        }
+    }
+
+    /**
      * Helper untuk pencatatan Audit Log.
      * Dibungkus try-catch agar tidak memicu Error 500 jika tabel log bermasalah.
      */

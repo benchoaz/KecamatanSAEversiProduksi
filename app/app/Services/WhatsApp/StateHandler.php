@@ -43,6 +43,14 @@ class StateHandler
      */
     public function handle(WhatsappSession $session, string $message): array
     {
+        // Trusted admin confirmation / PIN states MUST take priority before 6-digit PIN status override
+        if (in_array($session->state, [
+            TrustedCommandHandler::STATE_CONFIRM_ACTION,
+            TrustedCommandHandler::STATE_CONFIRM_PIN,
+        ], true)) {
+            return app(TrustedCommandHandler::class)->handleSessionState($session, $message);
+        }
+
         $messageLower = strtolower(trim($message));
 
         // Global commands & Keyword Overrides

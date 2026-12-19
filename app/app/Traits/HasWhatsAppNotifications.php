@@ -242,6 +242,7 @@ trait HasWhatsAppNotifications
         $statusLabel = $model->status_label ?? $model->status;
         $statusEmoji = match ($model->status) {
             PublicService::STATUS_MENUNGGU => '⏳',
+            PublicService::STATUS_MENUNGGU_KELENGKAPAN => '📎',
             PublicService::STATUS_DIPROSES => '🔄',
             PublicService::STATUS_SELESAI => '✅',
             PublicService::STATUS_DITOLAK => '❌',
@@ -259,6 +260,10 @@ trait HasWhatsAppNotifications
 
         if (! empty($model->public_response)) {
             $msg .= "📝 *Respon Petugas:*\n{$model->public_response}\n\n";
+        }
+
+        if ($model->status === PublicService::STATUS_MENUNGGU_KELENGKAPAN) {
+            $msg .= "⚠️ *Tindakan Diperlukan:*\nPermohonan Anda belum dapat diproses karena dokumen persyaratan wajib belum lengkap. Mohon segera melengkapi dokumen sesuai catatan petugas di atas, atau datang ke Kantor Kecamatan / Operator Desa dengan membawa berkas asli.\n\n";
         }
 
         if ($model->status === PublicService::STATUS_SELESAI) {

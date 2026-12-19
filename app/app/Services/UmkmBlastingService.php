@@ -1,0 +1,197 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AppProfile;
+use App\Models\Umkm;
+use App\Models\UmkmBlastCampaign;
+use App\Models\UmkmBlastTarget;
+use App\Models\UmkmProduct;
+use App\Models\WahaN8nSetting;
+use App\Services\WhatsApp\WhatsAppManager;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
+
+class UmkmBlastingService
+{
+    public function __construct(
+        protected UmkmMarketingAiService $aiService,
+        protected UmkmPosterService $posterService
+    ) {}
+
+    /**
+     * Fair-rotation queue across all active UMKM from the 17 villages.
+     */
+    public function getFairRotationCandidates(int $limit = 10): Collection
+    {
+        $cooldownDays = max(1, (int) (AppProfile::first()?->umkm_blast_cooldown_days ?: 7));
+        $cutoff = now()->subDays($cooldownDays);
+
+        return Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->limit(1)])
+            ->where('status', Umkm::STATUS_AKTIF)
+            ->where('allow_social_promo', true)
+            ->where(function ($q) use ($cutoff) {
+                $q->whereNull('last_blasted_at')
+                    ->orWhere('last_blasted_at', '<=', $cutoff);
+            })
+            ->orderByRaw('last_blasted_at IS NULL DESC')
+            ->orderBy('last_blasted_at')
+            ->orderBy('blast_count')
+            ->limit($limit)
+            ->get();
+    }
+
+    public function buildSmartUrl(Umkm $umkm, int $campaignId, string $platform = 'facebook'): string
+    {
+        $profile = AppProfile::first();
+        $base = rtrim((string) ($profile?->public_url ?: config('app.url')), '/');
+        $slug = $umkm->slug ?: $umkm->id;
+
+        return "{$base}/go/umkm/{$slug}?c={$campaignId}&src={$platform}";
+    }
+
+    public function createDraftCampaign(Umkm $umkm, ?UmkmProduct $product = null, array $platforms = ['facebook', 'instagram', 'tiktok']): UmkmBlastCampaign
+    {
+        if (! $product) {
+            $product = $umkm->products()->where('is_available', true)->first();
+        }
+
+        $title = $product ? "{$product->nama_produk} — {$umkm->nama_usaha}" : $umkm->nama_usaha;
+
+        $campaign = UmkmBlastCampaign::create([
+            'umkm_id' => $umkm->id,
+            'umkm_product_id' => $product?->id,
+            'title' => mb_substr($title, 0, 180),
+            'status' => 'draft',
+            'approved_by' => auth()->id(),
+        ]);
+
+        $smartUrl = $this->buildSmartUrl($umkm, $campaign->id, 'facebook');
+        $copy = $this->aiService->generateCampaignCopy($umkm, $product, $smartUrl);
+        $posters = $this->posterService->generatePosters($umkm, $product, $campaign->id);
+
+        $campaign->update([
+            'poster_square_path' => $posters['square'],
+            'poster_vertical_path' => $posters['vertical'],
+            'captions' => [
+                'facebook' => $copy['facebook'],
+                'instagram' => $copy['instagram'],
+                'tiktok' => $copy['tiktok'],
+                'whatsapp' => $copy['whatsapp'],
+            ],
+            'tiktok_video_script' => $copy['tiktok_video_script'],
+            'ai_source' => $copy['ai_source'],
+        ]);
+
+        foreach (array_unique($platforms) as $platform) {
+            UmkmBlastTarget::create([
+                'campaign_id' => $campaign->id,
+                'platform' => $platform,
+                'mode' => 'manual_pack',
+                'status' => 'pending',
+            ]);
+        }
+
+        return $campaign->fresh(['umkm', 'product', 'targets']);
+    }
+
+    public function regenerateCampaign(UmkmBlastCampaign $campaign): UmkmBlastCampaign
+    {
+        $campaign->load(['umkm', 'product']);
+        $smartUrl = $this->buildSmartUrl($campaign->umkm, $campaign->id, 'facebook');
+        $copy = $this->aiService->generateCampaignCopy($campaign->umkm, $campaign->product, $smartUrl);
+        $posters = $this->posterService->generatePosters($campaign->umkm, $campaign->product, $campaign->id);
+
+        $campaign->update([
+            'poster_square_path' => $posters['square'],
+            'poster_vertical_path' => $posters['vertical'],
+            'captions' => [
+                'facebook' => $copy['facebook'],
+                'instagram' => $copy['instagram'],
+                'tiktok' => $copy['tiktok'],
+                'whatsapp' => $copy['whatsapp'],
+            ],
+            'tiktok_video_script' => $copy['tiktok_video_script'],
+            'ai_source' => $copy['ai_source'],
+        ]);
+
+        return $campaign->fresh(['umkm', 'product', 'targets']);
+    }
+
+    /**
+     * Send 1-click posting package (captions + TikTok 15s script + poster links) to Admin Humas WhatsApp.
+     */
+    public function sendManualPackToAdminWa(UmkmBlastCampaign $campaign, ?string $targetPhone = null): array
+    {
+        $campaign->load(['umkm', 'product', 'targets']);
+        $profile = AppProfile::first();
+        $phone = trim((string) ($targetPhone ?: ($profile?->umkm_blast_admin_wa ?: WahaN8nSetting::getSettings()?->operator_number)));
+
+        if ($phone === '') {
+            return ['success' => false, 'message' => 'Nomor WhatsApp Admin Humas belum diatur pada panel pengaturan Blasting UMKM.'];
+        }
+
+        $base = rtrim((string) ($profile?->public_url ?: config('app.url')), '/');
+        $sqUrl = $campaign->poster_square_path ? $base.'/storage/'.$campaign->poster_square_path : '-';
+        $vtUrl = $campaign->poster_vertical_path ? $base.'/storage/'.$campaign->poster_vertical_path : '-';
+        $caps = $campaign->captions ?? [];
+
+        $msg = "📣 *PAKET SIAP POSTING UMKM (1-KLIK)*\n"
+            ."Kampanye: *{$campaign->title}*\n"
+            ."Desa: {$campaign->umkm?->desa}\n\n"
+            ."🖼️ *Poster FB/IG (1:1):* {$sqUrl}\n"
+            ."📱 *Poster TikTok/Story (9:16):* {$vtUrl}\n\n"
+            ."━━━ *CAPTION TIKTOK* ━━━\n".($caps['tiktok'] ?? '')."\n\n"
+            ."━━━ *CAPTION INSTAGRAM* ━━━\n".($caps['instagram'] ?? '')."\n\n"
+            ."━━━ *CAPTION FACEBOOK* ━━━\n".($caps['facebook'] ?? '')."\n\n"
+            ."🎬 *SKRIP VIDEO 15 DETIK*\n".($campaign->tiktok_video_script ?? '')."\n\n"
+            .'_Setelah diunggah, klik "Tandai Tayang" di /kecamatan/umkm/blasting agar rotasi 17 desa berlanjut adil._';
+
+        $res = WhatsAppManager::send($phone, $msg);
+        $ok = (bool) ($res['success'] ?? false);
+
+        if ($ok) {
+            $campaign->update(['status' => 'ready_manual']);
+            $campaign->targets()->where('status', 'pending')->update(['status' => 'ready_manual']);
+            $campaign->umkm?->update([
+                'last_blasted_at' => now(),
+                'blast_count' => (int) ($campaign->umkm->blast_count ?? 0) + 1,
+            ]);
+        }
+
+        return [
+            'success' => $ok,
+            'message' => $ok
+                ? "Paket siap posting berhasil dikirim ke WA Admin ({$phone})."
+                : ('Gagal mengirim ke WA Admin: '.($res['message'] ?? 'Provider error')),
+        ];
+    }
+
+    public function markPublished(UmkmBlastCampaign $campaign, ?string $permalink = null): void
+    {
+        $campaign->update([
+            'status' => 'published',
+            'approved_by' => $campaign->approved_by ?: auth()->id(),
+            'approved_at' => $campaign->approved_at ?: now(),
+        ]);
+
+        $campaign->targets()->update([
+            'status' => 'published',
+            'permalink_url' => $permalink ?: null,
+            'published_at' => now(),
+        ]);
+
+        if ($campaign->umkm && ! $campaign->umkm->last_blasted_at?->isToday()) {
+            $campaign->umkm->update([
+                'last_blasted_at' => now(),
+                'blast_count' => (int) ($campaign->umkm->blast_count ?? 0) + 1,
+            ]);
+        }
+    }
+
+    public function deleteCampaign(UmkmBlastCampaign $campaign): void
+    {
+        Storage::disk('public')->deleteDirectory("umkm_blasts/{$campaign->id}");
+        $campaign->delete();
+    }
+}

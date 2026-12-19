@@ -155,6 +155,7 @@ class AdministrasiController extends Controller
     public function personilSubmit($id)
     {
         $personil = PersonilDesa::findOrFail($id);
+        abort_unless((int) $personil->desa_id === (int) auth()->user()->desa_id, 403);
         abort_unless($personil->isEditable(), 403, 'Data tidak dapat dikirim (Status Read-only).');
 
         $oldValues = $personil->toArray();
@@ -206,6 +207,7 @@ class AdministrasiController extends Controller
     public function personilUpdate(Request $request, $id)
     {
         $personil = PersonilDesa::findOrFail($id);
+        abort_unless((int) $personil->desa_id === (int) auth()->user()->desa_id, 403);
         abort_unless($personil->isEditable(), 403, 'Data terkunci dan tidak dapat diedit.');
 
         $request->validate([
@@ -304,6 +306,7 @@ class AdministrasiController extends Controller
     public function personilDestroy($id)
     {
         $personil = PersonilDesa::findOrFail($id);
+        abort_unless((int) $personil->desa_id === (int) auth()->user()->desa_id, 403);
         abort_unless($personil->isEditable(), 403, 'Data tidak dapat dihapus.');
 
         DB::transaction(function () use ($personil) {
@@ -391,6 +394,7 @@ class AdministrasiController extends Controller
     public function lembagaUpdate(Request $request, $id)
     {
         $lembaga = LembagaDesa::findOrFail($id);
+        abort_unless((int) $lembaga->desa_id === (int) auth()->user()->desa_id, 403);
         abort_unless($lembaga->isEditable(), 403, 'Data terkunci dan tidak dapat diedit.');
 
         $request->validate([
@@ -407,7 +411,7 @@ class AdministrasiController extends Controller
         ]);
 
         DB::transaction(function () use ($request, $lembaga) {
-            $data = $request->except(['file_sk']);
+            $data = $request->only(['nama_lembaga', 'ketua', 'sk_pendirian']);
 
             if ($request->hasFile('file_sk')) {
                 $data['file_sk'] = $request->file('file_sk')->store('sk_lembaga', 'local');
@@ -426,6 +430,7 @@ class AdministrasiController extends Controller
     public function lembagaDestroy($id)
     {
         $lembaga = LembagaDesa::findOrFail($id);
+        abort_unless((int) $lembaga->desa_id === (int) auth()->user()->desa_id, 403);
         abort_unless($lembaga->isEditable(), 403, 'Data tidak dapat dihapus.');
 
         DB::transaction(function () use ($lembaga) {
@@ -445,6 +450,7 @@ class AdministrasiController extends Controller
     public function lembagaSubmit($id)
     {
         $lembaga = LembagaDesa::findOrFail($id);
+        abort_unless((int) $lembaga->desa_id === (int) auth()->user()->desa_id, 403);
         abort_unless($lembaga->isEditable(), 403, 'Data tidak dapat dikirim (Status Read-only).');
 
         $oldValues = $lembaga->toArray();
@@ -526,6 +532,7 @@ class AdministrasiController extends Controller
     public function dokumenUpdate(Request $request, $id)
     {
         $dokumen = DokumenDesa::findOrFail($id);
+        abort_unless((int) $dokumen->desa_id === (int) auth()->user()->desa_id, 403);
         abort_unless($dokumen->isEditable(), 403, 'Data terkunci dan tidak dapat diedit.');
 
         $request->validate([
@@ -537,7 +544,7 @@ class AdministrasiController extends Controller
         ]);
 
         DB::transaction(function () use ($request, $dokumen) {
-            $data = $request->except(['file_dokumen']);
+            $data = $request->only(['tipe_dokumen', 'nomor_dokumen', 'perihal', 'tahun']);
 
             if ($request->hasFile('file_dokumen')) {
                 $data['file_path'] = $request->file('file_dokumen')->store('dokumen_desa', 'local');
@@ -558,6 +565,7 @@ class AdministrasiController extends Controller
     public function dokumenDestroy($id)
     {
         $dokumen = DokumenDesa::findOrFail($id);
+        abort_unless((int) $dokumen->desa_id === (int) auth()->user()->desa_id, 403);
         abort_unless($dokumen->isEditable(), 403, 'Data tidak dapat dihapus.');
 
         DB::transaction(function () use ($dokumen) {
@@ -576,6 +584,7 @@ class AdministrasiController extends Controller
     public function dokumenSubmit($id)
     {
         $dokumen = DokumenDesa::findOrFail($id);
+        abort_unless((int) $dokumen->desa_id === (int) auth()->user()->desa_id, 403);
         abort_unless($dokumen->isEditable(), 403, 'Data tidak dapat dikirim.');
 
         $oldValues = $dokumen->toArray();

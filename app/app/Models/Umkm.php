@@ -55,6 +55,9 @@ class Umkm extends Model
         'is_on_holiday',
         'name_updated_at',
         'is_verified',
+        'allow_social_promo',
+        'last_blasted_at',
+        'blast_count',
         'nib_number',
         'shipping_methods',
         'payment_methods',
@@ -65,6 +68,9 @@ class Umkm extends Model
         'name_updated_at' => 'datetime',
         'is_on_holiday' => 'boolean',
         'is_verified' => 'boolean',
+        'allow_social_promo' => 'boolean',
+        'last_blasted_at' => 'datetime',
+        'blast_count' => 'integer',
         'shipping_methods' => 'array',
         'payment_methods' => 'array',
     ];
@@ -113,6 +119,16 @@ class Umkm extends Model
     public function promotions()
     {
         return $this->hasMany(UmkmPromotion::class, 'umkm_id');
+    }
+
+    public function blastCampaigns()
+    {
+        return $this->hasMany(UmkmBlastCampaign::class, 'umkm_id', 'id')->orderByDesc('created_at');
+    }
+
+    public function blastClicks()
+    {
+        return $this->hasMany(UmkmBlastClick::class, 'umkm_id', 'id');
     }
 
     /**

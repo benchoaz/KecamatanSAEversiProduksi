@@ -9,7 +9,7 @@
                 <i class="fab fa-whatsapp text-green-500"></i>
                 <h6 class="mb-0 fw-bold text-slate-900">Status WhatsApp Bot</h6>
             </div>
-            <a href="{{ route('kecamatan.settings.waha-n8n.index') }}" class="btn btn-sm btn-outline-primary">
+            <a href="{{ route('kecamatan.settings.bot.index') }}" class="btn btn-sm btn-outline-primary">
                 <i class="fas fa-cog me-1"></i> Kelola
             </a>
         </div>

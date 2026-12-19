@@ -102,7 +102,10 @@ class LayananController extends Controller
             'whatsapp.min' => 'Nomor WhatsApp tidak valid (minimal 10 digit).',
             'desa_id.required' => 'Silakan pilih desa domisili Anda.',
             'uraian.max' => 'Catatan terlalu panjang (maksimal 1000 karakter).',
-            'attachments.*.mimes' => 'Format file harus berupa JPG, PNG, atau PDF.',
+            'attachments.required' => 'Permohonan belum dapat diproses karena dokumen persyaratan wajib belum dilampirkan.',
+            'attachments.min' => 'Wajib melampirkan minimal 1 foto/scan dokumen persyaratan asli.',
+            'attachments.*.required' => 'File dokumen persyaratan tidak boleh kosong.',
+            'attachments.*.mimes' => 'Format file harus berupa JPG, PNG, WebP, atau PDF.',
             'attachments.*.max' => 'Ukuran file maksimal adalah 5MB.',
         ];
 
@@ -113,7 +116,8 @@ class LayananController extends Controller
             'whatsapp' => 'required|string|min:10',
             'desa_id' => 'required|exists:desa,id',
             'uraian' => 'nullable|string|max:1000',
-            'attachments.*' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
+            'attachments' => 'required|array|min:1',
+            'attachments.*' => 'required|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
         ], $messages);
 
         try {
@@ -134,10 +138,10 @@ class LayananController extends Controller
                     'ip_address' => $request->ip(),
                 ]);
 
-                // 2. Handle Attachments
+                // 2. Handle Attachments (saved to private disk)
                 if ($request->hasFile('attachments')) {
                     foreach ($request->file('attachments') as $index => $file) {
-                        $path = $file->store('public_services', 'public');
+                        $path = $file->storeAs('private/public_services/'.$service->id, $file->hashName(), 'local');
 
                         PublicServiceAttachment::create([
                             'public_service_id' => $service->id,
@@ -157,8 +161,16 @@ class LayananController extends Controller
                     }
                 }
 
-                // 3. Send WhatsApp Notification (submission)
-                $this->sendWaNotification($service, 'submission');
+                // 3. Send WhatsApp Notification (submission) & OLD village confirmation after commit
+                $serviceId = $service->id;
+                DB::afterCommit(function () use ($serviceId) {
+                    $fresh = PublicService::with('desa')->find($serviceId);
+                    if (! $fresh) {
+                        return;
+                    }
+                    $this->sendWaNotification($fresh, 'submission');
+                    app(\App\Services\DesaConfirmationService::class)->initiateIfRequired($fresh);
+                });
 
                 return response()->json([
                     'success' => true,
@@ -207,7 +219,8 @@ class LayananController extends Controller
             'desa_id' => $showIdentity ? 'required|exists:desa,id' : 'nullable|exists:desa,id',
             'uraian' => 'nullable|string|max:1000',
             'is_agreed' => 'required|accepted',
-            'attachments.*' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:10240',
+            'attachments' => 'nullable|array',
+            'attachments.*' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
             'attachment_req_ids' => 'nullable|array',
 
             // Applicant Extra Info
@@ -220,6 +233,71 @@ class LayananController extends Controller
             'child_pob' => 'nullable|string|max:255',
             'child_dob' => 'nullable|date',
         ], $messages);
+
+        // Hard Gate: Pastikan seluruh dokumen persyaratan wajib telah dilampirkan
+        $layananCheck = MasterLayanan::findOrFail($request->master_layanan_id);
+        $nodeCheck = $request->node_id ? ServiceNode::find($request->node_id) : null;
+
+        if ($nodeCheck && $nodeCheck->master_layanan_id != $layananCheck->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses sub-layanan tidak valid untuk jenis layanan ini.',
+            ], 403);
+        }
+
+        $uploadedAttachments = (array) $request->file('attachments', []);
+        $validUploadedIndices = [];
+        foreach ($uploadedAttachments as $idx => $file) {
+            if ($file && $file->isValid()) {
+                $validUploadedIndices[] = $idx;
+            }
+        }
+
+        $reqIdsInput = (array) $request->input('attachment_req_ids', []);
+        $missingRequirements = [];
+
+        if ($nodeCheck) {
+            $requiredReqs = \DB::table('service_requirements')
+                ->where('node_id', $nodeCheck->id)
+                ->where('type', 'file_upload')
+                ->where('is_required', true)
+                ->get(['id', 'label']);
+
+            if ($requiredReqs->isNotEmpty()) {
+                if (! empty($reqIdsInput)) {
+                    $uploadedReqIds = [];
+                    foreach ($validUploadedIndices as $idx) {
+                        if (isset($reqIdsInput[$idx]) && $reqIdsInput[$idx] !== null && $reqIdsInput[$idx] !== '') {
+                            $uploadedReqIds[] = (int) $reqIdsInput[$idx];
+                        }
+                    }
+                    foreach ($requiredReqs as $req) {
+                        if (! in_array((int) $req->id, $uploadedReqIds, true)) {
+                            $missingRequirements[] = (string) $req->label;
+                        }
+                    }
+                } elseif (count($validUploadedIndices) < $requiredReqs->count()) {
+                    $missingRequirements = $requiredReqs->pluck('label')->map(fn ($l) => (string) $l)->all();
+                }
+            } elseif (empty($validUploadedIndices)) {
+                $missingRequirements[] = 'Minimal 1 foto/scan dokumen persyaratan asli';
+            }
+        } elseif (! empty($layananCheck->attachment_requirements)) {
+            $masterReqs = array_values(array_filter(array_map('trim', (array) $layananCheck->attachment_requirements)));
+            if (count($validUploadedIndices) < count($masterReqs)) {
+                $missingRequirements = array_slice($masterReqs, count($validUploadedIndices));
+            }
+        } elseif (empty($validUploadedIndices)) {
+            $missingRequirements[] = 'Minimal 1 foto/scan dokumen persyaratan asli';
+        }
+
+        if (! empty($missingRequirements)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Permohonan belum dapat diproses. Dokumen persyaratan wajib berikut belum dilampirkan: '.implode(', ', $missingRequirements).'.',
+                'missing_requirements' => $missingRequirements,
+            ], 422);
+        }
 
         try {
             return DB::transaction(function () use ($request) {
@@ -295,7 +373,10 @@ class LayananController extends Controller
                     }
 
                     foreach ($request->file('attachments') as $idx => $file) {
-                        $path = $file->store('public_services', 'public');
+                        if (! $file || ! $file->isValid()) {
+                            continue;
+                        }
+                        $path = $file->storeAs('private/public_services/'.$service->id, $file->hashName(), 'local');
                         $reqId = $reqIds[$idx] ?? null;
 
                         PublicServiceAttachment::create([
@@ -309,7 +390,15 @@ class LayananController extends Controller
                     }
                 }
 
-                $this->sendWaNotification($service, 'submission');
+                $serviceId = $service->id;
+                DB::afterCommit(function () use ($serviceId) {
+                    $fresh = PublicService::with('desa')->find($serviceId);
+                    if (! $fresh) {
+                        return;
+                    }
+                    $this->sendWaNotification($fresh, 'submission');
+                    app(\App\Services\DesaConfirmationService::class)->initiateIfRequired($fresh);
+                });
 
                 return response()->json([
                     'success' => true,
@@ -319,9 +408,9 @@ class LayananController extends Controller
                 ]);
             });
         } catch (\Exception $e) {
-            \Log::error('Node Submission Error: '.$e->getMessage());
+            \Log::error('Node Submission Error: '.$e->getMessage(), ['exception' => $e]);
 
-            return response()->json(['success' => false, 'message' => 'Terjadi kesalahan sistem: '.$e->getMessage()], 500);
+            return response()->json(['success' => false, 'message' => 'Terjadi kesalahan teknis pada server saat mengirim permohonan. Silakan coba lagi.'], 500);
         }
     }
 
@@ -332,23 +421,23 @@ class LayananController extends Controller
     {
         $contexts = [
             'ktp' => [
-                'title' => 'Pemohonan KTP-el',
+                'title' => 'Permohonan KTP-el',
                 'icon' => 'fas fa-id-card',
                 'color' => 'blue',
                 'requirements' => [
-                    'Fotokopi Kartu Keluarga (KK)',
-                    'Fotokopi Akta Kelahiran',
-                    'Pas Foto 3x4 (jika belum perekaman)',
+                    'Foto Kartu Keluarga (KK) asli (maks. 2 MB)',
+                    'Bukti perekaman / Surat Kehilangan Polsek / foto KTP-el rusak (sesuai kasus)',
+                    'Catatan: Tidak perlu Surat Pengantar RT/RW',
                 ],
             ],
             'kk' => [
-                'title' => 'Pembaruan Kartu Keluarga',
+                'title' => 'Pembaruan Kartu Keluarga (KK)',
                 'icon' => 'fas fa-users',
                 'color' => 'emerald',
                 'requirements' => [
-                    'KK Asli yang lama',
-                    'Surat Nikah/Akta Cerai (jika ada perubahan)',
-                    'Surat Keterangan Pindah (jika pindah datang)',
+                    'Foto Kartu Keluarga (KK) asli (maks. 2 MB)',
+                    'Buku Nikah / Akta Perkawinan / Akta Lahir / SKPWNI / Surat Kehilangan (sesuai jenis perubahan)',
+                    'Catatan: Tidak perlu Surat Pengantar RT/RW dan tidak perlu pas foto 3x4',
                 ],
             ],
             'akta' => [
@@ -356,9 +445,9 @@ class LayananController extends Controller
                 'icon' => 'fas fa-file-signature',
                 'color' => 'amber',
                 'requirements' => [
-                    'Surat Keterangan Lahir/Mati dari RS/Desa',
-                    'Fotokopi KK & KTP Orang Tua',
-                    'Fotokopi Buku Nikah (untuk Akta Lahir)',
+                    'Foto Surat Keterangan Lahir/Kematian asli dari RS/Bidan/Desa (maks. 2 MB)',
+                    'Foto KK & KTP-el asli pemohon/orang tua',
+                    'Foto Buku Nikah/Akta Perkawinan (untuk Akta Kelahiran) atau SPTJM bila belum ada',
                 ],
             ],
             'sktm' => [

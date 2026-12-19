@@ -87,6 +87,18 @@ Route::post('/service/feedback/{uuid}', [PublicServiceController::class, 'submit
 Route::get('/receipt/{uuid}/download', [\App\Http\Controllers\ReceiptController::class, 'generateReceipt'])->name('receipt.download');
 Route::get('/receipt/{uuid}/preview', [\App\Http\Controllers\ReceiptController::class, 'previewReceipt'])->name('receipt.preview');
 
+// Smart Redirect Tracking & OpenGraph Landing for UMKM Social Media Blasting
+Route::middleware('throttle:60,1')->prefix('go/umkm')->name('umkm.smart_link')->group(function () {
+    Route::get('/{slug}', [\App\Http\Controllers\UmkmSmartLinkController::class, 'show']);
+    Route::get('/{slug}/wa', [\App\Http\Controllers\UmkmSmartLinkController::class, 'redirectWhatsapp'])->name('.wa');
+});
+
+// Temporary Signed Attachment Routes for Operator Layanan Desa (expires 30m)
+Route::middleware(['signed', 'throttle:30,1'])->group(function () {
+    Route::get('/konfirmasi-old/berkas/{token}', [\App\Http\Controllers\Desa\OperatorLayananController::class, 'viewSignedAttachments'])->name('old.berkas.view');
+    Route::get('/konfirmasi-old/berkas/{token}/file/{attachmentId}', [\App\Http\Controllers\Desa\OperatorLayananController::class, 'streamSignedAttachment'])->name('old.berkas.file');
+});
+
 // Auth Routes
 Route::get('/login', [AuthController::class, 'login'])->name('login')->middleware('guest');
 Route::post('/login', [AuthController::class, 'authenticate'])->name('authenticate');
@@ -106,6 +118,9 @@ Route::middleware(['auth'])->group(function () {
         }
 
         // Desa Level Roles
+        if ($user->hasRole('operator_layanan_desa')) {
+            return redirect()->route('desa.layanan.index');
+        }
         if ($user->hasRole('Operator Desa') || $user->desa_id) {
             return redirect()->route('desa.dashboard');
         }

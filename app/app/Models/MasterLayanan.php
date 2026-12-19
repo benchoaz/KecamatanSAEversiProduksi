@@ -26,6 +26,8 @@ class MasterLayanan extends Model
         'link_type',
         'custom_link',
         'has_nodes',
+        'requires_desa_confirmation',
+        'desa_sla_hours',
     ];
 
     public function serviceNodes(): \Illuminate\Database\Eloquent\Relations\HasMany
@@ -40,6 +42,8 @@ class MasterLayanan extends Model
         'is_popular' => 'boolean',
         'urutan' => 'integer',
         'attachment_requirements' => 'array',
+        'requires_desa_confirmation' => 'boolean',
+        'desa_sla_hours' => 'integer',
     ];
 
     /**

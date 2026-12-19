@@ -17,10 +17,10 @@
             </p>
         </div>
         <div class="ms-auto d-flex gap-2">
-            <a href="{{ route('kecamatan.settings.waha-n8n.index') }}" class="btn btn-outline-secondary btn-sm">
+            <a href="{{ route('kecamatan.settings.bot.index') }}" class="btn btn-outline-secondary btn-sm">
                 <i class="fas fa-arrow-left me-1"></i> Pengaturan Bot
             </a>
-            <a href="{{ route('kecamatan.settings.waha-n8n.workflow.download') }}"
+            <a href="{{ route('kecamatan.settings.bot.workflow.download') }}"
                class="btn btn-outline-primary btn-sm" title="Download workflow n8n yang siap import">
                 <i class="fas fa-download me-1"></i> Download Workflow n8n
             </a>
@@ -48,7 +48,7 @@
         </div>
     </div>
 
-    <form action="{{ route('kecamatan.settings.waha-n8n.provider.update') }}" method="POST" id="providerForm">
+    <form action="{{ route('kecamatan.settings.bot.provider.update') }}" method="POST" id="providerForm">
         @csrf
         @method('PUT')
 
@@ -64,13 +64,15 @@
                     </div>
                     <div class="card-body p-3">
                         @foreach($providers as $key => $label)
-                        <div class="form-check provider-option p-3 rounded-3 mb-2 border {{ $settings->getActiveProvider() === $key ? 'border-primary bg-primary bg-opacity-5' : 'border-light' }}"
+                        <div class="form-check provider-option p-3 ps-5 rounded-3 mb-2 border {{ $settings->getActiveProvider() === $key ? 'border-primary bg-primary bg-opacity-10' : 'border-light' }}"
                              style="cursor:pointer;" onclick="selectProvider('{{ $key }}')">
                             <input class="form-check-input" type="radio" name="active_provider"
                                    id="provider_{{ $key }}" value="{{ $key }}"
                                    {{ $settings->getActiveProvider() === $key ? 'checked' : '' }}>
                             <label class="form-check-label d-flex align-items-center gap-2 w-100" for="provider_{{ $key }}" style="cursor:pointer;">
-                                @if($key === 'waha')
+                                @if($key === 'gowa')
+                                    <span class="badge bg-primary">GOWA</span>
+                                @elseif($key === 'waha')
                                     <span class="badge bg-success">WAHA</span>
                                 @elseif($key === 'fonnte')
                                     <span class="badge bg-warning text-dark">Fonnte</span>
@@ -147,6 +149,38 @@
 
             {{-- RIGHT: Per-provider config panels --}}
             <div class="col-lg-8">
+
+                {{-- GOWA (Go Lightweight) --}}
+                <div class="provider-panel card border-0 shadow-sm rounded-4" id="panel_gowa"
+                     style="{{ $settings->getActiveProvider() !== 'gowa' ? 'display:none' : '' }}">
+                    <div class="card-header bg-white py-3 px-4 border-bottom border-light d-flex align-items-center gap-2">
+                        <span class="badge bg-primary px-3 py-2">GOWA</span>
+                        <span class="fw-semibold">GOWA — Go WhatsApp Web Multi-Device (Hemat RAM ~40MB)</span>
+                    </div>
+                    <div class="card-body p-4">
+                        <div class="alert alert-primary border-0 small mb-3">
+                            <i class="fas fa-bolt me-1"></i>
+                            <strong>Rekomendasi Produksi:</strong> Tanpa Chromium, tanpa Node.js, dan tanpa n8n. Webhook GOWA langsung diarahkan ke:
+                            <code class="d-block mt-1">{{ url('/api/whatsapp/gowa-webhook') }}</code>
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-md-7">
+                                <label class="form-label small fw-semibold">GOWA API URL <span class="text-danger">*</span></label>
+                                <input type="url" name="waha_api_url" class="form-control"
+                                       placeholder="http://gowa:3000"
+                                       value="{{ old('waha_api_url', $settings->waha_api_url ?: 'http://gowa:3000') }}">
+                                <div class="form-text">Gunakan <code>http://gowa:3000</code> di Docker Compose atau <code>http://127.0.0.1:3099</code> di lokal.</div>
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small fw-semibold">Basic Auth (user:password)</label>
+                                <input type="password" name="waha_api_key" class="form-control"
+                                       placeholder="admin:admin123"
+                                       value="{{ old('waha_api_key', $settings->waha_api_key) }}">
+                                <div class="form-text">Sesuai env <code>APP_BASIC_AUTH</code> pada container GOWA.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
 
                 {{-- WAHA --}}
                 <div class="provider-panel card border-0 shadow-sm rounded-4" id="panel_waha"
@@ -319,34 +353,44 @@
     {{-- Info box --}}
     <div class="mt-4 p-3 bg-light rounded-3 border small text-muted">
         <i class="fas fa-lightbulb text-warning me-2"></i>
-        <strong>Cara Kerja:</strong> Ketika sistem perlu kirim notifikasi WhatsApp,
-        pertama dicoba lewat <strong>n8n webhook</strong>. Jika gagal, otomatis jatuh ke provider yang dipilih di sini.
-        Kamu bisa ganti provider kapan saja tanpa restart server.
+        <strong>Cara Kerja:</strong> Sistem mengirim pesan melalui provider aktif yang dipilih di atas (<strong>GOWA</strong> direkomendasikan untuk produksi hemat RAM ~40MB tanpa n8n; WAHA/Fonnte/UltraMsg tetap didukung). Kamu bisa ganti provider kapan saja tanpa restart server.
     </div>
 </div>
 @endsection
 
 @push('scripts')
 <script>
-    // Show/hide provider panels based on selected radio
+    // Show/hide provider panels based on selected radio (disable hidden inputs to prevent name collision)
     function selectProvider(key) {
-        document.querySelectorAll('.provider-panel').forEach(el => el.style.display = 'none');
+        document.querySelectorAll('.provider-panel').forEach(el => {
+            el.style.display = 'none';
+            el.querySelectorAll('input, select, textarea').forEach(i => i.disabled = true);
+        });
         document.querySelectorAll('.provider-option').forEach(el => {
-            el.classList.remove('border-primary', 'bg-primary', 'bg-opacity-5');
+            el.classList.remove('border-primary', 'bg-primary', 'bg-opacity-10');
             el.classList.add('border-light');
         });
 
         const panel = document.getElementById('panel_' + key);
-        if (panel) panel.style.display = '';
-
-        const option = document.querySelector('#provider_' + key).closest('.provider-option');
-        if (option) {
-            option.classList.remove('border-light');
-            option.classList.add('border-primary', 'bg-primary', 'bg-opacity-5');
+        if (panel) {
+            panel.style.display = '';
+            panel.querySelectorAll('input, select, textarea').forEach(i => i.disabled = false);
         }
 
-        document.getElementById('provider_' + key).checked = true;
+        const radio = document.getElementById('provider_' + key);
+        const option = radio ? radio.closest('.provider-option') : null;
+        if (option) {
+            option.classList.remove('border-light');
+            option.classList.add('border-primary', 'bg-primary', 'bg-opacity-10');
+        }
+
+        if (radio) radio.checked = true;
     }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const checked = document.querySelector('input[name=active_provider]:checked');
+        if (checked) selectProvider(checked.value);
+    });
 
     // Test connection (AJAX)
     async function testConnection() {
@@ -360,7 +404,7 @@
         [btn, btn2].forEach(b => { b.disabled = true; b.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Mengecek...'; });
 
         try {
-            const res = await fetch('{{ route("kecamatan.settings.waha-n8n.provider.test") }}', {
+            const res = await fetch('{{ route("kecamatan.settings.bot.provider.test") }}', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -386,8 +430,8 @@
         }
     }
 
-    document.getElementById('btnTestConn').addEventListener('click', testConnection);
-    document.getElementById('btnTestConn2').addEventListener('click', testConnection);
+    document.getElementById('btnTestConn')?.addEventListener('click', testConnection);
+    document.getElementById('btnTestConn2')?.addEventListener('click', testConnection);
 
     // Token helper functions
     function generateToken() {

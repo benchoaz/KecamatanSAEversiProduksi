@@ -9,7 +9,9 @@ class PublicUmkmController extends Controller
 {
     public function index(Request $request)
     {
-        $query = UmkmLocal::where('is_active', true);
+        $query = UmkmLocal::where('is_active', true)
+            ->where('is_verified', true)
+            ->where('is_flagged', false);
 
         if ($request->has('q')) {
             $query->where(function ($q) use ($request) {
@@ -26,7 +28,10 @@ class PublicUmkmController extends Controller
 
     public function show($id)
     {
-        $umkm = UmkmLocal::where('is_active', true)->findOrFail($id);
+        $umkm = UmkmLocal::where('is_active', true)
+            ->where('is_verified', true)
+            ->where('is_flagged', false)
+            ->findOrFail($id);
 
         // WhatsApp message formatting
         $regionName = appProfile()->full_region_name;

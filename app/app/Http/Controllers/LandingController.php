@@ -213,7 +213,9 @@ class LandingController extends Controller
      */
     private function prepareStatistikData()
     {
-        $desas = Desa::orderBy('nama_desa', 'asc')->get();
+        $desas = \Illuminate\Support\Facades\Cache::remember('landing_statistik_desas', 900, function () {
+            return Desa::orderBy('nama_desa', 'asc')->get();
+        });
 
         $totalPenduduk = $desas->sum('jumlah_penduduk');
         $totalLaki = $desas->sum('jumlah_laki_laki');

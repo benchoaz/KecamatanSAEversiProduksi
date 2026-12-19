@@ -17,11 +17,15 @@
                 <h1 class="fw-bold fs-4 mb-0">Pengaturan WhatsApp Bot</h1>
                 <p class="text-muted small mb-0">Update nomor WhatsApp bot yang ditampilkan di halaman depan.</p>
             </div>
-            <div class="ms-auto d-flex gap-2">
+            <div class="ms-auto d-flex flex-wrap gap-2">
+                <a href="{{ route('kecamatan.settings.bot.trusted-memory.index') }}"
+                   class="btn btn-sm fw-semibold" style="background-color: #0f5c4d; color: #ffffff; border: 1px solid #0b473b;">
+                    <i class="fas fa-user-shield me-1"></i> Nomor Khusus &amp; Memori AI
+                </a>
                 <button type="button" onclick="syncMemory()" class="btn btn-outline-indigo btn-sm">
                     <i class="fas fa-sync me-1"></i> Sinkronkan Memori AI
                 </button>
-                <a href="{{ route('kecamatan.settings.waha-n8n.provider') }}"
+                <a href="{{ route('kecamatan.settings.bot.provider') }}"
                    class="btn btn-outline-primary btn-sm">
                     <i class="fas fa-plug me-1"></i> Konfigurasi Provider WA
                 </a>
@@ -51,7 +55,7 @@
                 </div>
             </div>
             <div class="card-body p-4">
-                <form action="{{ route('kecamatan.settings.waha-n8n.update') }}" method="POST">
+                <form action="{{ route('kecamatan.settings.bot.update') }}" method="POST">
                     @csrf
                     @method('PUT')
 
@@ -158,7 +162,7 @@
                                                                 <p class="text-slate-500 small mb-0">Estimasi ketersediaan token untuk merespon warga.</p>
                                                             </div>
                                                             <div class="text-end">
-                                                                <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 px-3 py-2 rounded-pill fw-bold">
+                                                                <span class="badge px-3 py-2 rounded-pill fw-bold" style="background: #dcfce7; color: #15803d; border: 1px solid #86efac;">
                                                                     <i class="fas fa-check-circle me-1"></i> Sistem Optimal
                                                                 </span>
                                                             </div>
@@ -223,37 +227,291 @@
                             </div>
                         </div>
 
-                        {{-- Broadcase Groups & Weather Alerts --}}
-                        <div class="col-md-12 mt-2 mb-2">
-                            <div class="p-4 border border-success-100 bg-success-50 bg-opacity-30 rounded-4 shadow-sm">
-                                <div class="d-flex align-items-center justify-content-between mb-4 border-bottom border-success-200 pb-2">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <i class="fas fa-bullhorn text-success-600 fs-5"></i>
-                                        <h6 class="mb-0 fw-bold text-success-900">Broadcast & Peringatan Dini Cuaca</h6>
+                        {{-- Broadcast Groups & Extreme Weather Alerts (BMKG CAP × GOWA) --}}
+                        <div class="col-md-12 mt-2 mb-2" id="bmkg-weather-section">
+                            <style>
+                                #bmkg-weather-section select.form-select {
+                                    appearance: none !important;
+                                    -webkit-appearance: none !important;
+                                    -moz-appearance: none !important;
+                                    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23475569' d='M2.2 4.2a.75.75 0 0 1 1.06 0L6 6.94l2.74-2.74a.75.75 0 1 1 1.06 1.06L6.53 8.53a.75.75 0 0 1-1.06 0L2.2 5.26a.75.75 0 0 1 0-1.06Z'/%3E%3C/svg%3E") !important;
+                                    background-position: right 0.75rem center !important;
+                                    background-repeat: no-repeat !important;
+                                    background-size: 12px 12px !important;
+                                    padding-right: 2.2rem !important;
+                                    white-space: nowrap !important;
+                                    line-height: 1.4 !important;
+                                }
+                                #bmkg-weather-section .table > thead > tr > th {
+                                    background: #f1f5f9 !important;
+                                    color: #334155 !important;
+                                    font-weight: 700;
+                                    font-size: 0.72rem;
+                                    letter-spacing: 0.04em;
+                                    text-transform: uppercase;
+                                    border-bottom: 1px solid #cbd5e1;
+                                }
+                            </style>
+                            <div class="p-4 border border-success border-opacity-25 bg-white rounded-4 shadow-sm">
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3 border-bottom pb-3">
+                                    <div class="d-flex align-items-center gap-3">
+                                        <div class="rounded-3 d-flex align-items-center justify-content-center" style="width:42px;height:42px;background:#ecfdf5;color:#0f5c4d;">
+                                            <i class="fas fa-cloud-showers-heavy fs-5"></i>
+                                        </div>
+                                        <div>
+                                            <h6 class="mb-0 fw-bold text-slate-800">Broadcast &amp; Peringatan Dini Cuaca Ekstrem (BMKG)</h6>
+                                            <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                                                <span class="badge rounded-pill" style="background:#e6f4f1;color:#0f5c4d;font-weight:600;">
+                                                    <i class="fas fa-map-marker-alt me-1"></i>Wilayah Pantau: Kec. {{ $targetRegion['kecamatan'] ?? 'Besuk' }}
+                                                </span>
+                                                <span class="text-slate-500 small">
+                                                    Cek terakhir: {{ $settings->last_weather_alert_check ? $settings->last_weather_alert_check->timezone('Asia/Jakarta')->format('d M Y, H:i').' WIB' : 'Belum pernah' }}
+                                                </span>
+                                            </div>
+                                        </div>
                                     </div>
                                     <div class="form-check form-switch mb-0">
-                                        <label class="form-check-label small fw-bold me-2" for="is_weather_alert_enabled">Aktifkan Alert Cuaca</label>
+                                        <label class="form-check-label small fw-bold text-slate-700 me-2" for="is_weather_alert_enabled">Aktifkan Alert Cuaca</label>
                                         <input class="form-check-input" type="checkbox" name="is_weather_alert_enabled" id="is_weather_alert_enabled" value="1" {{ ($settings->is_weather_alert_enabled) ? 'checked' : '' }} style="width: 2.5em; height: 1.25em;">
                                     </div>
                                 </div>
 
-                                <div class="row g-4">
+                                {{-- One-way Anti-Spam & Anti-Group-Reply Civic Notice --}}
+                                <div class="d-flex align-items-start gap-2 rounded-3 p-3 mb-4" style="background:#f8fafc;border:1px solid #e2e8f0;">
+                                    <i class="fas fa-shield-alt mt-1" style="color:#0f5c4d;"></i>
+                                    <div class="small text-slate-700" style="line-height:1.5;">
+                                        <strong>Mode Satu Arah &amp; Anti-Spam:</strong> Bot hanya membroadcast <strong>Peringatan Dini Cuaca Ekstrem</strong> resmi dari BMKG (CAP XML) ke grup yang dicentang, dengan jeda kirim acak dan deduplikasi otomatis. Bot <strong>tidak akan pernah membalas chat atau pertanyaan di dalam grup</strong>.
+                                    </div>
+                                </div>
+
+                                <div class="row g-3 mb-4">
                                     <div class="col-md-6">
-                                        <label class="form-label text-slate-700 fw-semibold">Kode Wilayah BMKG (ADM4)</label>
-                                        <input type="text" name="bmkg_adm4_code" value="{{ old('bmkg_adm4_code', $profile->bmkg_adm4_code ?? '35.13.13.2012') }}" class="form-control bg-white border-slate-200 rounded-3 text-sm" placeholder="Contoh: 35.13.13.2012">
-                                        <div class="form-text text-slate-400 small">
-                                            Digunakan untuk prakiraan cuaca otomatis. Cari kode wilayah Anda di <a href="https://api.bmkg.go.id/publik/prakiraan-cuaca" target="_blank">API BMKG</a>.
+                                        <label class="form-label text-slate-700 fw-semibold small">Kode Wilayah BMKG (ADM4 Desa Acuan)</label>
+                                        <input type="text"
+                                            id="bmkg_adm4_code"
+                                            name="bmkg_adm4_code"
+                                            list="bmkg-adm4-presets"
+                                            value="{{ old('bmkg_adm4_code', $profile->bmkg_adm4_code ?? '35.13.13.2012') }}"
+                                            class="form-control bg-white border-slate-300 rounded-3"
+                                            placeholder="Contoh: 35.13.13.2012">
+                                        <datalist id="bmkg-adm4-presets">
+                                            @foreach($adm4Presets as $code => $desaName)
+                                                <option value="{{ $code }}">{{ $desaName }} — Kec. Besuk</option>
+                                            @endforeach
+                                        </datalist>
+                                        <div class="form-text text-slate-500 small">
+                                            Menentukan lokasi prakiraan cuaca real-time. Tersedia saran 17 desa Kec. Besuk (default <code>35.13.13.2012</code> — Sindetanyar).
                                         </div>
                                     </div>
-                                    <div class="col-md-12">
-                                        <label class="form-label text-slate-700 fw-semibold">ID Group WhatsApp untuk Broadcast</label>
-                                        <textarea name="broadcast_group_ids" class="form-control bg-white border-slate-200 rounded-3 text-sm" rows="2" placeholder="Contoh: 120363023948572635@g.us, 120363049586721034@g.us">{{ old('broadcast_group_ids', $settings->broadcast_group_ids) }}</textarea>
-                                        <div class="form-text text-slate-400 small">
-                                            Masukkan ID Group WhatsApp (akhiran @g.us), pisahkan dengan koma jika lebih dari satu.
-                                            <br><i class="fas fa-info-circle me-1"></i> Bot akan otomatis membroadcast **Peringatan Dini Cuaca Ekstrem** dari BMKG ke group-group ini jika terdeteksi untuk wilayah Besuk/Probolinggo.
+
+                                    <div class="col-md-6">
+                                        <label class="form-label text-slate-700 fw-semibold small">Cakupan Filter Wilayah Peringatan</label>
+                                        <select name="weather_alert_scope" id="weather_alert_scope" class="form-select bg-white border-slate-300 rounded-3">
+                                            <option value="kecamatan" {{ old('weather_alert_scope', $settings->weather_alert_scope ?? 'kecamatan') === 'kecamatan' ? 'selected' : '' }}>
+                                                Ketat — Khusus Kec. {{ $targetRegion['kecamatan'] ?? 'Besuk' }} (Direkomendasikan)
+                                            </option>
+                                            <option value="kabupaten" {{ old('weather_alert_scope', $settings->weather_alert_scope ?? 'kecamatan') === 'kabupaten' ? 'selected' : '' }}>
+                                                Luas — Seluruh Kab. {{ $targetRegion['kabupaten'] ?? 'Probolinggo' }}
+                                            </option>
+                                        </select>
+                                        <div class="form-text text-slate-500 small">
+                                            Nama wilayah mengikuti Pengaturan Profil Aplikasi agar selalu akurat.
+                                        </div>
+                                    </div>
+
+                                    <div class="col-md-6">
+                                        <label class="form-label text-slate-700 fw-semibold small">Ambang Keparahan Minimum (CAP BMKG)</label>
+                                        <select name="weather_alert_min_severity" id="weather_alert_min_severity" class="form-select bg-white border-slate-300 rounded-3">
+                                            <option value="Moderate" {{ old('weather_alert_min_severity', $settings->weather_alert_min_severity ?? 'Moderate') === 'Moderate' ? 'selected' : '' }}>
+                                                Moderate (Waspada — Hujan sedang/lebat)
+                                            </option>
+                                            <option value="Severe" {{ old('weather_alert_min_severity', $settings->weather_alert_min_severity ?? 'Moderate') === 'Severe' ? 'selected' : '' }}>
+                                                Severe (Waspada Tinggi — Cuaca ekstrem signifikan)
+                                            </option>
+                                            <option value="Extreme" {{ old('weather_alert_min_severity', $settings->weather_alert_min_severity ?? 'Moderate') === 'Extreme' ? 'selected' : '' }}>
+                                                Extreme (Darurat — Bahaya tinggi)
+                                            </option>
+                                        </select>
+                                    </div>
+
+                                    <div class="col-md-6">
+                                        <label class="form-label text-slate-700 fw-semibold small">Batas Maksimal Broadcast / Hari</label>
+                                        <input type="number"
+                                            min="1"
+                                            max="20"
+                                            name="weather_alert_daily_limit"
+                                            value="{{ old('weather_alert_daily_limit', $settings->weather_alert_daily_limit ?? 6) }}"
+                                            class="form-control bg-white border-slate-300 rounded-3">
+                                        <div class="form-text text-slate-500 small">
+                                            Mencegah spam grup. Peringatan level <strong>Extreme</strong> tetap diprioritaskan.
                                         </div>
                                     </div>
                                 </div>
+
+                                {{-- BMKG TEWS Earthquake Alert Subsection --}}
+                                <div class="p-3 rounded-3 mb-4" style="background:#f8fafc;border:1px solid #e2e8f0;">
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                                        <div>
+                                            <div class="fw-bold small text-slate-800"><i class="fas fa-house-damage me-1 text-danger"></i> Peringatan Gempa Bumi Dirasakan (BMKG TEWS)</div>
+                                            <div class="text-slate-500" style="font-size:0.75rem;">
+                                                Menggunakan rumus jarak Haversine dari koordinat Kec. {{ $targetRegion['kecamatan'] ?? 'Besuk' }}.
+                                                Cek terakhir: {{ $settings->last_earthquake_check ? $settings->last_earthquake_check->timezone('Asia/Jakarta')->format('d M Y, H:i').' WIB' : 'Belum pernah' }}
+                                            </div>
+                                        </div>
+                                        <div class="form-check form-switch mb-0">
+                                            <input class="form-check-input" type="checkbox" name="is_earthquake_alert_enabled" id="is_earthquake_alert_enabled" value="1" {{ ($settings->is_earthquake_alert_enabled) ? 'checked' : '' }} style="width:2.3em;height:1.15em;">
+                                            <label class="form-check-label small fw-semibold text-slate-700 ms-1" for="is_earthquake_alert_enabled">Aktifkan Alert Gempa</label>
+                                        </div>
+                                    </div>
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <label class="form-label text-slate-700 fw-semibold small mb-1">Magnitudo Minimum (M)</label>
+                                            <input type="number" step="0.1" min="2.0" max="9.5" name="earthquake_min_magnitude" value="{{ old('earthquake_min_magnitude', $settings->earthquake_min_magnitude ?? 5.0) }}" class="form-control form-control-sm bg-white border-slate-300 rounded-3">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label text-slate-700 fw-semibold small mb-1">Radius Jarak Maksimum Haversine (km)</label>
+                                            <input type="number" min="50" max="2000" name="earthquake_max_distance_km" value="{{ old('earthquake_max_distance_km', $settings->earthquake_max_distance_km ?? 300) }}" class="form-control form-control-sm bg-white border-slate-300 rounded-3">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {{-- Action Toolbar --}}
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                                    <label class="form-label text-slate-800 fw-bold mb-0">
+                                        <i class="fab fa-whatsapp text-success me-1"></i> Target Grup WhatsApp Broadcast
+                                    </label>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <button type="button" id="btn-test-bmkg" onclick="testBmkgConnection()" class="btn btn-outline-secondary btn-sm rounded-3">
+                                            <i class="fas fa-cloud-sun-rain me-1"></i> Uji Ambil Data BMKG
+                                        </button>
+                                        <button type="button" id="btn-load-wa-groups" onclick="loadWhatsappGroups()" class="btn btn-sm rounded-3 text-white" style="background:#0f5c4d;">
+                                            <i class="fas fa-sync-alt me-1"></i> Muat Daftar Grup dari WhatsApp
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {{-- Hidden marker so controller knows structured checkboxes were rendered --}}
+                                <input type="hidden" name="wa_groups_present" value="1">
+
+                                <div class="table-responsive border rounded-3 mb-3">
+                                    <table class="table table-hover align-middle mb-0 small">
+                                        <thead style="background:#f8fafc;">
+                                            <tr class="text-slate-600">
+                                                <th style="width:52px;" class="text-center">Aktif</th>
+                                                <th>Nama Grup &amp; JID</th>
+                                                <th style="width:200px;">Kategori</th>
+                                                <th style="width:110px;" class="text-center">Anggota</th>
+                                                <th style="width:120px;" class="text-end">Uji Kirim</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="wa-groups-tbody">
+                                            @forelse($broadcastGroups as $gi => $group)
+                                                <tr>
+                                                    <td class="text-center">
+                                                        <input type="hidden" name="wa_groups[{{ $gi }}][group_jid]" value="{{ $group->group_jid }}">
+                                                        <input type="hidden" name="wa_groups[{{ $gi }}][group_name]" value="{{ $group->group_name }}">
+                                                        <input type="hidden" name="wa_groups[{{ $gi }}][participant_count]" value="{{ $group->participant_count }}">
+                                                        <input type="checkbox"
+                                                            class="form-check-input"
+                                                            name="wa_groups[{{ $gi }}][is_active]"
+                                                            value="1"
+                                                            {{ $group->is_active ? 'checked' : '' }}
+                                                            style="width:1.25em;height:1.25em;">
+                                                    </td>
+                                                    <td>
+                                                        <div class="fw-semibold text-slate-800">{{ $group->group_name }}</div>
+                                                        <code class="text-slate-500" style="font-size:0.75rem;">{{ $group->group_jid }}</code>
+                                                    </td>
+                                                    <td>
+                                                        <select name="wa_groups[{{ $gi }}][category]" class="form-select form-select-sm border-slate-300">
+                                                            <option value="trantibum" {{ $group->category === 'trantibum' ? 'selected' : '' }}>Trantibum / Siaga</option>
+                                                            <option value="desa" {{ $group->category === 'desa' ? 'selected' : '' }}>Perangkat Desa</option>
+                                                            <option value="internal" {{ $group->category === 'internal' ? 'selected' : '' }}>Internal Kecamatan</option>
+                                                            <option value="warga" {{ $group->category === 'warga' ? 'selected' : '' }}>Grup Warga</option>
+                                                        </select>
+                                                    </td>
+                                                    <td class="text-center text-slate-600">
+                                                        {{ $group->participant_count !== null ? $group->participant_count.' orang' : '-' }}
+                                                    </td>
+                                                    <td class="text-end">
+                                                        <button type="button"
+                                                            class="btn btn-outline-success btn-sm rounded-3"
+                                                            data-jid="{{ $group->group_jid }}"
+                                                            data-name="{{ $group->group_name }}"
+                                                            onclick="sendTestWeatherBroadcast(this.dataset.jid, this.dataset.name)">
+                                                            <i class="fas fa-paper-plane me-1"></i>Tes
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            @empty
+                                                <tr id="wa-groups-empty-row">
+                                                    <td colspan="5" class="text-center py-4 text-slate-500">
+                                                        Belum ada grup tersimpan. Klik <strong>Muat Daftar Grup dari WhatsApp</strong> untuk memilih grup otomatis dari GOWA, atau tambahkan JID manual di bawah.
+                                                    </td>
+                                                </tr>
+                                            @endforelse
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label text-slate-600 small fw-semibold mb-1">Tambah JID Grup Manual (Opsional / Cadangan)</label>
+                                    <input type="text"
+                                        name="manual_group_jids"
+                                        value="{{ old('manual_group_jids') }}"
+                                        class="form-control form-control-sm bg-white border-slate-300 rounded-3"
+                                        placeholder="Contoh: 120363426296814733@g.us (pisahkan dengan koma jika lebih dari satu)">
+                                    <div class="form-text text-slate-500 small">
+                                        Grup baru dari sinkronisasi GOWA otomatis dalam posisi <strong>nonaktif</strong> hingga Anda mencentangnya secara sadar dan menekan <strong>Simpan Pengaturan</strong>.
+                                    </div>
+                                </div>
+
+                                {{-- Recent Deliveries Log --}}
+                                @if(isset($recentDeliveries) && $recentDeliveries->count() > 0)
+                                    <div class="pt-3 border-top mt-3">
+                                        <div class="small fw-bold text-slate-700 mb-2">
+                                            <i class="fas fa-history me-1 text-slate-500"></i> 5 Riwayat Pengiriman Broadcast Terakhir
+                                        </div>
+                                        <div class="table-responsive">
+                                            <table class="table table-sm align-middle mb-0 small text-slate-600">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Waktu (WIB)</th>
+                                                        <th>Jenis</th>
+                                                        <th>Target Grup</th>
+                                                        <th class="text-end">Status</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach($recentDeliveries as $dlv)
+                                                        <tr>
+                                                            <td>{{ $dlv->sent_at ? $dlv->sent_at->timezone('Asia/Jakarta')->format('d/m H:i') : $dlv->created_at->timezone('Asia/Jakarta')->format('d/m H:i') }}</td>
+                                                            <td>
+                                                                @if($dlv->message_type === 'test')
+                                                                    <span class="badge fw-semibold" style="background:#e2e8f0;color:#1e293b;">Uji Coba</span>
+                                                                @elseif($dlv->message_type === 'earthquake')
+                                                                    <span class="badge fw-semibold" style="background:#fee2e2;color:#991b1b;">Gempa TEWS</span>
+                                                                @else
+                                                                    <span class="badge fw-semibold" style="background:#fef3c7;color:#92400e;">Cuaca Ekstrem</span>
+                                                                @endif
+                                                            </td>
+                                                            <td>
+                                                                {{ $dlv->group?->group_name ?? $dlv->group_jid }}
+                                                            </td>
+                                                            <td class="text-end">
+                                                                @if($dlv->status === 'sent')
+                                                                    <span class="badge bg-success text-white">Terkirim</span>
+                                                                @else
+                                                                    <span class="badge bg-danger text-white" title="{{ $dlv->provider_response }}">Gagal</span>
+                                                                @endif
+                                                            </td>
+                                                        </tr>
+                                                    @endforeach
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                @endif
                             </div>
                         </div>
 
@@ -495,9 +753,9 @@
                 <div>
                     <strong>Catatan:</strong>
                     <ul class="mb-0 small text-muted">
-                        <li>Nomor bot ini akan ditampilkan di halaman landing sebagai tombol "Hubungi via WhatsApp"</li>
-                        <li>Pengaturan webhook dan koneksi WAHA/n8n dikonfigurasi langsung di dashboard masing-masing</li>
-                        <li>Untuk update webhook, silakan akses dashboard WAHA secara langsung</li>
+                        <li>Nomor bot ini akan ditampilkan di halaman landing sebagai tombol "Hubungi via WhatsApp".</li>
+                        <li>Pengaturan provider (<strong>GOWA</strong>, WAHA, Fonnte, UltraMsg) dapat diatur di halaman <em>Provider WA & Workflow</em>.</li>
+                        <li>Jika menggunakan <strong>GOWA</strong>, webhook langsung diarahkan ke <code>/api/whatsapp/gowa-webhook</code> tanpa perlu n8n.</li>
                     </ul>
                 </div>
             </div>
@@ -507,21 +765,22 @@
 
 @push('scripts')
 <script>
-const defaultBotMenu = [
+window.defaultBotMenu = window.defaultBotMenu || [
     {number: '1', label: 'ADMINISTRASI', description: 'Cek Syarat dan Status Berkas', action: 'administrasi', enabled: true},
     {number: '2', label: 'PRODUK UMKM', description: 'Belanja Produk & Olahan Warga Lokal', action: 'umkm_produk', enabled: true},
     {number: '3', label: 'CARI JASA', description: 'Tukang, ART, Ojek, Tenaga Harian', action: 'jasa', enabled: true},
     {number: '4', label: 'PENGADUAN', description: 'Aspirasi dan Laporan Warga', action: 'pengaduan', enabled: false},
     {number: '5', label: 'KELOLA PROFIL', description: 'Kelola Data Jasa / Toko UMKM Anda', action: 'kelola_profil', enabled: true}
 ];
+var defaultBotMenu = window.defaultBotMenu;
 
-let activeSubmenuInput = null;
+var activeSubmenuInput = null;
 
 function updateBotPreview() {
-    const regionName = '{{ strtoupper($profile->region_name ?? 'KECAMATAN') }}';
+    const regionTitle = '{{ strtoupper($profile->full_region_name ?? 'KECAMATAN BESUK') }}';
     const rows = document.querySelectorAll('#bot-menu-container > .menu-item-row');
     let num = 1;
-    let preview = `MENU LAYANAN KECAMATAN ${regionName}\n\nSilakan pilih layanan (Ketik angka):\n\n`;
+    let preview = `MENU LAYANAN ${regionTitle}\n\nSilakan pilih layanan (Ketik angka):\n\n`;
     
     rows.forEach((row, index) => {
         // Update the visible badge number
@@ -780,11 +1039,12 @@ function testApiKey(provider) {
         didOpen: () => { Swal.showLoading(); }
     });
 
-    fetch('/api/settings/ai/test', {
+    fetch("{{ route('kecamatan.settings.ai.test') }}", {
         method: 'POST',
-        headers: { 
+        headers: {
             'Content-Type': 'application/json',
-            'Accept': 'application/json'
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': '{{ csrf_token() }}'
         },
         body: JSON.stringify({ provider: provider, api_key: key })
     })
@@ -813,7 +1073,7 @@ function syncMemory() {
         cancelButtonText: 'Batal',
         showLoaderOnConfirm: true,
         preConfirm: () => {
-            return fetch("{{ route('kecamatan.settings.waha-n8n.sync-memory') }}", {
+            return fetch("{{ route('kecamatan.settings.bot.sync-memory') }}", {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -838,6 +1098,207 @@ function syncMemory() {
                 footer: result.value.n8n_status === 'success' ? 
                     '<span class="text-success"><i class="fas fa-check-circle me-1"></i> n8n terintegrasi & memori disegarkan.</span>' : 
                     '<span class="text-warning"><i class="fas fa-exclamation-triangle me-1"></i> Cache lokal bersih, namun n8n tidak merespon (cek konfigurasi webhook).</span>'
+            });
+        }
+    });
+}
+
+function escapeHtmlSafe(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
+function loadWhatsappGroups() {
+    const btn = document.getElementById('btn-load-wa-groups');
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Memuat Grup...';
+
+    fetch("{{ route('kecamatan.settings.bot.whatsapp-groups') }}", {
+        method: 'GET',
+        headers: {
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+    })
+    .then(async r => {
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.message || ('HTTP ' + r.status));
+        return data;
+    })
+    .then(data => {
+        const tbody = document.getElementById('wa-groups-tbody');
+        const groups = Array.isArray(data.groups) ? data.groups : [];
+        if (groups.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-slate-500">Tidak ada grup WhatsApp ditemukan pada akun GOWA ini.</td></tr>';
+        } else {
+            tbody.innerHTML = groups.map((g, idx) => {
+                const jid = escapeHtmlSafe(g.group_jid);
+                const name = escapeHtmlSafe(g.group_name);
+                const cat = g.category || 'trantibum';
+                const pCount = (g.participant_count !== null && g.participant_count !== undefined) ? g.participant_count : '';
+                const pLabel = pCount !== '' ? (pCount + ' orang') : '-';
+                const checked = g.is_active ? 'checked' : '';
+                return `<tr>
+                    <td class="text-center">
+                        <input type="hidden" name="wa_groups[${idx}][group_jid]" value="${jid}">
+                        <input type="hidden" name="wa_groups[${idx}][group_name]" value="${name}">
+                        <input type="hidden" name="wa_groups[${idx}][participant_count]" value="${pCount}">
+                        <input type="checkbox" class="form-check-input" name="wa_groups[${idx}][is_active]" value="1" ${checked} style="width:1.25em;height:1.25em;">
+                    </td>
+                    <td>
+                        <div class="fw-semibold text-slate-800">${name}</div>
+                        <code class="text-slate-500" style="font-size:0.75rem;">${jid}</code>
+                    </td>
+                    <td>
+                        <select name="wa_groups[${idx}][category]" class="form-select form-select-sm border-slate-300">
+                            <option value="trantibum" ${cat === 'trantibum' ? 'selected' : ''}>Trantibum / Siaga</option>
+                            <option value="desa" ${cat === 'desa' ? 'selected' : ''}>Perangkat Desa</option>
+                            <option value="internal" ${cat === 'internal' ? 'selected' : ''}>Internal Kecamatan</option>
+                            <option value="warga" ${cat === 'warga' ? 'selected' : ''}>Grup Warga</option>
+                        </select>
+                    </td>
+                    <td class="text-center text-slate-600">${pLabel}</td>
+                    <td class="text-end">
+                        <button type="button" class="btn btn-outline-success btn-sm rounded-3" data-jid="${jid}" data-name="${name}" onclick="sendTestWeatherBroadcast(this.dataset.jid, this.dataset.name)">
+                            <i class="fas fa-paper-plane me-1"></i>Tes
+                        </button>
+                    </td>
+                </tr>`;
+            }).join('');
+        }
+        Swal.fire({
+            icon: 'success',
+            title: 'Daftar Grup Dimuat',
+            text: data.message + ' Centang grup target lalu klik Simpan Pengaturan.'
+        });
+    })
+    .catch(err => {
+        Swal.fire('Gagal Memuat Grup', err.message || 'Pastikan GOWA aktif dan terhubung.', 'error');
+    })
+    .finally(() => {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+    });
+}
+
+function testBmkgConnection() {
+    const adm4 = document.getElementById('bmkg_adm4_code').value;
+    const scope = document.getElementById('weather_alert_scope').value;
+    const minSeverity = document.getElementById('weather_alert_min_severity').value;
+
+    Swal.fire({
+        title: 'Mengambil Data BMKG...',
+        text: 'Memeriksa prakiraan ADM4 & peringatan dini CAP XML.',
+        allowOutsideClick: false,
+        didOpen: () => { Swal.showLoading(); }
+    });
+
+    fetch("{{ route('kecamatan.settings.bot.weather.test-bmkg') }}", {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+        },
+        body: JSON.stringify({ adm4, scope, min_severity: minSeverity })
+    })
+    .then(r => r.json())
+    .then(data => {
+        const f = data.forecast || {};
+        const a = data.alerts || {};
+        const alertList = Array.isArray(a.alerts) ? a.alerts : [];
+        let html = '<div class="text-start small">';
+        if (f.success) {
+            html += `<div class="p-2 rounded mb-2" style="background:#ecfdf5;border:1px solid #a7f3d0;">
+                <strong>Prakiraan Lokasi:</strong> ${escapeHtmlSafe(f.location)}<br>
+                <strong>Kondisi Saat Ini:</strong> ${escapeHtmlSafe(f.current || '-')} (${escapeHtmlSafe(f.current_temp)}°C, Lembab ${escapeHtmlSafe(f.current_humidity)}%)
+            </div>`;
+        } else {
+            html += `<div class="p-2 rounded mb-2" style="background:#fef2f2;border:1px solid #fecaca;">
+                <strong>Prakiraan Gagal:</strong> ${escapeHtmlSafe(f.message || 'Tidak tersedia')}
+            </div>`;
+        }
+        if (a.success) {
+            if (alertList.length > 0) {
+                html += `<div class="p-2 rounded" style="background:#fffbeb;border:1px solid #fde68a;">
+                    <strong>${alertList.length} Peringatan Ekstrem Aktif:</strong><br>` +
+                    alertList.map(it => `• [${escapeHtmlSafe(it.severity)}] ${escapeHtmlSafe(it.title)}`).join('<br>') +
+                    `</div>`;
+            } else {
+                html += `<div class="p-2 rounded" style="background:#f8fafc;border:1px solid #e2e8f0;">
+                    <strong>Peringatan Ekstrem:</strong> Tidak ada alert aktif untuk Kec. ${escapeHtmlSafe((a.region && a.region.kecamatan) || 'Target')} saat ini.
+                </div>`;
+            }
+        } else {
+            html += `<div class="p-2 rounded" style="background:#fef2f2;border:1px solid #fecaca;">
+                <strong>CAP BMKG Gagal:</strong> ${escapeHtmlSafe(a.message || 'Tidak tersedia')}
+            </div>`;
+        }
+        const eq = data.earthquake || {};
+        if (eq.success && eq.earthquake) {
+            const g = eq.earthquake;
+            html += `<div class="p-2 rounded mt-2" style="background:#f8fafc;border:1px solid #cbd5e1;">
+                <strong>Gempa Terakhir (BMKG TEWS):</strong> M ${escapeHtmlSafe(g.magnitude)}, Kedalaman ${escapeHtmlSafe(g.kedalaman)}<br>
+                ${escapeHtmlSafe(g.wilayah)} (${escapeHtmlSafe(g.distance_km ?? '-')} km dari Kec. ${escapeHtmlSafe((eq.region && eq.region.kecamatan) || 'Target')})<br>
+                <span class="text-muted">${escapeHtmlSafe(g.tanggal)} ${escapeHtmlSafe(g.jam)} · Dirasakan: ${escapeHtmlSafe(g.dirasakan)}</span>
+            </div>`;
+        }
+        html += `<div class="text-muted mt-2" style="font-size:0.75rem;">Sumber Resmi: BMKG (Badan Meteorologi, Klimatologi, dan Geofisika)</div></div>`;
+
+        Swal.fire({
+            icon: data.success ? 'success' : 'error',
+            title: 'Hasil Uji Data BMKG',
+            html: html,
+            width: 540
+        });
+    })
+    .catch(() => {
+        Swal.fire('Error', 'Gagal menghubungi server lokal.', 'error');
+    });
+}
+
+function sendTestWeatherBroadcast(groupJid, groupName) {
+    Swal.fire({
+        title: 'Kirim Pesan Uji Coba?',
+        html: `Pesan uji coba satu arah berlabel <strong>[UJI COBA SISTEM]</strong> akan dikirim ke grup:<br><strong>${escapeHtmlSafe(groupName)}</strong><br><code class="small">${escapeHtmlSafe(groupJid)}</code>`,
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonColor: '#0f5c4d',
+        cancelButtonColor: '#64748b',
+        confirmButtonText: 'Ya, Kirim Tes',
+        cancelButtonText: 'Batal',
+        showLoaderOnConfirm: true,
+        preConfirm: () => {
+            return fetch("{{ route('kecamatan.settings.bot.weather.test-broadcast') }}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                },
+                body: JSON.stringify({ group_jid: groupJid })
+            })
+            .then(async r => {
+                const data = await r.json();
+                if (!r.ok || !data.success) throw new Error(data.message || ('HTTP ' + r.status));
+                return data;
+            })
+            .catch(err => {
+                Swal.showValidationMessage(err.message || 'Gagal mengirim pesan uji coba.');
+            });
+        },
+        allowOutsideClick: () => !Swal.isLoading()
+    }).then(result => {
+        if (result.isConfirmed) {
+            Swal.fire({
+                icon: 'success',
+                title: 'Terkirim!',
+                text: result.value.message
             });
         }
     });

@@ -197,7 +197,7 @@ class AiAssistantController extends Controller
         if (empty($apiKey)) {
             throw new \Exception('API Key kosong.');
         }
-        $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={$apiKey}";
+        $url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent';
         $response = Http::post($url, [
             'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
             'contents' => [['parts' => [['text' => $message]]]],

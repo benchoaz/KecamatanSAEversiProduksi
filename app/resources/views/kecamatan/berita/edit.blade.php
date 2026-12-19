@@ -112,7 +112,7 @@
                                     class="image-preview-container bg-slate-100 rounded-4 border-2 border-dashed border-slate-200 d-flex align-items-center justify-content-center overflow-hidden"
                                     style="aspect-ratio: 16/9; cursor: pointer;">
                                     @if($berita->thumbnail)
-                                        <img id="preview-src" src="{{ asset('storage/' . $berita->thumbnail) }}" alt="Preview"
+                                        <img id="preview-src" src="{{ $berita->thumbnail_url }}" alt="Preview"
                                             class="w-100 h-100 object-cover">
                                     @else
                                         <i class="fas fa-cloud-upload-alt fa-2x text-slate-300"></i>

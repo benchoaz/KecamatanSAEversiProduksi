@@ -3,9 +3,10 @@ services:
   # Reverse Proxy & SSL (Traefik v2.10)
   # ============================================================
   gateway:
-    image: traefik:latest
+    image: traefik:v2.10
     container_name: traefik-gateway
     restart: unless-stopped
+    mem_limit: 96m
     stop_grace_period: 30s
     command:
       - "--log.level=INFO"
@@ -51,6 +52,7 @@ services:
       target: production
     container_name: kecamatan-app
     restart: unless-stopped
+    mem_limit: 384m
     working_dir: /var/www
     env_file: ./app/.env
     volumes:
@@ -79,6 +81,7 @@ services:
     image: nginx:alpine
     container_name: kecamatan-nginx
     restart: unless-stopped
+    mem_limit: 64m
     ports:
       - "8000:80"    # Akses lokal: localhost:8000
     labels:
@@ -108,19 +111,30 @@ services:
         max-file: "3"
 
   db:
-    image: postgres:17-alpine
+    image: mariadb:10.11
     container_name: kecamatan-db
     restart: unless-stopped
+    mem_limit: 256m
+    command:
+      - "--innodb-buffer-pool-size=128M"
+      - "--innodb-log-file-size=32M"
+      - "--max-connections=60"
+      - "--character-set-server=utf8mb4"
+      - "--collation-server=utf8mb4_unicode_ci"
     environment:
-      POSTGRES_DB: dashboard_kecamatan
-      POSTGRES_USER: ${DB_USERNAME:-user}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-password}
+      MARIADB_DATABASE: ${DB_DATABASE:-dashboard_kecamatan}
+      MARIADB_USER: ${DB_USERNAME:-kecamatan}
+      MARIADB_PASSWORD: ${DB_PASSWORD:-change_me_strong_password}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-change_me_root_password}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - mariadb_data:/var/lib/mysql
     networks:
       - kecamatan-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-user} -d dashboard_kecamatan"]
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     logging:
       driver: "json-file"
       options:
@@ -131,7 +145,8 @@ services:
     image: redis:7-alpine
     container_name: kecamatan-redis
     restart: unless-stopped
-    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+    mem_limit: 96m
+    command: redis-server --appendonly yes --maxmemory 64mb --maxmemory-policy allkeys-lru
     volumes:
       - redis_data:/data
     networks:
@@ -151,11 +166,15 @@ services:
       target: production
     container_name: kecamatan-scheduler
     restart: unless-stopped
+    mem_limit: 128m
     working_dir: /var/www
     env_file: ./app/.env
-    command: >
-      sh -c "while true; do php artisan schedule:run --no-interaction; sleep 60; done"
+    command: ["php", "artisan", "schedule:work", "--no-interaction"]
     volumes:
+      - ./app/app:/var/www/app:rw
+      - ./app/routes:/var/www/routes:rw
+      - ./app/resources/views:/var/www/resources/views:rw
+      - ./app/database/migrations:/var/www/database/migrations:rw
       - ./app/storage:/var/www/storage:rw
       - ./app/.env:/var/www/.env
     networks:
@@ -207,15 +226,47 @@ services:
   #   depends_on:
   #     - redis
 
+  # ============================================================
+  # WhatsApp Gateway (GOWA - Go Native, ~30-60 MB RAM)
+  # Menggantikan WAHA + n8n dalam 1 deploy terpadu (zero partial deploy)
+  # ============================================================
+  gowa:
+    image: aldinokemal2104/go-whatsapp-web-multidevice:latest
+    container_name: gowa-kecamatan
+    restart: unless-stopped
+    mem_limit: 128m
+    ports:
+      - "3099:3000"
+    environment:
+      - APP_PORT=3000
+      - APP_DEBUG=false
+      - APP_OS=KecamatanSAE
+      - APP_BASIC_AUTH=${GOWA_BASIC_AUTH:-admin:admin123}
+      - WHATSAPP_AUTO_REPLY=
+      - WHATSAPP_WEBHOOK=http://nginx/api/whatsapp/gowa-webhook
+      - WHATSAPP_WEBHOOK_SECRET=${GOWA_WEBHOOK_SECRET:-}
+    volumes:
+      - gowa_data:/app/storages
+    networks:
+      - kecamatan-network
+    depends_on:
+      nginx:
+        condition: service_started
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 networks:
   kecamatan-network:
     name: kecamatan-network
     driver: bridge
 
 volumes:
-  pgdata:
-    external: true
-    name: kecamatansae_pgdata
+  mariadb_data:
+    driver: local
   redis_data:
-    external: true
-    name: kecamatansae_redis_data
+    driver: local
+  gowa_data:
+    driver: local

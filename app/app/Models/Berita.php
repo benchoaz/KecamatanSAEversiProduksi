@@ -58,9 +58,13 @@ class Berita extends Model
     {
         $thumb = $this->thumbnail;
 
-        // 1. If empty, return a high-quality placeholder based on category
+        // 1. If empty, try extracting the first image from HTML content before falling back to placeholder
         if (empty($thumb)) {
-            return $this->getFallbackImage();
+            if (! empty($this->konten) && preg_match('/<img[^>]+src=["\']([^"\']+)["\']/i', $this->konten, $m)) {
+                $thumb = $m[1];
+            } else {
+                return $this->getFallbackImage();
+            }
         }
 
         // 2. Handle relative paths (legacy or local uploads)

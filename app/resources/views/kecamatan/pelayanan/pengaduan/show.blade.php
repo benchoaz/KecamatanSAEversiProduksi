@@ -187,10 +187,14 @@
                         <div class="col-md-4">
                             <div class="border rounded-3 p-2 text-center">
                                 @if($attachment->is_image)
-                                <img src="{{ asset('storage/' . $attachment->file_path) }}" 
-                                     class="img-fluid rounded-2 mb-2" style="max-height: 120px;">
+                                <a href="{{ route('kecamatan.pelayanan.attachment.file', $attachment->id) }}" target="_blank" rel="noopener">
+                                    <img src="{{ route('kecamatan.pelayanan.attachment.file', $attachment->id) }}" 
+                                         class="img-fluid rounded-2 mb-2" style="max-height: 120px;" alt="{{ $attachment->original_name }}">
+                                </a>
                                 @else
-                                <i class="fas fa-file-pdf text-3xl text-rose-500 mb-2"></i>
+                                <a href="{{ route('kecamatan.pelayanan.attachment.file', $attachment->id) }}" target="_blank" rel="noopener" class="text-decoration-none">
+                                    <i class="fas fa-file-pdf text-3xl text-rose-500 mb-2"></i>
+                                </a>
                                 @endif
                                 <p class="text-[10px] text-slate-500 mb-0">{{ $attachment->original_name }}</p>
                             </div>

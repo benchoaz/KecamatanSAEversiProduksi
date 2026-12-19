@@ -100,4 +100,20 @@ class DesaMasterController extends Controller
 
         return back()->with('success', 'Status desa telah dinonaktifkan.');
     }
+
+    public function syncDemografi()
+    {
+        set_time_limit(180);
+
+        try {
+            \Illuminate\Support\Facades\Artisan::call('desa:sync-demografi');
+            \Illuminate\Support\Facades\Cache::forget('landing_statistik_desas');
+
+            return redirect()->route('kecamatan.master.desa.index')
+                ->with('success', 'Sinkronisasi statistik 17 desa dari API Tatadesa berhasil dijalankan.');
+        } catch (\Throwable $e) {
+            return redirect()->route('kecamatan.master.desa.index')
+                ->with('error', 'Gagal menyinkronkan data desa: '.$e->getMessage());
+        }
+    }
 }

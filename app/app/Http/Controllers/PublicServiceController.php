@@ -118,6 +118,36 @@ class PublicServiceController extends Controller
             return response()->json(['errors' => $validator->errors()], 422);
         }
 
+        // 5b. Hard Gate: Permohonan layanan berkas/Adminduk wajib melampirkan dokumen persyaratan
+        $category = $request->input('category', PublicService::CATEGORY_PELAYANAN);
+        if ($category === PublicService::CATEGORY_PELAYANAN && ! $isHandoff) {
+            $uploadedFiles = array_values(array_filter(
+                (array) $request->file('foto', []),
+                fn ($f) => $f && $f->isValid()
+            ));
+
+            if (count($uploadedFiles) === 0) {
+                $matchedMaster = \App\Models\MasterLayanan::where('is_active', true)
+                    ->where(function ($q) use ($request) {
+                        $q->where('nama_layanan', $request->jenis_layanan)
+                            ->orWhere('slug', strtolower((string) $request->jenis_layanan));
+                    })
+                    ->first();
+
+                $reqHint = '';
+                if ($matchedMaster && ! empty($matchedMaster->attachment_requirements)) {
+                    $reqHint = ' Syarat wajib: '.implode(', ', (array) $matchedMaster->attachment_requirements).'.';
+                }
+
+                return response()->json([
+                    'message' => 'Permohonan layanan belum dapat diproses karena belum ada dokumen persyaratan yang dilampirkan.'.$reqHint,
+                    'errors' => [
+                        'foto' => ['Wajib melampirkan minimal 1 foto/scan dokumen persyaratan asli sesuai ketentuan layanan.'.$reqHint],
+                    ],
+                ], 422);
+            }
+        }
+
         $desaId = $request->desa_id;
         if ($desaId == '999') {
             $desaId = null;
@@ -175,7 +205,7 @@ class PublicServiceController extends Controller
             foreach ($files as $i => $file) {
                 if ($file->isValid()) {
                     $filename = $file->hashName();
-                    $path = $file->storeAs('public_services/'.$service->id, $filename, 'public');
+                    $path = $file->storeAs('private/public_services/'.$service->id, $filename, 'local');
                     $label = $labels[$i] ?? 'Berkas '.($i + 1);
 
                     PublicServiceAttachment::create([
@@ -197,13 +227,16 @@ class PublicServiceController extends Controller
             }
         }
 
-        // 8. Send WhatsApp notification to reporter & operator
+        // 8. Send WhatsApp notification to reporter, operator & OLD village confirmation
         try {
             // Send to reporter
             $this->portalService->sendComplaintConfirmation($service);
 
             // Send to operator (newly added for Pengaduan)
             $this->sendToOperator($service);
+
+            // Initiate Operator Layanan Desa confirmation (fail-open, non-fatal)
+            app(\App\Services\DesaConfirmationService::class)->initiateIfRequired($service);
         } catch (\Exception $e) {
             \Log::warning('WA notification gagal (non-fatal): '.$e->getMessage());
         }
