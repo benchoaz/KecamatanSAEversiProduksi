@@ -1,0 +1,141 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\AppProfile;
+use App\Models\SocialMediaAccount;
+use App\Models\UmkmBlastCampaign;
+use App\Services\SocialMedia\MetaGraphService;
+use App\Services\SocialMedia\TikTokPostingService;
+use App\Services\UmkmBlastingService;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+
+class PublishScheduledUmkmBlasts extends Command
+{
+    protected $signature = 'app:publish-umkm-blasts {--dry-run : Simulasi tanpa mengirim ke API media sosial}';
+
+    protected $description = 'Publikasikan kampanye UMKM terjadwal ke Facebook Page, Instagram Profesional, dan draf TikTok';
+
+    public function handle(
+        MetaGraphService $meta,
+        TikTokPostingService $tiktok,
+        UmkmBlastingService $blasting
+    ): int {
+        $dryRun = (bool) $this->option('dry-run');
+        $lock = Cache::lock('umkm_social_publish_lock', 120);
+
+        if (! $lock->get()) {
+            $this->info('Proses publish kampanye UMKM lain sedang berjalan.');
+
+            return 0;
+        }
+
+        try {
+            $dueCampaigns = UmkmBlastCampaign::with(['umkm', 'product', 'targets'])
+                ->where('status', 'scheduled')
+                ->whereNotNull('scheduled_at')
+                ->where('scheduled_at', '<=', now())
+                ->orderBy('scheduled_at')
+                ->limit(3)
+                ->get();
+
+            if ($dueCampaigns->isEmpty()) {
+                $this->info('Tidak ada kampanye UMKM terjadwal yang jatuh tempo.');
+
+                return 0;
+            }
+
+            $baseUrl = rtrim((string) (AppProfile::first()?->public_url ?: config('app.url')), '/');
+            $accounts = SocialMediaAccount::all()->keyBy('platform');
+
+            foreach ($dueCampaigns as $campaign) {
+                $this->info("Memproses kampanye #{$campaign->id}: {$campaign->title}");
+                $caps = $campaign->captions ?? [];
+                $sqUrl = $campaign->poster_square_path ? "{$baseUrl}/storage/{$campaign->poster_square_path}" : null;
+                $vtUrl = $campaign->poster_vertical_path ? "{$baseUrl}/storage/{$campaign->poster_vertical_path}" : null;
+                $anyPublished = false;
+                $anyFailed = false;
+
+                foreach ($campaign->targets as $target) {
+                    if ($target->status !== 'pending') {
+                        continue;
+                    }
+
+                    $platform = $target->platform;
+                    $account = $accounts->get($platform);
+
+                    if ($dryRun) {
+                        $this->info("  [DRY-RUN] {$platform} -> mode={$target->mode}, account_active=".(($account?->is_active ?? false) ? 'yes' : 'no'));
+
+                        continue;
+                    }
+
+                    if (! $account || ! $account->is_active || empty($account->access_token)) {
+                        // Fail-safe: mark target ready for 1-click WA pack instead of hard failing
+                        $target->update(['status' => 'ready_manual', 'error_message' => 'Token API belum aktif; gunakan Paket 1-Klik WA Admin.']);
+
+                        continue;
+                    }
+
+                    $res = ['success' => false, 'message' => 'Platform tidak didukung'];
+
+                    if ($platform === 'facebook' && $sqUrl && ! empty($account->external_account_id)) {
+                        $res = $meta->publishFacebookPhoto(
+                            $account->external_account_id,
+                            (string) $account->access_token,
+                            $sqUrl,
+                            (string) ($caps['facebook'] ?? $campaign->title)
+                        );
+                    } elseif ($platform === 'instagram' && $sqUrl && ! empty($account->external_account_id)) {
+                        $res = $meta->publishInstagramPhoto(
+                            $account->external_account_id,
+                            (string) $account->access_token,
+                            $sqUrl,
+                            (string) ($caps['instagram'] ?? $campaign->title),
+                            false
+                        );
+                    } elseif ($platform === 'tiktok' && $vtUrl && ($account->audit_status === 'inbox_draft' || $account->audit_status === 'approved')) {
+                        $res = $tiktok->uploadPhotoToInbox($account, [$vtUrl], $campaign->title);
+                    }
+
+                    if ($res['success'] ?? false) {
+                        $target->update([
+                            'status' => $platform === 'tiktok' ? 'ready_manual' : 'published',
+                            'mode' => 'auto_api',
+                            'external_post_id' => $res['external_post_id'] ?? null,
+                            'permalink_url' => $res['permalink_url'] ?? null,
+                            'error_message' => null,
+                            'published_at' => now(),
+                        ]);
+                        $anyPublished = true;
+                    } else {
+                        $target->update([
+                            'status' => 'failed',
+                            'error_message' => mb_substr((string) ($res['message'] ?? 'Unknown error'), 0, 500),
+                        ]);
+                        $anyFailed = true;
+                        Log::warning("[UMKM Auto-Post] {$platform} failed for campaign #{$campaign->id}", ['error' => $res['message'] ?? '']);
+                    }
+                }
+
+                if (! $dryRun) {
+                    if ($anyPublished && ! $anyFailed) {
+                        $blasting->markPublished($campaign);
+                    } elseif ($anyFailed && ! $anyPublished) {
+                        $campaign->update(['status' => 'failed']);
+                    } elseif (! $anyPublished && ! $anyFailed) {
+                        $campaign->update(['status' => 'ready_manual']);
+                    } else {
+                        $campaign->update(['status' => 'partial']);
+                    }
+                }
+            }
+
+            return 0;
+        } finally {
+            $lock->release();
+        }
+    }
+}

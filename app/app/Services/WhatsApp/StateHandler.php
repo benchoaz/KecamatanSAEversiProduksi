@@ -41,7 +41,7 @@ class StateHandler
     /**
      * Handle message based on current session state
      */
-    public function handle(WhatsappSession $session, string $message): array
+    public function handle(WhatsappSession $session, string $message, ?string $mediaPath = null, bool $hasMedia = false): array
     {
         // Trusted admin confirmation / PIN states MUST take priority before 6-digit PIN status override
         if (in_array($session->state, [
@@ -49,6 +49,16 @@ class StateHandler
             TrustedCommandHandler::STATE_CONFIRM_PIN,
         ], true)) {
             return app(TrustedCommandHandler::class)->handleSessionState($session, $message);
+        }
+
+        // Guided UMKM Promotion Registration states MUST bypass keyword overrides (descriptions may contain "produk"/"umkm")
+        if (UmkmPromoRegistrationHandler::isPromoState($session->state)) {
+            return app(UmkmPromoRegistrationHandler::class)->handleState($session, $message, $mediaPath, $hasMedia);
+        }
+
+        // Guided Jasa Registration & UU PDP deletion states MUST also bypass keyword overrides
+        if (JasaRegistrationBotHandler::isJasaState($session->state)) {
+            return app(JasaRegistrationBotHandler::class)->handleState($session, $message, $mediaPath, $hasMedia);
         }
 
         $messageLower = strtolower(trim($message));
@@ -87,7 +97,7 @@ class StateHandler
             'ADM_SUBMENU', 'MENU_ADMIN' => $this->handleMenuAdmin($session, $messageLower),
             'MAIN_MENU' => $this->intentHandler->handle($session->phone, $message),
             'MENU_EKONOMI' => $this->handleMenuEkonomi($session, $messageLower),
-            'MENU_JASA' => $this->jasaHandler->search($message),
+            'MENU_JASA' => $this->jasaHandler->search($message, $session->phone),
             'WAITING_UMKM_SEARCH' => $this->umkmHandler->search($message),
             // New simplified complaint flow - form link
             'WAITING_COMPLAINT_NAME' => $this->complaintHandler->handleName($session, $message),

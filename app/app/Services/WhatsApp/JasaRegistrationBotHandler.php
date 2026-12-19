@@ -1,0 +1,734 @@
+<?php
+
+namespace App\Services\WhatsApp;
+
+use App\Models\Desa;
+use App\Models\DesaServiceOperator;
+use App\Models\PublicService;
+use App\Models\WahaN8nSetting;
+use App\Models\WhatsappSession;
+use App\Models\WorkDirectory;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+class JasaRegistrationBotHandler
+{
+    public const STATE_NAMA_DESA = 'JASA_REG_NAMA_DESA';
+
+    public const STATE_JENIS_TARIF = 'JASA_REG_JENIS_TARIF';
+
+    public const STATE_FOTO = 'JASA_REG_FOTO';
+
+    public const STATE_CONFIRM = 'JASA_REG_CONFIRM';
+
+    public const STATE_EXISTING = 'JASA_REG_EXISTING';
+
+    public const STATE_DELETE_CONFIRM = 'JASA_REG_DELETE_CONFIRM';
+
+    private const MAX_IMAGE_BYTES = 5242880; // 5 MB
+
+    private const BLOCKED_KEYWORDS = [
+        'judi', 'slot', 'togel', 'pinjol', 'pijat plus', 'plus-plus', 'plus plus',
+        'prostitusi', 'bo ', 'open bo', 'escort', 'narkoba', 'sabu', 'ganja',
+        'asusila', 'mesum', 'bugil', 'vcs', 'sex',
+    ];
+
+    public static function isJasaState(?string $state): bool
+    {
+        return is_string($state) && str_starts_with($state, 'JASA_REG_');
+    }
+
+    /**
+     * Initiate the guided WhatsApp service-provider registration flow.
+     */
+    public function initiate(string $phone, WhatsappSession $session): array
+    {
+        $existing = $this->findWorkByPhone($phone, ['active', 'pending']);
+
+        if ($existing) {
+            if ($existing->status === 'pending') {
+                $session->clear();
+
+                return [
+                    'success' => true,
+                    'intent' => 'jasa_reg_pending_exists',
+                    'reply' => "⏳ *PENDAFTARAN MASIH DIVERIFIKASI*\n\n".
+                        "Pendaftaran jasa Anda (*{$existing->display_name} — {$existing->job_title}*, Desa ".$this->cleanDesaLabel($existing->service_area).") sedang menunggu verifikasi Operator Layanan Desa / Admin Kecamatan.\n\n".
+                        'Anda akan menerima notifikasi WhatsApp setelah ditinjau. Ketik *HAPUS JASA* jika ingin membatalkan.',
+                    'state_update' => null,
+                ];
+            }
+
+            $session->updateState(self::STATE_EXISTING, [
+                'work_id' => $existing->id,
+                'display_name' => $existing->display_name,
+                'job_title' => $existing->job_title,
+            ]);
+
+            $statusLabel = $existing->is_on_holiday ? '🔴 Libur' : '🟢 Buka';
+
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_existing',
+                'reply' => "🔧 *JASA ANDA SUDAH TERDAFTAR*\n\n".
+                    "• Nama: *{$existing->display_name}*\n".
+                    "• Keahlian: *{$existing->job_title}*\n".
+                    "• Area: Desa ".$this->cleanDesaLabel($existing->service_area)."\n".
+                    "• Status: *{$statusLabel}*\n\n".
+                    "Pilih tindakan:\n".
+                    "1️⃣ Ketik *1* atau *BUKA* / *LIBUR* untuk ubah status siap terima kerja\n".
+                    "2️⃣ Ketik *2* atau *HAPUS JASA* untuk menonaktifkan dari direktori publik (UU PDP)\n\n".
+                    '_Ketik MENU untuk kembali._',
+                'state_update' => self::STATE_EXISTING,
+            ];
+        }
+
+        $session->updateState(self::STATE_NAMA_DESA, []);
+
+        return [
+            'success' => true,
+            'intent' => 'jasa_reg_start',
+            'reply' => "🔧 *DAFTAR JASA & TENAGA AHLI VIA WHATSAPP*\n".
+                "Tidak perlu buka website — cukup ikuti 4 langkah singkat.\n\n".
+                "*Langkah 1/4 — Nama & Desa/Area Layanan*\n".
+                "Kirim dengan format:\n".
+                "`Nama Anda - Nama Desa`\n\n".
+                "Contoh:\n".
+                "_Pak Slamet - Desa Bago_\n\n".
+                "🔒 _Demi keamanan, nomor kontak yang ditampilkan otomatis menggunakan nomor WhatsApp Anda ini._\n".
+                '_Ketik BATAL kapan saja untuk membatalkan._',
+            'state_update' => self::STATE_NAMA_DESA,
+        ];
+    }
+
+    /**
+     * Initiate deletion / withdrawal of public consent (UU PDP).
+     */
+    public function initiateDelete(string $phone, WhatsappSession $session): array
+    {
+        $existing = $this->findWorkByPhone($phone, ['active', 'pending']);
+        if (! $existing) {
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_delete_not_found',
+                'reply' => "Nomor WhatsApp Anda belum memiliki data jasa aktif atau menunggu verifikasi.\n\nKetik *MENU* untuk kembali.",
+                'state_update' => null,
+            ];
+        }
+
+        $session->updateState(self::STATE_DELETE_CONFIRM, [
+            'work_id' => $existing->id,
+            'display_name' => $existing->display_name,
+            'job_title' => $existing->job_title,
+        ]);
+
+        return [
+            'success' => true,
+            'intent' => 'jasa_reg_delete_confirm',
+            'reply' => "⚠️ *KONFIRMASI PENARIKAN DATA JASA*\n\n".
+                "Anda akan menonaktifkan dan menghapus persetujuan tampil publik untuk:\n".
+                "• *{$existing->display_name}* — {$existing->job_title}\n\n".
+                "Setelah dikonfirmasi, nomor Anda akan segera *dihapus dari pencarian WhatsApp & Website*.\n\n".
+                'Balas *YA* untuk menonaktifkan, atau *BATAL* untuk membatalkan.',
+            'state_update' => self::STATE_DELETE_CONFIRM,
+        ];
+    }
+
+    /**
+     * Route active JASA_REG_* states.
+     */
+    public function handleState(
+        WhatsappSession $session,
+        string $message,
+        ?string $mediaPath = null,
+        bool $hasMedia = false
+    ): array {
+        $trimmed = trim($message);
+        $lower = strtolower($trimmed);
+
+        if (in_array($lower, ['batal', 'stop', 'cancel'], true)) {
+            $session->clear();
+
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_cancel',
+                'reply' => "Proses pendaftaran/pengelolaan jasa dibatalkan.\n\nKetik *MENU* untuk layanan lainnya.",
+                'state_update' => null,
+            ];
+        }
+
+        if (in_array($lower, ['menu', '0'], true)) {
+            $session->clear();
+
+            return app(IntentHandler::class)->handle($session->phone, 'menu');
+        }
+
+        return match ($session->state) {
+            self::STATE_EXISTING => $this->handleExistingChoice($session, $lower),
+            self::STATE_DELETE_CONFIRM => $this->handleDeleteConfirm($session, $lower),
+            self::STATE_NAMA_DESA => $this->handleNamaDesa($session, $trimmed),
+            self::STATE_JENIS_TARIF => $this->handleJenisTarif($session, $trimmed),
+            self::STATE_FOTO => $this->handleFoto($session, $lower, $mediaPath, $hasMedia),
+            self::STATE_CONFIRM => $this->handleConfirm($session, $lower),
+            default => $this->initiate($session->phone, $session),
+        };
+    }
+
+    protected function handleExistingChoice(WhatsappSession $session, string $lower): array
+    {
+        if (in_array($lower, ['buka', 'libur'], true)) {
+            $session->clear();
+
+            return app(OwnerHandler::class)->toggleHolidayStatus($session->phone, $lower);
+        }
+
+        if ($lower === '1') {
+            $temp = $session->temp_data ?? [];
+            $work = ! empty($temp['work_id']) ? WorkDirectory::find($temp['work_id']) : null;
+            $next = ($work && $work->is_on_holiday) ? 'buka' : 'libur';
+            $session->clear();
+
+            return app(OwnerHandler::class)->toggleHolidayStatus($session->phone, $next);
+        }
+
+        if ($lower === '2' || str_contains($lower, 'hapus') || str_contains($lower, 'nonaktif')) {
+            return $this->initiateDelete($session->phone, $session);
+        }
+
+        return [
+            'success' => true,
+            'intent' => 'jasa_reg_existing_retry',
+            'reply' => "Balas *1* (Ubah Buka/Libur), *2* (Hapus/Nonaktifkan Jasa), atau *MENU* untuk kembali.",
+            'state_update' => self::STATE_EXISTING,
+        ];
+    }
+
+    protected function handleDeleteConfirm(WhatsappSession $session, string $lower): array
+    {
+        if (! in_array($lower, ['ya', 'iya', 'yes', 'hapus', 'setuju', 'ok', 'oke'], true)) {
+            $session->clear();
+
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_delete_cancelled',
+                'reply' => "Penonaktifan jasa dibatalkan. Data Anda tetap aman.\n\nKetik *MENU* untuk kembali.",
+                'state_update' => null,
+            ];
+        }
+
+        $temp = $session->temp_data ?? [];
+        $work = ! empty($temp['work_id']) ? WorkDirectory::find($temp['work_id']) : null;
+
+        if ($work) {
+            $work->update([
+                'status' => 'inactive',
+                'consent_public' => false,
+            ]);
+        }
+
+        $session->clear();
+
+        return [
+            'success' => true,
+            'intent' => 'jasa_reg_deleted',
+            'reply' => "✅ *DATA JASA DINONAKTIFKAN*\n\n".
+                "Persetujuan tampil publik Anda telah dicabut dan jasa Anda sudah tidak muncul lagi di pencarian WhatsApp maupun Website Kecamatan Besuk.\n\n".
+                'Ketik *DAFTAR JASA* kapan saja bila ingin mendaftar ulang, atau *MENU* untuk layanan lain.',
+            'state_update' => null,
+        ];
+    }
+
+    protected function handleNamaDesa(WhatsappSession $session, string $message): array
+    {
+        if ($message === '' || $message === '[PHOTO_UPLOAD]') {
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_nama_retry',
+                'reply' => "Mohon ketik *Nama Anda* dan *Nama Desa*.\n\nContoh:\n_Pak Slamet - Desa Bago_",
+                'state_update' => self::STATE_NAMA_DESA,
+            ];
+        }
+
+        if ($this->containsBlockedKeyword($message)) {
+            $session->clear();
+
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_blocked',
+                'reply' => 'Maaf, teks yang dikirim mengandung kata yang tidak diizinkan dalam direktori layanan resmi Kecamatan Besuk. Pendaftaran dibatalkan.',
+                'state_update' => null,
+            ];
+        }
+
+        [$displayName, $desa] = $this->parseNamaAndDesa($message);
+
+        if ($displayName === '' || mb_strlen($displayName) < 2) {
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_nama_retry',
+                'reply' => "Nama terlalu pendek. Mohon kirim dengan format:\n`Nama Anda - Nama Desa`\n\nContoh:\n_Pak Slamet - Desa Bago_",
+                'state_update' => self::STATE_NAMA_DESA,
+            ];
+        }
+
+        if ($desa === '') {
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_desa_retry',
+                'reply' => "Nama *{$displayName}* tercatat, namun *nama desanya* belum terbaca.\n\n".
+                    "Silakan kirim ulang:\n`{$displayName} - Nama Desa`\n\nContoh: _Pak Slamet - Desa Bago_",
+                'state_update' => self::STATE_NAMA_DESA,
+            ];
+        }
+
+        $temp = [
+            'display_name' => Str::limit($displayName, 100, ''),
+            'service_area' => Str::limit($desa, 80, ''),
+        ];
+        $session->updateState(self::STATE_JENIS_TARIF, $temp);
+
+        return [
+            'success' => true,
+            'intent' => 'jasa_reg_step2',
+            'reply' => "Tercatat: *{$temp['display_name']}* (Desa ".$this->cleanDesaLabel($temp['service_area']).").\n\n".
+                "*Langkah 2/4 — Jenis Jasa, Tarif & Keahlian*\n".
+                "Kirim dengan format:\n".
+                "`Jenis Jasa - Tarif Estimasi - Keterangan singkat`\n\n".
+                "Contoh:\n".
+                "_Tukang Bangunan - 120rb/hari - Renovasi rumah & pasang keramik_\n".
+                '_(Tarif boleh dikosongkan / tulis nego)_',
+            'state_update' => self::STATE_JENIS_TARIF,
+        ];
+    }
+
+    protected function handleJenisTarif(WhatsappSession $session, string $message): array
+    {
+        if ($message === '' || $message === '[PHOTO_UPLOAD]') {
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_jenis_retry',
+                'reply' => "Mohon ketik jenis jasa dan keahlian Anda.\n\nContoh:\n_Tukang Bangunan - 120rb/hari - Renovasi & keramik_",
+                'state_update' => self::STATE_JENIS_TARIF,
+            ];
+        }
+
+        if ($this->containsBlockedKeyword($message)) {
+            $session->clear();
+
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_blocked',
+                'reply' => 'Maaf, jenis jasa tersebut melanggar ketentuan direktori layanan resmi Pemerintah Kecamatan Besuk. Pendaftaran dibatalkan.',
+                'state_update' => null,
+            ];
+        }
+
+        [$jobTitle, $price, $description] = $this->parseJenisTarifDeskripsi($message);
+        if ($jobTitle === '' || mb_strlen($jobTitle) < 2) {
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_jenis_retry',
+                'reply' => "Jenis jasa belum jelas. Contoh:\n_Ojek Motor - 10rb - Antar jemput sekitar Besuk_",
+                'state_update' => self::STATE_JENIS_TARIF,
+            ];
+        }
+
+        [$category, $jobType] = $this->mapCategoryAndType($jobTitle.' '.$description);
+
+        $temp = $session->temp_data ?? [];
+        $temp['job_title'] = Str::limit($jobTitle, 100, '');
+        $temp['job_category'] = $category;
+        $temp['job_type'] = $jobType;
+        $temp['price'] = $price;
+        $temp['short_description'] = Str::limit($description, 400, '');
+
+        $session->updateState(self::STATE_FOTO, $temp);
+
+        $priceLabel = $price !== null && $price > 0
+            ? 'Mulai Rp '.number_format($price, 0, ',', '.')
+            : 'Nego / Kesepakatan';
+
+        return [
+            'success' => true,
+            'intent' => 'jasa_reg_step3',
+            'reply' => "Tercatat:\n".
+                "• Jasa: *{$temp['job_title']}* ({$category})\n".
+                "• Tarif: *{$priceLabel}*\n\n".
+                "*Langkah 3/4 — Foto Kerja / Alat (Opsional)*\n".
+                "Kirim *1 foto* contoh hasil kerja atau alat kerja Anda di chat ini.\n\n".
+                'Atau ketik *LEWATI* jika belum ada foto.',
+            'state_update' => self::STATE_FOTO,
+        ];
+    }
+
+    protected function handleFoto(
+        WhatsappSession $session,
+        string $lower,
+        ?string $mediaPath,
+        bool $hasMedia
+    ): array {
+        $temp = $session->temp_data ?? [];
+
+        if (in_array($lower, ['lewati', 'skip', 'tidak', 'belum', 'nanti'], true)) {
+            $temp['image_path'] = null;
+            $session->updateState(self::STATE_CONFIRM, $temp);
+
+            return $this->buildConfirmPrompt($session, $temp);
+        }
+
+        if ($mediaPath !== null && trim($mediaPath) !== '') {
+            $savedPath = $this->downloadAndStoreGowaImage($mediaPath);
+            if ($savedPath !== null) {
+                $temp['image_path'] = $savedPath;
+                $session->updateState(self::STATE_CONFIRM, $temp);
+
+                return $this->buildConfirmPrompt($session, $temp);
+            }
+
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_photo_failed',
+                'reply' => "Foto belum dapat disimpan (wajib JPG/PNG/WEBP, maks. 5 MB).\n\nSilakan kirim ulang foto, atau ketik *LEWATI* untuk melanjutkan.",
+                'state_update' => self::STATE_FOTO,
+            ];
+        }
+
+        if ($hasMedia) {
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_photo_unreadable',
+                'reply' => "Foto belum terbaca otomatis oleh sistem gateway.\n\nSilakan ketik *LEWATI* untuk melanjutkan pendaftaran.",
+                'state_update' => self::STATE_FOTO,
+            ];
+        }
+
+        return [
+            'success' => true,
+            'intent' => 'jasa_reg_photo_reminder',
+            'reply' => "Silakan kirim *1 foto kerja/alat* di chat ini, atau ketik *LEWATI* jika belum ada foto.",
+            'state_update' => self::STATE_FOTO,
+        ];
+    }
+
+    protected function buildConfirmPrompt(WhatsappSession $session, array $temp): array
+    {
+        $priceLabel = ! empty($temp['price']) && (float) $temp['price'] > 0
+            ? 'Mulai Rp '.number_format((float) $temp['price'], 0, ',', '.')
+            : 'Nego / Kesepakatan';
+        $fotoLabel = ! empty($temp['image_path']) ? 'Tersimpan' : 'Belum ada';
+        $desk = ! empty($temp['short_description']) ? $temp['short_description'] : '-';
+
+        return [
+            'success' => true,
+            'intent' => 'jasa_reg_confirm_prompt',
+            'reply' => "*Langkah 4/4 — Persetujuan Publik (UU PDP)*\n\n".
+                "• Nama: *{$temp['display_name']}*\n".
+                "• Area/Desa: *Desa ".$this->cleanDesaLabel($temp['service_area'])."*\n".
+                "• Jasa: *{$temp['job_title']}* ({$temp['job_category']})\n".
+                "• Tarif: *{$priceLabel}*\n".
+                "• Keterangan: {$desk}\n".
+                "• Foto: *{$fotoLabel}*\n".
+                "• Kontak WA: *{$session->phone}*\n\n".
+                "Apakah Anda *setuju* data dan nomor WhatsApp di atas ditampilkan untuk umum di Bot WhatsApp & Website Resmi Kecamatan Besuk (setelah diverifikasi Desa/Kecamatan)?\n\n".
+                "Balas *YA* untuk setuju & kirim, atau *BATAL* untuk membatalkan.\n".
+                '_Anda dapat mencabut izin kapan saja dengan mengetik HAPUS JASA._',
+            'state_update' => self::STATE_CONFIRM,
+        ];
+    }
+
+    protected function handleConfirm(WhatsappSession $session, string $lower): array
+    {
+        if (! in_array($lower, ['ya', 'iya', 'yes', 'setuju', 'ok', 'oke', 'kirim', 'siap', 'benar'], true)) {
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_confirm_retry',
+                'reply' => 'Balas *YA* untuk menyetujui & mengirim pendaftaran, atau *BATAL* untuk membatalkan.',
+                'state_update' => self::STATE_CONFIRM,
+            ];
+        }
+
+        $temp = $session->temp_data ?? [];
+        $serviceArea = (string) ($temp['service_area'] ?? 'Besuk');
+        $displayName = (string) ($temp['display_name'] ?? 'Penyedia Jasa');
+        $jobTitle = (string) ($temp['job_title'] ?? 'Jasa Umum');
+        $jobCategory = (string) ($temp['job_category'] ?? 'Lainnya');
+        $jobType = (string) ($temp['job_type'] ?? 'jasa');
+        $price = isset($temp['price']) && (float) $temp['price'] > 0 ? (float) $temp['price'] : null;
+        $description = ! empty($temp['short_description']) ? (string) $temp['short_description'] : null;
+        $imagePath = $temp['image_path'] ?? null;
+
+        // data_source MUST match ENUM('kecamatan','desa','warga','web_form')
+        $work = WorkDirectory::create([
+            'display_name' => $displayName,
+            'job_category' => $jobCategory,
+            'job_type' => $jobType,
+            'job_title' => $jobTitle,
+            'price' => $price,
+            'service_area' => $serviceArea,
+            'contact_phone' => $session->phone,
+            'short_description' => $description,
+            'data_source' => 'warga',
+            'consent_public' => true,
+            'status' => 'pending',
+            'is_verified' => false,
+            'is_on_holiday' => false,
+            'image_path' => $imagePath,
+        ]);
+
+        $desaRecord = Desa::where('nama_desa', 'like', "%{$serviceArea}%")->first();
+
+        PublicService::create([
+            'uuid' => (string) Str::uuid(),
+            'desa_id' => $desaRecord?->id,
+            'nama_desa_manual' => $desaRecord ? null : $serviceArea,
+            'nama_pemohon' => $displayName,
+            'jenis_layanan' => 'Pendaftaran Jasa Warga',
+            'uraian' => "Pendaftaran jasa via WhatsApp: {$displayName} — {$jobTitle} ({$jobCategory}) di Desa ".$this->cleanDesaLabel($serviceArea).'. Menunggu verifikasi OLD/Admin.',
+            'whatsapp' => $session->phone,
+            'status' => PublicService::STATUS_MENUNGGU,
+            'category' => PublicService::CATEGORY_UMKM,
+            'source' => 'whatsapp_bot',
+        ]);
+
+        // Notify active Operator Layanan Desa (OLD) for this village (best-effort)
+        $this->notifyVillageOperators($desaRecord, $work);
+
+        $session->clear();
+
+        return [
+            'success' => true,
+            'intent' => 'jasa_reg_submitted',
+            'reply' => "✅ *PENDAFTARAN JASA DITERIMA*\n\n".
+                "Terima kasih! Data jasa *{$work->display_name}* ({$work->job_title} — Desa ".$this->cleanDesaLabel($work->service_area).") sudah dikirim ke *Operator Layanan Desa (OLD)* & *Admin Kecamatan* untuk verifikasi.\n\n".
+                "Setelah disetujui, jasa Anda akan tampil di pencarian WhatsApp & Website resmi Kecamatan Besuk dengan tanda ✅ Terverifikasi.\n\n".
+                "💡 _Pintasan pemilik: ketik *LIBUR* / *BUKA* untuk ubah kesiapan kerja, atau *HAPUS JASA* untuk menarik data Anda._\n\n".
+                'Ketik *MENU* untuk layanan lainnya.',
+            'state_update' => null,
+        ];
+    }
+
+    protected function notifyVillageOperators(?Desa $desa, WorkDirectory $work): void
+    {
+        if (! $desa) {
+            return;
+        }
+
+        try {
+            $operators = DesaServiceOperator::active()->where('desa_id', $desa->id)->get();
+            if ($operators->isEmpty()) {
+                return;
+            }
+
+            $baseUrl = rtrim((string) (appProfile()?->public_url ?: config('app.url')), '/');
+            $msg = "🔔 *VERIFIKASI JASA WARGA BARU*\n".
+                "Desa: *{$desa->nama_desa}*\n".
+                "Nama: *{$work->display_name}*\n".
+                "Jasa: *{$work->job_title}* ({$work->job_category})\n".
+                "WA: {$work->contact_phone}\n\n".
+                "Mohon verifikasi apakah warga tersebut dikenal & layak tampil di direktori resmi:\n".
+                "{$baseUrl}/desa/layanan";
+
+            foreach ($operators as $op) {
+                $targetPhone = $op->whatsapp ?? $op->no_wa ?? $op->phone ?? null;
+                if (! empty($targetPhone)) {
+                    WhatsAppManager::send((string) $targetPhone, $msg);
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[JasaRegWA] Failed notifying OLD', ['error' => $e->getMessage()]);
+        }
+    }
+
+    protected function downloadAndStoreGowaImage(string $mediaPath): ?string
+    {
+        try {
+            $settings = WahaN8nSetting::getSettings();
+            $gowaBase = rtrim((string) ($settings?->waha_api_url ?: env('GOWA_API_URL', 'http://127.0.0.1:3099')), '/');
+            $basicAuth = (string) ($settings?->waha_api_key ?: env('GOWA_BASIC_AUTH', ''));
+
+            $trimmedPath = trim($mediaPath);
+            if (preg_match('#^https?://#i', $trimmedPath)) {
+                $targetHost = strtolower((string) parse_url($trimmedPath, PHP_URL_HOST));
+                $allowedHost = strtolower((string) parse_url($gowaBase, PHP_URL_HOST));
+                if ($targetHost === '' || ($allowedHost !== '' && $targetHost !== $allowedHost)) {
+                    return null;
+                }
+                $url = $trimmedPath;
+            } else {
+                $cleanRel = ltrim(str_replace('..', '', $trimmedPath), '/');
+                $url = "{$gowaBase}/{$cleanRel}";
+            }
+
+            $req = Http::timeout(15);
+            if ($basicAuth !== '' && str_contains($basicAuth, ':')) {
+                [$user, $pass] = explode(':', $basicAuth, 2);
+                $req = $req->withBasicAuth($user, $pass);
+            }
+
+            $resp = $req->get($url);
+            if (! $resp->successful()) {
+                return null;
+            }
+
+            $bytes = $resp->body();
+            if ($bytes === '' || strlen($bytes) > self::MAX_IMAGE_BYTES) {
+                return null;
+            }
+
+            $info = @getimagesizefromstring($bytes);
+            if (! $info || ! isset($info[2])) {
+                return null;
+            }
+
+            $ext = match ($info[2]) {
+                IMAGETYPE_JPEG => 'jpg',
+                IMAGETYPE_PNG => 'png',
+                IMAGETYPE_WEBP => 'webp',
+                default => null,
+            };
+
+            if ($ext === null) {
+                return null;
+            }
+
+            $filename = 'jasa/wa_'.Str::random(24).".{$ext}";
+            Storage::disk('public')->put($filename, $bytes);
+
+            return $filename;
+        } catch (\Throwable $e) {
+            Log::error('[JasaRegWA] downloadAndStoreGowaImage error', ['error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    protected function containsBlockedKeyword(string $text): bool
+    {
+        $lower = strtolower($text);
+        foreach (self::BLOCKED_KEYWORDS as $kw) {
+            if (str_contains($lower, $kw)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    protected function parseNamaAndDesa(string $input): array
+    {
+        $clean = trim($input);
+        $parts = preg_split('/\s*(?:[-–—,\n\/]+)\s*/u', $clean, 2);
+        if (count($parts) === 2 && trim($parts[0]) !== '' && trim($parts[1]) !== '') {
+            $name = trim($parts[0]);
+            $desa = trim(preg_replace('/^desa\s+/iu', '', trim($parts[1])));
+
+            return [$name, $desa];
+        }
+
+        $desaNames = Desa::pluck('nama_desa')->filter()->all();
+        foreach ($desaNames as $dName) {
+            $pattern = '/\b(?:desa\s+)?'.preg_quote($dName, '/').'\b/iu';
+            if (preg_match($pattern, $clean)) {
+                $name = trim(preg_replace($pattern, '', $clean), " -–—,/");
+                if ($name !== '') {
+                    return [$name, $dName];
+                }
+            }
+        }
+
+        return [$clean, ''];
+    }
+
+    protected function parseJenisTarifDeskripsi(string $input): array
+    {
+        $parts = array_values(array_filter(array_map('trim', preg_split('/\s*(?:[-–—\n|]+)\s*/u', trim($input)))));
+        if (count($parts) >= 2) {
+            $title = $parts[0];
+            $price = null;
+            $descParts = [];
+
+            foreach (array_slice($parts, 1) as $part) {
+                if ($price === null) {
+                    $parsed = $this->extractPrice($part);
+                    if ($parsed !== null) {
+                        $price = $parsed;
+                        $descParts[] = $part;
+                        continue;
+                    }
+                }
+                if (strtolower($part) !== 'nego') {
+                    $descParts[] = $part;
+                }
+            }
+
+            return [$title, $price, implode('. ', $descParts)];
+        }
+
+        $price = $this->extractPrice($input);
+
+        return [trim($input), $price, ''];
+    }
+
+    protected function extractPrice(string $text): ?float
+    {
+        if (preg_match('/(?:rp\.?\s*)?(\d+(?:[.,]\d+)?)\s*(rb|ribu|k|jt|juta)\b/iu', $text, $m)) {
+            $num = (float) str_replace(',', '.', str_replace('.', '', (string) $m[1]));
+            if (preg_match('/^\d+[.,]\d{1,2}$/', $m[1])) {
+                $num = (float) str_replace(',', '.', $m[1]);
+            }
+            $mult = in_array(strtolower($m[2]), ['jt', 'juta'], true) ? 1000000 : 1000;
+
+            return $num * $mult;
+        }
+
+        if (preg_match('/(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d{4,})\b/iu', $text, $m)) {
+            $digits = preg_replace('/[^0-9]/', '', $m[1]);
+
+            return $digits !== '' ? (float) $digits : null;
+        }
+
+        return null;
+    }
+
+    protected function mapCategoryAndType(string $text): array
+    {
+        $lower = strtolower($text);
+
+        if (preg_match('/ojek|becak|sopir|supir|driver|angkot|pickup|pick up|carter|travel|antar jemput/iu', $lower)) {
+            return ['Transportasi', 'transportasi'];
+        }
+        if (preg_match('/sayur|ikan|tahu|tempe|gas|bubur|kue keliling|keliling/iu', $lower)) {
+            return ['Keliling', 'keliling'];
+        }
+        if (preg_match('/buruh|tani|gali|rumput|art|asisten|cuci|bersih|harian|kuli/iu', $lower)) {
+            return ['Jasa Harian', 'harian'];
+        }
+
+        return ['Jasa & Keahlian', 'jasa'];
+    }
+
+    protected function cleanDesaLabel(?string $area): string
+    {
+        return trim((string) preg_replace('/^desa\s+/iu', '', trim((string) $area)));
+    }
+
+    protected function findWorkByPhone(string $phone, array $statuses): ?WorkDirectory
+    {
+        $clean = preg_replace('/[^0-9]/', '', $phone);
+        if (strlen($clean) < 9) {
+            return null;
+        }
+        $suffix = substr($clean, -10);
+
+        return WorkDirectory::whereIn('status', $statuses)
+            ->orderByDesc('created_at')
+            ->get()
+            ->first(function ($row) use ($suffix) {
+                $digits = preg_replace('/[^0-9]/', '', (string) $row->contact_phone);
+
+                return strlen($digits) >= 9 && substr($digits, -10) === $suffix;
+            });
+    }
+}

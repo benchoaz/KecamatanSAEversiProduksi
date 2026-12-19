@@ -68,7 +68,7 @@ class EconomyController extends Controller
                     ->orWhere('desa', 'like', "%{$search}%");
             });
         }
-        $officialUmkms = $officialQuery->latest()->limit(4)->get();
+        $officialUmkms = $officialQuery->latest()->limit(24)->get();
 
         // Ambil UMKM Lokal (Quick Directory) — khusus produk UMKM terverifikasi (bukan jasa)
         $localQuery = \App\Models\UmkmLocal::where('module', UmkmLocal::MODULE_UMKM)
@@ -95,6 +95,11 @@ class EconomyController extends Controller
         $localUmkms = $localQuery->limit(20)->get();
 
         $defaultTab = $request->get('tab', 'jasa');
+        if ($request->filled('q') && ! $request->filled('tab')) {
+            if ($workItems->total() === 0 && ($officialUmkms->isNotEmpty() || $localUmkms->isNotEmpty())) {
+                $defaultTab = 'produk';
+            }
+        }
 
         // Mengambil kategori master dari Model agar sinkron dengan dashboard seller
         $umkmCategories = Umkm::getStandardCategories();

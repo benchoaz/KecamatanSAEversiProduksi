@@ -31,6 +31,9 @@ class Kernel extends ConsoleKernel
         // Automatically expire outdated global AI memories every hour
         $schedule->command('ai:expire-memories')->hourly()->withoutOverlapping();
 
+        // Auto-publish scheduled UMKM social media blasts (Facebook Page, Instagram, TikTok Inbox draft)
+        $schedule->command('app:publish-umkm-blasts')->everyFiveMinutes()->withoutOverlapping();
+
         // Automated Google Drive Backup Strategy
         try {
             $profile = \App\Models\AppProfile::first();

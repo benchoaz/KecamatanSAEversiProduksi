@@ -1,0 +1,713 @@
+<?php
+
+namespace App\Services\WhatsApp;
+
+use App\Models\AiMemory;
+use App\Models\Desa;
+use App\Models\PublicService;
+use App\Models\Umkm;
+use App\Models\UmkmAdminLog;
+use App\Models\UmkmProduct;
+use App\Models\WahaN8nSetting;
+use App\Models\WhatsappSession;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+class UmkmPromoRegistrationHandler
+{
+    public const STATE_NAMA_DESA = 'UMKM_PROMO_NAMA_DESA';
+
+    public const STATE_PRODUK_HARGA = 'UMKM_PROMO_PRODUK_HARGA';
+
+    public const STATE_FOTO = 'UMKM_PROMO_FOTO';
+
+    public const STATE_CONFIRM = 'UMKM_PROMO_CONFIRM';
+
+    public const STATE_EXISTING_CHOICE = 'UMKM_PROMO_EXISTING_CHOICE';
+
+    private const MAX_IMAGE_BYTES = 5242880; // 5 MB
+
+    public static function isPromoState(?string $state): bool
+    {
+        return is_string($state) && str_starts_with($state, 'UMKM_PROMO_');
+    }
+
+    /**
+     * Start the guided WhatsApp UMKM promotion registration flow.
+     */
+    public function initiate(string $phone, WhatsappSession $session): array
+    {
+        $existing = $this->findUmkmByPhone($phone);
+
+        if ($existing) {
+            $session->updateState(self::STATE_EXISTING_CHOICE, [
+                'existing_umkm_id' => $existing->id,
+                'nama_usaha' => $existing->nama_usaha,
+                'desa' => $existing->desa,
+                'jenis_usaha' => $existing->jenis_usaha,
+            ]);
+
+            $statusPromo = $existing->allow_social_promo ? 'Aktif' : 'Belum diaktifkan';
+
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_existing',
+                'reply' => "📣 *PROMOSI UMKM — USAHA TERDAFTAR*\n\n".
+                    "Nomor Anda sudah terdaftar untuk usaha:\n".
+                    "• *{$existing->nama_usaha}* (Desa {$existing->desa})\n".
+                    "• Status Promosi Medsos: *{$statusPromo}*\n\n".
+                    "Silakan pilih langkah:\n".
+                    "1️⃣ Ketik *1* atau *TAMBAH PRODUK* untuk menambah produk baru + foto\n".
+                    "2️⃣ Ketik *2* atau *AJUKAN PROMOSI* untuk mengaktifkan promosi di FB, IG & TikTok resmi Kecamatan Besuk\n\n".
+                    '_Ketik MENU atau BATAL untuk keluar._',
+                'state_update' => self::STATE_EXISTING_CHOICE,
+            ];
+        }
+
+        $ownerName = $this->resolveOwnerName($phone);
+
+        $session->updateState(self::STATE_NAMA_DESA, [
+            'nama_pemilik' => $ownerName,
+        ]);
+
+        return [
+            'success' => true,
+            'intent' => 'umkm_promo_start',
+            'reply' => "📣 *DAFTAR PROMOSI UMKM VIA WHATSAPP*\n".
+                "Tidak perlu buka website — cukup ikuti 4 langkah singkat di chat ini.\n\n".
+                "*Langkah 1/4 — Nama Usaha & Desa*\n".
+                "Kirim dengan format:\n".
+                "`Nama Usaha - Nama Desa`\n\n".
+                "Contoh:\n".
+                "_Kerupuk Bu Siti - Desa Bago_\n\n".
+                '_Ketik BATAL kapan saja untuk membatalkan._',
+            'state_update' => self::STATE_NAMA_DESA,
+        ];
+    }
+
+    /**
+     * Route active UMKM_PROMO_* conversation states.
+     */
+    public function handleState(
+        WhatsappSession $session,
+        string $message,
+        ?string $mediaPath = null,
+        bool $hasMedia = false
+    ): array {
+        $trimmed = trim($message);
+        $lower = strtolower($trimmed);
+
+        if (in_array($lower, ['batal', 'stop', 'cancel'], true)) {
+            $session->clear();
+
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_cancel',
+                'reply' => "Pendaftaran promosi UMKM dibatalkan.\n\nKetik *MENU* untuk layanan lainnya atau *DAFTAR PROMOSI* jika ingin mulai lagi.",
+                'state_update' => null,
+            ];
+        }
+
+        if (in_array($lower, ['menu', '0'], true)) {
+            $session->clear();
+
+            return app(IntentHandler::class)->handle($session->phone, 'menu');
+        }
+
+        return match ($session->state) {
+            self::STATE_EXISTING_CHOICE => $this->handleExistingChoice($session, $lower),
+            self::STATE_NAMA_DESA => $this->handleNamaDesa($session, $trimmed),
+            self::STATE_PRODUK_HARGA => $this->handleProdukHarga($session, $trimmed),
+            self::STATE_FOTO => $this->handleFoto($session, $trimmed, $lower, $mediaPath, $hasMedia),
+            self::STATE_CONFIRM => $this->handleConfirm($session, $lower),
+            default => $this->initiate($session->phone, $session),
+        };
+    }
+
+    protected function handleExistingChoice(WhatsappSession $session, string $lower): array
+    {
+        $temp = $session->temp_data ?? [];
+        $umkm = ! empty($temp['existing_umkm_id']) ? Umkm::find($temp['existing_umkm_id']) : null;
+
+        if (! $umkm) {
+            $session->clear();
+
+            return $this->initiate($session->phone, $session);
+        }
+
+        if (in_array($lower, ['1', 'tambah produk', 'tambah'], true) || str_contains($lower, 'tambah')) {
+            $session->updateState(self::STATE_PRODUK_HARGA, $temp);
+
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_add_product',
+                'reply' => "*Tambah Produk — {$umkm->nama_usaha}*\n\n".
+                    "Kirim detail produk dengan format:\n".
+                    "`Nama Produk - Harga - Keunggulan singkat`\n\n".
+                    "Contoh:\n".
+                    "_Kerupuk Udang - 15000 - Renyah asli buatan rumahan_\n\n".
+                    '_Ketik BATAL untuk keluar._',
+                'state_update' => self::STATE_PRODUK_HARGA,
+            ];
+        }
+
+        if (in_array($lower, ['2', 'ajukan promosi', 'promosi', 'promo'], true) || str_contains($lower, 'ajukan')) {
+            $umkm->update(['allow_social_promo' => true]);
+
+            UmkmAdminLog::create([
+                'umkm_id' => $umkm->id,
+                'action' => 'activate',
+                'actor' => 'system',
+                'notes' => 'Pemilik mengaktifkan izin promosi media sosial via Bot WhatsApp.',
+            ]);
+
+            $session->clear();
+
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_activated',
+                'reply' => "✅ *PROMOSI DIAKTIFKAN*\n\n".
+                    "Usaha *{$umkm->nama_usaha}* (Desa {$umkm->desa}) sudah masuk daftar promosi bergiliran media sosial resmi Kecamatan Besuk (Facebook, Instagram & TikTok).\n\n".
+                    "Atur profil lengkap atau tambah foto lain di:\n".
+                    $this->getPublicUrl()."/portal-warga/masuk\n\n".
+                    'Ketik *MENU* untuk kembali.',
+                'state_update' => null,
+            ];
+        }
+
+        return [
+            'success' => true,
+            'intent' => 'umkm_promo_existing_retry',
+            'reply' => "Balas dengan *1* (Tambah Produk Baru) atau *2* (Aktifkan Promosi Medsos).\n\n_Ketik BATAL untuk keluar._",
+            'state_update' => self::STATE_EXISTING_CHOICE,
+        ];
+    }
+
+    protected function handleNamaDesa(WhatsappSession $session, string $message): array
+    {
+        if ($message === '' || $message === '[PHOTO_UPLOAD]') {
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_nama_retry',
+                'reply' => "Mohon ketik *Nama Usaha* dan *Nama Desa* terlebih dahulu.\n\nContoh:\n_Kerupuk Bu Siti - Desa Bago_",
+                'state_update' => self::STATE_NAMA_DESA,
+            ];
+        }
+
+        [$namaUsaha, $desa] = $this->parseNamaAndDesa($message);
+
+        if ($namaUsaha === '' || mb_strlen($namaUsaha) < 2) {
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_nama_retry',
+                'reply' => "Nama usaha terlalu pendek. Mohon kirim dengan format:\n`Nama Usaha - Nama Desa`\n\nContoh:\n_Warung Kopi Barokah - Desa Sindetanyar_",
+                'state_update' => self::STATE_NAMA_DESA,
+            ];
+        }
+
+        if ($desa === '') {
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_desa_retry',
+                'reply' => "Nama usaha *{$namaUsaha}* sudah tercatat, namun *nama desanya* belum terbaca.\n\n".
+                    "Silakan kirim ulang dengan format:\n`{$namaUsaha} - Nama Desa`\n\n".
+                    'Contoh: _Kerupuk Bu Siti - Desa Bago_',
+                'state_update' => self::STATE_NAMA_DESA,
+            ];
+        }
+
+        $temp = $session->temp_data ?? [];
+        $temp['nama_usaha'] = Str::limit($namaUsaha, 120, '');
+        $temp['desa'] = Str::limit($desa, 80, '');
+        if (empty($temp['nama_pemilik'])) {
+            $temp['nama_pemilik'] = 'Pemilik '.$temp['nama_usaha'];
+        }
+
+        $session->updateState(self::STATE_PRODUK_HARGA, $temp);
+
+        return [
+            'success' => true,
+            'intent' => 'umkm_promo_step2',
+            'reply' => "Tercatat: *{$temp['nama_usaha']}* (Desa {$temp['desa']}).\n\n".
+                "*Langkah 2/4 — Produk, Harga & Keunggulan*\n".
+                "Kirim dengan format:\n".
+                "`Nama Produk - Harga - Keunggulan singkat`\n\n".
+                "Contoh:\n".
+                "_Kerupuk Udang - 15rb - Renyah tanpa pengawet_\n\n".
+                '_Ketik BATAL untuk membatalkan._',
+            'state_update' => self::STATE_PRODUK_HARGA,
+        ];
+    }
+
+    protected function handleProdukHarga(WhatsappSession $session, string $message): array
+    {
+        if ($message === '' || $message === '[PHOTO_UPLOAD]') {
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_produk_retry',
+                'reply' => "Mohon ketik detail produknya dulu.\n\nContoh:\n_Kerupuk Udang - 15000 - Renyah tanpa pengawet_",
+                'state_update' => self::STATE_PRODUK_HARGA,
+            ];
+        }
+
+        [$namaProduk, $harga, $deskripsi] = $this->parseProdukHargaDeskripsi($message);
+
+        if ($namaProduk === '' || mb_strlen($namaProduk) < 2) {
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_produk_retry',
+                'reply' => "Nama produk belum jelas. Silakan kirim dengan format:\n`Nama Produk - Harga - Keunggulan singkat`\n\nContoh:\n_Madu Kelulut - 50000 - Murni hasil panen lokal_",
+                'state_update' => self::STATE_PRODUK_HARGA,
+            ];
+        }
+
+        $temp = $session->temp_data ?? [];
+        $temp['nama_produk'] = Str::limit($namaProduk, 120, '');
+        $temp['harga'] = max(0, (float) $harga);
+        $temp['deskripsi'] = Str::limit($deskripsi, 500, '');
+        if (empty($temp['jenis_usaha'])) {
+            $temp['jenis_usaha'] = $this->detectCategory(
+                ($temp['nama_usaha'] ?? '').' '.$temp['nama_produk'].' '.$temp['deskripsi']
+            );
+        }
+
+        $session->updateState(self::STATE_FOTO, $temp);
+
+        $hargaLabel = $temp['harga'] > 0
+            ? 'Rp '.number_format($temp['harga'], 0, ',', '.')
+            : 'Menyesuaikan / Tanya Penjual';
+
+        return [
+            'success' => true,
+            'intent' => 'umkm_promo_step3',
+            'reply' => "Tercatat:\n".
+                "• Produk: *{$temp['nama_produk']}*\n".
+                "• Harga: *{$hargaLabel}*\n".
+                "• Kategori: *{$temp['jenis_usaha']}*\n\n".
+                "*Langkah 3/4 — Foto Produk*\n".
+                "Silakan *kirim 1 foto produk* langsung di chat ini (posisi jelas & terang).\n\n".
+                'Atau ketik *LEWATI* jika foto belum siap sekarang.',
+            'state_update' => self::STATE_FOTO,
+        ];
+    }
+
+    protected function handleFoto(
+        WhatsappSession $session,
+        string $message,
+        string $lower,
+        ?string $mediaPath,
+        bool $hasMedia
+    ): array {
+        $temp = $session->temp_data ?? [];
+
+        if (in_array($lower, ['lewati', 'skip', 'tidak', 'belum', 'nanti'], true)) {
+            $temp['foto_path'] = null;
+            $session->updateState(self::STATE_CONFIRM, $temp);
+
+            return $this->buildConfirmPrompt($session, $temp);
+        }
+
+        if ($mediaPath !== null && trim($mediaPath) !== '') {
+            $savedPath = $this->downloadAndStoreGowaImage($mediaPath);
+            if ($savedPath !== null) {
+                $temp['foto_path'] = $savedPath;
+                $session->updateState(self::STATE_CONFIRM, $temp);
+
+                return $this->buildConfirmPrompt($session, $temp);
+            }
+
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_photo_failed',
+                'reply' => "Foto sudah diterima, namun belum dapat disimpan otomatis oleh server (format harus JPG/PNG/WEBP, maks. 5 MB).\n\n".
+                    "Silakan coba kirim ulang foto produk, atau ketik *LEWATI* untuk melanjutkan — foto bisa ditambahkan menyusul lewat Portal Warga.",
+                'state_update' => self::STATE_FOTO,
+            ];
+        }
+
+        if ($hasMedia) {
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_photo_unreadable',
+                'reply' => "Foto sudah masuk, tetapi file gambarnya belum terbaca otomatis oleh sistem WhatsApp gateway.\n\n".
+                    "Silakan ketik *LEWATI* untuk melanjutkan pendaftaran — nanti foto dapat dilengkapi via Portal Warga atau dikirim ke petugas.",
+                'state_update' => self::STATE_FOTO,
+            ];
+        }
+
+        return [
+            'success' => true,
+            'intent' => 'umkm_promo_photo_reminder',
+            'reply' => "Silakan kirim *1 foto produk* langsung di chat ini.\n\nAtau ketik *LEWATI* jika ingin melanjutkan tanpa foto.",
+            'state_update' => self::STATE_FOTO,
+        ];
+    }
+
+    protected function buildConfirmPrompt(WhatsappSession $session, array $temp): array
+    {
+        $hargaLabel = ($temp['harga'] ?? 0) > 0
+            ? 'Rp '.number_format((float) $temp['harga'], 0, ',', '.')
+            : 'Tanya Penjual';
+        $fotoLabel = ! empty($temp['foto_path']) ? 'Tersimpan' : 'Belum ada (dapat dilengkapi nanti)';
+        $desk = ! empty($temp['deskripsi']) ? $temp['deskripsi'] : '-';
+
+        return [
+            'success' => true,
+            'intent' => 'umkm_promo_confirm_prompt',
+            'reply' => "*Langkah 4/4 — Konfirmasi & Izin Promosi*\n\n".
+                "• Usaha: *{$temp['nama_usaha']}*\n".
+                "• Desa: *{$temp['desa']}*\n".
+                "• Kategori: *{$temp['jenis_usaha']}*\n".
+                "• Produk: *{$temp['nama_produk']}*\n".
+                "• Harga: *{$hargaLabel}*\n".
+                "• Keunggulan: {$desk}\n".
+                "• Foto Produk: *{$fotoLabel}*\n".
+                "• Kontak WA: *{$session->phone}*\n\n".
+                "Apakah data di atas benar dan Anda *setuju* produk ini dipromosikan di *Facebook, Instagram, TikTok & Website Resmi Kecamatan Besuk*?\n\n".
+                'Balas *YA* untuk mengirim, atau *BATAL* untuk membatalkan.',
+            'state_update' => self::STATE_CONFIRM,
+        ];
+    }
+
+    protected function handleConfirm(WhatsappSession $session, string $lower): array
+    {
+        if (! in_array($lower, ['ya', 'iya', 'yes', 'setuju', 'oke', 'ok', 'kirim', 'benar', 'siap'], true)) {
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_confirm_retry',
+                'reply' => "Balas *YA* untuk menyimpan & mengajukan promosi, atau *BATAL* untuk membatalkan.",
+                'state_update' => self::STATE_CONFIRM,
+            ];
+        }
+
+        $temp = $session->temp_data ?? [];
+        $fotoPath = $temp['foto_path'] ?? null;
+        $harga = max(0, (float) ($temp['harga'] ?? 0));
+        $baseUrl = $this->getPublicUrl();
+
+        // Mode A: Add product to existing UMKM
+        if (! empty($temp['existing_umkm_id'])) {
+            $umkm = Umkm::find($temp['existing_umkm_id']);
+            if ($umkm) {
+                UmkmProduct::create([
+                    'umkm_id' => $umkm->id,
+                    'nama_produk' => $temp['nama_produk'],
+                    'harga' => $harga,
+                    'deskripsi' => $temp['deskripsi'] ?: null,
+                    'foto_produk' => $fotoPath,
+                    'is_available' => true,
+                ]);
+
+                $updates = ['allow_social_promo' => true];
+                if (empty($umkm->foto_usaha) && $fotoPath) {
+                    $updates['foto_usaha'] = $fotoPath;
+                }
+                $umkm->update($updates);
+
+                UmkmAdminLog::create([
+                    'umkm_id' => $umkm->id,
+                    'action' => 'activate',
+                    'actor' => 'system',
+                    'notes' => "Produk baru \"{$temp['nama_produk']}\" ditambahkan via Bot WhatsApp.",
+                ]);
+
+                $session->clear();
+
+                return [
+                    'success' => true,
+                    'intent' => 'umkm_promo_product_saved',
+                    'reply' => "✅ *PRODUK BERHASIL DITAMBAHKAN*\n\n".
+                        "Produk *{$temp['nama_produk']}* sudah ditambahkan ke *{$umkm->nama_usaha}* dan izin promosi media sosial aktif.\n\n".
+                        "Tim Kecamatan Besuk akan memasukkannya ke jadwal promosi FB, IG & TikTok resmi.\n\n".
+                        "Kelola profil usaha:\n{$baseUrl}/portal-warga/masuk\n\n".
+                        'Ketik *MENU* untuk kembali.',
+                    'state_update' => null,
+                ];
+            }
+        }
+
+        // Mode B: New UMKM registration (source MUST use ENUM value 'self-service')
+        $namaUsaha = (string) ($temp['nama_usaha'] ?? 'Usaha Warga');
+        $desaName = (string) ($temp['desa'] ?? 'Besuk');
+        $namaPemilik = (string) ($temp['nama_pemilik'] ?? ('Pemilik '.$namaUsaha));
+        $jenisUsaha = (string) ($temp['jenis_usaha'] ?? 'Lainnya');
+        $namaProduk = (string) ($temp['nama_produk'] ?? $namaUsaha);
+        $deskripsi = ! empty($temp['deskripsi']) ? (string) $temp['deskripsi'] : null;
+
+        $umkm = Umkm::create([
+            'nama_usaha' => $namaUsaha,
+            'nama_pemilik' => $namaPemilik,
+            'no_wa' => $session->phone,
+            'desa' => $desaName,
+            'jenis_usaha' => $jenisUsaha,
+            'deskripsi' => $deskripsi,
+            'foto_usaha' => $fotoPath,
+            'status' => Umkm::STATUS_PENDING,
+            'source' => Umkm::SOURCE_SELF,
+            'allow_social_promo' => true,
+        ]);
+
+        UmkmProduct::create([
+            'umkm_id' => $umkm->id,
+            'nama_produk' => $namaProduk,
+            'harga' => $harga,
+            'deskripsi' => $deskripsi,
+            'foto_produk' => $fotoPath,
+            'is_available' => true,
+        ]);
+
+        $desaRecord = Desa::where('nama_desa', 'like', "%{$desaName}%")->first();
+
+        PublicService::create([
+            'uuid' => (string) Str::uuid(),
+            'desa_id' => $desaRecord?->id,
+            'nama_desa_manual' => $desaRecord ? null : $desaName,
+            'nama_pemohon' => $namaPemilik,
+            'jenis_layanan' => 'Pendaftaran UMKM',
+            'uraian' => "Pendaftaran promosi UMKM via WhatsApp: {$namaUsaha} (Desa {$desaName}). Produk: {$namaProduk}. Harga: Rp ".number_format($harga, 0, ',', '.').'.',
+            'whatsapp' => $session->phone,
+            'status' => PublicService::STATUS_MENUNGGU,
+            'category' => PublicService::CATEGORY_UMKM,
+            'source' => 'whatsapp_bot',
+        ]);
+
+        UmkmAdminLog::create([
+            'umkm_id' => $umkm->id,
+            'action' => 'create',
+            'actor' => 'system',
+            'notes' => 'Pendaftaran promosi UMKM via Bot WhatsApp.',
+        ]);
+
+        $session->clear();
+
+        return [
+            'success' => true,
+            'intent' => 'umkm_promo_submitted',
+            'reply' => "✅ *PENDAFTARAN PROMOSI DITERIMA*\n\n".
+                "Terima kasih! Data usaha *{$umkm->nama_usaha}* (Desa {$umkm->desa}) beserta produk *{$namaProduk}* sudah masuk ke antrean verifikasi Admin Kecamatan Besuk.\n\n".
+                "Setelah diverifikasi, usaha Anda akan otomatis masuk jadwal promosi bergiliran di *Facebook, Instagram & TikTok resmi Kecamatan Besuk*.\n\n".
+                "Pantau & lengkapi profil usaha kapan saja di:\n{$baseUrl}/portal-warga/masuk\n\n".
+                'Ketik *MENU* untuk layanan lainnya.',
+            'state_update' => null,
+        ];
+    }
+
+    /**
+     * Download image from GOWA safely (restricts host to configured GOWA API URL) and validate binary format.
+     */
+    protected function downloadAndStoreGowaImage(string $mediaPath): ?string
+    {
+        try {
+            $settings = WahaN8nSetting::getSettings();
+            $gowaBase = rtrim((string) ($settings?->waha_api_url ?: env('GOWA_API_URL', 'http://127.0.0.1:3099')), '/');
+            $basicAuth = (string) ($settings?->waha_api_key ?: env('GOWA_BASIC_AUTH', ''));
+
+            $trimmedPath = trim($mediaPath);
+            if (preg_match('#^https?://#i', $trimmedPath)) {
+                $targetHost = strtolower((string) parse_url($trimmedPath, PHP_URL_HOST));
+                $allowedHost = strtolower((string) parse_url($gowaBase, PHP_URL_HOST));
+                if ($targetHost === '' || ($allowedHost !== '' && $targetHost !== $allowedHost)) {
+                    Log::warning('[UmkmPromoWA] Rejected media URL outside GOWA host', ['host' => $targetHost]);
+
+                    return null;
+                }
+                $url = $trimmedPath;
+            } else {
+                $cleanRel = ltrim(str_replace('..', '', $trimmedPath), '/');
+                $url = "{$gowaBase}/{$cleanRel}";
+            }
+
+            $req = Http::timeout(15);
+            if ($basicAuth !== '' && str_contains($basicAuth, ':')) {
+                [$user, $pass] = explode(':', $basicAuth, 2);
+                $req = $req->withBasicAuth($user, $pass);
+            }
+
+            $resp = $req->get($url);
+            if (! $resp->successful()) {
+                Log::warning('[UmkmPromoWA] Media download failed', ['status' => $resp->status(), 'url' => $url]);
+
+                return null;
+            }
+
+            $bytes = $resp->body();
+            if ($bytes === '' || strlen($bytes) > self::MAX_IMAGE_BYTES) {
+                Log::warning('[UmkmPromoWA] Media size invalid', ['bytes' => strlen($bytes)]);
+
+                return null;
+            }
+
+            $info = @getimagesizefromstring($bytes);
+            if (! $info || ! isset($info[2])) {
+                Log::warning('[UmkmPromoWA] Media is not a valid image');
+
+                return null;
+            }
+
+            $ext = match ($info[2]) {
+                IMAGETYPE_JPEG => 'jpg',
+                IMAGETYPE_PNG => 'png',
+                IMAGETYPE_WEBP => 'webp',
+                default => null,
+            };
+
+            if ($ext === null) {
+                return null;
+            }
+
+            $filename = 'umkm/usaha/wa_'.Str::random(24).".{$ext}";
+            Storage::disk('public')->put($filename, $bytes);
+
+            return $filename;
+        } catch (\Throwable $e) {
+            Log::error('[UmkmPromoWA] downloadAndStoreGowaImage error', ['error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    protected function parseNamaAndDesa(string $input): array
+    {
+        $clean = trim($input);
+
+        // Split by dash, comma, slash, or newline
+        $parts = preg_split('/\s*(?:[-–—,\n\/]+)\s*/u', $clean, 2);
+        if (count($parts) === 2 && trim($parts[0]) !== '' && trim($parts[1]) !== '') {
+            $namaUsaha = trim($parts[0]);
+            $desa = trim(preg_replace('/^desa\s+/iu', '', trim($parts[1])));
+
+            return [$namaUsaha, $desa];
+        }
+
+        // Try matching known village name from DB inside the sentence
+        $desaNames = Desa::pluck('nama_desa')->filter()->all();
+        foreach ($desaNames as $dName) {
+            $pattern = '/\b(?:desa\s+)?'.preg_quote($dName, '/').'\b/iu';
+            if (preg_match($pattern, $clean)) {
+                $namaUsaha = trim(preg_replace($pattern, '', $clean));
+                $namaUsaha = trim($namaUsaha, " -–—,/");
+                if ($namaUsaha !== '') {
+                    return [$namaUsaha, $dName];
+                }
+            }
+        }
+
+        return [$clean, ''];
+    }
+
+    protected function parseProdukHargaDeskripsi(string $input): array
+    {
+        $parts = array_values(array_filter(array_map('trim', preg_split('/\s*(?:[-–—\n|]+)\s*/u', trim($input)))));
+
+        if (count($parts) >= 2) {
+            $namaProduk = $parts[0];
+            $harga = 0;
+            $descParts = [];
+
+            foreach (array_slice($parts, 1) as $part) {
+                $parsed = $this->extractPrice($part);
+                if ($harga === 0.0 || $harga === 0) {
+                    if ($parsed !== null) {
+                        $harga = $parsed;
+                        $leftover = trim(preg_replace('/(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:rb|ribu|k|jt|juta)?/iu', '', $part));
+                        if (mb_strlen($leftover) >= 4) {
+                            $descParts[] = $leftover;
+                        }
+                        continue;
+                    }
+                }
+                $descParts[] = $part;
+            }
+
+            return [$namaProduk, $harga, implode('. ', $descParts)];
+        }
+
+        // Single-line fallback: try extracting price anywhere inside
+        $harga = $this->extractPrice($input) ?? 0;
+        $namaProduk = trim(preg_replace('/(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:rb|ribu|k|jt|juta)?/iu', '', $input));
+        $namaProduk = trim($namaProduk, " -–—,.");
+
+        return [$namaProduk !== '' ? $namaProduk : trim($input), $harga, ''];
+    }
+
+    protected function extractPrice(string $text): ?float
+    {
+        if (preg_match('/(?:rp\.?\s*)?(\d+(?:[.,]\d+)?)\s*(rb|ribu|k|jt|juta)\b/iu', $text, $m)) {
+            $num = (float) str_replace(',', '.', str_replace('.', '', (string) $m[1]));
+            // Handle decimal like 1.5jt or 12.5rb
+            if (preg_match('/^\d+[.,]\d{1,2}$/', $m[1])) {
+                $num = (float) str_replace(',', '.', $m[1]);
+            }
+            $unit = strtolower($m[2]);
+            $mult = in_array($unit, ['jt', 'juta'], true) ? 1000000 : 1000;
+
+            return $num * $mult;
+        }
+
+        if (preg_match('/(?:rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d{4,})\b/iu', $text, $m)) {
+            $digits = preg_replace('/[^0-9]/', '', $m[1]);
+
+            return $digits !== '' ? (float) $digits : null;
+        }
+
+        return null;
+    }
+
+    protected function detectCategory(string $text): string
+    {
+        $lower = strtolower($text);
+        foreach (Umkm::getStandardCategories() as $cat) {
+            foreach ($cat['keywords'] ?? [] as $kw) {
+                if (str_contains($lower, strtolower($kw))) {
+                    return $cat['name'];
+                }
+            }
+        }
+
+        if (preg_match('/kerupuk|kripik|madu|kue|roti|kopi|sambal|es\s|nasi|gorengan|lontong|soto|ayam|ikan|peyek|jamu|cemilan|jajanan/iu', $lower)) {
+            return 'Kuliner';
+        }
+
+        return 'Lainnya';
+    }
+
+    protected function findUmkmByPhone(string $phone): ?Umkm
+    {
+        $clean = preg_replace('/[^0-9]/', '', $phone);
+        if (strlen($clean) < 9) {
+            return null;
+        }
+        $suffix = substr($clean, -10);
+
+        return Umkm::whereIn('status', [Umkm::STATUS_AKTIF, Umkm::STATUS_PENDING])
+            ->orderByDesc('created_at')
+            ->get()
+            ->first(function ($row) use ($suffix) {
+            $digits = preg_replace('/[^0-9]/', '', (string) $row->no_wa);
+
+            return strlen($digits) >= 9 && substr($digits, -10) === $suffix;
+        });
+    }
+
+    protected function resolveOwnerName(string $phone): string
+    {
+        $clean = preg_replace('/[^0-9]/', '', $phone);
+        $name = AiMemory::where('phone_number', $clean)->value('user_name');
+
+        return (! empty($name) && strtolower($name) !== 'belum diketahui')
+            ? trim($name)
+            : 'Pemilik Usaha';
+    }
+
+    protected function getPublicUrl(): string
+    {
+        $profile = appProfile();
+        if ($profile && ! empty($profile->public_url)) {
+            return rtrim($profile->public_url, '/');
+        }
+
+        return rtrim((string) config('app.url'), '/');
+    }
+}

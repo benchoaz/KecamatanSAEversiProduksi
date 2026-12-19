@@ -8,7 +8,9 @@ use App\Models\DesaServiceOperator;
 use App\Models\MasterLayanan;
 use App\Models\PublicService;
 use App\Models\PublicServiceAttachment;
+use App\Models\WorkDirectory;
 use App\Services\DesaConfirmationService;
+use App\Services\WhatsApp\WhatsAppManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -55,7 +57,29 @@ class OperatorLayananController extends Controller
 
         $desaList = $isAdmin ? Desa::orderBy('nama_desa')->get() : collect();
 
-        return view('desa.layanan.index', compact('items', 'isAdmin', 'desaList', 'statusFilter', 'search'));
+        $pendingJasaQuery = WorkDirectory::where('status', 'pending')->orderByDesc('created_at');
+        $normalizeDesa = fn (?string $name): string => strtolower(trim((string) preg_replace('/^desa\s+/iu', '', trim((string) $name))));
+        if (! $isAdmin) {
+            $desaName = $user->desa_id ? Desa::where('id', $user->desa_id)->value('nama_desa') : null;
+            if ($desaName) {
+                $normTarget = $normalizeDesa($desaName);
+                $pendingJasa = $pendingJasaQuery->get()->filter(fn ($w) => $normalizeDesa($w->service_area) === $normTarget)->values();
+            } else {
+                $pendingJasa = collect();
+            }
+        } elseif ($request->filled('desa_id')) {
+            $desaName = Desa::where('id', (int) $request->input('desa_id'))->value('nama_desa');
+            if ($desaName) {
+                $normTarget = $normalizeDesa($desaName);
+                $pendingJasa = $pendingJasaQuery->get()->filter(fn ($w) => $normalizeDesa($w->service_area) === $normTarget)->values();
+            } else {
+                $pendingJasa = collect();
+            }
+        } else {
+            $pendingJasa = $pendingJasaQuery->limit(25)->get();
+        }
+
+        return view('desa.layanan.index', compact('items', 'isAdmin', 'desaList', 'statusFilter', 'search', 'pendingJasa'));
     }
 
     public function confirm(Request $request, int $id, DesaConfirmationService $service)
@@ -233,5 +257,68 @@ class OperatorLayananController extends Controller
         }
 
         abort(404, 'File lampiran tidak ditemukan.');
+    }
+
+    public function verifyJasa(Request $request, int $id)
+    {
+        $request->validate([
+            'decision' => 'required|in:approve,reject',
+            'reason' => 'nullable|string|max:300',
+        ]);
+
+        $user = auth()->user();
+        $isAdmin = $user->isSuperAdmin() || $user->username === 'admin' || $user->hasRole('super_admin_kabupaten');
+        $work = WorkDirectory::findOrFail($id);
+
+        if ($work->status !== 'pending') {
+            return redirect()->back()->with('error', 'Hanya pendaftaran jasa berstatus menunggu verifikasi (pending) yang dapat diproses.');
+        }
+
+        if (! $isAdmin) {
+            if (! $user->desa_id) {
+                abort(403, 'Akun Anda belum terikat dengan desa mana pun.');
+            }
+            $desaName = Desa::where('id', $user->desa_id)->value('nama_desa');
+            $normDesa = strtolower(trim((string) preg_replace('/^desa\s+/iu', '', trim((string) $desaName))));
+            $normArea = strtolower(trim((string) preg_replace('/^desa\s+/iu', '', trim((string) $work->service_area))));
+            if ($normDesa === '' || $normArea !== $normDesa) {
+                abort(403, 'Anda hanya dapat memverifikasi pendaftaran jasa dari desa Anda.');
+            }
+        }
+
+        $decision = (string) $request->input('decision');
+        $reason = trim((string) $request->input('reason', ''));
+
+        if ($decision === 'approve') {
+            $work->update([
+                'status' => 'active',
+                'is_verified' => true,
+            ]);
+            $waMsg = "✅ *JASA ANDA TELAH DIVERIFIKASI*\n\n".
+                "Selamat! Pendaftaran jasa *{$work->display_name}* ({$work->job_title} — Desa {$work->service_area}) telah disetujui oleh Operator Layanan Desa.\n\n".
+                "Kini jasa Anda tampil dengan tanda *✅ Terverifikasi* di pencarian WhatsApp & Website Resmi Kecamatan Besuk.\n\n".
+                'Ketik *LIBUR* / *BUKA* kapan saja untuk mengubah status, atau *HAPUS JASA* untuk menonaktifkan.';
+            $flash = "Jasa \"{$work->display_name}\" ({$work->job_title}) disetujui dan tayang dengan status Terverifikasi.";
+        } else {
+            $work->update([
+                'status' => 'inactive',
+                'is_verified' => false,
+                'consent_public' => false,
+            ]);
+            $note = $reason !== '' ? "\nAlasan: {$reason}\n" : "\n";
+            $waMsg = "Mohon maaf, pendaftaran jasa *{$work->display_name}* ({$work->job_title}) belum dapat disetujui oleh Operator Layanan Desa saat ini.{$note}\n".
+                'Silakan periksa kembali kelengkapan data atau hubungi Kantor Desa / Kecamatan Besuk.';
+            $flash = "Pendaftaran jasa \"{$work->display_name}\" ditolak.";
+        }
+
+        try {
+            if (! empty($work->contact_phone)) {
+                WhatsAppManager::send((string) $work->contact_phone, $waMsg);
+            }
+        } catch (\Throwable $e) {
+            \Log::warning('[OLD VerifyJasa] Gagal kirim notifikasi WA', ['error' => $e->getMessage()]);
+        }
+
+        return redirect()->back()->with('success', $flash);
     }
 }

@@ -46,6 +46,166 @@
         @endforeach
     </div>
 
+    {{-- Official Social Media Accounts Connection Panel (Fase 2A & 2B) --}}
+    @php
+        $fbAcc = $socialAccounts->get('facebook');
+        $igAcc = $socialAccounts->get('instagram');
+        $ttAcc = $socialAccounts->get('tiktok');
+        $socialRows = [
+            [
+                'key' => 'facebook',
+                'label' => 'Facebook Page',
+                'icon' => 'fab fa-facebook',
+                'color' => '#1877f2',
+                'acc' => $fbAcc,
+                'url' => $fbAcc?->meta['url'] ?? 'https://www.facebook.com/profile.php?id=61597927284187',
+                'handle' => 'Page ID: '.($fbAcc?->external_account_id ?: '1584280064762430'),
+                'id_label' => 'Page ID Facebook',
+                'id_placeholder' => '1584280064762430',
+                'token_placeholder' => 'Meta System User Token (EAAG...)',
+            ],
+            [
+                'key' => 'instagram',
+                'label' => 'Instagram Profesional',
+                'icon' => 'fab fa-instagram',
+                'color' => '#c13584',
+                'acc' => $igAcc,
+                'url' => $igAcc?->meta['url'] ?? 'https://www.instagram.com/kecamatanbesukofficial/',
+                'handle' => $igAcc?->account_name ?: '@kecamatanbesukofficial',
+                'id_label' => 'IG Business Account ID',
+                'id_placeholder' => '17841431194164264',
+                'token_placeholder' => 'Meta System User Token (sama / terpisah)',
+            ],
+            [
+                'key' => 'tiktok',
+                'label' => 'TikTok Resmi',
+                'icon' => 'fab fa-tiktok',
+                'color' => '#0f172a',
+                'acc' => $ttAcc,
+                'url' => $ttAcc?->meta['url'] ?? 'https://www.tiktok.com/@officialkecamatanbesuk',
+                'handle' => '@officialkecamatanbesuk',
+                'id_label' => 'Username TikTok',
+                'id_placeholder' => 'officialkecamatanbesuk',
+                'token_placeholder' => 'Token OAuth TikTok (opsional bila mode WA)',
+            ],
+        ];
+    @endphp
+    <div class="card border shadow-sm rounded-4 mb-4" style="border-color:#e2e8f0;">
+        <div class="card-header bg-white border-bottom py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h6 class="fw-bold text-slate-800 mb-0"><i class="fas fa-share-alt me-2" style="color:#0f5c4d;"></i>Akun Media Sosial Resmi Kecamatan Besuk</h6>
+                <div class="text-slate-500" style="font-size:0.75rem;">Token disimpan <strong>terenkripsi</strong> di database. Scheduler otomatis berjalan tiap 5 menit untuk kampanye berstatus <em>Dijadwalkan</em>.</div>
+            </div>
+            <button class="btn btn-outline-secondary btn-sm rounded-3" type="button" data-bs-toggle="collapse" data-bs-target="#guideMetaToken">
+                <i class="fas fa-question-circle me-1"></i> Panduan Ambil Token Meta
+            </button>
+        </div>
+
+        <div class="collapse border-bottom" id="guideMetaToken" style="background:#f8fafc;">
+            <div class="px-4 py-3 small text-slate-700">
+                <div class="fw-bold mb-1">4 Langkah Token Permanen (System User Meta Business):</div>
+                <ol class="mb-0 ps-3">
+                    <li>Buka <strong>business.facebook.com</strong> → <em>Pengaturan Bisnis</em> → <em>Pengguna Sistem (System Users)</em> → pilih <strong>Pengelola Publikasi Besuk</strong>.</li>
+                    <li>Pastikan aset <strong>Halaman Facebook Pemerintah Kecamatan Besuk</strong> (<code>1584280064762430</code>), akun <strong>Instagram @kecamatanbesukofficial</strong> (<code>17841431194164264</code>), dan aplikasi <strong>BesukSAE Promosi UMKM</strong> (<code>1696358175536756</code>) sudah ditetapkan.</li>
+                    <li>Klik <em>Buat Token Baru (Generate token)</em>, pilih aplikasi <strong>BesukSAE Promosi UMKM</strong>, masa berlaku <strong>Never</strong>, lalu centang izin <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_manage_posts</code>, <code>instagram_basic</code>, dan <code>instagram_content_publish</code>.</li>
+                    <li>Tempelkan token ke kolom di bawah lalu klik <strong>Simpan Konfigurasi Akun</strong> dan <strong>Uji Koneksi</strong>. (Jangan kirim token di chat.)</li>
+                </ol>
+            </div>
+        </div>
+
+        <form action="{{ route('kecamatan.umkm.blasting.accounts.update') }}" method="POST">
+            @csrf @method('PUT')
+            <div class="card-body p-3">
+                <div id="socialTestAlert" class="d-none alert small rounded-3 py-2 px-3 mb-3"></div>
+                <div class="row g-3">
+                    @foreach($socialRows as $row)
+                        @php
+                            $acc = $row['acc'];
+                            $hasToken = !empty($acc?->access_token);
+                            $isActive = (bool) ($acc?->is_active ?? false);
+                        @endphp
+                        <div class="col-lg-4">
+                            <div class="border rounded-3 p-3 h-100" style="border-color:#e2e8f0;background:#fff;">
+                                <div class="d-flex justify-content-between align-items-start mb-2">
+                                    <div>
+                                        <div class="fw-bold text-slate-900 small">
+                                            <i class="{{ $row['icon'] }} me-1" style="color:{{ $row['color'] }};"></i> {{ $row['label'] }}
+                                        </div>
+                                        <a href="{{ $row['url'] }}" target="_blank" rel="noopener" class="text-decoration-none" style="font-size:0.74rem;color:#0f5c4d;">
+                                            {{ $row['handle'] }} <i class="fas fa-external-link-alt ms-1" style="font-size:0.65rem;"></i>
+                                        </a>
+                                    </div>
+                                    <span class="badge" style="background:{{ $isActive && $hasToken ? '#dcfce7' : '#f1f5f9' }};color:{{ $isActive && $hasToken ? '#166534' : '#475569' }};font-size:0.7rem;">
+                                        @if($row['key'] === 'tiktok' && ($acc?->audit_status ?? 'manual_pack') === 'manual_pack')
+                                            Mode WA
+                                        @elseif($isActive && $hasToken)
+                                            Aktif
+                                        @elseif($hasToken)
+                                            Token Siap
+                                        @else
+                                            Belum Konek
+                                        @endif
+                                    </span>
+                                </div>
+
+                                <div class="mb-2">
+                                    <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">{{ $row['id_label'] }}</label>
+                                    <input type="text"
+                                           name="accounts[{{ $row['key'] }}][external_account_id]"
+                                           value="{{ $acc?->external_account_id }}"
+                                           placeholder="{{ $row['id_placeholder'] }}"
+                                           class="form-control form-control-sm">
+                                </div>
+
+                                <div class="mb-2">
+                                    <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">Access Token (Terenkripsi)</label>
+                                    <input type="password"
+                                           name="accounts[{{ $row['key'] }}][access_token]"
+                                           placeholder="{{ $hasToken ? '•••••••• (tersimpan, isi untuk ganti)' : $row['token_placeholder'] }}"
+                                           autocomplete="new-password"
+                                           class="form-control form-control-sm">
+                                </div>
+
+                                @if($row['key'] === 'tiktok')
+                                    <div class="mb-2">
+                                        <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">Mode Posting TikTok</label>
+                                        <select name="accounts[tiktok][audit_status]" class="form-select form-select-sm">
+                                            <option value="manual_pack" {{ ($acc?->audit_status ?? 'manual_pack') === 'manual_pack' ? 'selected' : '' }}>Paket 1-Klik WA Admin</option>
+                                            <option value="inbox_draft" {{ ($acc?->audit_status ?? '') === 'inbox_draft' ? 'selected' : '' }}>Upload ke Draf TikTok (Inbox)</option>
+                                            <option value="approved" {{ ($acc?->audit_status ?? '') === 'approved' ? 'selected' : '' }}>Direct Post (Lolos Audit)</option>
+                                        </select>
+                                    </div>
+                                @else
+                                    <input type="hidden" name="accounts[{{ $row['key'] }}][audit_status]" value="{{ $acc?->audit_status ?? 'ready' }}">
+                                @endif
+
+                                <div class="d-flex justify-content-between align-items-center pt-2 mt-2 border-top">
+                                    <div class="form-check form-switch mb-0">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="switch_{{ $row['key'] }}" name="accounts[{{ $row['key'] }}][is_active]" value="1" {{ $isActive ? 'checked' : '' }}>
+                                        <label class="form-check-label text-slate-700" for="switch_{{ $row['key'] }}" style="font-size:0.74rem;">Auto-Post</label>
+                                    </div>
+                                    <button type="button"
+                                            class="btn btn-outline-secondary btn-sm rounded-3 py-0 px-2 btn-test-social"
+                                            style="font-size:0.74rem;"
+                                            data-platform="{{ $row['key'] }}"
+                                            data-url="{{ route('kecamatan.umkm.blasting.accounts.test', $row['key']) }}">
+                                        <i class="fas fa-plug me-1"></i> Uji Koneksi
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+            <div class="card-footer bg-white border-top py-2 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span class="text-slate-500" style="font-size:0.74rem;">Catatan: FB/IG auto-post memerlukan <strong>URL Publik HTTPS</strong> agar server Meta dapat mengunduh poster.</span>
+                <button type="submit" class="btn btn-sm text-white fw-semibold rounded-3 px-3" style="background:#0f5c4d;">
+                    <i class="fas fa-save me-1"></i> Simpan Konfigurasi Akun
+                </button>
+            </div>
+        </form>
+    </div>
+
     <div class="row g-4">
         {{-- Left Column: Manual Pick + Isolated AI Settings --}}
         <div class="col-lg-4">
@@ -154,7 +314,16 @@
             <div class="card border shadow-sm rounded-4" style="border-color:#e2e8f0;">
                 <div class="card-header bg-white border-bottom py-3 px-4 d-flex justify-content-between align-items-center">
                     <h6 class="fw-bold text-slate-800 mb-0">Daftar Kampanye &amp; Studio Preview (FB / IG / TikTok)</h6>
-                    <span class="small text-slate-500">TikTok Fase 1: Paket 1-Klik WA Admin (tanpa tunggu audit)</span>
+                    <span class="small text-slate-500">
+                        TikTok:
+                        @if(($ttAcc?->audit_status ?? 'manual_pack') === 'approved')
+                            Direct Post Aktif
+                        @elseif(($ttAcc?->audit_status ?? 'manual_pack') === 'inbox_draft')
+                            Upload Draf Inbox
+                        @else
+                            Paket 1-Klik WA Admin
+                        @endif
+                    </span>
                 </div>
                 <div class="card-body p-3">
                     @forelse($campaigns as $camp)
@@ -272,4 +441,57 @@
         </div>
     </div>
 </div>
+
+@push('scripts')
+<script>
+document.querySelectorAll('.btn-test-social').forEach(btn => {
+    btn.addEventListener('click', async () => {
+        const url = btn.dataset.url;
+        const platform = btn.dataset.platform;
+        const origHtml = btn.innerHTML;
+        const alertBox = document.getElementById('socialTestAlert');
+        const extInput = document.querySelector(`input[name="accounts[${platform}][external_account_id]"]`);
+        const tokenInput = document.querySelector(`input[name="accounts[${platform}][access_token]"]`);
+        const auditSelect = document.querySelector(`select[name="accounts[${platform}][audit_status]"]`);
+
+        const payload = {};
+        if (extInput && extInput.value.trim() !== '') {
+            payload.external_account_id = extInput.value.trim();
+        }
+        if (tokenInput && tokenInput.value.trim() !== '') {
+            payload.access_token = tokenInput.value.trim();
+        }
+        if (auditSelect && auditSelect.value) {
+            payload.audit_status = auditSelect.value;
+        }
+
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Menguji...';
+
+        try {
+            const resp = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '{{ csrf_token() }}',
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(payload),
+            });
+            const data = await resp.json();
+            alertBox.className = 'alert small rounded-3 py-2 px-3 mb-3 ' + (data.success ? 'alert-success' : 'alert-warning');
+            alertBox.textContent = '[' + platform.toUpperCase() + '] ' + (data.message || (data.success ? 'Koneksi OK.' : 'Koneksi gagal.'));
+            alertBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } catch (err) {
+            alertBox.className = 'alert alert-danger small rounded-3 py-2 px-3 mb-3';
+            alertBox.textContent = '[' + platform.toUpperCase() + '] Gagal menghubungi server.';
+            alertBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+        }
+    });
+});
+</script>
+@endpush
 @endsection

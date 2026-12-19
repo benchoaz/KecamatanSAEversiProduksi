@@ -124,5 +124,82 @@
             <div class="card-footer bg-white">{{ $items->links() }}</div>
         @endif
     </div>
+
+    {{-- Antrean Verifikasi Jasa Warga (Desa) --}}
+    <div class="card border shadow-sm rounded-4 mt-4" style="border-color:#e2e8f0;">
+        <div class="card-header bg-white border-bottom py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h6 class="fw-bold text-slate-900 mb-0"><i class="fas fa-tools me-2" style="color:#0f5c4d;"></i>Verifikasi Pendaftaran Jasa Warga</h6>
+                <div class="text-slate-500 small">Pastikan pendaftar benar-benar warga setempat yang dikenal sebelum tampil dengan tanda <strong>Terverifikasi</strong> di WhatsApp &amp; Website.</div>
+            </div>
+            <span class="badge bg-light text-slate-700 border">{{ ($pendingJasa ?? collect())->count() }} menunggu</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead style="background:#f8fafc;">
+                    <tr class="text-slate-600">
+                        <th class="ps-4">Nama &amp; Keahlian</th>
+                        <th>Desa / Tarif</th>
+                        <th>Kontak WA</th>
+                        <th>Foto</th>
+                        <th class="text-end pe-4">Keputusan Desa</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse(($pendingJasa ?? collect()) as $jasa)
+                        <tr>
+                            <td class="ps-4">
+                                <div class="fw-bold text-slate-800">{{ $jasa->display_name }}</div>
+                                <div class="text-slate-600">{{ $jasa->job_title }} <span class="badge bg-light text-slate-600 border ms-1">{{ $jasa->job_category }}</span></div>
+                                @if($jasa->short_description)
+                                    <div class="text-slate-500" style="font-size:0.75rem;">{{ Str::limit($jasa->short_description, 80) }}</div>
+                                @endif
+                            </td>
+                            <td>
+                                <div class="fw-semibold text-slate-700">Desa {{ trim((string) preg_replace('/^desa\s+/iu', '', (string) $jasa->service_area)) ?: '-' }}</div>
+                                <div class="text-slate-500">
+                                    {{ (!empty($jasa->price) && (float) $jasa->price > 0) ? 'Mulai Rp '.number_format((float) $jasa->price, 0, ',', '.') : 'Nego' }}
+                                </div>
+                            </td>
+                            <td>
+                                <a href="{{ $jasa->whatsapp_link }}" target="_blank" rel="noopener" class="text-decoration-none text-success fw-semibold">
+                                    <i class="fab fa-whatsapp me-1"></i>{{ $jasa->contact_phone }}
+                                </a>
+                            </td>
+                            <td>
+                                @if($jasa->image_path)
+                                    <a href="{{ asset('storage/'.$jasa->image_path) }}" target="_blank" class="text-decoration-none">
+                                        <i class="fas fa-image me-1"></i>Lihat Foto
+                                    </a>
+                                @else
+                                    <span class="text-slate-400">Tanpa foto</span>
+                                @endif
+                            </td>
+                            <td class="text-end pe-4">
+                                <div class="d-inline-flex gap-1 align-items-center">
+                                    <form action="{{ route('desa.layanan.jasa.verify', $jasa->id) }}" method="POST">
+                                        @csrf
+                                        <input type="hidden" name="decision" value="approve">
+                                        <button type="submit" class="btn btn-success btn-sm rounded-3">Setujui &amp; Tayangkan</button>
+                                    </form>
+                                    <button type="button" class="btn btn-outline-danger btn-sm rounded-3" data-bs-toggle="collapse" data-bs-target="#tolak-jasa-{{ $jasa->id }}">Tolak</button>
+                                </div>
+                                <div class="collapse mt-2" id="tolak-jasa-{{ $jasa->id }}">
+                                    <form action="{{ route('desa.layanan.jasa.verify', $jasa->id) }}" method="POST" class="d-flex gap-1 justify-content-end">
+                                        @csrf
+                                        <input type="hidden" name="decision" value="reject">
+                                        <input type="text" name="reason" class="form-control form-control-sm" style="max-width:210px;" placeholder="Alasan (opsional)">
+                                        <button type="submit" class="btn btn-danger btn-sm">Kirim</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="5" class="text-center py-4 text-slate-500">Tidak ada pendaftaran jasa warga yang menunggu verifikasi desa.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
 </div>
 @endsection

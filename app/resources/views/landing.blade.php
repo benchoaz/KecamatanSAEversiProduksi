@@ -271,7 +271,7 @@
                 <div class="slide-bg opacity-85" style="{{ $heroBg ? "background-image: url('" . e($heroBg) . "');" : 'background: linear-gradient(135deg, #f8f7f4 0%, #e8f3f0 100%);' }}"></div>
                 <div class="slide-overlay"></div>
                 
-                <div class="container mx-auto px-6 hero-content">
+                <div class="container mx-auto px-6 lg:px-14 hero-content">
                     <div class="flex flex-col lg:flex-row items-center w-full gap-12">
                         <!-- Left: Content -->
                         <div class="w-full lg:w-3/5 text-left">
@@ -290,40 +290,41 @@
                             </p>
                             <div class="text-reveal delay-400">
                                 <a href="#layanan" 
-                                   class="btn bg-[#0f766e] hover:bg-[#115e59] text-white border-0 rounded-2xl px-12 h-16 font-black shadow-xl shadow-slate-200 transition-all flex items-center gap-2">
+                                   class="btn bg-[#0f766e] hover:bg-[#115e59] text-white border-0 rounded-2xl px-10 h-14 font-black shadow-xl shadow-slate-200 transition-all inline-flex w-fit items-center gap-2">
                                     Mulai Layanan Digital <i class="fas fa-arrow-right"></i>
                                 </a>
                             </div>
                         </div>
-                        <!-- Right: Visual Balance (Regional Leader Photo) - Hidden on Mobile -->
-                        <div class="hidden lg:flex lg:w-2/5 justify-end relative order-last mb-0">
-                            <div class="text-reveal delay-300 relative scale-[0.8] sm:scale-90 md:scale-95 lg:scale-100">
-                                <div class="relative bg-white p-3 md:p-5 rounded-3xl border border-slate-200 shadow-xl">
-                                    <div class="aspect-video md:aspect-[4/5] w-[280px] sm:w-[320px] md:w-[280px] lg:w-[320px] rounded-2xl overflow-hidden border border-slate-100 shadow-sm bg-slate-50">
-                                        @if($appProfile->hero_image_path)
-                                            <img src="{{ asset('storage/' . $appProfile->hero_image_path) }}" 
-                                                 alt="{{ $appProfile->hero_image_alt ?? 'Pimpinan' }}"
-                                                 fetchpriority="high"
-                                                 class="w-full h-full object-contain md:object-cover object-top">
-                                        @else
-                                            <div class="w-full h-full flex items-center justify-center text-slate-300">
-                                                <i class="fas fa-user-circle text-[6rem] md:text-[10rem]"></i>
+                        <!-- Right: Visual Balance (Regional Leader Portrait Card) - Hidden on Mobile -->
+                        <div class="hidden lg:flex lg:w-2/5 justify-end lg:pr-6 relative order-last mb-0">
+                            <div class="text-reveal delay-300 w-[300px] xl:w-[320px] rounded-3xl overflow-hidden bg-white border border-slate-200 shadow-xl">
+                                <div class="aspect-[4/5] w-full overflow-hidden bg-slate-100 relative">
+                                    @if($appProfile->hero_image_path)
+                                        <img src="{{ asset('storage/' . $appProfile->hero_image_path) }}" 
+                                             alt="{{ $appProfile->hero_image_alt ?? ($appProfile->leader_name ?: 'Pimpinan Wilayah') }}"
+                                             fetchpriority="high"
+                                             class="w-full h-full object-cover object-top">
+                                    @else
+                                        <div class="w-full h-full flex flex-col items-center justify-center gap-3 text-slate-400" style="background: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%);">
+                                            <div class="w-24 h-24 rounded-full bg-white/90 border border-slate-200 flex items-center justify-center shadow-sm">
+                                                <i class="fas fa-user-tie text-4xl text-slate-400"></i>
                                             </div>
-                                        @endif
-                                    </div>
-                                    
-                                    <!-- Leader Floating Badge -->
-                                    @if($appProfile->leader_name)
-                                    <div class="absolute -bottom-6 left-1/2 -translate-x-1/2 bg-white px-6 py-4 rounded-2xl shadow-lg border border-slate-100 min-w-[260px] z-20 text-center">
-                                        <div class="flex flex-col items-center">
-                                                <h4 class="text-slate-900 font-black text-xs md:text-sm leading-tight">{{ $appProfile->leader_name }}</h4>
-                                                <p class="text-[8px] md:text-[10px] text-emerald-600 font-bold uppercase tracking-widest mt-1">
-                                                    {{ $appProfile->leader_title ?? 'Pimpinan Wilayah' }}
-                                                </p>
+                                            <span class="text-xs font-medium text-slate-500">Foto Resmi Pimpinan</span>
                                         </div>
-                                    </div>
                                     @endif
                                 </div>
+
+                                @if($appProfile->leader_name)
+                                <div class="h-1 w-full bg-[#0f766e]"></div>
+                                <div class="px-5 py-4 bg-white text-center">
+                                    <h4 class="text-slate-900 font-bold text-base leading-snug">
+                                        {{ $appProfile->leader_name }}
+                                    </h4>
+                                    <p class="text-xs text-[#0f766e] font-semibold uppercase tracking-wider mt-1">
+                                        {{ $appProfile->leader_title ?? 'Pimpinan Wilayah' }}
+                                    </p>
+                                </div>
+                                @endif
                             </div>
                         </div>
                     </div>
@@ -334,7 +335,7 @@
                 <div class="slide-bg opacity-70" style="background-image: url('{{ appProfile()->image_festival ? asset('storage/' . appProfile()->image_festival) : 'https://images.unsplash.com/photo-1450101499163-c8848c66ca85?q=80&w=1600' }}');"></div>
                 <div class="slide-overlay"></div>
                 
-                <div class="container mx-auto px-6 hero-content">
+                <div class="container mx-auto px-6 lg:px-14 hero-content">
                     <div class="flex flex-col lg:flex-row items-center w-full gap-12">
                         <!-- Left: Content -->
                         <div class="w-full lg:w-3/5 text-left">
@@ -380,7 +381,7 @@
                 <div class="slide-bg opacity-70" style="background-image: url('{{ asset('assets/images/hero_statistics_bg.png') }}');"></div>
                 <div class="slide-overlay"></div>
                 
-                <div class="container mx-auto px-6 hero-content">
+                <div class="container mx-auto px-6 lg:px-14 hero-content">
                     <div class="flex flex-col lg:flex-row items-center w-full gap-12">
                         <!-- Left: Content -->
                         <div class="w-full lg:w-3/5 text-left">

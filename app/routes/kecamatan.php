@@ -108,6 +108,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::get('/', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'index'])->name('index');
             Route::post('/generate', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'generate'])->middleware('throttle:10,1')->name('generate');
             Route::put('/settings/ai', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'updateSettings'])->name('settings.update');
+            Route::put('/accounts', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'updateSocialAccounts'])->name('accounts.update');
+            Route::post('/accounts/{platform}/test', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'testSocialAccount'])->middleware('throttle:10,1')->name('accounts.test');
             Route::put('/{id}', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'update'])->name('update');
             Route::post('/{id}/regenerate', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'regenerate'])->middleware('throttle:10,1')->name('regenerate');
             Route::post('/{id}/send-wa-pack', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'sendWaPack'])->middleware('throttle:10,1')->name('send-wa-pack');

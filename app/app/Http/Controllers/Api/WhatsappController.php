@@ -29,12 +29,14 @@ class WhatsappController extends Controller
      */
     public function handle(Request $request): JsonResponse
     {
-        // INTENSIVE DEBUG LOGGING
-        \Log::info('RAW_WHATSAPP_REQUEST', [
-            'all_data' => $request->all(),
-            'headers' => $request->headers->all(),
-            'method' => $request->method(),
-        ]);
+        // Log minimal non-sensitive metadata only (never log headers or raw message bodies)
+        if (config('app.debug')) {
+            \Log::info('WHATSAPP_REQUEST_META', [
+                'method' => $request->method(),
+                'has_phone' => $request->filled('phone'),
+                'message_len' => is_string($request->input('message')) ? mb_strlen($request->input('message')) : null,
+            ]);
+        }
 
         // 0. STRICT ANTI-GROUP & ANTI-BROADCAST GUARD (must run BEFORE payload.author overwrites payload.from)
         if ($this->isGroupOrBroadcastEvent($request)) {
@@ -161,7 +163,12 @@ class WhatsappController extends Controller
             ]);
 
             if ($session->isActive()) {
-                $response = $this->stateHandler->handle($session, $message);
+                $response = $this->stateHandler->handle(
+                    $session,
+                    $message,
+                    is_string($request->input('media_path')) ? $request->input('media_path') : null,
+                    (bool) $request->boolean('has_media', false)
+                );
             } else {
                 $response = $this->intentHandler->handle($phone, $message);
             }
@@ -270,9 +277,13 @@ class WhatsappController extends Controller
      */
     public function handleGowaWebhook(Request $request): JsonResponse
     {
-        // Optional HMAC-SHA256 verification when GOWA_WEBHOOK_SECRET is configured
+        // HMAC-SHA256 verification: mandatory in production when exposed externally
         $secret = env('GOWA_WEBHOOK_SECRET');
-        if (! empty($secret)) {
+        if (empty($secret)) {
+            if (app()->isProduction()) {
+                return response()->json(['success' => false, 'message' => 'Webhook secret not configured in production'], 401);
+            }
+        } else {
             $sigHeader = (string) $request->header('X-Hub-Signature-256', '');
             $expected = 'sha256='.hash_hmac('sha256', $request->getContent(), $secret);
             if (! hash_equals($expected, $sigHeader)) {
@@ -331,6 +342,25 @@ class WhatsappController extends Controller
             ?? (is_string($request->input('message')) ? $request->input('message') : '');
         $text = trim((string) $text);
 
+        // Extract relative/direct media path from GOWA webhook payload variants
+        $rawMediaCandidates = [
+            $request->input('image'),
+            $request->input('image.media_path'),
+            $request->input('image.url'),
+            $request->input('message.image'),
+            $request->input('message.image.media_path'),
+            $request->input('message.image.url'),
+            $request->input('data.message.image'),
+            $request->input('payload.mediaUrl'),
+        ];
+        $mediaPath = null;
+        foreach ($rawMediaCandidates as $cand) {
+            if (is_string($cand) && trim($cand) !== '') {
+                $mediaPath = trim($cand);
+                break;
+            }
+        }
+
         if ($text === '' && ! $hasMedia) {
             return response()->json(['success' => true, 'ignored' => true]);
         }
@@ -362,10 +392,19 @@ class WhatsappController extends Controller
 
         // 5. Return 200 OK to GOWA immediately (<15ms) so GOWA never times out or retries,
         //    then process AI & send WhatsApp reply right after flushing HTTP response.
-        dispatch(function () use ($phone, $text, $hasMedia) {
+        dispatch(function () use ($phone, $text, $hasMedia, $mediaPath) {
             try {
-                // If citizen sent a document/photo without text, do NOT stay silent — guide them firmly
-                if ($hasMedia && $text === '') {
+                // Allow photo upload to pass straight through when citizen is in UMKM Promo or Jasa Registration photo step
+                $activeSession = WhatsappSession::where('phone', $phone)->first();
+                $isWaitingWaPhoto = $activeSession
+                    && ! $activeSession->isStale()
+                    && in_array($activeSession->state, [
+                        \App\Services\WhatsApp\UmkmPromoRegistrationHandler::STATE_FOTO,
+                        \App\Services\WhatsApp\JasaRegistrationBotHandler::STATE_FOTO,
+                    ], true);
+
+                // If citizen sent a document/photo without text (and NOT uploading UMKM/Jasa photo), guide them firmly
+                if ($hasMedia && $text === '' && ! $isWaitingWaPhoto) {
                     $profile = appProfile();
                     $baseUrl = rtrim($profile->public_url ?: config('app.url', 'https://kecamatanbesuk.my.id'), '/');
                     $reply = "Kami menerima lampiran file/foto Anda, namun berkas yang dikirim langsung di chat WhatsApp *belum otomatis tercatat* sebagai pengajuan resmi.\n\n".
@@ -384,13 +423,16 @@ class WhatsappController extends Controller
                 $ctrl = app(self::class);
                 $internalReq = Request::create('/api/whatsapp/handle', 'POST', [
                     'phone' => $phone,
-                    'message' => $text,
+                    'message' => $text !== '' ? $text : '[PHOTO_UPLOAD]',
+                    'media_path' => $mediaPath,
+                    'has_media' => $hasMedia,
                 ]);
                 $brainResponse = $ctrl->handle($internalReq);
                 $data = $brainResponse->getData(true);
 
                 $finalReply = (string) ($data['reply'] ?? '');
-                if ($hasMedia && $finalReply !== '') {
+                $intent = (string) ($data['intent'] ?? '');
+                if ($hasMedia && $finalReply !== '' && ! str_starts_with($intent, 'umkm_promo_') && ! str_starts_with($intent, 'jasa_reg_')) {
                     $profile = appProfile();
                     $baseUrl = rtrim($profile->public_url ?: config('app.url', 'https://kecamatanbesuk.my.id'), '/');
                     $finalReply .= "\n\nCatatan: Lampiran foto/dokumen di chat WA belum otomatis tersimpan sebagai berkas permohonan resmi. Pastikan dokumen asli diunggah melalui formulir di {$baseUrl}/#layanan agar dapat diverifikasi petugas.";

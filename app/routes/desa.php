@@ -224,6 +224,7 @@ Route::middleware(['auth', 'role:Operator Desa,Super Admin'])->prefix('desa')->n
 Route::middleware(['auth', 'role:operator_layanan_desa,Operator Desa,Super Admin'])->prefix('desa')->name('desa.')->group(function () {
     Route::get('/layanan', [App\Http\Controllers\Desa\OperatorLayananController::class, 'index'])->name('layanan.index');
     Route::post('/layanan/{id}/confirm', [App\Http\Controllers\Desa\OperatorLayananController::class, 'confirm'])->name('layanan.confirm');
+    Route::post('/layanan/jasa/{id}/verify', [App\Http\Controllers\Desa\OperatorLayananController::class, 'verifyJasa'])->name('layanan.jasa.verify');
     Route::get('/layanan/{id}/attachment/{attachmentId}', [App\Http\Controllers\Desa\OperatorLayananController::class, 'streamAttachment'])->name('layanan.attachment');
     Route::get('/layanan-bantuan', [App\Http\Controllers\Desa\OperatorLayananController::class, 'bantuanCreate'])->name('layanan-bantuan.create');
     Route::post('/layanan-bantuan', [App\Http\Controllers\Desa\OperatorLayananController::class, 'bantuanStore'])->name('layanan-bantuan.store');

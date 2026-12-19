@@ -236,13 +236,14 @@ services:
     restart: unless-stopped
     mem_limit: 128m
     ports:
-      - "3099:3000"
+      - "127.0.0.1:3099:3000"
     environment:
       - APP_PORT=3000
       - APP_DEBUG=false
       - APP_OS=KecamatanSAE
       - APP_BASIC_AUTH=${GOWA_BASIC_AUTH:-admin:admin123}
       - WHATSAPP_AUTO_REPLY=
+      - WHATSAPP_AUTO_DOWNLOAD_MEDIA=true
       - WHATSAPP_WEBHOOK=http://nginx/api/whatsapp/gowa-webhook
       - WHATSAPP_WEBHOOK_SECRET=${GOWA_WEBHOOK_SECRET:-}
     volumes:

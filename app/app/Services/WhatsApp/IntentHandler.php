@@ -219,6 +219,35 @@ class IntentHandler
             return $this->syaratHandler->search($query);
         }
 
+        // Guided Jasa / Service Provider Registration & Removal (UU PDP) via WhatsApp
+        // Check BEFORE UMKM promo regex so "saya mau promosi servis AC" routes to Jasa, not UMKM Produk!
+        if (preg_match('/(?:hapus|nonaktif(?:kan)?|cabut)\s+jasa|^hapus\s+jasa$/iu', trim($message))) {
+            return app(JasaRegistrationBotHandler::class)->initiateDelete(
+                $phone,
+                $session ?? WhatsappSession::getOrCreate($phone)
+            );
+        }
+        if (
+            preg_match('/(?:daftar|mau|ingin|ikut|ajukan|buat)\s+jasa|^daftar\s+jasa$/iu', trim($message))
+            || (
+                preg_match('/\b(?:daftar|mau|ingin|ikut|titip|pasang|ajukan|buat|promosi|promo|iklan)\b/iu', trim($message))
+                && preg_match('/\b(?:tukang|servis|service|ojek|sopir|supir|driver|pijat|laundry|jahit|montir|las|art|asisten\s+rumah|buruh|kuli|jasa)\b/iu', trim($message))
+            )
+        ) {
+            return app(JasaRegistrationBotHandler::class)->initiate(
+                $phone,
+                $session ?? WhatsappSession::getOrCreate($phone)
+            );
+        }
+
+        // Guided UMKM Promotion Registration via WhatsApp (before search & AI fallback)
+        if (preg_match('/(?:daftar|mau|ingin|ikut|titip|pasang|ajukan|buat)\s+(?:promosi|promo|iklan|umkm)|^promosi(?:\s+(?:produk|umkm|usaha))?$|^daftar\s+umkm$/iu', trim($message))) {
+            return app(UmkmPromoRegistrationHandler::class)->initiate(
+                $phone,
+                $session ?? WhatsappSession::getOrCreate($phone)
+            );
+        }
+
         // UMK search intent - interactive featured list when no query, unified DB search when query given
         if (preg_match('/^(umkm|umk|produk|etalase)(?:\s+(.*))?$/iu', trim($message), $umkmMatch)) {
             $query = trim((string) ($umkmMatch[2] ?? ''));
@@ -233,7 +262,7 @@ class IntentHandler
         if (str_starts_with($messageLower, 'jasa')) {
             $query = trim(substr($message, 4));
 
-            return $this->jasaHandler->search($query);
+            return $this->jasaHandler->search($query, $phone);
         }
 
         // LOKER keyword
@@ -429,14 +458,7 @@ class IntentHandler
             case 'umkm_produk':
                 return $this->umkmHandler->browseFeatured();
             case 'jasa':
-                $baseUrl = $this->getPublicUrl();
-
-                return [
-                    'success' => true,
-                    'intent' => 'jasa',
-                    'reply' => "🔧 *CARI JASA & TENAGA AHLI*\n\nTemukan tukang, ART, ojek, dan tenaga harian di sekitar Anda:\n\n👉 {$baseUrl}/ekonomi?tab=jasa\n\nAtau ketik jenis jasa yang Anda cari:\nContoh: *jasa tukang*, *jasa ojek*\n\nKetik *MENU* untuk kembali.",
-                    'state_update' => 'MENU_JASA',
-                ];
+                return $this->jasaHandler->browseMenu();
             case 'pengaduan':
                 return $this->complaintHandler->initiate($phone, 'pengaduan');
             case 'kelola_profil':

@@ -38,7 +38,7 @@ class UmkmHandler
             return [
                 'success' => true,
                 'intent' => 'umkm_featured',
-                'reply' => "📣 *PROMOSI UMKM {$region}*\n\nSaat ini direktori promosi usaha warga sedang diperbarui. Kunjungi halaman etalase resmi kami di:\n👉 {$baseUrl}/ekonomi?tab=produk\n\nKetik *MENU* untuk kembali.",
+                'reply' => "📣 *PROMOSI UMKM {$region}*\n\nSaat ini direktori promosi usaha warga sedang diperbarui. Kunjungi halaman etalase resmi kami di:\n👉 {$baseUrl}/ekonomi?tab=produk\n\n➕ *Punya usaha/produk lokal?* Ketik *DAFTAR PROMOSI* untuk dibantu promosi gratis di FB, IG & TikTok resmi {$region}.\n\nKetik *MENU* untuk kembali.",
                 'state_update' => null,
             ];
         }
@@ -56,6 +56,7 @@ class UmkmHandler
         $msg .= "━━━━━━━━━━━━━━━━━\n";
         $msg .= "🔎 *Cari usaha atau desa lain:*\nKetik nama produk/usaha (contoh: *madu*, *bakso*, *kerupuk*) atau nama desa (contoh: *desa bago*).\n\n";
         $msg .= "🌐 Direktori Promosi: {$baseUrl}/ekonomi?tab=produk\n";
+        $msg .= "➕ _Punya usaha/produk lokal? Ketik *DAFTAR PROMOSI* untuk dibantu promosi gratis di FB, IG & TikTok resmi Kecamatan Besuk._\n";
         $msg .= '_Ketik MENU untuk kembali._';
 
         return [
@@ -180,7 +181,7 @@ class UmkmHandler
 
         $smartUrl = ! empty($umkm->slug)
             ? "{$baseUrl}/go/umkm/{$umkm->slug}?src=wa_bot"
-            : "{$baseUrl}/ekonomi?tab=produk&search=".urlencode($umkm->nama_usaha);
+            : "{$baseUrl}/ekonomi?tab=produk&q=".urlencode($umkm->nama_usaha);
 
         $text .= "   🔗 *Profil & Info Usaha:* {$smartUrl}\n\n";
 
@@ -201,7 +202,7 @@ class UmkmHandler
             $text .= "   📱 WA: {$local->contact_wa}\n";
         }
 
-        $storeUrl = $baseUrl.'/ekonomi?tab=produk&search='.urlencode($local->name);
+        $storeUrl = $baseUrl.'/ekonomi?tab=produk&q='.urlencode($local->name);
         $text .= "   🔗 *Profil & Info Usaha:* {$storeUrl}\n\n";
 
         return $text;

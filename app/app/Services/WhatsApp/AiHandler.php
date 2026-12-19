@@ -10,6 +10,7 @@ use App\Models\PelayananFaq;
 use App\Models\PublicService;
 use App\Models\ServiceNode;
 use App\Models\Umkm;
+use App\Models\WorkDirectory;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -133,7 +134,12 @@ class AiHandler
 
             $systemPrompt .= "PERINTAH KHUSUS LAINNYA:\n";
             $systemPrompt .= '- Jika warga ingin LAPOR/MENGADU: Berikan pilihan saluran pengaduan agar mereka bisa memilih: 1. Link pengaduan resmi Kecamatan Besuk di: '.$this->getPublicUrl()."/#pengaduan atau 2. Hubungi WhatsApp Bot resmi Kabupaten Probolinggo (HALO SAE) di nomor 0821-3100-1001 (link: wa.me/6282131001001).\n";
-            $systemPrompt .= "- Jika warga mencari JASA, UMKM, MAKANAN, KULINER, atau merasa LAPAR: Arahkan ke Pusat Ekonomi {$regionName} di: ".$this->getPublicUrl()."/ekonomi\n";
+            $systemPrompt .= "- Jika warga MENCARI/MEMBELI produk, kuliner, makanan, jasa, atau merasa LAPAR: Arahkan ke Pusat Ekonomi {$regionName} di: ".$this->getPublicUrl()."/ekonomi\n";
+            $systemPrompt .= "- ATURAN PEMBEDA PRODUK/UMKM vs JASA (WAJIB):\n";
+            $systemPrompt .= "  • PRODUK/UMKM (barang fisik: makanan, kuliner, kerupuk, madu, kue, hasil tani, pakaian, kerajinan, oleh-oleh) → cari di ".$this->getPublicUrl()."/ekonomi?tab=produk | daftar promosi ketik DAFTAR PROMOSI (atau ".$this->getPublicUrl()."/umkm-rakyat/daftar).\n";
+            $systemPrompt .= "  • JASA & TENAGA AHLI (keahlian/tenaga: tukang bangunan/kayu/las, servis AC/elektronik/montir, ojek/sopir, pijat, jahit, laundry, ART, buruh tani/harian) → cari ketik 'jasa <jenis> desa <nama>' atau ".$this->getPublicUrl()."/ekonomi?tab=jasa | daftar jasa ketik DAFTAR JASA (atau ".$this->getPublicUrl()."/ekonomi/daftar).\n";
+            $systemPrompt .= "- Jika pelaku usaha/warga INGIN MEMPROMOSIKAN atau MENDAFTARKAN produk/usahanya: Jelaskan bahwa bisa LANGSUNG daftar lewat chat WhatsApp ini tanpa buka website dengan mengetik DAFTAR PROMOSI (4 langkah singkat + kirim foto produk), atau melalui formulir web di: ".$this->getPublicUrl()."/umkm-rakyat/daftar\n";
+            $systemPrompt .= "- Jika penyedia jasa (tukang, ojek, servis, ART, harian) INGIN MENDAFTARKAN jasanya: Arahkan ketik DAFTAR JASA langsung di chat WA ini (4 langkah singkat, diverifikasi Desa/Kecamatan). Jika warga mencari jasa tertentu, sarankan ketik jasa <jenis> desa <nama> (contoh: jasa tukang desa bago).\n";
             $systemPrompt .= "- SOP RESMI ADMINDUK DISDUKCAPIL KAB. PROBOLINGGO (GODiGi — https://godigital-disdukcapil.probolinggokab.go.id ):\n";
             $systemPrompt .= "  1. Pengurusan KTP-el dan Kartu Keluarga (KK) TIDAK memerlukan Surat Pengantar RT/RW dan KK TIDAK memerlukan Foto 3x4.\n";
             $systemPrompt .= "  2. Semua berkas unggahan Adminduk wajib berupa foto/scan dokumen ASLI yang jelas dengan ukuran maksimal 2MB.\n";
@@ -262,7 +268,7 @@ class AiHandler
             'contents' => $contents,
             'generationConfig' => [
                 'temperature' => 0.7,
-                'maxOutputTokens' => 600,
+                'maxOutputTokens' => 1536,
             ],
         ];
 
@@ -280,15 +286,25 @@ class AiHandler
 
         foreach ($models as $model) {
             try {
+                $modelPayload = $payload;
+                // Disable internal thinking tokens on Gemini 2.5+/3.x so full token budget goes to the reply
+                if (! str_starts_with($model, 'gemini-2.0')) {
+                    $modelPayload['generationConfig']['thinkingConfig'] = ['thinkingBudget' => 0];
+                }
+
                 $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
-                $response = Http::timeout(6)
+                $response = Http::timeout(10)
                     ->connectTimeout(4)
                     ->withOptions(['force_ip_resolve' => 'v4'])
                     ->withHeaders(['x-goog-api-key' => $apiKey])
-                    ->post($url, $payload);
+                    ->post($url, $modelPayload);
 
                 if ($response->successful()) {
                     $data = $response->json();
+                    $finishReason = $data['candidates'][0]['finishReason'] ?? null;
+                    if ($finishReason === 'MAX_TOKENS') {
+                        Log::warning('Gemini MAX_TOKENS hit', ['model' => $model]);
+                    }
 
                     return $data['candidates'][0]['content']['parts'][0]['text'] ?? 'Mohon maaf Bapak/Ibu, bisa diulangi kembali pertanyaannya? 😊';
                 }
@@ -515,6 +531,30 @@ class AiHandler
                 $prodStr = $prods !== '' ? " | Produk: {$prods}" : '';
                 $linkStr = ! empty($u->slug) ? " | Link: {$pubUrl}/go/umkm/{$u->slug}?src=wa_bot" : '';
                 $knowledge .= "- {$u->nama_usaha} ({$u->jenis_usaha}, Desa {$u->desa}) | WA: {$u->no_wa}{$prodStr}{$linkStr}\n";
+            }
+        }
+
+        $activeJasa = WorkDirectory::public()
+            ->orderBy('is_on_holiday', 'asc')
+            ->orderByDesc('is_verified')
+            ->orderByDesc('updated_at')
+            ->limit(15)
+            ->get();
+        if ($activeJasa->isNotEmpty()) {
+            $knowledge .= "\nDIREKTORI RESMI JASA & TENAGA AHLI AKTIF (DILARANG mengarang nama/nomor jasa di luar daftar ini):\n";
+            foreach ($activeJasa as $w) {
+                $status = ! ($w->is_on_holiday ?? false) ? 'Buka' : 'Libur';
+                $verified = ! empty($w->is_verified) ? ' | Terverifikasi' : '';
+                $areaClean = trim((string) preg_replace('/^desa\s+/iu', '', trim((string) $w->service_area)));
+                $priceStr = (! empty($w->price) && (float) $w->price > 0) ? ' | Mulai Rp '.number_format((float) $w->price, 0, ',', '.') : '';
+                $waDigits = preg_replace('/[^0-9]/', '', (string) $w->contact_phone);
+                if (str_starts_with($waDigits, '0')) {
+                    $waDigits = '62'.substr($waDigits, 1);
+                } elseif ($waDigits !== '' && ! str_starts_with($waDigits, '62')) {
+                    $waDigits = '62'.$waDigits;
+                }
+                $waStr = $waDigits !== '' ? " | WA: https://wa.me/{$waDigits}" : '';
+                $knowledge .= "- {$w->display_name} ({$w->job_title}, Desa {$areaClean}, {$status}{$verified}){$priceStr}{$waStr}\n";
             }
         }
 

@@ -15,15 +15,16 @@ class OwnerHandler
         return [
             'success' => true,
             'intent' => 'owner_portal_link',
-            'reply' => "🌟 *Kelola Usaha & Jasa — {$kecamatan}*\n\n".
-                "1️⃣ *Ubah Status Buka/Libur (Cepat di WA)*\n".
-                "Langsung ketik *BUKA* atau *LIBUR* di chat ini (khusus nomor pemilik yang sudah terdaftar).\n\n".
-                "2️⃣ *Atur Profil, Jam Buka & Izin Promosi Medsos*\n".
-                "Masuk ke Portal Warga:\n".
-                "🌐 {$baseUrl}/portal-warga/masuk\n\n".
-                "3️⃣ *Belum Terdaftar?*\n".
-                "• Daftar UMKM: {$baseUrl}/umkm-rakyat/daftar\n".
-                "• Daftar Jasa: {$baseUrl}/ekonomi/daftar\n\n".
+            'reply' => "🌟 *Daftarkan Usaha atau Jasa — {$kecamatan}*\n\n".
+                "1️⃣ *Promosi UMKM / Produk (Langsung di WA)*\n".
+                "Ketik *DAFTAR PROMOSI* (4 langkah + kirim foto produk, dibantu tayang di FB, IG & TikTok resmi).\n\n".
+                "2️⃣ *Daftar Jasa & Keahlian (Langsung di WA)*\n".
+                "Ketik *DAFTAR JASA* (tukang, ojek, servis, ART, harian, dll — diverifikasi Desa/Kecamatan).\n\n".
+                "3️⃣ *Kelola Profil Lengkap & Form Web*\n".
+                "• Portal Warga: {$baseUrl}/portal-warga/masuk\n".
+                "• Form Web UMKM: {$baseUrl}/umkm-rakyat/daftar\n".
+                "• Form Web Jasa: {$baseUrl}/ekonomi/daftar\n\n".
+                "💡 _Pintasan pemilik terdaftar: ketik *LIBUR* / *BUKA* saat libur panjang, atau *HAPUS JASA* untuk menarik data jasa._\n".
                 'Ketik *MENU* kapan saja untuk kembali. 😊',
             'state_update' => null,
         ];
