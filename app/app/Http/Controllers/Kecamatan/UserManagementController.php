@@ -204,7 +204,7 @@ class UserManagementController extends Controller
     {
         $query = Role::query()->orderBy('id');
         if (! $this->actorIsKabupatenSuperAdmin()) {
-            $query->whereRaw('LOWER(nama_role) != ?', ['super_admin_kabupaten']);
+            $query->whereRaw('LOWER(name) != ?', ['super_admin_kabupaten']);
         }
 
         return $query->get();
