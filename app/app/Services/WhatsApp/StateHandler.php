@@ -94,6 +94,7 @@ class StateHandler
         }
 
         return match ($session->state) {
+            'KK_SUBMENU' => $this->intentHandler->handleKkSubmenu($session->phone, $messageLower),
             'ADM_SUBMENU', 'MENU_ADMIN' => $this->handleMenuAdmin($session, $messageLower),
             'MAIN_MENU' => $this->intentHandler->handle($session->phone, $message),
             'MENU_EKONOMI' => $this->handleMenuEkonomi($session, $messageLower),
@@ -194,22 +195,18 @@ class StateHandler
      */
     protected function isSelection(string $message, string $number): bool
     {
-        $message = trim($message);
-
-        // Pure numeric match
-        if ($message === $number) {
-            return true;
+        $clean = strtolower(trim($message));
+        $wordMap = [
+            'satu' => '1',
+            'dua' => '2',
+            'tiga' => '3',
+            'empat' => '4',
+            'lima' => '5',
+        ];
+        if (isset($wordMap[$clean])) {
+            return $wordMap[$clean] === $number;
         }
 
-        // Emoji match mapping
-        $emojis = [
-            '1' => '1',
-            '2' => '2',
-            '3' => '3',
-            '4' => '4',
-            '5' => '5',
-        ];
-
-        return isset($emojis[$number]) && $message === $emojis[$number];
+        return $clean === $number;
     }
 }

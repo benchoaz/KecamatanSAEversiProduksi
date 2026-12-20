@@ -74,8 +74,8 @@ class WhatsappSession extends Model
                 return $this->updated_at->diffInSeconds(Carbon::now()) > 300;
             }
 
-            // Active citizen flows (menu navigation, complaint form, status PIN) need 10 minutes
-            return $this->updated_at->diffInSeconds(Carbon::now()) > 600;
+            // Active citizen flows (menu navigation, sub-menus, complaint form, status PIN): 30 minutes
+            return $this->updated_at->diffInSeconds(Carbon::now()) > 1800;
         }
 
         return $this->updated_at->diffInMinutes(Carbon::now()) > 30;

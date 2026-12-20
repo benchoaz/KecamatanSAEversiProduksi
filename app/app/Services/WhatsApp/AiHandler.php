@@ -28,7 +28,7 @@ class AiHandler
     /**
      * Handle the incoming message using AI if active.
      */
-    public function handle(string $phone, string $message): ?array
+    public function handle(string $phone, string $message, ?string $currentState = null): ?array
     {
         try {
             $profile = AppProfile::first();
@@ -117,7 +117,8 @@ class AiHandler
 
             $systemPrompt .= "👤 PROFIL PENGGUNA (DATA SISTEM - PRIORITAS TINGGI):\n";
             $systemPrompt .= ">>> NAMA TERDAFTAR : '{$userName}'\n";
-            $systemPrompt .= ">>> ID KONTAK (WA) : '{$phone}'\n\n";
+            $systemPrompt .= ">>> ID KONTAK (WA) : '{$phone}'\n";
+            $systemPrompt .= ">>> STATE MENU SAAT INI : '".($currentState ?: 'NONE')."'\n\n";
 
             $systemPrompt .= "🧠 LOGIKA MANAJEMEN IDENTITAS:\n";
             $systemPrompt .= "1. Nama resmi user adalah '{$userName}'. JANGAN PERNAH memanggil dengan angka ID/Nomor WA.\n";
@@ -172,6 +173,7 @@ class AiHandler
 
             $provider = $profile->ai_provider ?? 'gemini';
             $reply = '';
+            $aiModelUsed = $provider;
 
             if ($provider === 'gemini') {
                 try {
@@ -182,6 +184,7 @@ class AiHandler
                         $history,
                         $profile->getGeminiBaseUrl()
                     );
+                    $aiModelUsed = 'gemini';
                 } catch (\Throwable $geminiError) {
                     $zaiKey = trim((string) ($profile->zhipu_api_key ?? ''));
                     if ($zaiKey !== '') {
@@ -190,16 +193,20 @@ class AiHandler
                         } catch (\Throwable) {
                         }
                         $reply = $this->askZai($zaiKey, $systemPrompt, $message, $history);
+                        $aiModelUsed = 'zai';
                     } else {
                         throw $geminiError;
                     }
                 }
             } elseif (in_array($provider, ['zai', 'zhipu'], true)) {
                 $reply = $this->askZai($profile->zhipu_api_key, $systemPrompt, $message, $history);
+                $aiModelUsed = 'zai';
             } elseif ($provider === 'openai') {
                 $reply = $this->askOpenAI($profile->openai_api_key, $systemPrompt, $message, $history);
+                $aiModelUsed = 'openai';
             } elseif (in_array($provider, ['deepseek', 'xai', 'openrouter', 'dashscope'])) {
                 $reply = $this->askOpenAICompatible($provider, $profile, $systemPrompt, $message, $history);
+                $aiModelUsed = $provider;
             } else {
                 return null;
             }
@@ -260,6 +267,7 @@ class AiHandler
             return [
                 'success' => true,
                 'intent' => 'ai_assistant',
+                'ai_model' => $aiModelUsed,
                 'reply' => trim($reply),
                 'state_update' => null,
             ];
@@ -307,19 +315,19 @@ class AiHandler
         $apiKey = trim((string) $apiKey);
 
         $lastError = '';
-        // Prioritize fast active Gemini Flash-Lite models (~0.5-2.5s via Cloudflare Worker)
+        // Firm ~8s total timeout budget for Gemini before falling back to Z.AI
         $models = [
-            'gemini-3.1-flash-lite',
-            'gemini-3.5-flash-lite',
-            'gemini-flash-lite-latest',
+            ['name' => 'gemini-3.1-flash-lite', 'timeout' => 5],
+            ['name' => 'gemini-flash-lite-latest', 'timeout' => 3],
         ];
 
-        foreach ($models as $model) {
+        foreach ($models as $cfg) {
+            $model = $cfg['name'];
             try {
                 $modelPayload = $payload;
                 $url = "{$baseUrl}/v1beta/models/{$model}:generateContent";
-                $response = Http::timeout(10)
-                    ->connectTimeout(4)
+                $response = Http::timeout($cfg['timeout'])
+                    ->connectTimeout(2)
                     ->withOptions(['force_ip_resolve' => 'v4'])
                     ->withHeaders(['x-goog-api-key' => $apiKey])
                     ->post($url, $modelPayload);
@@ -363,13 +371,14 @@ class AiHandler
         }
         $messages[] = ['role' => 'user', 'content' => $message];
 
-        $models = ['glm-4.5-flash', 'glm-4.7', 'glm-4.6', 'glm-4.5'];
+        // Firm ~15s fallback budget for Z.AI
+        $models = ['glm-4.5-flash'];
         $lastError = '';
 
         foreach ($models as $model) {
             try {
-                $response = Http::timeout(25)
-                    ->connectTimeout(6)
+                $response = Http::timeout(15)
+                    ->connectTimeout(4)
                     ->withHeaders([
                         'Authorization' => "Bearer {$apiKey}",
                         'Accept-Language' => 'id-ID,id;q=0.9,en-US;q=0.8',

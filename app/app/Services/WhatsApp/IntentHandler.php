@@ -133,11 +133,15 @@ class IntentHandler
             }
         }
 
-        // 4. STATE NAVIGATION: Handle Nested Menus (HIGHER PRIORITY THAN ROOT)
+        // 4. STATE NAVIGATION: Handle Nested Menus & Sub-Menus (HIGHER PRIORITY THAN ROOT)
         if ($state && str_starts_with($state, 'NAV_PATH:')) {
             $path = str_replace('NAV_PATH:', '', $state);
 
             return $this->handleMenuNavigation($phone, $messageLower, $path);
+        }
+
+        if ($session && $session->state === 'KK_SUBMENU') {
+            return $this->handleKkSubmenu($phone, $messageLower);
         }
 
         // --- NEW: Prioritize Submenu States over Root Numbers ---
@@ -181,6 +185,22 @@ class IntentHandler
                     return $this->executeMenuAction($item['action'] ?? 'custom', $phone, $item);
                 }
             }
+        }
+
+        // 5b. DETERMINISTIC KK BARU SUB-MENU (avoids leaving MAIN_MENU stale & losing "2" choice to AI)
+        if (preg_match('/\b(?:kk\s+baru|kartu\s+keluarga\s+baru|urus\s+kk|buat\s+kk|pembuatan\s+kk|daftar\s+kk)\b/iu', $messageLower)) {
+            return $this->getKkBaruSubmenu($phone);
+        }
+
+        // 5c. BARE NUMBER / WORD CHOICE WITHOUT ACTIVE MENU STATE
+        // Never jump straight into main menu #2 (Promosi UMKM) when no menu is active.
+        if (empty($state) && $this->parseBareChoiceNumber($messageLower) !== null) {
+            return [
+                'success' => true,
+                'intent' => 'ambiguous_number_choice',
+                'reply' => 'Maksud Bapak/Ibu pilihan dari menu sebelumnya? Ketik *MENU* untuk melihat layanan.',
+                'state_update' => null,
+            ];
         }
 
         // --- KEYWORD FALLBACKS ---
@@ -314,7 +334,7 @@ class IntentHandler
         }
 
         // --- AI SMART FALLBACK ---
-        $aiResponse = $this->aiHandler->handle($phone, $message);
+        $aiResponse = $this->aiHandler->handle($phone, $message, $state);
         if ($aiResponse !== null) {
             return $aiResponse;
         }
@@ -542,16 +562,123 @@ class IntentHandler
         ];
     }
 
-    protected function isSelection(string $message, string $number): bool
+    protected function parseBareChoiceNumber(string $message): ?string
     {
-        $message = trim($message);
-        if ($message === $number) {
-            return true;
+        $clean = strtolower(trim($message));
+        $wordMap = [
+            'satu' => '1',
+            'dua' => '2',
+            'tiga' => '3',
+            'empat' => '4',
+            'lima' => '5',
+            'enam' => '6',
+            'tujuh' => '7',
+            'delapan' => '8',
+            'sembilan' => '9',
+        ];
+        if (isset($wordMap[$clean])) {
+            return $wordMap[$clean];
+        }
+        if (preg_match('/^[1-9]$/', $clean)) {
+            return $clean;
         }
 
-        $emojis = ['1' => '1', '2' => '2', '3' => '3', '4' => '4', '5' => '5'];
+        return null;
+    }
 
-        return isset($emojis[$number]) && isset($emojis[$message]) && $emojis[$message] === $emojis[$number];
+    protected function isSelection(string $message, string $number): bool
+    {
+        $parsed = $this->parseBareChoiceNumber($message);
+        if ($parsed !== null) {
+            return $parsed === $number;
+        }
+
+        return trim($message) === $number;
+    }
+
+    public function getKkBaruSubmenu(?string $phone = null): array
+    {
+        $greeting = $this->getUserGreeting($phone);
+        $reply = ($greeting ? $greeting."\n\n" : '')."🪪 *LAYANAN KARTU KELUARGA (KK)*\n\n";
+        $reply .= "Silakan pilih keperluan KK yang ingin Bapak/Ibu urus:\n\n";
+        $reply .= "1. *Pecah KK* (Membentuk KK baru / pindah / menikah)\n";
+        $reply .= "2. *Menambahkan anak* (Kelahiran baru)\n";
+        $reply .= "3. *KK Hilang / Rusak*\n\n";
+        $reply .= "Balas angka *1*, *2*, atau *3* (atau ketik *MENU* untuk kembali).";
+
+        return [
+            'success' => true,
+            'intent' => 'kk_submenu',
+            'reply' => $reply,
+            'state_update' => 'KK_SUBMENU',
+        ];
+    }
+
+    public function handleKkSubmenu(string $phone, string $messageLower): array
+    {
+        $baseUrl = $this->getPublicUrl();
+
+        if ($this->isSelection($messageLower, '1') || str_contains($messageLower, 'pecah')) {
+            return [
+                'success' => true,
+                'intent' => 'kk_pecah',
+                'reply' => "🪪 *PECAH KK / KK BARU*\n\n".
+                    "Untuk pengurusan Pecah KK / KK Baru, silakan siapkan foto/scan dokumen asli (maks. 2 MB per file):\n".
+                    "1. Kartu Keluarga (KK) asal asli\n".
+                    "2. Buku Nikah / Akta Perkawinan (bila membentuk keluarga baru)\n".
+                    "3. KTP-el pemohon & anggota dewasa yang pindah/pecah KK\n".
+                    "4. Formulir perubahan data KK (F-1.05): https://godigital-disdukcapil.probolinggokab.go.id/doc/FormulirF105.pdf\n\n".
+                    "_(Pengurusan KK tidak memerlukan Surat Pengantar RT/RW atau foto 3x4.)_\n\n".
+                    "Jika berkas lengkap sudah siap, ajukan melalui:\n{$baseUrl}/#layanan\n\n".
+                    'Ketik *MENU* untuk layanan lainnya.',
+                'state_update' => null,
+            ];
+        }
+
+        if ($this->isSelection($messageLower, '2') || str_contains($messageLower, 'anak') || str_contains($messageLower, 'kelahiran')) {
+            return [
+                'success' => true,
+                'intent' => 'kk_tambah_anak',
+                'reply' => "👶 *MENAMBAHKAN ANAK (KELAHIRAN BARU) KE KK*\n\n".
+                    "Untuk menambahkan anak baru lahir ke Kartu Keluarga, siapkan foto/scan dokumen asli (maks. 2 MB per file):\n".
+                    "1. Surat Keterangan Lahir dari RS / Puskesmas / Bidan\n".
+                    "2. Kartu Keluarga (KK) orang tua asli\n".
+                    "3. KTP-el kedua orang tua asli\n".
+                    "4. Buku Nikah / Akta Perkawinan orang tua (atau SPTJM resmi Disdukcapil bila belum ada)\n".
+                    "5. Formulir F-2.01 (Akta Kelahiran): https://godigital-disdukcapil.probolinggokab.go.id/doc/form_lahir.pdf\n\n".
+                    "_(Pengurusan KK tidak memerlukan Surat Pengantar RT/RW atau foto 3x4.)_\n\n".
+                    "Jika berkas lengkap sudah siap, ajukan melalui:\n{$baseUrl}/#layanan\n\n".
+                    'Ketik *MENU* untuk layanan lainnya.',
+                'state_update' => null,
+            ];
+        }
+
+        if ($this->isSelection($messageLower, '3') || str_contains($messageLower, 'hilang') || str_contains($messageLower, 'rusak')) {
+            return [
+                'success' => true,
+                'intent' => 'kk_hilang_rusak',
+                'reply' => "🪪 *KK HILANG / RUSAK*\n\n".
+                    "Untuk pengurusan cetak ulang KK hilang atau rusak, siapkan foto/scan dokumen asli (maks. 2 MB per file):\n".
+                    "1. Surat Keterangan Kehilangan dari Kepolisian/Polsek (khusus KK hilang)\n".
+                    "2. Fisik KK lama yang rusak (khusus KK rusak)\n".
+                    "3. KTP-el pemohon\n\n".
+                    "_(Pengurusan KK tidak memerlukan Surat Pengantar RT/RW atau foto 3x4.)_\n\n".
+                    "Jika berkas lengkap sudah siap, ajukan melalui:\n{$baseUrl}/#layanan\n\n".
+                    'Ketik *MENU* untuk layanan lainnya.',
+                'state_update' => null,
+            ];
+        }
+
+        if ($messageLower === 'menu' || $messageLower === 'kembali' || $messageLower === '0') {
+            return $this->getMainMenu($phone);
+        }
+
+        return [
+            'success' => true,
+            'intent' => 'kk_submenu_retry',
+            'reply' => "Balas angka *1* (Pecah KK), *2* (Menambahkan anak kelahiran baru), atau *3* (KK Hilang/Rusak).\n\nKetik *MENU* untuk kembali ke menu utama.",
+            'state_update' => 'KK_SUBMENU',
+        ];
     }
 
     protected function normalizePhone(string $phone): string

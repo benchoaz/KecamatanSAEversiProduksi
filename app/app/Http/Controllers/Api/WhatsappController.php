@@ -166,13 +166,9 @@ class WhatsappController extends Controller
                 $session->clear();
             }
 
-            // Route to state handler or intent detector
-            \Log::info('Bot Routing Path', [
-                'phone' => $phone,
-                'state' => $session->state,
-                'is_active' => $session->isActive(),
-                'message' => $message,
-            ]);
+            $stateBefore = $session->state;
+            $msgId = (string) $request->input('msg_id', '');
+            $maskedPhone = $this->maskPhone($phone);
 
             // 0. PRIORITY: Pembuatan & Approval Berita WA untuk Nomor Khusus (AiTrustedNumber)
             $newsBotResponse = app(\App\Services\WhatsApp\NewsCreationBotHandler::class)->tryHandle(
@@ -194,28 +190,37 @@ class WhatsappController extends Controller
                 $response = $this->intentHandler->handle($phone, $message);
             }
 
-            $duration = round((microtime(true) - $startTime) * 1000, 2);
-
-            $replyPreview = 'NULL';
-            if (isset($response['reply'])) {
-                $replyText = is_array($response['reply']) ? json_encode($response['reply']) : $response['reply'];
-                $replyPreview = is_string($replyText) ? substr($replyText, 0, 50).'...' : 'Not a string';
-            }
-
-            \Log::info('Bot Handler Response', [
-                'intent' => $response['intent'] ?? 'N/A',
-                'state_update' => $response['state_update'] ?? 'N/A',
-                'duration_ms' => $duration.'ms',
-                'reply_preview' => $replyPreview,
-            ]);
-
-            if (isset($response['state_update'])) {
+            // CRITICAL FIX: use array_key_exists (NOT isset!) because isset(null) is false in PHP,
+            // which previously prevented $session->clear() from EVER running when state_update => null.
+            if (array_key_exists('state_update', $response)) {
                 if ($response['state_update'] === null) {
                     $session->clear();
                 } else {
                     $session->updateState($response['state_update']);
                 }
             }
+            $stateAfter = $session->fresh()?->state;
+
+            $duration = round((microtime(true) - $startTime) * 1000, 2);
+
+            $replyPreview = 'NULL';
+            if (isset($response['reply'])) {
+                $replyText = is_array($response['reply']) ? json_encode($response['reply']) : $response['reply'];
+                $replyPreview = is_string($replyText) ? mb_substr($replyText, 0, 80).'...' : 'Not a string';
+            }
+
+            \Log::info('WA_BOT_TRACE', [
+                'ts' => now('Asia/Jakarta')->toIso8601String(),
+                'msg_id' => $msgId !== '' ? $msgId : null,
+                'phone_masked' => $maskedPhone,
+                'text' => mb_substr($message, 0, 120),
+                'state_before' => $stateBefore,
+                'state_after' => $stateAfter,
+                'intent' => $response['intent'] ?? 'N/A',
+                'ai_model' => $response['ai_model'] ?? 'rule',
+                'duration_ms' => $duration,
+                'reply_preview' => $replyPreview,
+            ]);
 
             if (empty($response['reply'])) {
                 $response['reply'] = '🙏 Sistem sedang memproses. Silakan coba kembali beberapa saat lagi.';
@@ -482,10 +487,14 @@ class WhatsappController extends Controller
         }
 
         // 5. Return 200 OK to GOWA immediately (<15ms) so GOWA never times out or retries,
-        //    then process AI & send WhatsApp reply right after flushing HTTP response.
-        dispatch(function () use ($phone, $replyTarget, $text, $hasMedia, $mediaPath) {
+        //    then serialize per-user execution with Cache::lock so rapid messages NEVER race.
+        dispatch(function () use ($phone, $replyTarget, $text, $hasMedia, $mediaPath, $msgId) {
             $dispatchStart = microtime(true);
+            $userLock = \Illuminate\Support\Facades\Cache::lock("gowa_user_lock_{$phone}", 35);
             try {
+                // Wait up to 20s for any previous message from the same phone to finish
+                $userLock->block(20);
+
                 // Allow photo upload to pass straight through when user is in UMKM Promo, Jasa Registration, or News Creation photo step
                 $activeSession = WhatsappSession::where('phone', $phone)->first();
                 $isWaitingWaPhoto = ($activeSession
@@ -519,6 +528,7 @@ class WhatsappController extends Controller
                     'message' => $text !== '' ? $text : '[PHOTO_UPLOAD]',
                     'media_path' => $mediaPath,
                     'has_media' => $hasMedia,
+                    'msg_id' => $msgId,
                 ]);
                 $brainResponse = $ctrl->handle($internalReq);
                 $data = $brainResponse->getData(true);
@@ -553,6 +563,8 @@ class WhatsappController extends Controller
                     );
                 } catch (\Throwable) {
                 }
+            } finally {
+                optional($userLock)->release();
             }
         })->afterResponse();
 
@@ -566,6 +578,17 @@ class WhatsappController extends Controller
      * Detect WhatsApp group, newsletter, or status broadcast events across all webhook payload variants.
      * Guarantees the bot NEVER replies inside WhatsApp groups.
      */
+    private function maskPhone(string $phone): string
+    {
+        $digits = preg_replace('/[^0-9]/', '', $phone);
+        $len = strlen($digits);
+        if ($len <= 6) {
+            return str_repeat('*', $len);
+        }
+
+        return substr($digits, 0, 4).str_repeat('*', max(2, $len - 8)).substr($digits, -4);
+    }
+
     private function isGroupOrBroadcastEvent(Request $request): bool
     {
         $boolPaths = [
