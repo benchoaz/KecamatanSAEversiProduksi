@@ -22,6 +22,8 @@ class DatabaseSeeder extends Seeder
                 // IndikatorSeeder::class,
             BeritaSeeder::class,
                 // WorkDirectorySeeder::class, // Dinonaktifkan agar data dummy jasa tidak masuk lagi
+            MasterLayananSeeder::class,
+            ServiceNodeSeeder::class,
             PelayananFaqSeeder::class,
                 // UmkmLocalSeeder::class, // Dinonaktifkan agar data dummy UMKM tidak masuk lagi
                 // UmkmRakyatSeeder::class, // Dinonaktifkan agar data dummy UMKM tidak masuk lagi
