@@ -307,23 +307,16 @@ class AiHandler
         $apiKey = trim((string) $apiKey);
 
         $lastError = '';
-        // Prioritize gemini-flash-lite-latest (~1.4s response) for real-time WhatsApp chat
+        // Prioritize fast active Gemini Flash-Lite models (~0.5-2.5s via Cloudflare Worker)
         $models = [
-            'gemini-flash-lite-latest',
             'gemini-3.1-flash-lite',
-            'gemini-2.5-flash-lite',
-            'gemini-2.5-flash',
-            'gemini-2.0-flash',
+            'gemini-3.5-flash-lite',
+            'gemini-flash-lite-latest',
         ];
 
         foreach ($models as $model) {
             try {
                 $modelPayload = $payload;
-                // Disable internal thinking tokens on Gemini 2.5+/3.x so full token budget goes to the reply
-                if (! str_starts_with($model, 'gemini-2.0')) {
-                    $modelPayload['generationConfig']['thinkingConfig'] = ['thinkingBudget' => 0];
-                }
-
                 $url = "{$baseUrl}/v1beta/models/{$model}:generateContent";
                 $response = Http::timeout(10)
                     ->connectTimeout(4)

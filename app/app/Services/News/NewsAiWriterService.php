@@ -160,9 +160,9 @@ PROMPT;
     protected function callGeminiJson(string $apiKey, string $systemPrompt, string $userPrompt, string $baseUrl = 'https://generativelanguage.googleapis.com'): array
     {
         $models = [
-            'gemini-2.5-flash',
-            'gemini-2.5-flash-lite',
-            'gemini-2.0-flash',
+            'gemini-3.1-flash-lite',
+            'gemini-3.5-flash-lite',
+            'gemini-flash-lite-latest',
         ];
 
         $schema = [
@@ -225,10 +225,6 @@ PROMPT;
                         'responseSchema' => $schema,
                     ],
                 ];
-
-                if (! str_starts_with($model, 'gemini-2.0')) {
-                    $payload['generationConfig']['thinkingConfig'] = ['thinkingBudget' => 0];
-                }
 
                 $url = rtrim($baseUrl, '/')."/v1beta/models/{$model}:generateContent";
                 $response = Http::timeout(30)

@@ -142,7 +142,7 @@ class UmkmMarketingAiService
         if ($provider === 'gemini') {
             $baseUrl = AppProfile::first()?->getGeminiBaseUrl() ?? 'https://generativelanguage.googleapis.com';
             $resp = $client->withHeaders(['x-goog-api-key' => $apiKey])
-                ->post("{$baseUrl}/v1beta/models/gemini-2.5-flash:generateContent", [
+                ->post("{$baseUrl}/v1beta/models/gemini-3.1-flash-lite:generateContent", [
                 'contents' => [['parts' => [['text' => $prompt]]]],
                 'generationConfig' => ['responseMimeType' => 'application/json', 'temperature' => 0.5],
             ]);

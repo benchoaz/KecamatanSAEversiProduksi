@@ -881,10 +881,10 @@ PROMPT;
         ];
 
         $models = [
-            'gemini-2.5-flash',
-            'gemini-flash-latest',
-            'gemini-2.5-flash-lite',
+            'gemini-3.1-flash-lite',
+            'gemini-3.5-flash-lite',
             'gemini-flash-lite-latest',
+            'gemini-flash-latest',
         ];
 
         $baseUrl = AppProfile::first()?->getGeminiBaseUrl() ?? 'https://generativelanguage.googleapis.com';
