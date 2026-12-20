@@ -33,10 +33,24 @@ class Berita extends Model
         'external_id',
         'clickbait_headline',
         'priority_level',
+        'five_w_one_h',
+        'gallery_images',
+        'social_captions',
+        'input_channel',
+        'source_trusted_number_id',
+        'reviewed_by',
+        'reviewed_at',
+        'rejection_reason',
+        'scheduled_at',
     ];
 
     protected $casts = [
         'published_at' => 'datetime',
+        'reviewed_at' => 'datetime',
+        'scheduled_at' => 'datetime',
+        'five_w_one_h' => 'array',
+        'gallery_images' => 'array',
+        'social_captions' => 'array',
     ];
 
     /**
@@ -116,6 +130,30 @@ class Berita extends Model
     public function desa()
     {
         return $this->belongsTo(Desa::class, 'desa_id');
+    }
+
+    /**
+     * Log distribusi omnichannel (website eksternal & medsos).
+     */
+    public function distributionLogs()
+    {
+        return $this->hasMany(NewsDistributionLog::class, 'berita_id')->latest();
+    }
+
+    /**
+     * Nomor khusus WA sumber berita (jika berasal dari bot WA).
+     */
+    public function sourceTrustedNumber()
+    {
+        return $this->belongsTo(AiTrustedNumber::class, 'source_trusted_number_id');
+    }
+
+    /**
+     * Editor yang menyetujui/menolak berita.
+     */
+    public function reviewer()
+    {
+        return $this->belongsTo(User::class, 'reviewed_by');
     }
 
     /**

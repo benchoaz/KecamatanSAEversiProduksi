@@ -11,6 +11,76 @@
             </a>
         </div>
 
+        @if(session('success'))
+            <div class="alert alert-success border-0 shadow-sm rounded-4 mb-4">
+                <i class="fas fa-check-circle me-2"></i> {{ session('success') }}
+            </div>
+        @endif
+
+        @if(session('error'))
+            <div class="alert alert-danger border-0 shadow-sm rounded-4 mb-4">
+                <i class="fas fa-exclamation-triangle me-2"></i> {{ session('error') }}
+            </div>
+        @endif
+
+        @if($berita->distributionLogs && $berita->distributionLogs->isNotEmpty())
+            <div class="card border-0 shadow-premium rounded-4 overflow-hidden mb-4">
+                <div class="card-header bg-white py-3 px-4 border-bottom border-light d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0 fw-bold fs-6"><i class="fas fa-satellite-dish me-2 text-primary"></i>Status Distribusi Omnichannel</h5>
+                    <span class="small text-slate-400">{{ $berita->distributionLogs->count() }} kanal tercatat</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead class="bg-slate-50">
+                            <tr>
+                                <th class="px-4 py-2 small text-slate-500">Kanal / Target</th>
+                                <th class="px-3 py-2 small text-slate-500">Status</th>
+                                <th class="px-3 py-2 small text-slate-500">Detail / Link</th>
+                                <th class="px-4 py-2 small text-slate-500 text-end">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($berita->distributionLogs as $log)
+                                <tr>
+                                    <td class="px-4 py-2">
+                                        <div class="fw-bold small text-slate-800">{{ $log->target_name_snapshot }}</div>
+                                        <div class="text-[11px] text-slate-400">{{ strtoupper($log->channel_type) }} • Percobaan: {{ $log->attempts }}</div>
+                                    </td>
+                                    <td class="px-3 py-2">
+                                        <span class="badge {{ $log->status_badge_class }}">{{ $log->status_label }}</span>
+                                    </td>
+                                    <td class="px-3 py-2 small">
+                                        @if($log->remote_url)
+                                            <a href="{{ $log->remote_url }}" target="_blank" class="text-decoration-none">
+                                                <i class="fas fa-external-link-alt me-1"></i>Lihat hasil
+                                            </a>
+                                        @endif
+                                        @if($log->error_message)
+                                            <div class="text-danger small">{{ $log->error_message }}</div>
+                                        @elseif($log->response_excerpt)
+                                            <div class="text-slate-500 small">{{ \Illuminate\Support\Str::limit($log->response_excerpt, 120) }}</div>
+                                        @endif
+                                    </td>
+                                    <td class="px-4 py-2 text-end">
+                                        @if($log->status !== \App\Models\NewsDistributionLog::STATUS_PUBLISHED)
+                                            <form action="{{ route('kecamatan.berita.distribution.retry', $log->id) }}" method="POST" class="d-inline">
+                                                @csrf
+                                                <button type="submit" class="btn btn-sm btn-outline-primary rounded-3 fw-bold">
+                                                    <i class="fas fa-redo me-1"></i> Kirim Ulang
+                                                </button>
+                                            </form>
+                                        @else
+                                            <span class="text-success small"><i class="fas fa-check"></i> Selesai</span>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @endif
+
         <form action="{{ route('kecamatan.berita.update', $berita->id) }}" method="POST" enctype="multipart/form-data">
             @csrf
             @method('PUT')
@@ -98,6 +168,42 @@
                             <button type="submit" class="btn btn-primary w-100 py-2 rounded-3 fw-bold shadow-sm">
                                 <i class="fas fa-save me-2"></i> Simpan Perubahan
                             </button>
+                        </div>
+                    </div>
+
+                    <!-- Target Distribusi Tambahan -->
+                    <div class="card border-0 shadow-premium rounded-4 overflow-hidden mb-4">
+                        <div class="card-header bg-white py-3 px-4 border-bottom border-light d-flex justify-content-between align-items-center">
+                            <h5 class="mb-0 fw-bold fs-6">Kirim ke Kanal Lain</h5>
+                            <a href="{{ route('kecamatan.berita.targets.index') }}" class="small text-decoration-none">Atur</a>
+                        </div>
+                        <div class="card-body p-4">
+                            <div class="small fw-bold text-slate-600 mb-2">Website Tujuan</div>
+                            @forelse($websiteTargets ?? [] as $wt)
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" name="website_target_ids[]"
+                                        value="{{ $wt->id }}" id="edit-wt-{{ $wt->id }}">
+                                    <label class="form-check-label small fw-bold text-slate-700" for="edit-wt-{{ $wt->id }}">
+                                        {{ $wt->name }}
+                                    </label>
+                                </div>
+                            @empty
+                                <div class="small text-slate-400 mb-2">Belum ada target website eksternal.</div>
+                            @endforelse
+
+                            <div class="small fw-bold text-slate-600 mt-3 mb-2">Media Sosial Aktif</div>
+                            @forelse($socialAccounts ?? [] as $sa)
+                                <div class="form-check mb-1">
+                                    <input class="form-check-input" type="checkbox" name="social_account_ids[]"
+                                        value="{{ $sa->id }}" id="edit-sa-{{ $sa->id }}">
+                                    <label class="form-check-label small text-slate-700" for="edit-sa-{{ $sa->id }}">
+                                        <span class="badge bg-light text-dark border me-1">{{ strtoupper($sa->platform) }}</span>
+                                        {{ $sa->account_name }}
+                                    </label>
+                                </div>
+                            @empty
+                                <div class="small text-slate-400">Belum ada akun media sosial aktif.</div>
+                            @endforelse
                         </div>
                     </div>
 

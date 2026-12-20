@@ -24,6 +24,8 @@ class AiTrustedNumber extends Model
         'role',
         'pin_hash',
         'is_active',
+        'can_create_news',
+        'can_auto_publish_news',
         'last_command_at',
         'created_by',
     ];
@@ -34,6 +36,8 @@ class AiTrustedNumber extends Model
 
     protected $casts = [
         'is_active' => 'boolean',
+        'can_create_news' => 'boolean',
+        'can_auto_publish_news' => 'boolean',
         'last_command_at' => 'datetime',
     ];
 
@@ -96,6 +100,16 @@ class AiTrustedNumber extends Model
     public function canModifySystemInstruction(): bool
     {
         return $this->role === self::ROLE_SUPER_ADMIN;
+    }
+
+    public function canCreateNews(): bool
+    {
+        return (bool) $this->is_active && ((bool) $this->can_create_news || $this->role === self::ROLE_SUPER_ADMIN);
+    }
+
+    public function canAutoPublishNews(): bool
+    {
+        return $this->canCreateNews() && ((bool) $this->can_auto_publish_news || $this->role === self::ROLE_SUPER_ADMIN);
     }
 
     public function getRoleLabelAttribute(): string

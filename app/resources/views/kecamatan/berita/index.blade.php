@@ -18,6 +18,9 @@
                             <i class="fas fa-sync-alt me-2"></i> Tarik Berita 17 Desa
                         </button>
                     </form>
+                    <a href="{{ route('kecamatan.berita.targets.index') }}" class="btn btn-outline-primary px-3 rounded-3 fw-bold shadow-sm">
+                        <i class="fas fa-globe me-2"></i> Target Website
+                    </a>
                     <a href="{{ route('kecamatan.berita.create') }}" class="btn btn-primary px-4 rounded-3 fw-bold shadow-sm">
                         <i class="fas fa-plus me-2"></i> Buat Berita Baru
                     </a>

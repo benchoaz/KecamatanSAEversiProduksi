@@ -55,6 +55,7 @@ class WhatsappController extends Controller
 
         $phone = $request->input('phone');
         $message = $request->input('message');
+        $extractedMediaUrl = $request->input('media_url') ?? $request->input('image_url') ?? $request->input('media_path');
 
         // Check if message is an array (WAHA event object from n8n)
         if (is_array($message) && isset($message['payload'])) {
@@ -69,7 +70,9 @@ class WhatsappController extends Controller
             }
 
             // Extract message text from payload.body
-            $message = $payload['body'] ?? $payload['text'] ?? '';
+            $message = $payload['body'] ?? $payload['text'] ?? $payload['caption'] ?? '';
+            $extractedMediaUrl = $extractedMediaUrl
+                ?? ($payload['media']['url'] ?? $payload['mediaUrl'] ?? null);
 
             \Log::info('WAHA n8n format detected, transforming data', [
                 'original_from' => $payload['from'] ?? null,
@@ -84,7 +87,7 @@ class WhatsappController extends Controller
             ]);
         }
         // Check if this is a direct WAHA webhook format (data.from and data.body)
-        elseif ($request->has('data.from') && $request->has('data.body')) {
+        elseif ($request->has('data.from') && ($request->has('data.body') || $request->has('data.media'))) {
             $wahaData = $request->input('data');
             $phone = $wahaData['participant'] ?? $wahaData['author'] ?? $wahaData['from'];
 
@@ -96,7 +99,9 @@ class WhatsappController extends Controller
             if (str_starts_with($phone, '0')) {
                 $phone = '62'.substr($phone, 1);
             }
-            $message = $wahaData['body'] ?? $wahaData['text'] ?? '';
+            $message = $wahaData['body'] ?? $wahaData['text'] ?? $wahaData['caption'] ?? '';
+            $extractedMediaUrl = $extractedMediaUrl
+                ?? ($wahaData['media']['url'] ?? $wahaData['mediaUrl'] ?? null);
 
             \Log::info('WAHA webhook format detected, transforming data', [
                 'original_from' => $wahaData['from'],
@@ -120,11 +125,18 @@ class WhatsappController extends Controller
             ]);
         }
 
-        // Validate request
+        // Validate request (izinkan message kosong jika membawa media foto untuk sesi berita/layanan)
         $request->validate([
             'phone' => 'required|string',
-            'message' => 'required|string',
+            'message' => 'nullable|string',
         ]);
+
+        if (trim((string) $request->input('message', '')) === '' && empty($extractedMediaUrl)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pesan atau media tidak boleh kosong.',
+            ], 422);
+        }
 
         $phone = $request->input('phone');
         // Normalize phone consistently before session lookup (avoids duplicate session rows for 08xx vs 628xx)
@@ -134,7 +146,7 @@ class WhatsappController extends Controller
         if (str_starts_with($phone, '0')) {
             $phone = '62'.substr($phone, 1);
         }
-        $message = trim($request->input('message'));
+        $message = trim((string) $request->input('message', ''));
 
         $startTime = microtime(true);
 
@@ -162,7 +174,16 @@ class WhatsappController extends Controller
                 'message' => $message,
             ]);
 
-            if ($session->isActive()) {
+            // 0. PRIORITY: Pembuatan & Approval Berita WA untuk Nomor Khusus (AiTrustedNumber)
+            $newsBotResponse = app(\App\Services\WhatsApp\NewsCreationBotHandler::class)->tryHandle(
+                $phone,
+                $message,
+                is_string($extractedMediaUrl) ? $extractedMediaUrl : null
+            );
+
+            if ($newsBotResponse !== null) {
+                $response = $newsBotResponse;
+            } elseif ($session->isActive()) {
                 $response = $this->stateHandler->handle(
                     $session,
                     $message,
@@ -384,7 +405,9 @@ class WhatsappController extends Controller
                 return response()->json(['success' => true, 'duplicate' => true]);
             }
         }
-        $dedupeSignature = $text !== '' ? $text : '__MEDIA__'.$mediaType;
+        $dedupeSignature = $text !== ''
+            ? $text
+            : '__MEDIA__'.$mediaType.'__'.($mediaPath ?: ($msgId ?: uniqid('', true)));
         $windowKey = 'gowa_win_'.$phone.'_'.md5($dedupeSignature);
         if (! \Illuminate\Support\Facades\Cache::add($windowKey, 1, 20)) {
             return response()->json(['success' => true, 'duplicate' => true]);
@@ -394,14 +417,15 @@ class WhatsappController extends Controller
         //    then process AI & send WhatsApp reply right after flushing HTTP response.
         dispatch(function () use ($phone, $text, $hasMedia, $mediaPath) {
             try {
-                // Allow photo upload to pass straight through when citizen is in UMKM Promo or Jasa Registration photo step
+                // Allow photo upload to pass straight through when user is in UMKM Promo, Jasa Registration, or News Creation photo step
                 $activeSession = WhatsappSession::where('phone', $phone)->first();
-                $isWaitingWaPhoto = $activeSession
+                $isWaitingWaPhoto = ($activeSession
                     && ! $activeSession->isStale()
                     && in_array($activeSession->state, [
                         \App\Services\WhatsApp\UmkmPromoRegistrationHandler::STATE_FOTO,
                         \App\Services\WhatsApp\JasaRegistrationBotHandler::STATE_FOTO,
-                    ], true);
+                    ], true))
+                    || (\App\Models\WaNewsSession::findActiveForPhone($phone) !== null);
 
                 // If citizen sent a document/photo without text (and NOT uploading UMKM/Jasa photo), guide them firmly
                 if ($hasMedia && $text === '' && ! $isWaitingWaPhoto) {
@@ -432,7 +456,7 @@ class WhatsappController extends Controller
 
                 $finalReply = (string) ($data['reply'] ?? '');
                 $intent = (string) ($data['intent'] ?? '');
-                if ($hasMedia && $finalReply !== '' && ! str_starts_with($intent, 'umkm_promo_') && ! str_starts_with($intent, 'jasa_reg_')) {
+                if ($hasMedia && $finalReply !== '' && ! str_starts_with($intent, 'umkm_promo_') && ! str_starts_with($intent, 'jasa_reg_') && ! str_starts_with($intent, 'news_')) {
                     $profile = appProfile();
                     $baseUrl = rtrim($profile->public_url ?: config('app.url', 'https://kecamatanbesuk.my.id'), '/');
                     $finalReply .= "\n\nCatatan: Lampiran foto/dokumen di chat WA belum otomatis tersimpan sebagai berkas permohonan resmi. Pastikan dokumen asli diunggah melalui formulir di {$baseUrl}/#layanan agar dapat diverifikasi petugas.";

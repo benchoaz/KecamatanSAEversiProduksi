@@ -1,0 +1,301 @@
+<?php
+
+namespace App\Services\News;
+
+use App\Models\AppProfile;
+use App\Services\ProbolinggoOfficialsService;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+
+class NewsAiWriterService
+{
+    public const ALLOWED_CATEGORIES = [
+        'Pemerintahan',
+        'Pembangunan',
+        'Ekonomi',
+        'Sosial',
+        'Kesehatan',
+        'Pendidikan',
+        'Umum',
+    ];
+
+    public function __construct(
+        protected ProbolinggoOfficialsService $officialsService
+    ) {}
+
+    /**
+     * Susun berita 5W+1H + caption medsos dari input terstruktur dan/atau catatan mentah.
+     *
+     * @param  array{
+     *   raw_notes?: ?string,
+     *   what?: ?string,
+     *   who?: ?string,
+     *   when?: ?string,
+     *   where?: ?string,
+     *   why?: ?string,
+     *   how?: ?string,
+     *   direct_quotes?: ?string,
+     *   kategori?: ?string,
+     *   revision_note?: ?string
+     * }  $input
+     */
+    public function compose(array $input): array
+    {
+        $profile = AppProfile::first();
+        $apiKey = trim((string) ($profile->google_api_key ?? config('services.gemini.api_key', '')));
+
+        if ($apiKey === '') {
+            throw new \RuntimeException('Google Gemini API Key belum dikonfigurasi pada Profil Aplikasi.');
+        }
+
+        $now = Carbon::now('Asia/Jakarta');
+        $dateNow = $now->translatedFormat('l, d F Y');
+        $regionName = $profile->full_region_name ?? 'Kecamatan Besuk, Kabupaten Probolinggo';
+
+        $officialsContext = $this->buildOfficialsContext();
+        $systemPrompt = $this->buildSystemPrompt($regionName, $dateNow, $officialsContext);
+        $userPrompt = $this->buildUserPrompt($input);
+
+        $response = $this->callGeminiJson($apiKey, $systemPrompt, $userPrompt);
+
+        return $this->normalizeOutput($response['data'], $response['model'], $input);
+    }
+
+    protected function buildOfficialsContext(): string
+    {
+        try {
+            $data = $this->officialsService->getData();
+            $camat = $this->officialsService->getCamatBesuk();
+            $bupati = $data['bupati'] ?? 'dr. Mohammad Haris';
+            $wakilBupati = $data['wakil_bupati'] ?? 'Fahmi AHZ';
+            $sekda = $data['sekda'] ?? 'Ugas Irwanto, S.Sos., M.Si';
+
+            return "- Camat Besuk: {$camat}\n- Bupati Probolinggo: {$bupati}\n- Wakil Bupati Probolinggo: {$wakilBupati}\n- Sekda Kab. Probolinggo: {$sekda}";
+        } catch (\Throwable $e) {
+            return '- Wilayah: Kecamatan Besuk, Kabupaten Probolinggo';
+        }
+    }
+
+    protected function buildSystemPrompt(string $regionName, string $dateNow, string $officialsContext): string
+    {
+        $categories = implode(', ', self::ALLOWED_CATEGORIES);
+
+        return <<<PROMPT
+Anda adalah redaktur berita resmi {$regionName} yang menulis berita jurnalistik faktual, objektif, ringkas, dan taat EYD V.
+Tanggal server hari ini (WIB): {$dateNow}.
+
+REFERENSI EJAAN PEJABAT RESMI (gunakan HANYA jika pejabat terkait disebut dalam input pelapor; JANGAN tambahkan pejabat yang tidak hadir):
+{$officialsContext}
+
+ATURAN KERAS ANTI-HALUSINASI & ANTI-SLOP:
+1. ZERO FABRICATION: Dilarang keras mengarang nama orang, jabatan, jumlah peserta, nominal anggaran, tanggal, lokasi, atau fakta apa pun yang tidak ada di input pelapor.
+2. KUTIPAN LANGSUNG: Dilarang membuat kalimat kutipan langsung ("...") kecuali pelapor secara eksplisit menyertakan kutipan di input.
+3. CEK KELENGKAPAN 5W+1H: Ekstrak unsur what, who, when, where, why, how dari input. Jika unsur wajib (what, who, when, where) benar-benar tidak ada di input, masukkan nama unsurnya ke array `missing_fields` dan isi string kosong pada field tersebut — jangan mengarang.
+4. GAYA BAHASA JURNALISTIK OBJEKTIF:
+   - Gunakan struktur piramida terbalik: paragraf pertama (lead) wajib memuat inti What, Who, When, Where.
+   - Kalimat aktif, lugas, informatif, 3 sampai 5 paragraf HTML bersih (<p>, <strong>, <ul><li> bila perlu).
+   - DILARANG menggunakan frasa klise birokrasi/AI: "Dalam rangka mewujudkan", "sinergi yang luar biasa", "antusiasme warga yang membludak", "tidak dapat dipungkiri", "sebagai wujud nyata", "berjalan dengan sangat lancar dan meriah" (kecuali pelapor menyebutkannya secara faktual), atau tanda seru berlebihan.
+   - Selalu tulis "Besuk" dengan huruf B kapital.
+5. KATEGORI: Pilih satu yang paling tepat dari daftar: {$categories}.
+6. CAPTION MEDIA SOSIAL (adaptasi per platform, tetap faktual):
+   - facebook: 2 paragraf ringkas + 3-5 tagar relevan (#KecamatanBesuk #KabupatenProbolinggo dsb).
+   - instagram: Lead tajam + poin ringkas + CTA "Baca selengkapnya di website resmi Kecamatan Besuk" + maksimal 8 tagar.
+   - tiktok: Maksimal 220 karakter + maksimal 5 tagar.
+
+KELUARAN WAJIB JSON MURNI sesuai skema tanpa markdown code fence.
+PROMPT;
+    }
+
+    protected function buildUserPrompt(array $input): string
+    {
+        $lines = ['BAHAN LAPORAN PELAPOR:'];
+
+        if (! empty($input['raw_notes'])) {
+            $lines[] = "Catatan Mentah:\n".trim((string) $input['raw_notes']);
+        }
+
+        $map = [
+            'what' => 'What (Apa kegiatannya)',
+            'who' => 'Who (Siapa pihak/pejabat/peserta)',
+            'when' => 'When (Kapan hari/tanggal/jam)',
+            'where' => 'Where (Di mana lokasi spesifik)',
+            'why' => 'Why (Mengapa/tujuan kegiatan)',
+            'how' => 'How (Bagaimana jalannya/hasil kegiatan)',
+            'direct_quotes' => 'Kutipan Langsung dari Narasumber',
+        ];
+
+        foreach ($map as $key => $label) {
+            if (! empty($input[$key])) {
+                $lines[] = "{$label}: ".trim((string) $input[$key]);
+            }
+        }
+
+        if (! empty($input['kategori'])) {
+            $lines[] = 'Preferensi Kategori Pelapor: '.trim((string) $input['kategori']);
+        }
+
+        if (! empty($input['revision_note'])) {
+            $lines[] = "\nCATATAN REVISI PELAPOR (terapkan tanpa melanggar aturan anti-halusinasi):\n".trim((string) $input['revision_note']);
+        }
+
+        return implode("\n", $lines);
+    }
+
+    protected function callGeminiJson(string $apiKey, string $systemPrompt, string $userPrompt): array
+    {
+        $models = [
+            'gemini-2.5-flash',
+            'gemini-2.5-flash-lite',
+            'gemini-2.0-flash',
+        ];
+
+        $schema = [
+            'type' => 'OBJECT',
+            'properties' => [
+                'judul' => ['type' => 'STRING'],
+                'ringkasan' => ['type' => 'STRING'],
+                'konten_html' => ['type' => 'STRING'],
+                'kategori_saran' => ['type' => 'STRING'],
+                'missing_fields' => [
+                    'type' => 'ARRAY',
+                    'items' => ['type' => 'STRING'],
+                ],
+                'five_w_one_h' => [
+                    'type' => 'OBJECT',
+                    'properties' => [
+                        'what' => ['type' => 'STRING'],
+                        'who' => ['type' => 'STRING'],
+                        'when' => ['type' => 'STRING'],
+                        'where' => ['type' => 'STRING'],
+                        'why' => ['type' => 'STRING'],
+                        'how' => ['type' => 'STRING'],
+                    ],
+                    'required' => ['what', 'who', 'when', 'where', 'why', 'how'],
+                ],
+                'social_captions' => [
+                    'type' => 'OBJECT',
+                    'properties' => [
+                        'facebook' => ['type' => 'STRING'],
+                        'instagram' => ['type' => 'STRING'],
+                        'tiktok' => ['type' => 'STRING'],
+                    ],
+                    'required' => ['facebook', 'instagram', 'tiktok'],
+                ],
+            ],
+            'required' => [
+                'judul',
+                'ringkasan',
+                'konten_html',
+                'kategori_saran',
+                'missing_fields',
+                'five_w_one_h',
+                'social_captions',
+            ],
+        ];
+
+        $lastError = 'Tidak ada respons dari Gemini API.';
+
+        foreach ($models as $model) {
+            try {
+                $payload = [
+                    'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
+                    'contents' => [
+                        ['role' => 'user', 'parts' => [['text' => $userPrompt]]],
+                    ],
+                    'generationConfig' => [
+                        'temperature' => 0.25,
+                        'maxOutputTokens' => 2500,
+                        'responseMimeType' => 'application/json',
+                        'responseSchema' => $schema,
+                    ],
+                ];
+
+                if (! str_starts_with($model, 'gemini-2.0')) {
+                    $payload['generationConfig']['thinkingConfig'] = ['thinkingBudget' => 0];
+                }
+
+                $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
+                $response = Http::timeout(30)
+                    ->connectTimeout(6)
+                    ->withOptions(['force_ip_resolve' => 'v4'])
+                    ->withHeaders(['x-goog-api-key' => $apiKey])
+                    ->post($url, $payload);
+
+                if (! $response->successful()) {
+                    $lastError = "HTTP {$response->status()} ({$model}): ".mb_substr($response->body(), 0, 220);
+                    Log::warning('NewsAiWriterService Gemini HTTP error', ['model' => $model, 'status' => $response->status()]);
+                    continue;
+                }
+
+                $rawText = (string) ($response->json('candidates.0.content.parts.0.text') ?? '');
+                $cleanText = preg_replace('/^```json\s*|\s*```$/i', '', trim($rawText)) ?? trim($rawText);
+                $decoded = json_decode($cleanText, true);
+
+                if (! is_array($decoded) || empty($decoded['judul'])) {
+                    $lastError = "Format JSON tidak valid dari model {$model}.";
+                    continue;
+                }
+
+                return [
+                    'model' => $model,
+                    'data' => $decoded,
+                ];
+            } catch (\Throwable $e) {
+                $lastError = "{$model}: ".$e->getMessage();
+                Log::warning('NewsAiWriterService exception', ['model' => $model, 'error' => $e->getMessage()]);
+            }
+        }
+
+        throw new \RuntimeException('Gagal menyusun berita dengan AI: '.$lastError);
+    }
+
+    protected function normalizeOutput(array $data, string $model, array $input): array
+    {
+        $kategori = trim((string) ($data['kategori_saran'] ?? ''));
+        if (! in_array($kategori, self::ALLOWED_CATEGORIES, true)) {
+            $kategori = ! empty($input['kategori']) && in_array($input['kategori'], self::ALLOWED_CATEGORIES, true)
+                ? $input['kategori']
+                : 'Pemerintahan';
+        }
+
+        $fiveW = $data['five_w_one_h'] ?? [];
+        $captions = $data['social_captions'] ?? [];
+
+        return [
+            'judul' => trim(strip_tags((string) ($data['judul'] ?? ''))),
+            'ringkasan' => trim(strip_tags((string) ($data['ringkasan'] ?? ''))),
+            'konten_html' => $this->sanitizeHtml((string) ($data['konten_html'] ?? '')),
+            'kategori_saran' => $kategori,
+            'missing_fields' => array_values(array_filter((array) ($data['missing_fields'] ?? []))),
+            'five_w_one_h' => [
+                'what' => trim((string) ($fiveW['what'] ?? ($input['what'] ?? ''))),
+                'who' => trim((string) ($fiveW['who'] ?? ($input['who'] ?? ''))),
+                'when' => trim((string) ($fiveW['when'] ?? ($input['when'] ?? ''))),
+                'where' => trim((string) ($fiveW['where'] ?? ($input['where'] ?? ''))),
+                'why' => trim((string) ($fiveW['why'] ?? ($input['why'] ?? ''))),
+                'how' => trim((string) ($fiveW['how'] ?? ($input['how'] ?? ''))),
+                'direct_quotes' => trim((string) ($input['direct_quotes'] ?? '')),
+            ],
+            'social_captions' => [
+                'facebook' => trim(strip_tags((string) ($captions['facebook'] ?? ''))),
+                'instagram' => trim(strip_tags((string) ($captions['instagram'] ?? ''))),
+                'tiktok' => mb_substr(trim(strip_tags((string) ($captions['tiktok'] ?? ''))), 0, 220),
+            ],
+            'model_used' => $model,
+        ];
+    }
+
+    /**
+     * Sanitasi HTML hasil AI untuk mencegah Stored XSS.
+     */
+    protected function sanitizeHtml(string $html): string
+    {
+        $clean = preg_replace('/<(script|style|iframe|object|embed)[^>]*>.*?<\/\1>/is', '', $html) ?? $html;
+        $clean = strip_tags($clean, '<p><br><strong><b><em><i><ul><ol><li><h3><h4><blockquote>');
+        $clean = preg_replace('/\son\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $clean) ?? $clean;
+        $clean = preg_replace('/javascript\s*:/i', '', $clean) ?? $clean;
+
+        return trim($clean);
+    }
+}

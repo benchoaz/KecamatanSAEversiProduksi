@@ -34,6 +34,11 @@ class Kernel extends ConsoleKernel
         // Auto-publish scheduled UMKM social media blasts (Facebook Page, Instagram, TikTok Inbox draft)
         $schedule->command('app:publish-umkm-blasts')->everyFiveMinutes()->withoutOverlapping();
 
+        // Process queued background jobs (omnichannel news distribution to external CMS & social media)
+        $schedule->command('queue:work --stop-when-empty --max-time=50 --tries=3')
+            ->everyMinute()
+            ->withoutOverlapping(2);
+
         // Automated Google Drive Backup Strategy
         try {
             $profile = \App\Models\AppProfile::first();

@@ -514,6 +514,22 @@
                                     <label class="tm-label">LID GOWA (Opsional)</label>
                                     <input type="text" name="lid_identifier" value="{{ old('lid_identifier') }}" class="tm-input tm-mono" placeholder="Opsional bila pakai @lid">
                                 </div>
+                                <div class="col-12 mt-2 d-flex flex-wrap gap-4 align-items-center">
+                                    <div class="form-check">
+                                        <input type="hidden" name="can_create_news" value="0">
+                                        <input class="form-check-input" type="checkbox" name="can_create_news" value="1" id="tmCanCreateNews" checked>
+                                        <label class="form-check-label small fw-semibold" for="tmCanCreateNews">
+                                            Izinkan Buat Berita via WA (<code>/berita</code>)
+                                        </label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input type="hidden" name="can_auto_publish_news" value="0">
+                                        <input class="form-check-input" type="checkbox" name="can_auto_publish_news" value="1" id="tmCanAutoPublish" checked>
+                                        <label class="form-check-label small fw-semibold" for="tmCanAutoPublish">
+                                            Izinkan Auto-Publish &amp; Approval (<code>TERBIT</code> / <code>SETUJU</code>)
+                                        </label>
+                                    </div>
+                                </div>
                                 <div class="col-12 d-flex justify-content-end mt-2">
                                     <button type="submit" class="tm-btn-primary">Simpan Nomor Khusus</button>
                                 </div>
@@ -548,9 +564,35 @@
                                     <td class="small">
                                         <div>PIN: <strong>{{ $tn->hasPin() ? 'Aktif' : 'Tidak diset' }}</strong></div>
                                         <div class="tm-mono" style="color: #64748b;">{{ $tn->memories_count }} info</div>
+                                        <div class="mt-1 d-flex flex-wrap gap-1">
+                                            @if($tn->canCreateNews())
+                                                <span class="tm-pill is-active" style="font-size: 0.68rem;">Berita WA</span>
+                                            @endif
+                                            @if($tn->canAutoPublishNews())
+                                                <span class="tm-pill" style="font-size: 0.68rem; background:#dbeafe; color:#1d4ed8;">Auto-Publish</span>
+                                            @endif
+                                        </div>
                                     </td>
                                     <td class="text-end">
-                                        <div class="d-inline-flex gap-1">
+                                        <div class="d-inline-flex flex-wrap justify-content-end gap-1">
+                                            @if($tn->role !== \App\Models\AiTrustedNumber::ROLE_SUPER_ADMIN)
+                                                <form action="{{ route('kecamatan.settings.bot.trusted-numbers.update', $tn->id) }}" method="POST" class="m-0">
+                                                    @csrf
+                                                    @method('PUT')
+                                                    <input type="hidden" name="name" value="{{ $tn->name }}">
+                                                    <input type="hidden" name="position" value="{{ $tn->position }}">
+                                                    <input type="hidden" name="role" value="{{ $tn->role }}">
+                                                    <input type="hidden" name="lid_identifier" value="{{ $tn->lid_identifier }}">
+                                                    @if($tn->is_active)
+                                                        <input type="hidden" name="is_active" value="1">
+                                                    @endif
+                                                    <input type="hidden" name="can_create_news" value="{{ $tn->can_create_news ? '0' : '1' }}">
+                                                    <input type="hidden" name="can_auto_publish_news" value="{{ $tn->can_create_news ? '0' : ($tn->role !== 'contributor' ? '1' : '0') }}">
+                                                    <button type="submit" class="tm-btn-secondary py-1 px-2" style="font-size: 0.74rem;">
+                                                        {{ $tn->can_create_news ? 'Cabut Berita WA' : 'Aktifkan Berita WA' }}
+                                                    </button>
+                                                </form>
+                                            @endif
                                             <form action="{{ route('kecamatan.settings.bot.trusted-numbers.update', $tn->id) }}" method="POST" class="m-0">
                                                 @csrf
                                                 @method('PUT')
@@ -558,6 +600,8 @@
                                                 <input type="hidden" name="position" value="{{ $tn->position }}">
                                                 <input type="hidden" name="role" value="{{ $tn->role }}">
                                                 <input type="hidden" name="lid_identifier" value="{{ $tn->lid_identifier }}">
+                                                <input type="hidden" name="can_create_news" value="{{ $tn->can_create_news ? '1' : '0' }}">
+                                                <input type="hidden" name="can_auto_publish_news" value="{{ $tn->can_auto_publish_news ? '1' : '0' }}">
                                                 @if(!$tn->is_active)
                                                     <input type="hidden" name="is_active" value="1">
                                                 @endif

@@ -83,7 +83,7 @@ services:
     restart: unless-stopped
     mem_limit: 64m
     ports:
-      - "8000:80"    # Akses lokal: localhost:8000
+      - "127.0.0.1:8000:80"    # Akses lokal saja (publik wajib lewat Traefik HTTPS)
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.kecamatan.rule=Host(`kecamatanbesuk.web.id`)"

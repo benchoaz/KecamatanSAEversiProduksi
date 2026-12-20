@@ -548,6 +548,8 @@ class BotSettingsController extends Controller
             'position' => 'nullable|string|max:120',
             'role' => 'required|in:super_admin,editor,contributor',
             'pin' => 'nullable|digits_between:4,6',
+            'can_create_news' => 'nullable|boolean',
+            'can_auto_publish_news' => 'nullable|boolean',
         ]);
 
         $normalized = \App\Models\AiTrustedNumber::normalizePhone($validated['phone_number']);
@@ -567,6 +569,8 @@ class BotSettingsController extends Controller
             'role' => $validated['role'],
             'pin_hash' => ! empty($validated['pin']) ? \Illuminate\Support\Facades\Hash::make($validated['pin']) : null,
             'is_active' => true,
+            'can_create_news' => $request->boolean('can_create_news', true),
+            'can_auto_publish_news' => $request->boolean('can_auto_publish_news', $validated['role'] !== 'contributor'),
             'created_by' => auth()->id(),
         ]);
 
@@ -584,6 +588,8 @@ class BotSettingsController extends Controller
             'role' => 'required|in:super_admin,editor,contributor',
             'lid_identifier' => 'nullable|string|max:64',
             'is_active' => 'nullable|boolean',
+            'can_create_news' => 'nullable|boolean',
+            'can_auto_publish_news' => 'nullable|boolean',
             'pin' => 'nullable|digits_between:4,6',
             'clear_pin' => 'nullable|boolean',
         ]);
@@ -594,6 +600,8 @@ class BotSettingsController extends Controller
             'role' => $validated['role'],
             'lid_identifier' => ! empty($validated['lid_identifier']) ? preg_replace('/[^0-9]/', '', $validated['lid_identifier']) : null,
             'is_active' => $request->has('is_active'),
+            'can_create_news' => $request->boolean('can_create_news', (bool) $trusted->can_create_news),
+            'can_auto_publish_news' => $request->boolean('can_auto_publish_news', (bool) $trusted->can_auto_publish_news),
         ];
 
         if ($request->boolean('clear_pin')) {

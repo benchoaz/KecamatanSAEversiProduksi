@@ -5,7 +5,13 @@ namespace App\Http\Controllers\Kecamatan;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Berita;
+use App\Models\NewsDistributionLog;
+use App\Models\NewsDistributionTarget;
+use App\Models\SocialMediaAccount;
+use App\Services\News\NewsAiWriterService;
+use App\Services\News\NewsDistributionOrchestrator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -46,13 +52,67 @@ class BeritaController extends Controller
     {
         $this->authorize('create', Berita::class);
 
-        return view('kecamatan.berita.create');
+        $websiteTargets = NewsDistributionTarget::where('is_active', true)
+            ->orderByDesc('is_default_selected')
+            ->orderBy('name')
+            ->get();
+
+        $socialAccounts = SocialMediaAccount::where('is_active', true)
+            ->orderBy('platform')
+            ->get();
+
+        return view('kecamatan.berita.create', compact('websiteTargets', 'socialAccounts'));
+    }
+
+    /**
+     * Endpoint AI Co-Writer 5W+1H untuk Web Composer.
+     */
+    public function aiCompose(Request $request, NewsAiWriterService $aiWriter)
+    {
+        $this->authorize('create', Berita::class);
+
+        $validated = $request->validate([
+            'raw_notes' => 'nullable|string|max:6000',
+            'what' => 'nullable|string|max:1000',
+            'who' => 'nullable|string|max:1000',
+            'when' => 'nullable|string|max:500',
+            'where' => 'nullable|string|max:500',
+            'why' => 'nullable|string|max:1000',
+            'how' => 'nullable|string|max:2000',
+            'direct_quotes' => 'nullable|string|max:1500',
+            'kategori' => 'nullable|string|max:100',
+            'revision_note' => 'nullable|string|max:1000',
+        ]);
+
+        $hasAnyInput = collect(['raw_notes', 'what', 'who', 'when', 'where', 'why', 'how'])
+            ->contains(fn ($k) => ! empty(trim((string) ($validated[$k] ?? ''))));
+
+        if (! $hasAnyInput) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Isi minimal catatan mentah atau salah satu unsur 5W+1H terlebih dahulu.',
+            ], 422);
+        }
+
+        try {
+            $result = $aiWriter->compose($validated);
+
+            return response()->json([
+                'success' => true,
+                'data' => $result,
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 500);
+        }
     }
 
     /**
      * Simpan berita baru.
      */
-    public function store(Request $request)
+    public function store(Request $request, NewsDistributionOrchestrator $orchestrator)
     {
         $this->authorize('create', Berita::class);
         $validated = $request->validate([
@@ -63,6 +123,13 @@ class BeritaController extends Controller
             'thumbnail' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
             'status' => 'required|in:draft,published',
             'published_at' => 'nullable|date',
+            'five_w_one_h' => 'nullable|array',
+            'social_captions' => 'nullable|array',
+            'website_target_ids' => 'nullable|array',
+            'website_target_ids.*' => 'integer|exists:news_distribution_targets,id',
+            'social_account_ids' => 'nullable|array',
+            'social_account_ids.*' => 'integer|exists:social_media_accounts,id',
+            'target_categories' => 'nullable|array',
         ]);
 
         if ($request->hasFile('thumbnail')) {
@@ -71,17 +138,37 @@ class BeritaController extends Controller
         }
 
         $validated['author_id'] = auth()->id();
+        $validated['input_channel'] = 'web';
         $validated['slug'] = Str::slug($validated['judul']).'-'.Str::random(5);
 
-        if ($validated['status'] === 'published' && ! $validated['published_at']) {
+        if ($validated['status'] === 'published' && empty($validated['published_at'])) {
             $validated['published_at'] = now();
         }
 
-        $berita = Berita::create($validated);
+        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories']);
+        $berita = Berita::create($beritaData);
 
         $this->logAudit('create', $berita);
 
-        return redirect()->route('kecamatan.berita.index')->with('success', 'Berita berhasil dibuat.');
+        $dispatchedCount = 0;
+        if ($berita->status === 'published') {
+            $logs = $orchestrator->dispatchForBerita(
+                $berita,
+                $request->input('website_target_ids', []),
+                $request->input('social_account_ids', []),
+                ['target_categories' => $request->input('target_categories', [])]
+            );
+            $dispatchedCount = count($logs);
+        }
+
+        $msg = 'Berita berhasil dibuat.';
+        if ($dispatchedCount > 0) {
+            $msg .= " Distribusi ke {$dispatchedCount} kanal tujuan telah dijadwalkan.";
+
+            return redirect()->route('kecamatan.berita.edit', $berita->id)->with('success', $msg);
+        }
+
+        return redirect()->route('kecamatan.berita.index')->with('success', $msg);
     }
 
     /**
@@ -89,16 +176,25 @@ class BeritaController extends Controller
      */
     public function edit($id)
     {
-        $berita = Berita::findOrFail($id);
+        $berita = Berita::with(['distributionLogs'])->findOrFail($id);
         $this->authorize('update', $berita);
 
-        return view('kecamatan.berita.edit', compact('berita'));
+        $websiteTargets = NewsDistributionTarget::where('is_active', true)
+            ->orderByDesc('is_default_selected')
+            ->orderBy('name')
+            ->get();
+
+        $socialAccounts = SocialMediaAccount::where('is_active', true)
+            ->orderBy('platform')
+            ->get();
+
+        return view('kecamatan.berita.edit', compact('berita', 'websiteTargets', 'socialAccounts'));
     }
 
     /**
      * Update berita.
      */
-    public function update(Request $request, $id)
+    public function update(Request $request, $id, NewsDistributionOrchestrator $orchestrator)
     {
         $berita = Berita::findOrFail($id);
         $this->authorize('update', $berita);
@@ -111,6 +207,13 @@ class BeritaController extends Controller
             'thumbnail' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
             'status' => 'required|in:draft,published',
             'published_at' => 'nullable|date',
+            'five_w_one_h' => 'nullable|array',
+            'social_captions' => 'nullable|array',
+            'website_target_ids' => 'nullable|array',
+            'website_target_ids.*' => 'integer|exists:news_distribution_targets,id',
+            'social_account_ids' => 'nullable|array',
+            'social_account_ids.*' => 'integer|exists:social_media_accounts,id',
+            'target_categories' => 'nullable|array',
         ]);
 
         if ($request->hasFile('thumbnail')) {
@@ -122,16 +225,54 @@ class BeritaController extends Controller
             $validated['thumbnail'] = $path;
         }
 
-        if ($validated['status'] === 'published' && ! $berita->published_at && ! $validated['published_at']) {
+        if ($validated['status'] === 'published' && ! $berita->published_at && empty($validated['published_at'])) {
             $validated['published_at'] = now();
         }
 
         $oldValues = $berita->getOriginal();
-        $berita->update($validated);
+        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories']);
+        $berita->update($beritaData);
 
         $this->logAudit('update', $berita, $oldValues);
 
-        return redirect()->route('kecamatan.berita.index')->with('success', 'Berita berhasil diperbarui.');
+        $dispatchedCount = 0;
+        if ($berita->status === 'published' && ($request->filled('website_target_ids') || $request->filled('social_account_ids'))) {
+            $logs = $orchestrator->dispatchForBerita(
+                $berita,
+                $request->input('website_target_ids', []),
+                $request->input('social_account_ids', []),
+                ['target_categories' => $request->input('target_categories', [])]
+            );
+            $dispatchedCount = count($logs);
+        }
+
+        $msg = 'Berita berhasil diperbarui.';
+        if ($dispatchedCount > 0) {
+            $msg .= " Distribusi ke {$dispatchedCount} kanal tujuan telah diproses.";
+
+            return redirect()->route('kecamatan.berita.edit', $berita->id)->with('success', $msg);
+        }
+
+        return redirect()->route('kecamatan.berita.index')->with('success', $msg);
+    }
+
+    /**
+     * Kirim ulang (retry) 1 target distribusi yang gagal secara langsung.
+     */
+    public function retryDistribution($logId, NewsDistributionOrchestrator $orchestrator)
+    {
+        $log = NewsDistributionLog::with('berita')->findOrFail($logId);
+        if ($log->berita) {
+            $this->authorize('update', $log->berita);
+        }
+
+        $updated = $orchestrator->executeLog($log);
+
+        if ($updated->status === NewsDistributionLog::STATUS_PUBLISHED) {
+            return back()->with('success', "Berhasil dikirim ulang ke {$updated->target_name_snapshot}.");
+        }
+
+        return back()->with('error', "Gagal kirim ulang ke {$updated->target_name_snapshot}: ".($updated->error_message ?: 'Kesalahan tidak diketahui.'));
     }
 
     /**

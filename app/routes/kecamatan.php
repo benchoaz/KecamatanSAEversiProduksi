@@ -3,6 +3,7 @@
 use App\Http\Controllers\ApplicationProfileController;
 use App\Http\Controllers\Kecamatan\AnnouncementController;
 use App\Http\Controllers\Kecamatan\BeritaController;
+use App\Http\Controllers\Kecamatan\NewsTargetController;
 use App\Http\Controllers\Kecamatan\DashboardController;
 use App\Http\Controllers\Kecamatan\EkbangController;
 use App\Http\Controllers\Kecamatan\KesraController;
@@ -368,6 +369,18 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         Route::prefix('berita')->name('berita.')->group(function () {
             Route::get('/', [BeritaController::class, 'index'])->name('index');
             Route::post('/sync-desa', [BeritaController::class, 'syncDesaNews'])->name('sync-desa');
+            Route::post('/ai-compose', [BeritaController::class, 'aiCompose'])->name('ai-compose');
+            Route::post('/distribution-logs/{logId}/retry', [BeritaController::class, 'retryDistribution'])->name('distribution.retry');
+
+            // Pengaturan Target Website Distribusi Multi-Website
+            Route::prefix('targets')->name('targets.')->group(function () {
+                Route::get('/', [NewsTargetController::class, 'index'])->name('index');
+                Route::post('/', [NewsTargetController::class, 'store'])->name('store');
+                Route::put('/{id}', [NewsTargetController::class, 'update'])->name('update');
+                Route::delete('/{id}', [NewsTargetController::class, 'destroy'])->name('destroy');
+                Route::post('/{id}/test', [NewsTargetController::class, 'testConnection'])->name('test');
+            });
+
             Route::get('/create', [BeritaController::class, 'create'])->name('create');
             Route::post('/', [BeritaController::class, 'store'])->name('store');
             Route::get('/{id}/edit', [BeritaController::class, 'edit'])->name('edit');
