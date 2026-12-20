@@ -1,10 +1,27 @@
 # ============================================================
-# Traefik Dynamic Configuration — Shared Middlewares Only
-# Routers & services are handled by Docker labels on each container.
-# HTTP→HTTPS redirect is handled by entrypoint command flags.
+# Traefik Dynamic Configuration (File Provider - Zero Docker Socket Exposure)
 # ============================================================
 
 http:
+  routers:
+    kecamatan-web:
+      rule: "Host(`kecamatanbesuk.web.id`) || Host(`www.kecamatanbesuk.web.id`)"
+      entryPoints:
+        - websecure
+      service: kecamatan-nginx
+      middlewares:
+        - kecamatan-compress
+        - kecamatan-headers
+        - kecamatan-rate
+      tls:
+        certResolver: myresolver
+
+  services:
+    kecamatan-nginx:
+      loadBalancer:
+        servers:
+          - url: "http://kecamatan-nginx:80"
+
   middlewares:
     # --- Compression ---
     kecamatan-compress:

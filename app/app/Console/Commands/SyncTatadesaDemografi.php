@@ -65,12 +65,12 @@ class SyncTatadesaDemografi extends Command
                 $baseUrl = "https://{$domain}/api/v1/public";
 
                 $responses = \Illuminate\Support\Facades\Http::pool(fn (\Illuminate\Http\Client\Pool $pool) => [
-                    $pool->as('demografi')->timeout(10)->get("{$baseUrl}/penduduk/statistik"),
-                    $pool->as('pendidikan')->timeout(10)->get("{$baseUrl}/penduduk/statistik/pendidikan"),
-                    $pool->as('pekerjaan')->timeout(10)->get("{$baseUrl}/penduduk/statistik/pekerjaan"),
-                    $pool->as('agama')->timeout(10)->get("{$baseUrl}/penduduk/statistik/agama"),
-                    $pool->as('kesehatan')->timeout(10)->get("{$baseUrl}/health/statistik/yearly"),
-                    $pool->as('desil')->timeout(10)->get("{$baseUrl}/desil/statistik"),
+                    $pool->as('demografi')->connectTimeout(4)->timeout(7)->get("{$baseUrl}/penduduk/statistik"),
+                    $pool->as('pendidikan')->connectTimeout(4)->timeout(7)->get("{$baseUrl}/penduduk/statistik/pendidikan"),
+                    $pool->as('pekerjaan')->connectTimeout(4)->timeout(7)->get("{$baseUrl}/penduduk/statistik/pekerjaan"),
+                    $pool->as('agama')->connectTimeout(4)->timeout(7)->get("{$baseUrl}/penduduk/statistik/agama"),
+                    $pool->as('kesehatan')->connectTimeout(4)->timeout(7)->get("{$baseUrl}/health/statistik/yearly"),
+                    $pool->as('desil')->connectTimeout(4)->timeout(7)->get("{$baseUrl}/desil/statistik"),
                 ]);
 
                 $isOk = fn ($key) => isset($responses[$key])

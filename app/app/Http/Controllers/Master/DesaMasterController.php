@@ -29,9 +29,12 @@ class DesaMasterController extends Controller
             'total' => Desa::count(),
             'active' => Desa::where('status', 'aktif')->count(),
             'inactive' => Desa::where('status', 'tidak_aktif')->count(),
+            'penduduk' => (int) Desa::sum('jumlah_penduduk'),
         ];
 
-        return view('kecamatan.master.desa.index', compact('villages', 'stats'));
+        $syncStatus = \Illuminate\Support\Facades\Cache::get('sync_desa_demografi_status');
+
+        return view('kecamatan.master.desa.index', compact('villages', 'stats', 'syncStatus'));
     }
 
     public function create()
@@ -103,17 +106,21 @@ class DesaMasterController extends Controller
 
     public function syncDemografi()
     {
-        set_time_limit(180);
-
-        try {
-            \Illuminate\Support\Facades\Artisan::call('desa:sync-demografi');
-            \Illuminate\Support\Facades\Cache::forget('landing_statistik_desas');
-
+        $current = \Illuminate\Support\Facades\Cache::get('sync_desa_demografi_status');
+        if (is_array($current) && ($current['state'] ?? '') === 'running') {
             return redirect()->route('kecamatan.master.desa.index')
-                ->with('success', 'Sinkronisasi statistik 17 desa dari API Tatadesa berhasil dijalankan.');
-        } catch (\Throwable $e) {
-            return redirect()->route('kecamatan.master.desa.index')
-                ->with('error', 'Gagal menyinkronkan data desa: '.$e->getMessage());
+                ->with('success', 'Sinkronisasi statistik 17 desa sedang berjalan di latar belakang. Muat ulang halaman dalam 1 menit untuk melihat hasil terbaru.');
         }
+
+        \Illuminate\Support\Facades\Cache::put('sync_desa_demografi_status', [
+            'state' => 'queued',
+            'queued_at' => now()->toIso8601String(),
+            'message' => 'Sinkronisasi 17 desa masuk antrean latar belakang (diproses otomatis maksimal 1 menit).',
+        ], 3600);
+
+        \App\Jobs\SyncDesaDemografiJob::dispatch();
+
+        return redirect()->route('kecamatan.master.desa.index')
+            ->with('success', 'Sinkronisasi statistik 17 desa dijadwalkan di latar belakang (anti-timeout). Muat ulang halaman 1–2 menit lagi untuk melihat hasil terbaru.');
     }
 }

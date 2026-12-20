@@ -3,7 +3,7 @@ services:
   # Reverse Proxy & SSL (Traefik v2.10)
   # ============================================================
   gateway:
-    image: traefik:v2.10
+    image: traefik:v3.3
     container_name: traefik-gateway
     restart: unless-stopped
     mem_limit: 96m
@@ -12,9 +12,6 @@ services:
       - "--log.level=INFO"
       - "--api.insecure=false"
       - "--ping=true"
-      - "--providers.docker=true"
-      - "--providers.docker.exposedbydefault=false"
-      - "--providers.docker.endpoint=unix:///var/run/docker.sock"
       - "--providers.file.filename=/etc/traefik/dynamic_conf.yml"
       - "--providers.file.watch=true"
       - "--entrypoints.web.address=:80"
@@ -22,7 +19,8 @@ services:
       - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
       - "--entrypoints.web.http.redirections.entrypoint.permanent=true"
       - "--entrypoints.websecure.address=:443"
-      - "--certificatesresolvers.myresolver.acme.tlschallenge=true"
+      - "--certificatesresolvers.myresolver.acme.httpchallenge=true"
+      - "--certificatesresolvers.myresolver.acme.httpchallenge.entrypoint=web"
       - "--certificatesresolvers.myresolver.acme.email=${ACME_EMAIL:-benchoaz@gmail.com}"
       - "--certificatesresolvers.myresolver.acme.storage=/acme.json"
     ports:
@@ -31,7 +29,6 @@ services:
     volumes:
       - ./gateway/dynamic_conf.yml:/etc/traefik/dynamic_conf.yml:ro
       - ./gateway/acme.json:/acme.json
-      - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - kecamatan-network
     healthcheck:
@@ -51,6 +48,7 @@ services:
       dockerfile: Dockerfile
       target: production
     container_name: kecamatan-app
+    entrypoint: ["php-fpm"]
     restart: unless-stopped
     mem_limit: 384m
     working_dir: /var/www
@@ -169,7 +167,7 @@ services:
     mem_limit: 128m
     working_dir: /var/www
     env_file: ./app/.env
-    command: ["php", "artisan", "schedule:work", "--no-interaction"]
+    entrypoint: ["php", "artisan", "schedule:work", "--no-interaction"]
     volumes:
       - ./app/app:/var/www/app:rw
       - ./app/routes:/var/www/routes:rw

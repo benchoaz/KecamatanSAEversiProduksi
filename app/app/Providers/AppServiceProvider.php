@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Services\ModuleSettingsService;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\ServiceProvider;
 
@@ -27,6 +28,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Paginator::useBootstrapFive();
+
         try {
             \Illuminate\Support\Facades\Storage::extend('google', function ($app, $config) {
                 $profile = \App\Models\AppProfile::first();

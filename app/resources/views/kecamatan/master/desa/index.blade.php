@@ -27,6 +27,34 @@
             </div>
         </div>
 
+        <!-- Status Notifikasi & Sinkronisasi -->
+        @if(session('success'))
+            <div class="alert alert-success border-0 shadow-sm rounded-3 mb-3 py-2 px-3 small">
+                <i class="fas fa-check-circle me-2"></i>{{ session('success') }}
+            </div>
+        @endif
+        @if(session('error'))
+            <div class="alert alert-danger border-0 shadow-sm rounded-3 mb-3 py-2 px-3 small">
+                <i class="fas fa-exclamation-triangle me-2"></i>{{ session('error') }}
+            </div>
+        @endif
+        @if(!empty($syncStatus) && is_array($syncStatus))
+            @php
+                $syncAlertClass = match($syncStatus['state'] ?? '') {
+                    'completed' => 'alert-info',
+                    'failed' => 'alert-danger',
+                    default => 'alert-warning',
+                };
+            @endphp
+            <div class="alert {{ $syncAlertClass }} border-0 shadow-sm rounded-3 mb-3 py-2 px-3 small d-flex justify-content-between align-items-center">
+                <div>
+                    <i class="fas {{ ($syncStatus['state'] ?? '') === 'completed' ? 'fa-database' : 'fa-sync-alt fa-spin' }} me-2"></i>
+                    <strong>Status Sync Statistik:</strong> {{ $syncStatus['message'] ?? '-' }}
+                </div>
+                <span class="text-muted">Total Penduduk Terdata: <strong>{{ number_format($stats['penduduk'] ?? 0, 0, ',', '.') }}</strong></span>
+            </div>
+        @endif
+
         <!-- Stats Section -->
         <div class="row g-3 mb-4">
             <div class="col-md-4">
@@ -121,16 +149,16 @@
                                 <td>{{ $desa->nama_desa }}</td>
                                 <td>{{ $desa->kecamatan }}</td>
                                 <td>
-                                    <div class="d-flex flex-column gap-1">
+                                    <div class="d-flex flex-column align-items-start gap-1">
                                         @if($desa->website)
                                             <a href="{{ Str::startsWith($desa->website, ['http://', 'https://']) ? $desa->website : 'https://' . $desa->website }}" target="_blank"
-                                                class="btn btn-xs btn-light border py-1 px-2 rounded-3 w-fit" style="font-size: 10px;">
+                                                class="btn btn-sm btn-light border py-0 px-2 rounded-3" style="font-size: 11px;">
                                                 <i class="fas fa-external-link-alt text-primary me-1"></i> Profil Desa
                                             </a>
                                         @endif
                                         @if($desa->tatadesa_domain)
-                                            <span class="badge bg-soft-info text-info border border-info rounded-pill py-1 px-2 w-fit" style="font-size: 9px;">
-                                                <i class="fas fa-rss me-1"></i> News Sync Active
+                                            <span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill py-1 px-2" style="font-size: 10px;">
+                                                <i class="fas fa-rss me-1"></i> {{ $desa->tatadesa_domain }}
                                             </span>
                                         @endif
                                         @if(!$desa->website && !$desa->tatadesa_domain)
