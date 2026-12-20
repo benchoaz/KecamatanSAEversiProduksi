@@ -53,6 +53,8 @@ services:
     mem_limit: 384m
     working_dir: /var/www
     env_file: ./app/.env
+    environment:
+      - FORENSIC_SERVICE_URL=${FORENSIC_SERVICE_URL:-http://forensic:8001}
     volumes:
       - ./app/app:/var/www/app:rw
       - ./app/routes:/var/www/routes:rw
@@ -252,6 +254,32 @@ services:
     depends_on:
       nginx:
         condition: service_started
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ============================================================
+  # Document Forensics Microservice (FastAPI + OpenCV headless + pyzbar)
+  # Ringan CPU-only (~100-180 MB RAM runtime, tanpa PyTorch/TensorFlow)
+  # ============================================================
+  forensic:
+    build:
+      context: ./services/forensic
+      dockerfile: Dockerfile
+    container_name: kecamatan-forensic
+    restart: unless-stopped
+    mem_limit: 256m
+    ports:
+      - "127.0.0.1:8001:8001"
+    networks:
+      - kecamatan-network
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     logging:
       driver: "json-file"
       options:

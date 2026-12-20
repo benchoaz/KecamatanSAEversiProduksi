@@ -83,6 +83,13 @@
                         <span class="nav-text">Operator Layanan Desa</span>
                     </a>
                 </li>
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.pelayanan.audit-dokumen.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/pelayanan/audit-dokumen*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-shield-alt"></i></span>
+                        <span class="nav-text">Audit Keaslian Dokumen</span>
+                    </a>
+                </li>
                 @endif
 
                 @if($can('view_faq'))

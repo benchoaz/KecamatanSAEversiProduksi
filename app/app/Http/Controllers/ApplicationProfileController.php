@@ -376,7 +376,21 @@ class ApplicationProfileController extends Controller
             }
         }
 
-        return view('kecamatan.settings.pelayanan', compact('profile', 'hasDocumentAiKey', 'maskedDocumentAiKey'));
+        $rawConsensusKey = trim((string) ($profile->document_ai_consensus_key ?? ''));
+        $hasConsensusKey = $rawConsensusKey !== '';
+        $maskedConsensusKey = $hasConsensusKey
+            ? (strlen($rawConsensusKey) <= 10
+                ? str_repeat('•', max(4, strlen($rawConsensusKey) - 2)).substr($rawConsensusKey, -2)
+                : substr($rawConsensusKey, 0, 6).str_repeat('•', 8).substr($rawConsensusKey, -4))
+            : null;
+
+        return view('kecamatan.settings.pelayanan', compact(
+            'profile',
+            'hasDocumentAiKey',
+            'maskedDocumentAiKey',
+            'hasConsensusKey',
+            'maskedConsensusKey'
+        ));
     }
 
     public function updatePelayananSettings(Request $request, \App\Services\DocumentScreeningService $screeningService)
@@ -388,6 +402,9 @@ class ApplicationProfileController extends Controller
             'is_document_ai_active' => 'nullable|in:0,1,on',
             'validation_sop_text' => 'nullable|string|max:5000',
             'document_ai_extra_modes' => 'nullable|string|max:4000',
+            'document_ai_consensus_provider' => 'nullable|in:none,zai,groq,openrouter',
+            'document_ai_consensus_key' => 'nullable|string|max:500',
+            'clear_document_ai_consensus_key' => 'nullable|in:0,1,on',
         ]);
 
         $profile = AppProfile::first() ?? new AppProfile;
@@ -396,9 +413,26 @@ class ApplicationProfileController extends Controller
             'document_ai_provider' => $request->input('document_ai_provider'),
             'validation_sop_text' => $request->input('validation_sop_text'),
             'document_ai_extra_modes' => $request->input('document_ai_extra_modes'),
+            'document_ai_consensus_provider' => $request->input('document_ai_consensus_provider', 'none'),
             'is_document_ai_active' => $request->has('is_document_ai_active'),
             'updated_by' => auth()->id(),
         ];
+
+        $clearConsensusKey = $request->boolean('clear_document_ai_consensus_key');
+        $newConsensusKey = trim((string) $request->input('document_ai_consensus_key', ''));
+        if ($clearConsensusKey) {
+            $data['document_ai_consensus_key'] = null;
+            $data['document_ai_consensus_provider'] = 'none';
+        } elseif ($newConsensusKey !== '') {
+            try {
+                $screeningService->assertKeyIsolated($newConsensusKey, $profile);
+            } catch (\RuntimeException $e) {
+                return redirect()->back()
+                    ->withErrors(['document_ai_consensus_key' => $e->getMessage()])
+                    ->withInput($request->except(['document_ai_key', 'document_ai_consensus_key']));
+            }
+            $data['document_ai_consensus_key'] = $newConsensusKey;
+        }
 
         $clearKey = $request->boolean('clear_document_ai_key');
         $newKey = trim((string) $request->input('document_ai_key', ''));

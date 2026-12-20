@@ -82,6 +82,15 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::post('/{id}/verify-otp', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'verifyOtp'])->middleware('throttle:10,1')->name('verify-otp');
         });
 
+        // Standalone Verifikasi & Audit Keaslian Dokumen Kependudukan (MUST sit BEFORE catch-all /{id})
+        Route::prefix('audit-dokumen')->name('audit-dokumen.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'index'])->name('index');
+            Route::post('/analyze', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'analyze'])->middleware('throttle:10,1')->name('analyze');
+            Route::get('/{id}', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'show'])->whereNumber('id')->name('show');
+            Route::get('/{id}/preview', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'preview'])->whereNumber('id')->name('preview');
+            Route::delete('/{id}', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'destroy'])->whereNumber('id')->name('destroy');
+        });
+
         // Pelayanan Detail & Status Update: Catch-all ID routes moved to end
         // to avoid hijacking static prefixes like /visitor, /faq, /layanan
         Route::get('/{id}', [PelayananController::class, 'show'])->whereNumber('id')->name('show');

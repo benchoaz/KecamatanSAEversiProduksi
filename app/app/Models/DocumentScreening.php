@@ -14,6 +14,10 @@ class DocumentScreening extends Model
     protected $casts = [
         'input_context' => 'array',
         'result_json' => 'array',
+        'lapisan0_json' => 'array',
+        'forensik_json' => 'array',
+        'ekstraksi_json' => 'array',
+        'consensus_used' => 'boolean',
         'skor' => 'integer',
         'keyakinan' => 'integer',
         'attachments_count' => 'integer',

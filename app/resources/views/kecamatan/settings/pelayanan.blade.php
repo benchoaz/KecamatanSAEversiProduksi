@@ -541,6 +541,50 @@
                                     Tambahkan pola modus baru yang ditemukan di lapangan. Teks ini otomatis disisipkan ke daftar modus saat pemeriksaan berjalan.
                                 </p>
                             </div>
+
+                            <div class="da-divider"></div>
+
+                            <div>
+                                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+                                    <label for="document_ai_consensus_provider" class="da-label mb-0">AI 3 Hakim Konsensus / Second Opinion (Opsional &amp; Gratis)</label>
+                                    @if($hasConsensusKey ?? false)
+                                        <span class="da-key-status is-saved da-mono">
+                                            <i class="fas fa-lock"></i> Tersimpan: {{ $maskedConsensusKey }}
+                                        </span>
+                                    @else
+                                        <span class="da-key-status">
+                                            <i class="fas fa-circle-info"></i> Opsional
+                                        </span>
+                                    @endif
+                                </div>
+                                @php
+                                    $selectedConsensus = old('document_ai_consensus_provider', $profile->document_ai_consensus_provider ?? 'none');
+                                @endphp
+                                <select name="document_ai_consensus_provider" id="document_ai_consensus_provider" class="da-select mb-2">
+                                    <option value="none" {{ $selectedConsensus === 'none' ? 'selected' : '' }}>Nonaktif (Gunakan AI 1 + AI 2 Gemini saja)</option>
+                                    <option value="zai" {{ $selectedConsensus === 'zai' ? 'selected' : '' }}>Z.AI — GLM-4.5-Flash (Rekomendasi Gratis, Beda Keluarga Model)</option>
+                                    <option value="groq" {{ $selectedConsensus === 'groq' ? 'selected' : '' }}>Groq — Qwen Free Tier (Sangat Cepat)</option>
+                                    <option value="openrouter" {{ $selectedConsensus === 'openrouter' ? 'selected' : '' }}>OpenRouter — Free Router (50 req/hari)</option>
+                                </select>
+                                <input type="password"
+                                    name="document_ai_consensus_key"
+                                    id="document_ai_consensus_key"
+                                    value=""
+                                    autocomplete="new-password"
+                                    class="da-input da-mono"
+                                    placeholder="{{ ($hasConsensusKey ?? false) ? 'Kosongkan untuk mempertahankan kunci tersimpan' : 'Tempel API Key Z.AI / Groq / OpenRouter (opsional)' }}">
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2">
+                                    <p class="da-hint mb-0">
+                                        Dipanggil otomatis hanya bila dokumen terdeteksi <strong>fotokopi</strong> atau skor risiko berada di zona abu-abu (30–75).
+                                    </p>
+                                    @if($hasConsensusKey ?? false)
+                                        <label class="d-inline-flex align-items-center gap-2 small mb-0" style="cursor: pointer; color: var(--da-err-ink); font-weight: 600;">
+                                            <input type="checkbox" name="clear_document_ai_consensus_key" value="1" class="form-check-input mt-0">
+                                            Hapus kunci AI 3
+                                        </label>
+                                    @endif
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
