@@ -484,6 +484,7 @@ class WhatsappController extends Controller
         // 5. Return 200 OK to GOWA immediately (<15ms) so GOWA never times out or retries,
         //    then process AI & send WhatsApp reply right after flushing HTTP response.
         dispatch(function () use ($phone, $replyTarget, $text, $hasMedia, $mediaPath) {
+            $dispatchStart = microtime(true);
             try {
                 // Allow photo upload to pass straight through when user is in UMKM Promo, Jasa Registration, or News Creation photo step
                 $activeSession = WhatsappSession::where('phone', $phone)->first();
@@ -531,6 +532,11 @@ class WhatsappController extends Controller
                 }
 
                 if ($finalReply !== '') {
+                    // Realistic human-like pacing (0.6s-1.2s) for instant rule-based replies to stay safe from WA anti-spam
+                    $elapsedMs = (microtime(true) - $dispatchStart) * 1000;
+                    if ($elapsedMs < 500) {
+                        usleep(random_int(600000, 1200000));
+                    }
                     \App\Services\WhatsApp\WhatsAppManager::send($replyTarget, $finalReply);
                 }
             } catch (\Throwable $e) {

@@ -133,15 +133,64 @@ class WhatsAppManager
 
     /**
      * Quick-send helper — use the active driver.
+     * Automatically normalizes Markdown (**bold**, ### heading, [text](url)) to native WhatsApp formatting.
      */
     public static function send(string $phone, string $message): array
     {
         try {
-            return self::driver()->sendMessage($phone, $message);
+            $formatted = self::formatForWhatsApp($message);
+
+            return self::driver()->sendMessage($phone, $formatted);
         } catch (\Exception $e) {
             Log::error('[WhatsAppManager] Unexpected error', ['error' => $e->getMessage()]);
 
             return ['success' => false, 'message' => 'Error: '.$e->getMessage()];
         }
+    }
+
+    /**
+     * Convert standard Markdown from AI/templates into clean native WhatsApp formatting
+     * so bold text renders cleanly without stray visible asterisks (*).
+     */
+    public static function formatForWhatsApp(string $text): string
+    {
+        $text = str_replace(["\r\n", "\r"], "\n", $text);
+
+        // 1. Convert Markdown links [label](https://url) -> plain URL or "label: URL"
+        $text = preg_replace_callback('/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/u', function (array $m) {
+            $label = trim($m[1]);
+            $url = trim($m[2]);
+
+            return str_starts_with($label, 'http') ? $url : "{$label}: {$url}";
+        }, $text) ?? $text;
+
+        // 2. Convert Markdown headings (### Title) -> WhatsApp bold (*Title*)
+        $text = preg_replace('/^[ \t]*#{1,6}[ \t]+(.+?)[ \t]*#*$/mu', '*$1*', $text) ?? $text;
+
+        // 3. Convert Markdown asterisk/dash bullets at line start (* item or - item) -> bullet dot (• item)
+        $text = preg_replace('/^[ \t]*[\*\-][ \t]+/mu', '• ', $text) ?? $text;
+
+        // 4. Convert ***bold italic*** and **bold** -> native WhatsApp *bold*
+        $text = preg_replace('/\*{3}([^*\n]+?)\*{3}/u', '*$1*', $text) ?? $text;
+        $text = preg_replace('/\*{2}([^*\n]+?)\*{2}/u', '*$1*', $text) ?? $text;
+
+        // 5. Convert __underline/italic__ -> native WhatsApp _italic_
+        $text = preg_replace('/__([^_\n]+?)__/u', '_$1_', $text) ?? $text;
+
+        // 6. Clean inner spaces inside * bold * which break WhatsApp bold rendering
+        $text = preg_replace('/\*[ \t]+([^*\n]+?)[ \t]+\*/u', '*$1*', $text) ?? $text;
+
+        // 7. Collapse any remaining consecutive asterisks (**, ***) to single or remove stray unbalanced *
+        $text = preg_replace('/\*{2,}/u', '*', $text) ?? $text;
+        $lines = explode("\n", $text);
+        foreach ($lines as &$line) {
+            // Remove stray single * if count of * in a line is odd (prevents raw literal * showing in WA)
+            if (substr_count($line, '*') % 2 !== 0) {
+                $line = str_replace('*', '', $line);
+            }
+        }
+        unset($line);
+
+        return trim(implode("\n", $lines));
     }
 }

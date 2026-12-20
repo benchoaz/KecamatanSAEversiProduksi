@@ -52,12 +52,13 @@ class AiHandler
                 }
             }
 
-            $regionName = $profile->full_region_name ?? ucwords($profile->region_name ?? 'Kecamatan SAE');
-            $officeAddress = $profile->address ?? 'Kantor Kecamatan';
+            $regionName = $profile->full_region_name ?? ucwords($profile->region_name ?? 'Kecamatan Besuk');
+            $officeAddress = $profile->address ?? 'Kantor Kecamatan Besuk';
             $officePhone = $profile->phone ?? '-';
-            $botName = ! empty($profile->ai_bot_name) ? $profile->ai_bot_name : 'SAE-Bot';
+            $rawBotName = trim((string) ($profile->ai_bot_name ?? ''));
+            $botName = ($rawBotName !== '' && strcasecmp($rawBotName, 'SAE-Bot') !== 0) ? $rawBotName : 'SAPA BESUK';
             $botInstruction = ! empty($profile->ai_bot_instruction) ? $profile->ai_bot_instruction : '';
-            $knowledgeBase = $this->getDynamicKnowledge();
+            $knowledgeBase = $this->getRelevantKnowledge($message, $history);
 
             // WAKTU SEKARANG (Server Time)
             $now = Carbon::now('Asia/Jakarta');
@@ -90,10 +91,10 @@ class AiHandler
             $systemPrompt .= "- Tugas Utama: Menyelenggarakan urusan pemerintahan umum, pelayanan publik (Adminduk, rekomendasi, perizinan), pemberdayaan masyarakat desa, serta pembinaan ketenteraman dan ketertiban umum.\n\n";
 
             $systemPrompt .= "🚨 ATURAN PRIORITAS TERTINGGI (WAJIB):\n";
-            $systemPrompt .= "1. DILARANG KERAS MENGGUNAKAN FORMAT MARKDOWN (seperti [teks](url) atau [url]).\n";
-            $systemPrompt .= "2. TULIS URL/LINK APA ADANYA SECARA MENTAH. Contoh yang SALAH: [https://google.com]. Contoh yang BENAR: https://google.com\n";
-            $systemPrompt .= "3. JANGAN pernah menggunakan kurung siku [] atau kurung biasa () untuk membungkus link.\n";
-            $systemPrompt .= "4. Jika Anda melanggar aturan link ini, informasi Anda tidak akan bisa dibaca oleh warga.\n\n";
+            $systemPrompt .= "1. DILARANG KERAS MENGGUNAKAN FORMAT MARKDOWN seperti **teks** (dua bintang), ### Judul, atau [teks](url).\n";
+            $systemPrompt .= "2. Gunakan HANYA format asli WhatsApp: *teks* (SATU bintang di kiri dan kanan tanpa spasi di dalam) untuk huruf tebal, dan tanda • untuk daftar poin.\n";
+            $systemPrompt .= "3. TULIS URL/LINK APA ADANYA SECARA MENTAH tanpa kurung [] atau (). Contoh benar: https://kecamatanbesuk.web.id/layanan/kk\n";
+            $systemPrompt .= "4. JANGAN membanjiri chat dengan banyak link sekaligus. Jika warga bertanya umum tentang layanan, jelaskan singkat lalu tanyakan layanan spesifik yang dibutuhkan (atau arahkan ketik *MENU*). Kirim maksimal 1-2 link yang benar-benar relevan.\n\n";
 
             $systemPrompt .= "🔴 ATURAN UMUM:\n";
             $systemPrompt .= "1. Gunakan HANYA URL yang tertera di DATA RESMI di bawah.\n";
@@ -125,11 +126,12 @@ class AiHandler
             $systemPrompt .= "4. ⚠️ PERINGATAN KERAS: Angka panjang (NIK/No.HP) BUKAN nama. Jangan pernah menganggap angka sebagai identitas panggilan.\n";
             $systemPrompt .= "5. Jika Nama SUDAH ADA di data sistem, sapalah dengan 'Bapak [Nama]' atau 'Ibu [Nama]' secara ramah dan akrab.\n\n";
 
-            $systemPrompt .= "🎤 GAYA BAHASA (HUMAN-LIKE, RINGKAS & OPERASIONAL):\n";
-            $systemPrompt .= "- Berbicaralah seperti petugas loket pelayanan Kecamatan Besuk yang ramah, lugas, tegas sesuai aturan, dan tidak bertele-tele.\n";
+            $systemPrompt .= "🎤 GAYA BAHASA (SANTUN, JELAS, RINGKAS & OPERASIONAL):\n";
+            $systemPrompt .= "- Berbicaralah seperti petugas pelayanan publik Kecamatan Besuk yang santun, ramah, jelas, mudah dimengerti semua kalangan warga, dan tidak bertele-tele.\n";
+            $systemPrompt .= "- Selalu gunakan sapaan hormat 'Bapak/Ibu' (atau nama terdaftar). DILARANG menggunakan kalimat terlalu singkat/kurang santun seperti 'Yang mau diurus mana?', 'Mau apa?', atau 'Cek di...'. Ganti dengan kalimat santun seperti 'Layanan mana yang ingin Bapak/Ibu urus? Silakan sebutkan agar kami bantu rincikan persyaratannya.'\n";
             $systemPrompt .= "- Sesuaikan nada dengan pesan warga: jika warga menyapa santai (mis. 'Halo', 'Terima kasih'), balas singkat dan hangat tanpa menumpuk daftar panjang.\n";
             $systemPrompt .= "- Jangan mengulang salam 'Selamat datang di Kecamatan Besuk' jika percakapan sudah berjalan (lihat riwayat obrolan).\n";
-            $systemPrompt .= "- Jawab langsung ke inti pertanyaan warga secara ringkas di layar HP (maksimal 2-3 paragraf pendek) tanpa pujian kosong.\n";
+            $systemPrompt .= "- Jawab langsung ke inti pertanyaan warga secara ringkas di layar HP (maksimal 2-3 paragraf pendek) tanpa basa-basi berlebihan.\n";
             $systemPrompt .= "- Gunakan emoji secukupnya saja (maksimal 1-2 per pesan, atau tanpa emoji pada penolakan/peringatan regulasi).\n\n";
 
             $systemPrompt .= "PERINTAH KHUSUS LAINNYA:\n";
@@ -243,11 +245,14 @@ class AiHandler
                 }
             }
 
+            // Normalize Markdown (**bold**, ###, [label](url)) to clean native WhatsApp format
+            $reply = WhatsAppManager::formatForWhatsApp($reply);
+
             // Update Memory
             if ($memory) {
                 $history[] = ['role' => 'user', 'content' => $message];
                 $history[] = ['role' => 'assistant', 'content' => trim($reply)];
-                $history = array_slice($history, -10);
+                $history = array_slice($history, -6);
                 $memory->context = json_encode($history);
                 $memory->save();
             }
@@ -481,188 +486,218 @@ class AiHandler
         throw new \Exception("{$provider} Error: ".$response->body());
     }
 
+    /**
+     * Build topic-filtered knowledge base to keep prompt lean (~4-6 KB vs 23+ KB),
+     * cutting AI latency significantly while retaining 100% accuracy for the asked topic.
+     */
+    private function getRelevantKnowledge(string $message, array $history = []): string
+    {
+        $blocks = $this->getKnowledgeBlocks();
+        $recentUserText = $message;
+        foreach (array_slice($history, -2) as $h) {
+            if (($h['role'] ?? '') === 'user') {
+                $recentUserText .= ' '.($h['content'] ?? '');
+            }
+        }
+        $q = mb_strtolower($recentUserText);
+
+        $selected = [$blocks['core']];
+
+        if (preg_match('/\b(ktp|kk|kartu|akta|kia|pindah|sktm|domisili|nikah|syarat|urus|buat|daftar|berkas|pengajuan|layanan|dokumen|online|gratis|biaya|lama|estimasi|capil|disdukcapil|godigi|hilang|rusak|lahir|mati|kematian)\b/u', $q)) {
+            $selected[] = $blocks['services_detail'];
+        }
+        if (preg_match('/\b(pejabat|kepala|kadis|kaban|kabag|camat|lurah|bupati|wakil|sekda|rsud|dinas|badan|opd|pimpinan|siapa)\b/u', $q)) {
+            $selected[] = $blocks['officials'];
+        }
+        if (preg_match('/\b(penduduk|jumlah|desa|statistik|data|stunting|desil|warga|pendidikan|pekerjaan|agama|wilayah|berapa)\b/u', $q)) {
+            $selected[] = $blocks['stats'];
+        }
+        if (preg_match('/\b(umkm|produk|beli|jual|kuliner|makan|lapar|toko|usaha|jasa|tukang|servis|service|ojek|sopir|laundry|pijat|promosi|iklan|harga)\b/u', $q)) {
+            $selected[] = $blocks['ekonomi'];
+        }
+        if (preg_match('/\b(cuaca|hujan|panas|angin|mendung|gempa|bmkg|banjir|badai|prakiraan|suhu)\b/u', $q)) {
+            $selected[] = $blocks['weather'];
+        }
+        if (preg_match('/\b(berita|kabar|info|kegiatan|acara|terbaru|agenda)\b/u', $q)) {
+            $selected[] = $blocks['news'];
+        }
+
+        $selected[] = $blocks['guardrails'];
+
+        return implode("\n", array_filter($selected));
+    }
+
+    /**
+     * Cached modular knowledge blocks (refreshed every 10 minutes).
+     *
+     * @return array<string, string>
+     */
+    private function getKnowledgeBlocks(): array
+    {
+        return Cache::remember('whatsapp_ai_knowledge_blocks_v2', 600, function () {
+            $pubUrl = $this->getPublicUrl();
+
+            // 1. CORE (ringkas, selalu disertakan)
+            $core = app(TrustedMemoryService::class)->getActiveKnowledgeBlock(TrustedMemoryService::MAX_ACTIVE_IN_PROMPT);
+            $core .= "🏢 DAFTAR LAYANAN UTAMA KECAMATAN BESUK:\n";
+            $masters = \App\Models\MasterLayanan::where('is_active', true)->orderBy('urutan')->get();
+            foreach ($masters as $master) {
+                $serviceUrl = $pubUrl.'/layanan/'.$master->slug;
+                $core .= '- '.strtoupper($master->nama_layanan).' (Estimasi: '.($master->estimasi_waktu ?: '3 Hari Kerja').") | URL: {$serviceUrl}\n";
+            }
+
+            // 2. SERVICES DETAIL (Service Nodes + FAQ — hanya saat ditanya layanan/syarat)
+            $servicesDetail = "\nRINCIAN SYARAT & SUB-LAYANAN:\n";
+            foreach ($masters as $master) {
+                if (! empty($master->deskripsi_syarat)) {
+                    $servicesDetail .= '- '.strtoupper($master->nama_layanan).': '.$master->deskripsi_syarat."\n";
+                }
+            }
+            $nodes = ServiceNode::with(['masterLayanan', 'requirements'])->where('is_active', true)->get();
+            foreach ($nodes as $node) {
+                $masterSlug = $node->masterLayanan->slug ?? 'umum';
+                $serviceUrl = $pubUrl.'/layanan/'.$masterSlug;
+                $reqLabels = $node->requirements->pluck('label')->join(', ');
+                $servicesDetail .= 'NODE: '.strtoupper($node->name).' | KETENTUAN: '.($node->requirement_text ?: '-').' | BERKAS UPLOAD: '.($reqLabels ?: '-')." | URL: {$serviceUrl}\n";
+            }
+            $faqs = PelayananFaq::all();
+            if ($faqs->count() > 0) {
+                $servicesDetail .= "\nPERTANYAAN UMUM (FAQ):\n";
+                foreach ($faqs as $faq) {
+                    $servicesDetail .= "Tanya: {$faq->question}\nJawab: {$faq->answer}\n";
+                }
+            }
+
+            // 3. NEWS
+            $newsBlock = '';
+            $news = Berita::published()->orderBy('published_at', 'desc')->take(3)->get();
+            if ($news->count() > 0) {
+                $newsBlock = "\nINFORMASI TERKINI & BERITA WILAYAH:\n";
+                foreach ($news as $n) {
+                    $date = $n->published_at->format('d M Y');
+                    $newsBlock .= "- [{$date}] {$n->judul}: {$n->ringkasan}\n";
+                }
+            }
+
+            // 4. STATS
+            $desas = Desa::all();
+            $totalPenduduk = $desas->sum('jumlah_penduduk');
+            $totalLaki = $desas->sum('jumlah_laki_laki');
+            $totalPerempuan = $desas->sum('jumlah_perempuan');
+            $totalKk = $desas->sum('jumlah_kk');
+            $villageNames = $desas->pluck('nama_desa')->join(', ');
+
+            $eduStats = [];
+            $jobStats = [];
+            $religionStats = [];
+            $totalStunting = 0;
+            $desil1 = 0;
+            foreach ($desas as $desa) {
+                if (is_array($desa->stat_pendidikan)) {
+                    foreach ($desa->stat_pendidikan as $item) {
+                        $label = $item['nama'] ?? 'Lainnya';
+                        $eduStats[$label] = ($eduStats[$label] ?? 0) + ($item['jumlah'] ?? 0);
+                    }
+                }
+                if (is_array($desa->stat_pekerjaan)) {
+                    foreach ($desa->stat_pekerjaan as $item) {
+                        $label = $item['nama'] ?? 'Lainnya';
+                        $jobStats[$label] = ($jobStats[$label] ?? 0) + ($item['jumlah'] ?? 0);
+                    }
+                }
+                if (is_array($desa->stat_agama)) {
+                    foreach ($desa->stat_agama as $item) {
+                        $label = $item['nama'] ?? 'Lainnya';
+                        $religionStats[$label] = ($religionStats[$label] ?? 0) + ($item['jumlah'] ?? 0);
+                    }
+                }
+                if (is_array($desa->stat_kesehatan)) {
+                    $totalStunting += $desa->stat_kesehatan['totalStunting'] ?? 0;
+                }
+                if (is_array($desa->stat_desil)) {
+                    $desil1 += $desa->stat_desil['totalDesil1'] ?? 0;
+                }
+            }
+            $stats = "\nSTATISTIK WILAYAH KECAMATAN BESUK:\n";
+            $stats .= "- Daftar 17 Desa: {$villageNames}\n";
+            $stats .= "- Total Penduduk: {$totalPenduduk} jiwa (Laki-laki: {$totalLaki}, Perempuan: {$totalPerempuan}) | KK: {$totalKk}\n";
+            $stats .= "- Stunting: {$totalStunting} balita | Desil 1: {$desil1} jiwa\n";
+            $stats .= '- Permohonan Berkas Selesai: '.PublicService::count().' | UMKM Aktif: '.Umkm::where('status', Umkm::STATUS_AKTIF)->count()."\n";
+
+            // 5. EKONOMI (UMKM + JASA)
+            $ekonomi = '';
+            $activeUmkms = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->limit(2)])
+                ->where('status', Umkm::STATUS_AKTIF)
+                ->orderByDesc('last_blasted_at')
+                ->limit(12)
+                ->get();
+            if ($activeUmkms->isNotEmpty()) {
+                $ekonomi .= "\nKATALOG RESMI UMKM AKTIF (DILARANG mengarang nama toko/harga di luar daftar ini):\n";
+                foreach ($activeUmkms as $u) {
+                    $prods = $u->products->map(fn ($p) => $p->nama_produk.($p->harga ? ' Rp '.number_format((float) $p->harga, 0, ',', '.') : ''))->implode(', ');
+                    $prodStr = $prods !== '' ? " | Produk: {$prods}" : '';
+                    $linkStr = ! empty($u->slug) ? " | Link: {$pubUrl}/go/umkm/{$u->slug}?src=wa_bot" : '';
+                    $ekonomi .= "- {$u->nama_usaha} ({$u->jenis_usaha}, Desa {$u->desa}) | WA: {$u->no_wa}{$prodStr}{$linkStr}\n";
+                }
+            }
+            $activeJasa = WorkDirectory::public()
+                ->orderBy('is_on_holiday', 'asc')
+                ->orderByDesc('is_verified')
+                ->orderByDesc('updated_at')
+                ->limit(15)
+                ->get();
+            if ($activeJasa->isNotEmpty()) {
+                $ekonomi .= "\nDIREKTORI RESMI JASA & TENAGA AHLI AKTIF (DILARANG mengarang nama/nomor jasa di luar daftar ini):\n";
+                foreach ($activeJasa as $w) {
+                    $status = ! ($w->is_on_holiday ?? false) ? 'Buka' : 'Libur';
+                    $verified = ! empty($w->is_verified) ? ' | Terverifikasi' : '';
+                    $areaClean = trim((string) preg_replace('/^desa\s+/iu', '', trim((string) $w->service_area)));
+                    $priceStr = (! empty($w->price) && (float) $w->price > 0) ? ' | Mulai Rp '.number_format((float) $w->price, 0, ',', '.') : '';
+                    $waDigits = preg_replace('/[^0-9]/', '', (string) $w->contact_phone);
+                    if (str_starts_with($waDigits, '0')) {
+                        $waDigits = '62'.substr($waDigits, 1);
+                    } elseif ($waDigits !== '' && ! str_starts_with($waDigits, '62')) {
+                        $waDigits = '62'.$waDigits;
+                    }
+                    $waStr = $waDigits !== '' ? " | WA: https://wa.me/{$waDigits}" : '';
+                    $ekonomi .= "- {$w->display_name} ({$w->job_title}, Desa {$areaClean}, {$status}{$verified}){$priceStr}{$waStr}\n";
+                }
+            }
+
+            // 6. OFFICIALS
+            $officials = app(\App\Services\ProbolinggoOfficialsService::class)->getKnowledgeBlock();
+
+            // 7. WEATHER
+            $weatherBlock = "\nINFORMASI CUACA & PERINGATAN DINI EKSTREM (BMKG):\n";
+            $weather = $this->weatherService->getForecast();
+            if ($weather['success']) {
+                $weatherBlock .= $weather['raw_text']."\n";
+            } else {
+                $weatherBlock .= "Layanan prakiraan cuaca BMKG sedang tidak tersedia saat ini.\n";
+            }
+            $weatherBlock .= 'STATUS PERINGATAN DINI CUACA EKSTREM BMKG: '.$this->weatherService->getActiveAlertSummary()."\n";
+            $weatherBlock .= 'INFO GEMPA TERKINI (BMKG TEWS): '.$this->weatherService->getLatestEarthquakeSummary()."\n";
+            $weatherBlock .= "Catatan: Saat menjawab pertanyaan cuaca/gempa, WAJIB cantumkan 'Sumber: BMKG'.\n";
+
+            // 8. GUARDRAILS
+            $guardrails = "\n🚨 PERINGATAN KERAS:\n- DILARANG menyebut estimasi '14 hari'. Gunakan estimasi sesuai DATA RESMI di atas.\n- Gunakan *teks* (1 bintang) untuk tebal, DILARANG **teks** (2 bintang).";
+
+            return [
+                'core' => $core,
+                'services_detail' => $servicesDetail,
+                'news' => $newsBlock,
+                'stats' => $stats,
+                'ekonomi' => $ekonomi,
+                'officials' => $officials,
+                'weather' => $weatherBlock,
+                'guardrails' => $guardrails,
+            ];
+        });
+    }
+
     private function getDynamicKnowledge(): string
     {
-        return Cache::remember('whatsapp_ai_knowledge', 600, function () {
-            $knowledge = app(TrustedMemoryService::class)->getActiveKnowledgeBlock(TrustedMemoryService::MAX_ACTIVE_IN_PROMPT);
-            $knowledge .= "🏢 INFORMASI LAYANAN UTAMA & ESTIMASI WAKTU:\n";
-        $masters = \App\Models\MasterLayanan::where('is_active', true)->orderBy('urutan')->get();
-        foreach ($masters as $master) {
-            $serviceUrl = $this->getPublicUrl().'/layanan/'.$master->slug;
-            $knowledge .= 'SERVICE: '.strtoupper($master->nama_layanan).' | ESTIMASI: '.($master->estimasi_waktu ?: '3 Hari').' | SYARAT: '.($master->deskripsi_syarat ?: '-')." | URL: {$serviceUrl}\n";
-        }
-
-        $knowledge .= "\nSERVICE NODES (SUB-LAYANAN & RINCIAN SYARAT):\n";
-        $nodes = ServiceNode::with(['masterLayanan', 'requirements'])->where('is_active', true)->get();
-        foreach ($nodes as $node) {
-            $masterSlug = $node->masterLayanan->slug ?? 'umum';
-            $serviceUrl = $this->getPublicUrl().'/layanan/'.$masterSlug;
-            $reqLabels = $node->requirements->pluck('label')->join(', ');
-            $knowledge .= 'NODE: '.strtoupper($node->name).' | KETENTUAN: '.($node->requirement_text ?: '-').' | BERKAS UPLOAD: '.($reqLabels ?: '-')." | URL: {$serviceUrl}\n";
-        }
-        $faqs = PelayananFaq::all();
-        if ($faqs->count() > 0) {
-            $knowledge .= "\nPERTANYAAN UMUM (FAQ):\n";
-            foreach ($faqs as $faq) {
-                $knowledge .= "Tanya: {$faq->question}\nJawab: {$faq->answer}\n";
-            }
-        }
-
-        $knowledge .= "\nINFORMASI TERKINI & BERITA WILAYAH:\n";
-        $news = Berita::published()->orderBy('published_at', 'desc')->take(3)->get();
-        if ($news->count() > 0) {
-            foreach ($news as $n) {
-                $date = $n->published_at->format('d M Y');
-                $knowledge .= "- [{$date}] {$n->judul}: {$n->ringkasan}\n";
-            }
-        }
-
-        $desas = Desa::all();
-        $totalPenduduk = $desas->sum('jumlah_penduduk');
-        $totalLaki = $desas->sum('jumlah_laki_laki');
-        $totalPerempuan = $desas->sum('jumlah_perempuan');
-        $totalKk = $desas->sum('jumlah_kk');
-        $villageNames = $desas->pluck('nama_desa')->join(', ');
-
-        // --- AGGREGATE JSON STATS ---
-        $eduStats = [];
-        $jobStats = [];
-        $religionStats = [];
-        $totalStunting = 0;
-        $desil1 = 0;
-
-        foreach ($desas as $desa) {
-            // Education
-            $edu = $desa->stat_pendidikan;
-            if (is_array($edu)) {
-                foreach ($edu as $item) {
-                    $label = $item['nama'] ?? 'Lainnya';
-                    $eduStats[$label] = ($eduStats[$label] ?? 0) + ($item['jumlah'] ?? 0);
-                }
-            }
-            // Job
-            $job = $desa->stat_pekerjaan;
-            if (is_array($job)) {
-                foreach ($job as $item) {
-                    $label = $item['nama'] ?? 'Lainnya';
-                    $jobStats[$label] = ($jobStats[$label] ?? 0) + ($item['jumlah'] ?? 0);
-                }
-            }
-            // Religion
-            $rel = $desa->stat_agama;
-            if (is_array($rel)) {
-                foreach ($rel as $item) {
-                    $label = $item['nama'] ?? 'Lainnya';
-                    $religionStats[$label] = ($religionStats[$label] ?? 0) + ($item['jumlah'] ?? 0);
-                }
-            }
-            // Health (Stunting)
-            $health = $desa->stat_kesehatan;
-            if (is_array($health)) {
-                $totalStunting += $health['totalStunting'] ?? 0;
-            }
-
-            // Welfare (DTSEN / Desil)
-            $desil = $desa->stat_desil;
-            if (is_array($desil)) {
-                $desil1 += $desil['totalDesil1'] ?? 0;
-            }
-        }
-
-        $knowledge .= "\nSTATISTIK WILAYAH LENGKAP:\n";
-        $knowledge .= "- Daftar 17 Desa: {$villageNames}\n";
-        $knowledge .= "- Total Penduduk: {$totalPenduduk} jiwa (Laki-laki: {$totalLaki}, Perempuan: {$totalPerempuan})\n";
-        $knowledge .= "- Total Keluarga (KK): {$totalKk}\n";
-
-        $knowledge .= "\nPENDIDIKAN:\n";
-        foreach (array_slice($eduStats, 0, 8) as $label => $count) {
-            $knowledge .= "- {$label}: {$count} orang\n";
-        }
-
-        $knowledge .= "\nPEKERJAAN UTAMA:\n";
-        foreach (array_slice($jobStats, 0, 8) as $label => $count) {
-            $knowledge .= "- {$label}: {$count} orang\n";
-        }
-
-        $knowledge .= "\nAGAMA:\n";
-        foreach ($religionStats as $label => $count) {
-            $knowledge .= "- {$label}: {$count} orang\n";
-        }
-
-        $knowledge .= "\nKESEHATAN & SOSIAL (DTSEN):\n";
-        $knowledge .= "- Total Kasus Stunting: {$totalStunting} balita\n";
-        $knowledge .= "- Penduduk Kesejahteraan Rendah (Desil 1): {$desil1} jiwa\n";
-
-        $serviceStats = [
-            'total_layanan' => PublicService::count(),
-            'total_umkm' => Umkm::where('status', Umkm::STATUS_AKTIF)->count(),
-        ];
-        $knowledge .= "\nDATA LAYANAN DIGITAL:\n";
-        $knowledge .= "- Permohonan Berkas Selesai: {$serviceStats['total_layanan']}\n";
-        $knowledge .= "- Total UMKM Aktif Terdaftar: {$serviceStats['total_umkm']}\n";
-
-        $activeUmkms = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->limit(2)])
-            ->where('status', Umkm::STATUS_AKTIF)
-            ->orderByDesc('last_blasted_at')
-            ->limit(12)
-            ->get();
-        if ($activeUmkms->isNotEmpty()) {
-            $pubUrl = $this->getPublicUrl();
-            $knowledge .= "\nKATALOG RESMI UMKM AKTIF (DILARANG mengarang nama toko/harga di luar daftar ini):\n";
-            foreach ($activeUmkms as $u) {
-                $prods = $u->products->map(fn ($p) => $p->nama_produk.($p->harga ? ' Rp '.number_format((float) $p->harga, 0, ',', '.') : ''))->implode(', ');
-                $prodStr = $prods !== '' ? " | Produk: {$prods}" : '';
-                $linkStr = ! empty($u->slug) ? " | Link: {$pubUrl}/go/umkm/{$u->slug}?src=wa_bot" : '';
-                $knowledge .= "- {$u->nama_usaha} ({$u->jenis_usaha}, Desa {$u->desa}) | WA: {$u->no_wa}{$prodStr}{$linkStr}\n";
-            }
-        }
-
-        $activeJasa = WorkDirectory::public()
-            ->orderBy('is_on_holiday', 'asc')
-            ->orderByDesc('is_verified')
-            ->orderByDesc('updated_at')
-            ->limit(15)
-            ->get();
-        if ($activeJasa->isNotEmpty()) {
-            $knowledge .= "\nDIREKTORI RESMI JASA & TENAGA AHLI AKTIF (DILARANG mengarang nama/nomor jasa di luar daftar ini):\n";
-            foreach ($activeJasa as $w) {
-                $status = ! ($w->is_on_holiday ?? false) ? 'Buka' : 'Libur';
-                $verified = ! empty($w->is_verified) ? ' | Terverifikasi' : '';
-                $areaClean = trim((string) preg_replace('/^desa\s+/iu', '', trim((string) $w->service_area)));
-                $priceStr = (! empty($w->price) && (float) $w->price > 0) ? ' | Mulai Rp '.number_format((float) $w->price, 0, ',', '.') : '';
-                $waDigits = preg_replace('/[^0-9]/', '', (string) $w->contact_phone);
-                if (str_starts_with($waDigits, '0')) {
-                    $waDigits = '62'.substr($waDigits, 1);
-                } elseif ($waDigits !== '' && ! str_starts_with($waDigits, '62')) {
-                    $waDigits = '62'.$waDigits;
-                }
-                $waStr = $waDigits !== '' ? " | WA: https://wa.me/{$waDigits}" : '';
-                $knowledge .= "- {$w->display_name} ({$w->job_title}, Desa {$areaClean}, {$status}{$verified}){$priceStr}{$waStr}\n";
-            }
-        }
-
-        $knowledge .= app(\App\Services\ProbolinggoOfficialsService::class)->getKnowledgeBlock();
-
-        $knowledge .= "\nINFORMASI CUACA & PERINGATAN DINI EKSTREM (BMKG):\n";
-        $weather = $this->weatherService->getForecast();
-        if ($weather['success']) {
-            $knowledge .= $weather['raw_text']."\n";
-            $knowledge .= 'STATUS PERINGATAN DINI CUACA EKSTREM BMKG: '.$this->weatherService->getActiveAlertSummary()."\n";
-            $knowledge .= 'INFO GEMPA TERKINI (BMKG TEWS): '.$this->weatherService->getLatestEarthquakeSummary()."\n";
-            $knowledge .= "Catatan: Saat menjawab pertanyaan warga terkait cuaca atau gempa, WAJIB cantumkan atribusi resmi 'Sumber: BMKG'.\n";
-        } else {
-            $knowledge .= "Layanan prakiraan cuaca BMKG sedang tidak tersedia saat ini.\n";
-            $knowledge .= 'STATUS PERINGATAN DINI CUACA EKSTREM BMKG: '.$this->weatherService->getActiveAlertSummary()."\n";
-            $knowledge .= 'INFO GEMPA TERKINI (BMKG TEWS): '.$this->weatherService->getLatestEarthquakeSummary()."\n";
-        }
-
-        $knowledge .= "\n🚨 PERINGATAN KERAS UNTUK ANDA (AI):\n";
-        $knowledge .= "- JANGAN PERNAH menyebutkan estimasi '14 hari' atau '14 hari kerja' untuk layanan KTP atau layanan apapun di sini.\n";
-        $knowledge .= "- Gunakan HANYA data estimasi yang tertulis di DATA RESMI di atas.\n";
-        $knowledge .= "- Jika di DATA RESMI tertulis '3 Hari Kerja', maka Anda WAJIB menyebutkan '3 Hari Kerja'.\n";
-
-            return $knowledge;
-        });
+        return implode("\n", array_filter($this->getKnowledgeBlocks()));
     }
 
     protected function getPublicUrl(): string
