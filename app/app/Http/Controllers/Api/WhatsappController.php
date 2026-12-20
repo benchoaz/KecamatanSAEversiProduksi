@@ -361,18 +361,19 @@ class WhatsappController extends Controller
             || str_contains($from, '@newsletter')
             || str_contains($from, 'status@broadcast')
         ) {
-            \Log::info('[GOWA Webhook] Ignored message event', [
+            \Log::warning('[GOWA Webhook] Ignored sender', [
                 'event' => $event,
                 'is_from_me' => $isFromMe,
                 'has_from' => $from !== '',
                 'top_keys' => array_keys($request->all()),
+                'payload_keys' => is_array($request->input('payload')) ? array_keys($request->input('payload')) : [],
             ]);
 
             return response()->json(['success' => true, 'ignored' => true]);
         }
 
         // 3. Extract text & detect media attachments from GOWA payload variants
-        $mediaType = strtolower((string) ($request->input('media_type') ?? $request->input('message.type') ?? ''));
+        $mediaType = strtolower((string) ($request->input('media_type') ?? $request->input('message.type') ?? $request->input('payload.type') ?? ''));
         $hasMedia = (bool) (
             $request->input('image')
             || $request->input('document')
@@ -380,20 +381,38 @@ class WhatsappController extends Controller
             || $request->input('message.document')
             || $request->input('message.imageMessage')
             || $request->input('message.documentMessage')
+            || $request->input('payload.image')
+            || $request->input('payload.document')
+            || $request->input('payload.media')
             || $request->input('attachment')
             || filter_var($request->input('payload.hasMedia') ?? false, FILTER_VALIDATE_BOOLEAN)
             || in_array($mediaType, ['image', 'document', 'pdf'], true)
         );
 
-        $text = $request->input('message.text')
-            ?? $request->input('message.conversation')
-            ?? $request->input('message.caption')
-            ?? $request->input('message.image.caption')
-            ?? $request->input('message.document.caption')
-            ?? $request->input('payload.body')
-            ?? $request->input('payload.caption')
-            ?? (is_string($request->input('message')) ? $request->input('message') : '');
-        $text = trim((string) $text);
+        $textCandidates = [
+            $request->input('message.text'),
+            $request->input('message.conversation'),
+            $request->input('message.caption'),
+            $request->input('message.image.caption'),
+            $request->input('message.document.caption'),
+            $request->input('payload.body'),
+            $request->input('payload.text'),
+            $request->input('payload.caption'),
+            $request->input('payload.message.text'),
+            $request->input('payload.message.conversation'),
+            $request->input('payload.message.extendedTextMessage.text'),
+            $request->input('payload.message'),
+            $request->input('body'),
+            $request->input('text'),
+            $request->input('message'),
+        ];
+        $text = '';
+        foreach ($textCandidates as $tc) {
+            if (is_string($tc) && trim($tc) !== '') {
+                $text = trim($tc);
+                break;
+            }
+        }
 
         // Extract relative/direct media path from GOWA webhook payload variants
         $rawMediaCandidates = [
@@ -403,6 +422,10 @@ class WhatsappController extends Controller
             $request->input('message.image'),
             $request->input('message.image.media_path'),
             $request->input('message.image.url'),
+            $request->input('payload.image.media_path'),
+            $request->input('payload.image.url'),
+            $request->input('payload.image'),
+            $request->input('payload.media.url'),
             $request->input('data.message.image'),
             $request->input('payload.mediaUrl'),
         ];
@@ -415,6 +438,12 @@ class WhatsappController extends Controller
         }
 
         if ($text === '' && ! $hasMedia) {
+            \Log::warning('[GOWA Webhook] Ignored empty text/media', [
+                'event' => $event,
+                'top_keys' => array_keys($request->all()),
+                'payload_keys' => is_array($request->input('payload')) ? array_keys($request->input('payload')) : [],
+            ]);
+
             return response()->json(['success' => true, 'ignored' => true]);
         }
 
