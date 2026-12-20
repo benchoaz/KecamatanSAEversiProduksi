@@ -44,9 +44,11 @@ class NewsAiWriterService
     {
         $profile = AppProfile::first();
         $apiKey = trim((string) ($profile->google_api_key ?? config('services.gemini.api_key', '')));
+        $zaiKey = trim((string) ($profile->zhipu_api_key ?? ''));
+        $geminiBaseUrl = $profile ? $profile->getGeminiBaseUrl() : 'https://generativelanguage.googleapis.com';
 
-        if ($apiKey === '') {
-            throw new \RuntimeException('Google Gemini API Key belum dikonfigurasi pada Profil Aplikasi.');
+        if ($apiKey === '' && $zaiKey === '') {
+            throw new \RuntimeException('Google Gemini API Key maupun Z.AI API Key belum dikonfigurasi pada Pengaturan Bot.');
         }
 
         $now = Carbon::now('Asia/Jakarta');
@@ -57,7 +59,20 @@ class NewsAiWriterService
         $systemPrompt = $this->buildSystemPrompt($regionName, $dateNow, $officialsContext);
         $userPrompt = $this->buildUserPrompt($input);
 
-        $response = $this->callGeminiJson($apiKey, $systemPrompt, $userPrompt);
+        if ($apiKey !== '') {
+            try {
+                $response = $this->callGeminiJson($apiKey, $systemPrompt, $userPrompt, $geminiBaseUrl);
+
+                return $this->normalizeOutput($response['data'], $response['model'], $input);
+            } catch (\Throwable $e) {
+                if ($zaiKey === '') {
+                    throw $e;
+                }
+                Log::warning('NewsAiWriterService: Gemini gagal, beralih otomatis ke Z.AI', ['error' => $e->getMessage()]);
+            }
+        }
+
+        $response = $this->callZaiJson($zaiKey, $systemPrompt, $userPrompt);
 
         return $this->normalizeOutput($response['data'], $response['model'], $input);
     }
@@ -142,7 +157,7 @@ PROMPT;
         return implode("\n", $lines);
     }
 
-    protected function callGeminiJson(string $apiKey, string $systemPrompt, string $userPrompt): array
+    protected function callGeminiJson(string $apiKey, string $systemPrompt, string $userPrompt, string $baseUrl = 'https://generativelanguage.googleapis.com'): array
     {
         $models = [
             'gemini-2.5-flash',
@@ -215,7 +230,7 @@ PROMPT;
                     $payload['generationConfig']['thinkingConfig'] = ['thinkingBudget' => 0];
                 }
 
-                $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
+                $url = rtrim($baseUrl, '/')."/v1beta/models/{$model}:generateContent";
                 $response = Http::timeout(30)
                     ->connectTimeout(6)
                     ->withOptions(['force_ip_resolve' => 'v4'])
@@ -248,6 +263,61 @@ PROMPT;
         }
 
         throw new \RuntimeException('Gagal menyusun berita dengan AI: '.$lastError);
+    }
+
+    protected function callZaiJson(string $apiKey, string $systemPrompt, string $userPrompt): array
+    {
+        $models = ['glm-4.5-flash', 'glm-4.7', 'glm-4.6', 'glm-4.5'];
+        $schemaHint = "\n\nKEMBALIKAN HANYA JSON VALID dengan struktur persis: {\"judul\":string,\"ringkasan\":string,\"konten_html\":string,\"kategori_saran\":string,\"missing_fields\":string[],\"five_w_one_h\":{\"what\":string,\"who\":string,\"when\":string,\"where\":string,\"why\":string,\"how\":string},\"social_captions\":{\"facebook\":string,\"instagram\":string,\"tiktok\":string}}.";
+        $lastError = 'Tidak ada respons dari Z.AI API.';
+
+        foreach ($models as $model) {
+            try {
+                $response = Http::timeout(30)
+                    ->connectTimeout(6)
+                    ->withHeaders([
+                        'Authorization' => "Bearer {$apiKey}",
+                        'Accept-Language' => 'id-ID,id;q=0.9,en-US;q=0.8',
+                    ])
+                    ->post('https://api.z.ai/api/paas/v4/chat/completions', [
+                        'model' => $model,
+                        'messages' => [
+                            ['role' => 'system', 'content' => $systemPrompt.$schemaHint],
+                            ['role' => 'user', 'content' => $userPrompt],
+                        ],
+                        'temperature' => 0.25,
+                        'max_tokens' => 2500,
+                        'response_format' => ['type' => 'json_object'],
+                        'stream' => false,
+                    ]);
+
+                if (! $response->successful()) {
+                    $lastError = "HTTP {$response->status()} ({$model}): ".mb_substr($response->body(), 0, 220);
+                    if (in_array($response->status(), [401, 403], true)) {
+                        break;
+                    }
+                    continue;
+                }
+
+                $rawText = (string) ($response->json('choices.0.message.content') ?? '');
+                $cleanText = preg_replace('/^```json\s*|\s*```$/i', '', trim($rawText)) ?? trim($rawText);
+                $decoded = json_decode($cleanText, true);
+
+                if (! is_array($decoded) || empty($decoded['judul'])) {
+                    $lastError = "Format JSON tidak valid dari Z.AI ({$model}).";
+                    continue;
+                }
+
+                return [
+                    'model' => "zai/{$model}",
+                    'data' => $decoded,
+                ];
+            } catch (\Throwable $e) {
+                $lastError = "{$model}: ".$e->getMessage();
+            }
+        }
+
+        throw new \RuntimeException('Gagal menyusun berita dengan Z.AI: '.$lastError);
     }
 
     protected function normalizeOutput(array $data, string $model, array $input): array

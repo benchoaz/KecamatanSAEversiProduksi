@@ -136,7 +136,8 @@
                                     <div class="col-md-12">
                                         <label class="form-label text-slate-700 fw-semibold">Pilih Provider AI</label>
                                         <select name="ai_provider" class="form-select bg-white border-slate-200 rounded-3 text-sm mb-4">
-                                            <option value="gemini" {{ ($profile->ai_provider ?? 'gemini') == 'gemini' ? 'selected' : '' }}>Google Gemini (Rekomendasi - Cepat & Murah)</option>
+                                            <option value="gemini" {{ ($profile->ai_provider ?? 'gemini') == 'gemini' ? 'selected' : '' }}>Google Gemini (Utama — Auto-Fallback ke Z.AI jika diisi)</option>
+                                            <option value="zai" {{ in_array($profile->ai_provider ?? '', ['zai', 'zhipu'], true) ? 'selected' : '' }}>Z.AI (GLM-4.5 / GLM-4.7)</option>
                                             <option value="openai" {{ ($profile->ai_provider ?? '') == 'openai' ? 'selected' : '' }}>OpenAI (ChatGPT)</option>
                                             <option value="anthropic" {{ ($profile->ai_provider ?? '') == 'anthropic' ? 'selected' : '' }}>Anthropic (Claude)</option>
                                             <option value="deepseek" {{ ($profile->ai_provider ?? '') == 'deepseek' ? 'selected' : '' }}>DeepSeek</option>
@@ -196,11 +197,24 @@
                                     </div>
 
                                     <div class="col-md-6">
-                                        <label class="form-label text-slate-700 small fw-bold"><i class="fab fa-google text-danger"></i> Google API Key (Gemini)</label>
+                                        <label class="form-label text-slate-700 small fw-bold"><i class="fab fa-google text-danger"></i> Google API Key (Gemini — Utama)</label>
                                         <div class="input-group">
                                             <input type="password" id="gemini_api_key" name="google_api_key" value="{{ old('google_api_key', $profile->google_api_key) }}" class="form-control bg-white border-slate-200 text-sm" placeholder="AIzaSy...">
                                             <button type="button" class="btn btn-outline-success" onclick="testApiKey('gemini')"><i class="fas fa-check-circle"></i> Test</button>
                                         </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label text-slate-700 small fw-bold"><i class="fas fa-bolt text-primary"></i> Z.AI API Key (GLM — Cadangan Otomatis)</label>
+                                        <div class="input-group">
+                                            <input type="password" id="zai_api_key" name="zhipu_api_key" value="{{ old('zhipu_api_key', $profile->zhipu_api_key) }}" class="form-control bg-white border-slate-200 text-sm" placeholder="Masukkan Z.AI API Key (docs.z.ai)...">
+                                            <button type="button" class="btn btn-outline-success" onclick="testApiKey('zai')"><i class="fas fa-check-circle"></i> Test</button>
+                                        </div>
+                                        <div class="form-text text-muted small">Otomatis mengambil alih jika Gemini sedang diblokir/habis kuota. Endpoint: <code>api.z.ai/api/paas/v4</code></div>
+                                    </div>
+                                    <div class="col-md-12">
+                                        <label class="form-label text-slate-700 small fw-bold"><i class="fas fa-route text-info"></i> Gemini API Proxy / Base URL (Opsi A — Cloudflare Worker, Opsional)</label>
+                                        <input type="url" id="gemini_api_base_url" name="gemini_api_base_url" value="{{ old('gemini_api_base_url', $profile->gemini_api_base_url) }}" class="form-control bg-white border-slate-200 text-sm" placeholder="https://gemini-proxy.nama-akun.workers.dev (kosongkan jika langsung ke Google)">
+                                        <div class="form-text text-muted small">Isi dengan URL Cloudflare Worker bila IP VPS ditolak Google <em>(400 User location is not supported)</em>.</div>
                                     </div>
                                     <div class="col-md-6">
                                         <label class="form-label text-slate-700 small fw-bold">OpenAI API Key (ChatGPT)</label>
@@ -1039,6 +1053,14 @@ function testApiKey(provider) {
         didOpen: () => { Swal.showLoading(); }
     });
 
+    const payload = { provider: provider, api_key: key };
+    if (provider === 'gemini') {
+        const proxyInput = document.getElementById('gemini_api_base_url');
+        if (proxyInput) {
+            payload.gemini_api_base_url = proxyInput.value.trim();
+        }
+    }
+
     fetch("{{ route('kecamatan.settings.ai.test') }}", {
         method: 'POST',
         headers: {
@@ -1046,12 +1068,13 @@ function testApiKey(provider) {
             'Accept': 'application/json',
             'X-CSRF-TOKEN': '{{ csrf_token() }}'
         },
-        body: JSON.stringify({ provider: provider, api_key: key })
+        body: JSON.stringify(payload)
     })
     .then(r => r.json())
     .then(data => {
         if (data.success) {
-            Swal.fire('Berhasil!', `Koneksi ke ${provider.toUpperCase()} sukses! API Key siap digunakan.`, 'success');
+            const msg = data.message || `Koneksi ke ${provider.toUpperCase()} sukses${data.model ? ' (' + data.model + ')' : ''}! API Key siap digunakan.`;
+            Swal.fire('Berhasil!', msg, 'success');
         } else {
             Swal.fire('Gagal', data.message || 'API Key tidak valid.', 'error');
         }

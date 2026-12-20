@@ -220,25 +220,46 @@ class ApplicationProfileController extends Controller
         try {
             if ($provider === 'gemini') {
                 $apiKey = trim($apiKey);
+                $profile = \App\Models\AppProfile::first();
+                $customBaseUrl = trim((string) $request->input('gemini_api_base_url', ''));
+                $baseUrl = $profile ? $profile->getGeminiBaseUrl() : 'https://generativelanguage.googleapis.com';
+
+                if ($customBaseUrl !== '') {
+                    $parsed = parse_url($customBaseUrl);
+                    $host = strtolower((string) ($parsed['host'] ?? ''));
+                    if (($parsed['scheme'] ?? '') !== 'https' || $host === '' || in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
+                        return response()->json(['success' => false, 'message' => 'Gemini Proxy URL harus menggunakan HTTPS publik (contoh: https://gemini-proxy.akun.workers.dev).'], 422);
+                    }
+                    $resolvedIp = gethostbyname($host);
+                    if (filter_var($resolvedIp, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+                        return response()->json(['success' => false, 'message' => 'Host Gemini Proxy URL tidak diizinkan (IP privat/lokal).'], 422);
+                    }
+                    $baseUrl = rtrim($customBaseUrl, '/');
+                }
+
                 // Validate API key directly via /v1beta/models (~0.25s, unaffected by per-model 503 GPU spikes)
                 $listResp = \Illuminate\Support\Facades\Http::timeout(10)
                     ->connectTimeout(5)
                     ->withOptions(['force_ip_resolve' => 'v4'])
                     ->withHeaders(['x-goog-api-key' => $apiKey])
-                    ->get('https://generativelanguage.googleapis.com/v1beta/models?pageSize=20');
+                    ->get("{$baseUrl}/v1beta/models?pageSize=20");
 
                 if ($listResp->successful()) {
                     $available = collect($listResp->json('models', []))
                         ->pluck('name')
                         ->first(fn ($n) => str_contains((string) $n, 'flash')) ?? 'gemini-flash';
 
-                    // Auto-save validated Gemini key so it takes effect immediately
-                    if ($profile = \App\Models\AppProfile::first()) {
-                        $profile->update([
+                    // Auto-save validated Gemini key & optional proxy URL so it takes effect immediately
+                    if ($profile) {
+                        $updateData = [
                             'google_api_key' => $apiKey,
                             'ai_provider' => 'gemini',
                             'is_ai_active' => true,
-                        ]);
+                        ];
+                        if ($request->has('gemini_api_base_url')) {
+                            $updateData['gemini_api_base_url'] = $customBaseUrl !== '' ? rtrim($customBaseUrl, '/') : null;
+                        }
+                        $profile->update($updateData);
                         app(\App\Services\ApplicationProfileService::class)->clearCache();
                     }
 
@@ -251,6 +272,47 @@ class ApplicationProfileController extends Controller
 
                 $errMsg = $listResp->json('error.message');
                 $lastMsg = $errMsg ? "({$listResp->status()}) {$errMsg}" : "HTTP {$listResp->status()}";
+
+                return response()->json(['success' => false, 'message' => $lastMsg]);
+            } elseif (in_array($provider, ['zai', 'zhipu'], true)) {
+                $apiKey = trim($apiKey);
+                $models = ['glm-4.5-flash', 'glm-4.7', 'glm-4.6', 'glm-4.5'];
+                $lastMsg = 'Kunci Z.AI tidak valid.';
+
+                foreach ($models as $model) {
+                    $response = \Illuminate\Support\Facades\Http::withHeaders([
+                        'Authorization' => "Bearer {$apiKey}",
+                        'Accept-Language' => 'en-US,en',
+                    ])->timeout(12)->post('https://api.z.ai/api/paas/v4/chat/completions', [
+                        'model' => $model,
+                        'messages' => [['role' => 'user', 'content' => 'Balas singkat: OK']],
+                        'max_tokens' => 16,
+                        'stream' => false,
+                    ]);
+
+                    if ($response->successful()) {
+                        if ($profile = \App\Models\AppProfile::first()) {
+                            $profile->update([
+                                'zhipu_api_key' => $apiKey,
+                                'is_ai_active' => true,
+                            ]);
+                            app(\App\Services\ApplicationProfileService::class)->clearCache();
+                        }
+
+                        return response()->json([
+                            'success' => true,
+                            'saved' => true,
+                            'model' => $model,
+                            'message' => "Koneksi Z.AI ({$model}) sukses dan otomatis disimpan sebagai cadangan/provider AI.",
+                        ]);
+                    }
+
+                    $errMsg = $response->json('error.message') ?? $response->json('msg');
+                    $lastMsg = $errMsg ? "({$response->status()}) {$errMsg}" : "HTTP {$response->status()} ({$model})";
+                    if (in_array($response->status(), [401, 403], true)) {
+                        break;
+                    }
+                }
 
                 return response()->json(['success' => false, 'message' => $lastMsg]);
             } elseif ($provider === 'openai') {

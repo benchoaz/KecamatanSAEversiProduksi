@@ -263,6 +263,14 @@ class BotSettingsController extends Controller
             }
 
             $profileData['ai_provider'] = $request->input('ai_provider');
+            if ($request->has('gemini_api_base_url')) {
+                $rawProxy = trim((string) $request->input('gemini_api_base_url', ''));
+                if ($rawProxy === '') {
+                    $profileData['gemini_api_base_url'] = null;
+                } elseif (preg_match('#^https://[a-z0-9.-]+(?::\d+)?(?:/[^\s]*)?$#i', $rawProxy)) {
+                    $profileData['gemini_api_base_url'] = rtrim($rawProxy, '/');
+                }
+            }
             foreach ($botKeyFields as $keyField) {
                 if ($request->filled($keyField)) {
                     $profileData[$keyField] = $request->input($keyField);

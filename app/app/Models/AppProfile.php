@@ -56,6 +56,7 @@ class AppProfile extends Model
         'ai_provider',
         'openai_api_key',
         'google_api_key',
+        'gemini_api_base_url',
         'anthropic_api_key',
         'xai_api_key',
         'deepseek_api_key',
@@ -101,6 +102,19 @@ class AppProfile extends Model
         'is_umkm_ai_active' => 'boolean',
         'umkm_blast_cooldown_days' => 'integer',
     ];
+
+    /**
+     * Resolve Gemini API Base URL (supports Cloudflare Worker reverse proxy for Option A).
+     */
+    public function getGeminiBaseUrl(): string
+    {
+        $configured = trim((string) ($this->gemini_api_base_url ?: env('GEMINI_API_BASE_URL', '')));
+        if ($configured !== '' && preg_match('#^https://[a-z0-9.-]+(?::\d+)?(?:/[^\s]*)?$#i', $configured)) {
+            return rtrim($configured, '/');
+        }
+
+        return 'https://generativelanguage.googleapis.com';
+    }
 
     /**
      * Collect all configured WhatsApp Bot AI API keys for strict isolation checks.

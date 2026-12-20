@@ -172,7 +172,28 @@ class AiHandler
             $reply = '';
 
             if ($provider === 'gemini') {
-                $reply = $this->askGemini($profile->google_api_key, $systemPrompt, $message, $history);
+                try {
+                    $reply = $this->askGemini(
+                        $profile->google_api_key,
+                        $systemPrompt,
+                        $message,
+                        $history,
+                        $profile->getGeminiBaseUrl()
+                    );
+                } catch (\Throwable $geminiError) {
+                    $zaiKey = trim((string) ($profile->zhipu_api_key ?? ''));
+                    if ($zaiKey !== '') {
+                        try {
+                            Log::warning('Gemini gagal, otomatis beralih ke Z.AI (GLM): '.$geminiError->getMessage());
+                        } catch (\Throwable) {
+                        }
+                        $reply = $this->askZai($zaiKey, $systemPrompt, $message, $history);
+                    } else {
+                        throw $geminiError;
+                    }
+                }
+            } elseif (in_array($provider, ['zai', 'zhipu'], true)) {
+                $reply = $this->askZai($profile->zhipu_api_key, $systemPrompt, $message, $history);
             } elseif ($provider === 'openai') {
                 $reply = $this->askOpenAI($profile->openai_api_key, $systemPrompt, $message, $history);
             } elseif (in_array($provider, ['deepseek', 'xai', 'openrouter', 'dashscope'])) {
@@ -249,11 +270,13 @@ class AiHandler
         }
     }
 
-    private function askGemini($apiKey, $systemPrompt, $message, $history = [])
+    private function askGemini($apiKey, $systemPrompt, $message, $history = [], ?string $baseUrl = null)
     {
         if (empty($apiKey)) {
             throw new \Exception('Google API Key belum diisi.');
         }
+
+        $baseUrl = rtrim((string) ($baseUrl ?: 'https://generativelanguage.googleapis.com'), '/');
 
         $contents = [];
         foreach ($history as $h) {
@@ -296,7 +319,7 @@ class AiHandler
                     $modelPayload['generationConfig']['thinkingConfig'] = ['thinkingBudget' => 0];
                 }
 
-                $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
+                $url = "{$baseUrl}/v1beta/models/{$model}:generateContent";
                 $response = Http::timeout(10)
                     ->connectTimeout(4)
                     ->withOptions(['force_ip_resolve' => 'v4'])
@@ -324,6 +347,60 @@ class AiHandler
             }
         }
         throw new \Exception('Gemini Error: '.$lastError);
+    }
+
+    /**
+     * Call Z.AI (GLM) OpenAI-compatible HTTP API: https://api.z.ai/api/paas/v4/chat/completions
+     */
+    private function askZai($apiKey, $systemPrompt, $message, $history = []): string
+    {
+        $apiKey = trim((string) $apiKey);
+        if ($apiKey === '') {
+            throw new \Exception('Z.AI API Key belum diisi.');
+        }
+
+        $messages = [['role' => 'system', 'content' => $systemPrompt]];
+        foreach ($history as $h) {
+            $messages[] = ['role' => $h['role'], 'content' => $h['content']];
+        }
+        $messages[] = ['role' => 'user', 'content' => $message];
+
+        $models = ['glm-4.5-flash', 'glm-4.7', 'glm-4.6', 'glm-4.5'];
+        $lastError = '';
+
+        foreach ($models as $model) {
+            try {
+                $response = Http::timeout(15)
+                    ->connectTimeout(5)
+                    ->withHeaders([
+                        'Authorization' => "Bearer {$apiKey}",
+                        'Accept-Language' => 'id-ID,id;q=0.9,en-US;q=0.8',
+                    ])
+                    ->post('https://api.z.ai/api/paas/v4/chat/completions', [
+                        'model' => $model,
+                        'messages' => $messages,
+                        'temperature' => 0.7,
+                        'max_tokens' => 1536,
+                        'stream' => false,
+                    ]);
+
+                if ($response->successful()) {
+                    $content = trim((string) ($response->json('choices.0.message.content') ?? ''));
+                    if ($content !== '') {
+                        return $content;
+                    }
+                }
+
+                $lastError = "HTTP {$response->status()} ({$model}): ".mb_substr($response->body(), 0, 220);
+                if (in_array($response->status(), [401, 403], true)) {
+                    break;
+                }
+            } catch (\Throwable $e) {
+                $lastError = "{$model}: ".$e->getMessage();
+            }
+        }
+
+        throw new \Exception('Z.AI Error: '.$lastError);
     }
 
     private function askOpenAI($apiKey, $systemPrompt, $message, $history = [])
