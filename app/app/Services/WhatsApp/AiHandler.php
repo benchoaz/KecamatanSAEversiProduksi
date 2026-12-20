@@ -238,8 +238,12 @@ class AiHandler
                 'state_update' => null,
             ];
 
-        } catch (\Exception $e) {
-            Log::error('WhatsApp AI Error: '.$e->getMessage());
+        } catch (\Throwable $e) {
+            try {
+                Log::error('WhatsApp AI Error: '.$e->getMessage());
+            } catch (\Throwable) {
+                // Jangan biarkan error penulisan log membatalkan fallback balasan bot
+            }
 
             return null;
         }

@@ -235,20 +235,26 @@ class WhatsappController extends Controller
 
             return response()->json($response);
 
-        } catch (\Exception $e) {
-            \Log::error('Bot Handler Error: '.$e->getMessage());
+        } catch (\Throwable $e) {
+            try {
+                \Log::error('Bot Handler Error: '.$e->getMessage());
+            } catch (\Throwable) {
+            }
 
-            WhatsappLog::logInteraction(
-                $phone,
-                $message,
-                'error',
-                $e->getMessage(),
-                false
-            );
+            try {
+                WhatsappLog::logInteraction(
+                    $phone,
+                    $message,
+                    'error',
+                    $e->getMessage(),
+                    false
+                );
+            } catch (\Throwable) {
+            }
 
             return $this->errorResponse(
-                "🙏 *Mohon maaf*, sepertinya saya sedikit kebingungan memproses pesan tersebut.\n\n".
-                'Silakan ketik *MENU* untuk kembali ke layanan utama kami. Terima kasih atas kesabarannya! 😊'
+                "🙏 *Mohon maaf Bapak/Ibu*, saat ini pesan Anda belum dapat kami proses secara otomatis.\n\n".
+                "Silakan ketik *MENU* untuk menampilkan daftar layanan utama kami. Terima kasih atas pengertiannya! 😊"
             );
         }
     }
@@ -528,7 +534,19 @@ class WhatsappController extends Controller
                     \App\Services\WhatsApp\WhatsAppManager::send($replyTarget, $finalReply);
                 }
             } catch (\Throwable $e) {
-                \Log::error('[GOWA Webhook Async Error] '.$e->getMessage());
+                try {
+                    \Log::error('[GOWA Webhook Async Error] '.$e->getMessage());
+                } catch (\Throwable) {
+                }
+
+                try {
+                    \App\Services\WhatsApp\WhatsAppManager::send(
+                        $replyTarget,
+                        "🙏 *Mohon maaf Bapak/Ibu*, saat ini asisten otomatis kami sedang mengalami kendala sementara.\n\n".
+                        'Silakan ketik *MENU* untuk melihat daftar layanan utama Kecamatan Besuk. Terima kasih! 😊'
+                    );
+                } catch (\Throwable) {
+                }
             }
         })->afterResponse();
 

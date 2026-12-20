@@ -94,12 +94,16 @@ class IntentHandler
                 return $aiResponse;
             }
 
-            // Manual warm fallback if AI is off
+            // Manual warm fallback if AI is off / quota exhausted
             return [
                 'success' => true,
                 'intent' => 'greeting',
-                'reply' => '👋 *Halo! Selamat datang di '.$this->getRegionName()."*.\n\n".
-                    'Ada yang bisa saya bantu hari ini? Silakan ketik pertanyaan Anda (contoh: *syarat ktp*) atau ketik *MENU* untuk melihat daftar layanan lengkap kami. 😊',
+                'reply' => '👋 *Halo Bapak/Ibu, selamat datang di layanan digital '.$this->getRegionName()."*.\n\n".
+                    "Silakan ketik *MENU* untuk melihat daftar layanan utama yang tersedia.\n\n".
+                    "Anda juga bisa langsung mengetik kebutuhan Anda, misalnya:\n".
+                    "• *syarat KTP* atau *syarat KK*\n".
+                    "• *cek status* untuk melacak berkas\n\n".
+                    'Terima kasih! 😊',
                 'state_update' => null,
             ];
         }
@@ -316,13 +320,20 @@ class IntentHandler
         }
 
         // --- FAQ NATURAL LANGUAGE FALLBACK ---
-        $faqData = $this->faqSearchService->search($messageLower);
-        if ($faqData['found']) {
-            // We can just use SyaratHandler to format it properly with links
-            return $this->syaratHandler->search($messageLower);
+        // Hindari kecocokan semu pada pesan terlalu singkat (1-2 huruf seperti "p", "ai", "ok")
+        if (mb_strlen($messageLower) >= 3) {
+            try {
+                $faqData = $this->faqSearchService->search($messageLower);
+                if (! empty($faqData['found'])) {
+                    // We can just use SyaratHandler to format it properly with links
+                    return $this->syaratHandler->search($messageLower);
+                }
+            } catch (\Throwable) {
+                // Lanjut ke pesan fallback sopan jika pencarian FAQ gagal
+            }
         }
 
-        // Unknown intent (Jika AI mati atau error)
+        // Unknown intent (Jika AI mati, kuota habis, atau pertanyaan di luar kata kunci)
         return [
             'success' => true,
             'intent' => 'unknown',
@@ -560,13 +571,13 @@ class IntentHandler
 
     protected function getUnknownIntentMessage(): string
     {
-        return "🙏 *Mohon maaf*, saya belum menemukan data yang sesuai untuk pertanyaan Anda.\n\n".
-            "Untuk dibantu secara langsung oleh petugas kami, silakan datang langsung ke:\n".
-            "🏛️ *Kantor Kecamatan Besuk*\n\n".
-            "Atau silakan:\n".
-            "• Ketik *MENU* untuk melihat layanan utama\n".
-            "• Ketik apa yang ingin Anda cari (Contoh: *syarat KK* atau *cek status*)\n\n".
-            'Terima kasih atas pengertiannya! 😊';
+        return "🙏 *Mohon maaf Bapak/Ibu*, saat ini asisten otomatis kami belum dapat menjawab pertanyaan bebas secara langsung.\n\n".
+            "Untuk memudahkan Anda mengakses layanan *".$this->getRegionName()."*, silakan ketik *MENU* agar kami tampilkan daftar layanan utama yang tersedia.\n\n".
+            "Anda juga bisa langsung mengetik perintah singkat berikut:\n".
+            "• *MENU* — Menampilkan daftar layanan utama\n".
+            "• *syarat KTP* / *syarat KK* — Cek persyaratan berkas\n".
+            "• *cek status* — Lacak status pengajuan berkas\n\n".
+            'Terima kasih telah menghubungi layanan digital kami. 😊';
     }
 
     protected function getUmkmLink(): array
