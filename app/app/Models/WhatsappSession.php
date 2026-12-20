@@ -74,6 +74,11 @@ class WhatsappSession extends Model
                 return $this->updated_at->diffInSeconds(Carbon::now()) > 300;
             }
 
+            // Search modes expire faster (15 minutes) so returning citizens aren't trapped in search
+            if (in_array((string) $this->state, ['MENU_JASA', 'WAITING_UMKM_SEARCH'], true)) {
+                return $this->updated_at->diffInSeconds(Carbon::now()) > 900;
+            }
+
             // Active citizen flows (menu navigation, sub-menus, complaint form, status PIN): 30 minutes
             return $this->updated_at->diffInSeconds(Carbon::now()) > 1800;
         }

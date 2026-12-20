@@ -127,6 +127,7 @@ class UmkmHandler
             return [
                 'success' => true,
                 'intent' => 'umkm',
+                'not_found' => true,
                 'reply' => "😔 *Maaf*, belum ditemukan UMKM/produk dengan kata kunci \"*{$cleanQuery}*\".\n\n".
                     "Silakan coba kata kunci lain (contoh: *madu*, *bakso*, *kerupuk*, atau *desa bago*).\n".
                     'Ketik *MENU* untuk kembali.',

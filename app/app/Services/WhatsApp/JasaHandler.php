@@ -153,6 +153,7 @@ class JasaHandler
             return [
                 'success' => true,
                 'intent' => 'jasa',
+                'not_found' => true,
                 'reply' => "😔 *Maaf*, belum ditemukan penyedia jasa untuk \"*{$cleanQuery}*\".\n\n".
                     "• Coba kata kunci lain (contoh: *tukang*, *ojek desa bago*, *service ac*)\n".
                     "• Direktori web: {$baseUrl}/ekonomi?tab=jasa\n".

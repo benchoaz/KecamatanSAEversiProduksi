@@ -63,27 +63,10 @@ class StateHandler
 
         $messageLower = strtolower(trim($message));
 
-        // Global commands & Keyword Overrides (prevents getting trapped in MENU_JASA / WAITING_UMKM_SEARCH)
-        if (
-            in_array($messageLower, ['menu', 'kembali', '0', 'batal', 'stop', 'halo', 'hai', 'assalamualaikum'], true) ||
-            str_starts_with($messageLower, 'syarat') ||
-            str_starts_with($messageLower, 'umkm') ||
-            str_starts_with($messageLower, 'produk') ||
-            str_starts_with($messageLower, 'etalase') ||
-            str_starts_with($messageLower, 'jasa') ||
-            str_starts_with($messageLower, 'pengaduan') ||
-            str_starts_with($messageLower, 'lapor') ||
-            str_starts_with($messageLower, 'aduan') ||
-            str_starts_with($messageLower, 'cek') ||
-            str_starts_with($messageLower, 'status') ||
-            str_starts_with($messageLower, 'lacak') ||
-            str_starts_with($messageLower, 'lupa') ||
-            preg_match('/^[0-9]{6}$/', $messageLower) ||
-            (strlen($messageLower) === 8 && preg_match('/^[a-z0-9]{8}$/', $messageLower) && preg_match('/[0-9]/', $messageLower))
-        ) {
-            \Log::info('StateHandler Keyword Override Triggered', ['message' => $message]);
+        // 1. GLOBAL COMMANDS (always reset state & return cleanly)
+        if (in_array($messageLower, ['menu', 'daftar menu', 'lihat menu', 'tampilkan menu', 'kembali', '0', 'batal', 'stop', 'berhenti', 'cancel', 'halo', 'hai', 'assalamualaikum'], true)) {
+            \Log::info('StateHandler Global Command Triggered', ['state' => $session->state, 'message' => $messageLower]);
 
-            // If it's a numeric override for "Back" (0) or "KEMBALI", ensure we go to menu
             if ($messageLower === '0' || $messageLower === 'kembali') {
                 $message = 'menu';
             }
@@ -93,13 +76,68 @@ class StateHandler
             return $this->intentHandler->handle($session->phone, $message);
         }
 
+        // 2. SHORT NUMBERS MATCHING ACTIVE SUB-MENU STATE (checked BEFORE topic-switch)
+        if ($this->matchesActiveStateNumber($session->state, $messageLower)) {
+            return match ($session->state) {
+                'KK_SUBMENU' => $this->intentHandler->handleKkSubmenu($session->phone, $messageLower),
+                'ADM_SUBMENU', 'MENU_ADMIN' => $this->handleMenuAdmin($session, $messageLower),
+                'MAIN_MENU' => $this->intentHandler->handle($session->phone, $message),
+                'MENU_EKONOMI' => $this->handleMenuEkonomi($session, $messageLower),
+                'WAITING_COMPLAINT_NAME' => $this->complaintHandler->handleName($session, $message),
+                'WAITING_COMPLAINT_CATEGORY' => $this->complaintHandler->handleCategory($session, $message),
+                default => $this->intentHandler->handle($session->phone, $message),
+            };
+        }
+
+        // 3. TOPIC SWITCH: Clear intent for ANOTHER service breaks out of ANY active state
+        $switchedTopic = $this->detectTopicSwitch($messageLower, $session->state);
+        if ($switchedTopic !== null) {
+            \Log::info('StateHandler Topic Switch Triggered', [
+                'from_state' => $session->state,
+                'to_topic' => $switchedTopic,
+                'message_preview' => mb_substr($messageLower, 0, 60),
+            ]);
+
+            $session->clear();
+
+            // Standalone jasa keyword (e.g. "ojek" from menu 4 Pengaduan) -> search Jasa directly
+            if ($switchedTopic === 'jasa_keyword') {
+                return $this->jasaHandler->search($message, $session->phone);
+            }
+
+            return $this->intentHandler->handle($session->phone, $message);
+        }
+
+        // 4. HANDLE WITHIN ACTIVE MODE (with empty-search topic-switch fallback for Jasa & UMKM)
+        if ($session->state === 'MENU_JASA') {
+            $jasaRes = $this->jasaHandler->search($message, $session->phone);
+            if (! empty($jasaRes['not_found'])) {
+                $fallback = $this->tryCrossTopicFallback($session, $message, 'MENU_JASA');
+                if ($fallback !== null) {
+                    return $fallback;
+                }
+            }
+
+            return $jasaRes;
+        }
+
+        if ($session->state === 'WAITING_UMKM_SEARCH') {
+            $umkmRes = $this->umkmHandler->search($message);
+            if (! empty($umkmRes['not_found'])) {
+                $fallback = $this->tryCrossTopicFallback($session, $message, 'WAITING_UMKM_SEARCH');
+                if ($fallback !== null) {
+                    return $fallback;
+                }
+            }
+
+            return $umkmRes;
+        }
+
         return match ($session->state) {
             'KK_SUBMENU' => $this->intentHandler->handleKkSubmenu($session->phone, $messageLower),
             'ADM_SUBMENU', 'MENU_ADMIN' => $this->handleMenuAdmin($session, $messageLower),
             'MAIN_MENU' => $this->intentHandler->handle($session->phone, $message),
             'MENU_EKONOMI' => $this->handleMenuEkonomi($session, $messageLower),
-            'MENU_JASA' => $this->jasaHandler->search($message, $session->phone),
-            'WAITING_UMKM_SEARCH' => $this->umkmHandler->search($message),
             // New simplified complaint flow - form link
             'WAITING_COMPLAINT_NAME' => $this->complaintHandler->handleName($session, $message),
             'WAITING_COMPLAINT_WA' => $this->complaintHandler->handleWhatsApp($session, $message),
@@ -112,6 +150,148 @@ class StateHandler
                 'state_update' => null,
             ],
         };
+    }
+
+    /**
+     * Check whether input is a short numeric/word choice intended for the current state.
+     */
+    protected function matchesActiveStateNumber(?string $state, string $messageLower): bool
+    {
+        if (in_array($state, ['KK_SUBMENU', 'ADM_SUBMENU', 'MENU_ADMIN', 'MENU_EKONOMI', 'WAITING_COMPLAINT_CATEGORY'], true)) {
+            return $this->isSelection($messageLower, '1')
+                || $this->isSelection($messageLower, '2')
+                || $this->isSelection($messageLower, '3');
+        }
+
+        if ($state === 'WAITING_COMPLAINT_NAME') {
+            return $this->isSelection($messageLower, '1')
+                || $this->isSelection($messageLower, '2');
+        }
+
+        if ($state === 'MAIN_MENU') {
+            return (bool) preg_match('/^[1-9]$/', $messageLower)
+                || in_array($messageLower, ['satu', 'dua', 'tiga', 'empat', 'lima'], true);
+        }
+
+        return false;
+    }
+
+    /**
+     * Detect a clear intent belonging to a DIFFERENT service/topic so the user is never trapped.
+     */
+    protected function detectTopicSwitch(string $messageLower, ?string $currentState): ?string
+    {
+        // Always allow emergency keywords to break out of ANY state
+        if (preg_match('/\b(kebakaran|ambulans|ambulance|kecelakaan|darurat|polisi|maling|rampok|begal|korupsi|pungli|melahirkan|pingsan)\b/u', $messageLower)) {
+            return 'emergency';
+        }
+
+        // Direct tracking codes (6 digits or 8-char alphanumeric with digit)
+        if (
+            preg_match('/^[0-9]{6}$/', $messageLower)
+            || (strlen($messageLower) === 8 && preg_match('/^[a-z0-9]{8}$/', $messageLower) && preg_match('/[0-9]/', $messageLower))
+        ) {
+            return 'status_code';
+        }
+
+        // Explicit prefix commands across all modes
+        $isAdminIntent = (bool) preg_match(
+            '/\b(kk\s+baru|kartu\s+keluarga|buat\s+kk|urus\s+kk|pecah\s+kk|ganti\s+kk|kk\s+hilang|kk\s+rusak|buat\s+ktp|urus\s+ktp|ktp\s+baru|ktp\s+hilang|ktp\s+rusak|ktp\s+online|e-?ktp|akta\s+lahir|akta\s+kelahiran|akta\s+kematian|akta\s+nikah|buat\s+akta|urus\s+akta|kia|sktm|domisili|surat\s+pindah|skpwni|skdwni|pengantar\s+nikah|syarat|persyaratan|cek\s+status|status\s+berkas|lacak|lupa\s+pin)\b/u',
+            $messageLower
+        ) || str_starts_with($messageLower, 'syarat')
+          || str_starts_with($messageLower, 'cek')
+          || str_starts_with($messageLower, 'status')
+          || str_starts_with($messageLower, 'lacak')
+          || str_starts_with($messageLower, 'lupa');
+
+        $isRegistrationIntent = (bool) preg_match(
+            '/\b(daftar\s+promosi|mau\s+promosi|ingin\s+promosi|daftar\s+umkm|daftar\s+jasa|mau\s+daftar\s+jasa|hapus\s+jasa|nonaktif\s+jasa)\b/u',
+            $messageLower
+        );
+
+        $isComplaintIntent = str_starts_with($messageLower, 'pengaduan')
+            || str_starts_with($messageLower, 'lapor')
+            || str_starts_with($messageLower, 'aduan')
+            || (bool) preg_match('/\b(mau\s+lapor|mau\s+mengadu|ingin\s+mengadu|ingin\s+lapor|buat\s+pengaduan)\b/u', $messageLower);
+
+        $isUmkmIntent = str_starts_with($messageLower, 'umkm')
+            || str_starts_with($messageLower, 'produk')
+            || str_starts_with($messageLower, 'etalase');
+
+        $isJasaPrefix = str_starts_with($messageLower, 'jasa');
+        $isJasaKeyword = (bool) preg_match(
+            '/^(?:cari\s+)?(?:ojek|tukang(?:\s+\w+)?|service\s+ac|servis\s+ac|servis\s+\w+|montir|pijat|laundry|sopir|supir|driver|jahit|las|art|asisten\s+rumah|buruh\s+tani|kuli)(?:\s+desa\s+[\w\s]+)?$/u',
+            $messageLower
+        );
+
+        $inAdmin = in_array($currentState, ['KK_SUBMENU', 'ADM_SUBMENU', 'MENU_ADMIN', 'WAITING_STATUS_PIN'], true);
+        $inComplaint = in_array($currentState, ['WAITING_COMPLAINT_NAME', 'WAITING_COMPLAINT_WA', 'WAITING_COMPLAINT_CATEGORY'], true);
+        $inJasa = ($currentState === 'MENU_JASA');
+        $inUmkm = ($currentState === 'WAITING_UMKM_SEARCH');
+
+        // Owner quick holiday toggle outside complaint/search names
+        if (! $inComplaint && in_array($messageLower, ['libur', 'buka'], true)) {
+            return 'owner_toggle';
+        }
+
+        if ($isRegistrationIntent) {
+            return 'registration';
+        }
+
+        if ($isAdminIntent && ! $inAdmin) {
+            return 'admin';
+        }
+        // Even inside admin sub-menus, switching between e.g. KK/KTP/status/syarat should re-route cleanly
+        if ($isAdminIntent && $inAdmin && preg_match('/\b(kk\s+baru|buat\s+kk|urus\s+kk|ktp|akta|kia|sktm|domisili|pindah|cek\s+status|lacak|syarat)\b/u', $messageLower)) {
+            return 'admin_switch';
+        }
+
+        if ($isComplaintIntent && ! $inComplaint) {
+            return 'complaint';
+        }
+
+        if ($isUmkmIntent && ! $inUmkm) {
+            return 'umkm';
+        }
+
+        if (($isJasaPrefix || $isJasaKeyword) && ! $inJasa) {
+            return $isJasaPrefix ? 'jasa' : 'jasa_keyword';
+        }
+
+        return null;
+    }
+
+    /**
+     * When an in-mode search (Jasa or UMKM) finds 0 results, check if the text matches another
+     * known FAQ/service intent before returning "tidak ditemukan".
+     */
+    protected function tryCrossTopicFallback(WhatsappSession $session, string $message, string $currentState): ?array
+    {
+        $lower = strtolower(trim($message));
+
+        // 1. Check clear intent for another topic (already covered in detectTopicSwitch, double-checked here)
+        $switch = $this->detectTopicSwitch($lower, $currentState);
+        if ($switch !== null) {
+            $session->clear();
+
+            return $switch === 'jasa_keyword'
+                ? $this->jasaHandler->search($message, $session->phone)
+                : $this->intentHandler->handle($session->phone, $message);
+        }
+
+        // 2. For multi-word natural questions (3+ words or containing "bagaimana/cara/kapan/dimana/jam/berapa/mau/bisa"),
+        //    try FAQ search before saying "jasa/umkm tidak ditemukan".
+        $wordCount = count(array_filter(preg_split('/\s+/', $lower)));
+        if ($wordCount >= 3 || preg_match('/\b(mau|ingin|cara|bagaimana|kapan|dimana|berapa|jam|biaya|gratis|bisa|apa)\b/u', $lower)) {
+            $faq = app(\App\Services\FaqSearchService::class)->search($lower);
+            if (! empty($faq['found'])) {
+                $session->clear();
+
+                return $this->syaratHandler->search($lower);
+            }
+        }
+
+        return null;
     }
 
     /**
