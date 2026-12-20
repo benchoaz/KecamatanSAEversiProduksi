@@ -78,7 +78,10 @@ class UserManagementController extends Controller
         $validated['password'] = Hash::make($request->password);
         $user = User::create($validated);
 
-        $this->syncWhitelistedPermissions($user, $request->input('permissions', []));
+        // Sinkronkan role ke tabel Spatie model_has_roles agar konsisten dengan users.role_id
+        $user->syncRoles([$role->name]);
+
+        $this->syncWhitelistedPermissions($user, $role, $request->input('permissions', []));
 
         // Clear navigation cache
         app(\App\Services\NavigationService::class)->clearCache($user->id);
@@ -145,7 +148,10 @@ class UserManagementController extends Controller
         // Username is immutable (not included in validated/update)
         $user->update($validated);
 
-        $this->syncWhitelistedPermissions($user, $request->input('permissions', []));
+        // Sinkronkan role ke tabel Spatie model_has_roles agar konsisten dengan users.role_id
+        $user->syncRoles([$role->name]);
+
+        $this->syncWhitelistedPermissions($user, $role, $request->input('permissions', []));
 
         // Clear navigation cache
         app(\App\Services\NavigationService::class)->clearCache($user->id);
@@ -218,12 +224,31 @@ class UserManagementController extends Controller
     }
 
     /**
-     * Hanya izinkan permission yang terdaftar di NavMenu / NavSubMenu (cegah arbitrary permission injection).
+     * Hanya izinkan permission yang terdaftar di NavMenu / NavSubMenu (cegah arbitrary permission injection)
+     * serta blokir permission khusus Super Admin untuk role non-Super Admin.
      */
-    protected function syncWhitelistedPermissions(User $user, array $requestedPermissions): void
+    protected function syncWhitelistedPermissions(User $user, Role $role, array $requestedPermissions): void
     {
-        $allowed = NavMenu::whereNotNull('permission_name')->pluck('permission_name')
-            ->merge(NavSubMenu::whereNotNull('permission_name')->pluck('permission_name'))
+        $roleNameLower = strtolower(trim((string) $role->name));
+        if (in_array($roleNameLower, ['super admin', 'super_admin_kabupaten'], true)) {
+            app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
+            $user->syncPermissions([]);
+
+            return;
+        }
+
+        $superAdminOnlyMenuIds = NavMenu::whereIn('slug', ['kecamatan-users', 'kecamatan-settings'])
+            ->pluck('id')
+            ->all();
+
+        $allowed = NavMenu::whereNotNull('permission_name')
+            ->whereNotIn('id', $superAdminOnlyMenuIds)
+            ->pluck('permission_name')
+            ->merge(
+                NavSubMenu::whereNotNull('permission_name')
+                    ->whereNotIn('menu_id', $superAdminOnlyMenuIds)
+                    ->pluck('permission_name')
+            )
             ->map(fn ($p) => trim((string) $p))
             ->filter()
             ->unique()

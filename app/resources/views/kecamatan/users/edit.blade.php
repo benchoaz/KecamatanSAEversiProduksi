@@ -120,7 +120,7 @@
                     <div class="card border-0 shadow-sm rounded-4 mb-4 overflow-hidden">
                         <div class="card-header bg-white py-3 border-bottom border-light d-flex align-items-center justify-content-between">
                             <h6 class="mb-0 fw-bold"><i class="fas fa-shield-halved me-2 text-danger"></i> Otorisasi Menu (Akses Khusus)</h6>
-                            <div class="d-flex gap-2">
+                            <div class="d-flex gap-2" id="quick_select_wrapper">
                                 <div class="dropdown">
                                     <button class="btn btn-xs btn-outline-primary dropdown-toggle py-1 px-2" type="button" data-bs-toggle="dropdown" style="font-size:11px;">
                                         Pilih Cepat
@@ -131,11 +131,21 @@
                                         <li><hr class="dropdown-divider"></li>
                                         <li><a class="dropdown-item" href="javascript:void(0)" onclick="checkBySection('pelayanan')">Hanya Pelayanan</a></li>
                                         <li><a class="dropdown-item" href="javascript:void(0)" onclick="checkBySection('administrasi')">Hanya Administrasi</a></li>
+                                        <li><a class="dropdown-item" href="javascript:void(0)" onclick="checkBySection('sektoral')">Hanya Modul Sektoral</a></li>
                                     </ul>
                                 </div>
                             </div>
                         </div>
-                        <div class="card-body p-0">
+                        <div id="superadmin_full_access_notice" class="p-4 bg-light border-top" style="display: none;">
+                            <div class="d-flex align-items-start gap-3 p-3 rounded-3 bg-white border border-primary-subtle">
+                                <i class="fas fa-crown text-primary fs-5 mt-1"></i>
+                                <div>
+                                    <div class="fw-bold text-dark small mb-1">Akses Penuh Otomatis (Super Admin)</div>
+                                    <p class="text-muted small mb-0">Role Super Admin otomatis memiliki wewenang penuh ke seluruh modul Kecamatan, Desa, Manajemen Pengguna, dan Pengaturan Sistem tanpa perlu mencentang izin menu satu per satu.</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="card-body p-0" id="permission_matrix_body">
                             <ul class="nav nav-tabs nav-fill bg-light border-0" id="permissionTabs" role="tablist">
                                 <li class="nav-item" role="presentation">
                                     <button class="nav-link active py-3 border-0 rounded-0 fw-semibold" id="kecamatan-tab" data-bs-toggle="tab" data-bs-target="#kecamatan-pane" type="button" role="tab">
@@ -154,15 +164,34 @@
                                 <div class="tab-pane fade show active" id="kecamatan-pane" role="tabpanel" tabindex="0">
                                     @php
                                         $kecamatanMenus = $menus->where('target_dashboard', 'kecamatan');
-                                        // Grouping logical groups
+                                        $superAdminOnlySlugs = ['kecamatan-users', 'kecamatan-settings'];
                                         $groups = [
-                                            'ADMINISTRASI & OTORITAS' => ['kecamatan-dashboard', 'kecamatan-audit', 'kecamatan-users', 'kecamatan-settings'],
-                                            'PELAYANAN PUBLIK' => ['kecamatan-inbox', 'kecamatan-pengaduan', 'kecamatan-visitor', 'kecamatan-faq', 'kecamatan-layanan', 'kecamatan-statistics', 'kecamatan-feedback', 'kecamatan-features'],
-                                            'MODUL SEKTORAL' => ['kecamatan-pemerintahan', 'kecamatan-pembangunan', 'kecamatan-kesra', 'kecamatan-trantibum', 'kecamatan-laporan', 'kecamatan-berita', 'kecamatan-umkm', 'kecamatan-announcements', 'kecamatan-geospasial'],
+                                            'ADMINISTRASI & OTORITAS' => [
+                                                'section' => 'administrasi',
+                                                'slugs' => ['kecamatan-dashboard', 'kecamatan-audit', 'kecamatan-users', 'kecamatan-settings'],
+                                            ],
+                                            'PELAYANAN PUBLIK' => [
+                                                'section' => 'pelayanan',
+                                                'slugs' => ['kecamatan-inbox', 'kecamatan-pengaduan', 'kecamatan-visitor', 'kecamatan-faq', 'kecamatan-layanan', 'kecamatan-statistics', 'kecamatan-feedback', 'kecamatan-features'],
+                                            ],
+                                            'MODUL SEKTORAL' => [
+                                                'section' => 'sektoral',
+                                                'slugs' => ['kecamatan-pemerintahan', 'kecamatan-pembangunan', 'kecamatan-kesra', 'kecamatan-trantibum', 'kecamatan-laporan', 'kecamatan-berita', 'kecamatan-umkm', 'kecamatan-announcements', 'kecamatan-geospasial'],
+                                            ],
                                         ];
+                                        $mappedSlugs = collect($groups)->pluck('slugs')->flatten()->all();
+                                        $extraSlugs = $kecamatanMenus->whereNotIn('slug', $mappedSlugs)->pluck('slug')->all();
+                                        if (! empty($extraSlugs)) {
+                                            $groups['MODUL TAMBAHAN'] = [
+                                                'section' => 'sektoral',
+                                                'slugs' => $extraSlugs,
+                                            ];
+                                        }
                                     @endphp
 
-                                    @foreach($groups as $groupName => $slugs)
+                                    @foreach($groups as $groupName => $groupMeta)
+                                        @php $groupItems = $kecamatanMenus->whereIn('slug', $groupMeta['slugs']); @endphp
+                                        @if($groupItems->isNotEmpty())
                                         <div class="mb-4">
                                             <div class="d-flex align-items-center mb-3">
                                                 <div class="flex-grow-1 border-bottom border-light-subtle"></div>
@@ -170,15 +199,16 @@
                                                 <div class="flex-grow-1 border-bottom border-light-subtle"></div>
                                             </div>
                                             <div class="row g-3">
-                                                @foreach($kecamatanMenus->whereIn('slug', $slugs) as $menu)
-                                                    <div class="col-md-6 col-xl-4">
+                                                @foreach($groupItems as $menu)
+                                                    @php $isSuperAdminOnly = in_array($menu->slug, $superAdminOnlySlugs, true); @endphp
+                                                    <div class="col-md-6 col-xl-4 {{ $isSuperAdminOnly ? 'superadmin-only-menu' : '' }}">
                                                         <div class="menu-item p-3 border rounded-3 h-100 bg-white transition-all shadow-hover">
                                                             <div class="form-check d-flex align-items-center gap-2">
                                                                 <input class="form-check-input menu-parent" type="checkbox" name="permissions[]" 
                                                                        id="p_m_{{ $menu->id }}" value="{{ $menu->permission_name }}"
                                                                        {{ in_array($menu->permission_name, $userPermissions) ? 'checked' : '' }}
                                                                        data-group="{{ $menu->id }}"
-                                                                       data-section="{{ str_contains(strtolower($groupName), 'pelayanan') ? 'pelayanan' : 'administrasi' }}">
+                                                                       data-section="{{ $groupMeta['section'] }}">
                                                                 <label class="form-check-label fw-bold cursor-pointer text-dark" for="p_m_{{ $menu->id }}" style="font-size:0.9rem;">
                                                                     <i class="{{ $menu->icon }} text-primary opacity-75 me-2" style="width:18px;"></i> {{ $menu->name }}
                                                                 </label>
@@ -203,6 +233,7 @@
                                                 @endforeach
                                             </div>
                                         </div>
+                                        @endif
                                     @endforeach
                                 </div>
 
@@ -267,12 +298,33 @@
                 const desaContainer = document.getElementById('desa_select_container');
                 const pTabs = document.querySelectorAll('#permissionTabs button');
 
+                const superAdminNotice = document.getElementById('superadmin_full_access_notice');
+                const matrixBody = document.getElementById('permission_matrix_body');
+                const quickSelectWrapper = document.getElementById('quick_select_wrapper');
+
                 function toggleDesaSelect() {
                     const selectedOption = roleSelect.options[roleSelect.selectedIndex];
                     if (!selectedOption) return;
 
                     const roleName = (selectedOption.getAttribute('data-role') || '').toLowerCase().trim();
+                    const isSuperAdmin = ['super admin', 'super_admin_kabupaten'].includes(roleName);
                     const isOperatorDesa = ['operator desa', 'operator_desa', 'operator_layanan_desa'].includes(roleName);
+
+                    if (superAdminNotice && matrixBody) {
+                        superAdminNotice.style.display = isSuperAdmin ? 'block' : 'none';
+                        matrixBody.style.display = isSuperAdmin ? 'none' : 'block';
+                        if (quickSelectWrapper) {
+                            quickSelectWrapper.style.display = isSuperAdmin ? 'none' : 'flex';
+                        }
+                    }
+
+                    // Sembunyikan & uncheck menu khusus Super Admin untuk role lain
+                    document.querySelectorAll('.superadmin-only-menu').forEach(el => {
+                        el.style.display = isSuperAdmin ? '' : 'none';
+                        if (!isSuperAdmin) {
+                            el.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.checked = false);
+                        }
+                    });
 
                     if (isOperatorDesa) {
                         desaContainer.style.display = 'block';
@@ -321,7 +373,11 @@
 
             function checkAllVisible() {
                 const activePane = document.querySelector('.tab-pane.active');
-                activePane.querySelectorAll('input[type="checkbox"]').forEach(c => c.checked = true);
+                activePane.querySelectorAll('input[type="checkbox"]').forEach(c => {
+                    if (!c.closest('.superadmin-only-menu') || c.closest('.superadmin-only-menu').style.display !== 'none') {
+                        c.checked = true;
+                    }
+                });
             }
 
             function uncheckAllVisible() {
@@ -332,6 +388,9 @@
             function checkBySection(section) {
                 const activePane = document.querySelector('.tab-pane.active');
                 activePane.querySelectorAll('.menu-parent[data-section="' + section + '"]').forEach(parent => {
+                    if (parent.closest('.superadmin-only-menu') && parent.closest('.superadmin-only-menu').style.display === 'none') {
+                        return;
+                    }
                     parent.checked = true;
                     // Trigger change to check children
                     const groupId = parent.dataset.group;
@@ -370,11 +429,21 @@
         }
         .menu-item { border: 1px solid #edf2f7; }
         .form-check-input:checked { background-color: var(--bs-primary); border-color: var(--bs-primary); }
-        .nav-tabs .nav-link { color: #64748b; transition: all 0.3s; border-radius: 0 !important; }
-        .nav-tabs .nav-link.active { 
-            color: var(--bs-primary); 
-            border-bottom: 3px solid var(--bs-primary) !important; 
-            background: white !important; 
+        #permissionTabs .nav-link {
+            color: #475569 !important;
+            background: #f8fafc !important;
+            border-bottom: 3px solid transparent !important;
+            transition: all 0.2s;
+            border-radius: 0 !important;
+        }
+        #permissionTabs .nav-link:hover {
+            color: #1e293b !important;
+            background: #f1f5f9 !important;
+        }
+        #permissionTabs .nav-link.active {
+            color: #1e40af !important;
+            border-bottom: 3px solid #2563eb !important;
+            background: #ffffff !important;
         }
         .dropdown-item:active { background-color: var(--bs-primary); }
     </style>

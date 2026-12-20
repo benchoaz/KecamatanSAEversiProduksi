@@ -155,74 +155,36 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         Route::post('/{id}/hard-delete', [LayananPublikController::class, 'jasaHardDelete'])->name('hard-delete');
     });
 
-    // Restrict other routes to Super Admin & Operator only
-    Route::middleware(['role:Operator Kecamatan,Super Admin'])->group(function () {
-        // Verification & Approval
-        Route::prefix('verifikasi')->name('verifikasi.')->group(function () {
-            Route::get('/', [VerifikasiController::class, 'index'])->name('index');
-            Route::get('/{uuid}', [VerifikasiController::class, 'show'])->name('show');
-            Route::post('/{id}/process', [VerifikasiController::class, 'process'])->name('process');
-        });
+    // Verification & Approval (Akses: Operator Kecamatan, Verifikator, Super Admin)
+    Route::middleware(['role:Operator Kecamatan,Verifikator,Super Admin'])->prefix('verifikasi')->name('verifikasi.')->group(function () {
+        Route::get('/', [VerifikasiController::class, 'index'])->name('index');
+        Route::get('/{uuid}', [VerifikasiController::class, 'show'])->name('show');
+        Route::post('/{id}/process', [VerifikasiController::class, 'process'])->name('process');
+    });
 
-        // Secure File Routes for Kecamatan
-        Route::prefix('file')->name('file.')->group(function () {
-            Route::get('/personil/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'personil'])->name('personil');
-            Route::get('/personil-foto/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'personilFoto'])->name('personil-foto');
-            Route::get('/lembaga/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'lembaga'])->name('lembaga');
-            Route::get('/dokumen/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'dokumen'])->name('dokumen');
-            Route::get('/perencanaan/ba/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'perencanaanBa'])->name('perencanaan-ba');
-            Route::get('/perencanaan/absensi/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'perencanaanAbsensi'])->name('perencanaan-absensi');
-            Route::get('/perencanaan/foto/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'perencanaanFoto'])->name('perencanaan-foto');
-        });
+    // Modul Audit Logs (Akses: Auditor & Super Admin)
+    Route::middleware(['role:Auditor,Super Admin'])->prefix('audit-logs')->name('audit-logs.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Kecamatan\AuditLogController::class, 'index'])->name('index');
+        Route::get('/export', [\App\Http\Controllers\Kecamatan\AuditLogController::class, 'export'])->name('export');
+        Route::get('/stats', [\App\Http\Controllers\Kecamatan\AuditLogController::class, 'stats'])->name('stats');
+        Route::get('/{auditLog}', [\App\Http\Controllers\Kecamatan\AuditLogController::class, 'show'])->name('show');
+    });
 
-        // Pemerintahan (Monitoring Side) (Akses: Seksi Pemerintahan)
-        Route::middleware(['permission:view_seksi_pemerintahan'])->prefix('pemerintahan')->name('pemerintahan.')->group(function () {
-            Route::get('/', [PemerintahanController::class, 'index'])->name('index');
-            Route::get('/export-audit', [PemerintahanController::class, 'exportAudit'])->name('export');
+    // Modul Laporan (Akses: Operator Kecamatan, Verifikator, Auditor, Super Admin)
+    Route::middleware(['role:Operator Kecamatan,Verifikator,Auditor,Super Admin'])->prefix('laporan')->name('laporan.')->group(function () {
+        Route::get('/', [LaporanController::class, 'index'])->name('index');
+        Route::get('/ekbang', [LaporanController::class, 'ekbang'])->name('ekbang');
+        Route::get('/pemerintahan', [LaporanController::class, 'pemerintahan'])->name('pemerintahan');
+        Route::get('/kesra', [LaporanController::class, 'kesra'])->name('kesra');
+        Route::get('/trantibum', [LaporanController::class, 'trantibum'])->name('trantibum');
+        Route::get('/pelayanan', [LaporanController::class, 'pelayanan'])->name('pelayanan');
+        Route::get('/export', [LaporanController::class, 'export'])->name('export');
+    });
 
-            // Administrative Governance Modules (Detailed Monitoring)
-            Route::prefix('detail')->name('detail.')->group(function () {
-                Route::get('/personil', [PemerintahanController::class, 'personilIndex'])->name('personil.index');
-                Route::post('/personil', [PemerintahanController::class, 'personilStore'])->name('personil.store');
-                Route::post('/personil/{id}/verify', [PemerintahanController::class, 'personilVerify'])->name('personil.verify');
-                Route::post('/personil/{id}/unlock', [PemerintahanController::class, 'personilUnlock'])->name('personil.unlock');
-                Route::post('/personil/{id}/terminate', [PemerintahanController::class, 'personilTerminate'])->name('personil.terminate');
+    // Pengaturan Sensitif & Manajemen Pengguna (KHUSUS Super Admin)
+    Route::middleware(['role:Super Admin'])->group(function () {
+        Route::resource('users', UserManagementController::class);
 
-                Route::get('/bpd', [PemerintahanController::class, 'bpdIndex'])->name('bpd.index');
-                Route::post('/bpd', [PemerintahanController::class, 'personilStore'])->name('bpd.store'); // Reuse store for now
-
-                Route::get('/lembaga', [PemerintahanController::class, 'lembagaIndex'])->name('lembaga.index');
-                Route::post('/lembaga', [PemerintahanController::class, 'lembagaStore'])->name('lembaga.store');
-                Route::post('/lembaga/{id}/verify', [PemerintahanController::class, 'lembagaVerify'])->name('lembaga.verify');
-                Route::get('/perencanaan', [PemerintahanController::class, 'perencanaanIndex'])->name('perencanaan.index');
-                Route::post('/perencanaan', [PemerintahanController::class, 'perencanaanStore'])->name('perencanaan.store');
-                Route::get('/perencanaan/{id}', [PemerintahanController::class, 'perencanaanShow'])->name('perencanaan.show');
-                Route::post('/perencanaan/{id}/verify', [PemerintahanController::class, 'perencanaanVerify'])->name('perencanaan.verify');
-                Route::get('/laporan', [PemerintahanController::class, 'laporanIndex'])->name('laporan.index');
-                Route::post('/laporan/{id}/verify', [PemerintahanController::class, 'laporanVerify'])->name('laporan.verify');
-                Route::get('/inventaris', [PemerintahanController::class, 'inventarisIndex'])->name('inventaris.index');
-                Route::post('/inventaris', [PemerintahanController::class, 'inventarisStore'])->name('inventaris.store');
-                Route::get('/dokumen', [PemerintahanController::class, 'dokumenIndex'])->name('dokumen.index');
-                Route::post('/dokumen', [PemerintahanController::class, 'dokumenStore'])->name('dokumen.store');
-                Route::get('/peraturan', [PemerintahanController::class, 'peraturanIndex'])->name('peraturan.index');
-
-                // Rekapitulasi Siltap 17 Desa
-                Route::get('/rekap-siltap', [PemerintahanController::class, 'rekapSiltapIndex'])->name('rekap-siltap.index');
-                Route::post('/rekap-siltap/{id}/update-pagu', [PemerintahanController::class, 'updatePagu'])->name('rekap-siltap.update-pagu');
-                Route::get('/rekap-siltap/download', [PemerintahanController::class, 'rekapSiltapDownload'])->name('rekap-siltap.download');
-
-                // Print Reports (A-I)
-                Route::get('/print/rekap', [PemerintahanController::class, 'printRekap'])->name('print.rekap');
-                Route::get('/print/desa', [PemerintahanController::class, 'printPerDesa'])->name('print.desa');
-            });
-
-            // Sub-Modul: Data Kepala Desa & Perangkat
-            Route::resource('aparatur', AparaturController::class);
-            Route::post('aparatur/{id}/verify', [AparaturController::class, 'verify'])->name('aparatur.verify');
-        });
-
-        // System Settings
-        Route::resource('announcements', AnnouncementController::class);
         Route::get('/settings/profile', [ApplicationProfileController::class, 'index'])->name('settings.profile');
         Route::put('/settings/profile', [ApplicationProfileController::class, 'update'])->name('settings.profile.update');
         Route::post('/settings/ai/test', [ApplicationProfileController::class, 'testApiKey'])->name('settings.ai.test');
@@ -286,6 +248,69 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         // Legacy URL redirects (backward compatibility for old bookmarks)
         Route::redirect('/settings/waha-n8n', '/kecamatan/settings/bot', 301);
         Route::redirect('/settings/waha-n8n/provider', '/kecamatan/settings/bot/provider', 301);
+    });
+
+    // Restrict operational Kecamatan routes to Super Admin & Operator Kecamatan
+    Route::middleware(['role:Operator Kecamatan,Super Admin'])->group(function () {
+        // Secure File Routes for Kecamatan
+        Route::prefix('file')->name('file.')->group(function () {
+            Route::get('/personil/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'personil'])->name('personil');
+            Route::get('/personil-foto/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'personilFoto'])->name('personil-foto');
+            Route::get('/lembaga/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'lembaga'])->name('lembaga');
+            Route::get('/dokumen/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'dokumen'])->name('dokumen');
+            Route::get('/perencanaan/ba/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'perencanaanBa'])->name('perencanaan-ba');
+            Route::get('/perencanaan/absensi/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'perencanaanAbsensi'])->name('perencanaan-absensi');
+            Route::get('/perencanaan/foto/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'perencanaanFoto'])->name('perencanaan-foto');
+        });
+
+        // Pemerintahan (Monitoring Side) (Akses: Seksi Pemerintahan)
+        Route::middleware(['permission:view_seksi_pemerintahan'])->prefix('pemerintahan')->name('pemerintahan.')->group(function () {
+            Route::get('/', [PemerintahanController::class, 'index'])->name('index');
+            Route::get('/export-audit', [PemerintahanController::class, 'exportAudit'])->name('export');
+
+            // Administrative Governance Modules (Detailed Monitoring)
+            Route::prefix('detail')->name('detail.')->group(function () {
+                Route::get('/personil', [PemerintahanController::class, 'personilIndex'])->name('personil.index');
+                Route::post('/personil', [PemerintahanController::class, 'personilStore'])->name('personil.store');
+                Route::post('/personil/{id}/verify', [PemerintahanController::class, 'personilVerify'])->name('personil.verify');
+                Route::post('/personil/{id}/unlock', [PemerintahanController::class, 'personilUnlock'])->name('personil.unlock');
+                Route::post('/personil/{id}/terminate', [PemerintahanController::class, 'personilTerminate'])->name('personil.terminate');
+
+                Route::get('/bpd', [PemerintahanController::class, 'bpdIndex'])->name('bpd.index');
+                Route::post('/bpd', [PemerintahanController::class, 'personilStore'])->name('bpd.store'); // Reuse store for now
+
+                Route::get('/lembaga', [PemerintahanController::class, 'lembagaIndex'])->name('lembaga.index');
+                Route::post('/lembaga', [PemerintahanController::class, 'lembagaStore'])->name('lembaga.store');
+                Route::post('/lembaga/{id}/verify', [PemerintahanController::class, 'lembagaVerify'])->name('lembaga.verify');
+                Route::get('/perencanaan', [PemerintahanController::class, 'perencanaanIndex'])->name('perencanaan.index');
+                Route::post('/perencanaan', [PemerintahanController::class, 'perencanaanStore'])->name('perencanaan.store');
+                Route::get('/perencanaan/{id}', [PemerintahanController::class, 'perencanaanShow'])->name('perencanaan.show');
+                Route::post('/perencanaan/{id}/verify', [PemerintahanController::class, 'perencanaanVerify'])->name('perencanaan.verify');
+                Route::get('/laporan', [PemerintahanController::class, 'laporanIndex'])->name('laporan.index');
+                Route::post('/laporan/{id}/verify', [PemerintahanController::class, 'laporanVerify'])->name('laporan.verify');
+                Route::get('/inventaris', [PemerintahanController::class, 'inventarisIndex'])->name('inventaris.index');
+                Route::post('/inventaris', [PemerintahanController::class, 'inventarisStore'])->name('inventaris.store');
+                Route::get('/dokumen', [PemerintahanController::class, 'dokumenIndex'])->name('dokumen.index');
+                Route::post('/dokumen', [PemerintahanController::class, 'dokumenStore'])->name('dokumen.store');
+                Route::get('/peraturan', [PemerintahanController::class, 'peraturanIndex'])->name('peraturan.index');
+
+                // Rekapitulasi Siltap 17 Desa
+                Route::get('/rekap-siltap', [PemerintahanController::class, 'rekapSiltapIndex'])->name('rekap-siltap.index');
+                Route::post('/rekap-siltap/{id}/update-pagu', [PemerintahanController::class, 'updatePagu'])->name('rekap-siltap.update-pagu');
+                Route::get('/rekap-siltap/download', [PemerintahanController::class, 'rekapSiltapDownload'])->name('rekap-siltap.download');
+
+                // Print Reports (A-I)
+                Route::get('/print/rekap', [PemerintahanController::class, 'printRekap'])->name('print.rekap');
+                Route::get('/print/desa', [PemerintahanController::class, 'printPerDesa'])->name('print.desa');
+            });
+
+            // Sub-Modul: Data Kepala Desa & Perangkat
+            Route::resource('aparatur', AparaturController::class);
+            Route::post('aparatur/{id}/verify', [AparaturController::class, 'verify'])->name('aparatur.verify');
+        });
+
+        // System Announcements (operasional)
+        Route::resource('announcements', AnnouncementController::class);
 
         // Ekbang (Monitoring Side) (Akses: Seksi Ekbang & Pembangunan)
         Route::middleware(['menu.toggle:ekbang', 'permission:view_seksi_ekbang'])->prefix('ekbang')->name('ekbang.')->group(function () {
@@ -344,29 +369,6 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::get('/emergency', [TrantibumController::class, 'emergencyIndex'])->name('emergency.index');
             Route::get('/export-audit', [TrantibumController::class, 'exportAudit'])->name('export');
             Route::get('/{id}', [TrantibumController::class, 'show'])->name('show');
-        });
-
-        // Modul Laporan (Monev & Rekap Administratif)
-        Route::prefix('laporan')->name('laporan.')->group(function () {
-            Route::get('/', [LaporanController::class, 'index'])->name('index');
-            Route::get('/ekbang', [LaporanController::class, 'ekbang'])->name('ekbang');
-            // Rename or keep consistency with user's structure
-            Route::get('/pemerintahan', [LaporanController::class, 'pemerintahan'])->name('pemerintahan');
-            Route::get('/kesra', [LaporanController::class, 'kesra'])->name('kesra');
-            Route::get('/trantibum', [LaporanController::class, 'trantibum'])->name('trantibum');
-            Route::get('/pelayanan', [LaporanController::class, 'pelayanan'])->name('pelayanan');
-            Route::get('/export', [LaporanController::class, 'export'])->name('export');
-        });
-
-        // Modul User Management
-        Route::resource('users', UserManagementController::class);
-
-        // Modul Audit Logs
-        Route::prefix('audit-logs')->name('audit-logs.')->group(function () {
-            Route::get('/', [\App\Http\Controllers\Kecamatan\AuditLogController::class, 'index'])->name('index');
-            Route::get('/export', [\App\Http\Controllers\Kecamatan\AuditLogController::class, 'export'])->name('export');
-            Route::get('/stats', [\App\Http\Controllers\Kecamatan\AuditLogController::class, 'stats'])->name('stats');
-            Route::get('/{auditLog}', [\App\Http\Controllers\Kecamatan\AuditLogController::class, 'show'])->name('show');
         });
 
         // Modul Master Data (Akses: Seksi Pemerintahan)
