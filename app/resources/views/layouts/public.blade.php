@@ -47,12 +47,13 @@
 </head>
 
 <body class="bg-slate-50 text-slate-900">
+    <a href="#main-content" class="a11y-skip-link">Lewati ke Konten Utama</a>
 
     {{-- Header / Navbar --}}
     @include('layouts.partials.public.navbar')
 
     {{-- Content Area --}}
-    <main>
+    <main id="main-content">
         @yield('content')
     </main>
 

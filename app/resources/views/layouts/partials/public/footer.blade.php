@@ -1,218 +1,159 @@
-<footer class="relative bg-slate-950 pt-24 pb-12 border-t border-slate-900/60 overflow-hidden">
-    {{-- Background Decoration --}}
-    <div
-        class="absolute top-0 right-0 w-[500px] h-[500px] bg-teal-500/5 blur-[120px] rounded-full -translate-y-1/2 translate-x-1/2 pointer-events-none">
-    </div>
-    <div
-        class="absolute bottom-0 left-0 w-[400px] h-[400px] bg-blue-500/5 blur-[100px] rounded-full translate-y-1/2 -translate-x-1/2 pointer-events-none">
-    </div>
+@php
+    $profile = appProfile();
+    $regionFull = $profile->full_region_name ?: trim(ucfirst((string) $profile->region_level).' '.$profile->region_name);
+    $hasSocial = $profile->facebook_url || $profile->instagram_url || $profile->youtube_url || $profile->x_url;
+@endphp
 
-    <div class="container mx-auto max-w-7xl px-6 relative z-10">
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-12 mb-20">
-            <!-- Col 1: Branding (5 cols) -->
-            <div class="lg:col-span-5 space-y-10">
-                <div class="group flex items-center gap-6">
-                    @if(appProfile()->logo_path)
-                        <div class="relative">
-                            <div class="absolute inset-0 bg-white/20 blur-xl rounded-full scale-150"></div>
-                            <img src="{{ asset('storage/' . appProfile()->logo_path) }}"
-                                class="relative w-20 h-20 object-contain group-hover:scale-110 transition-transform duration-500 drop-shadow-[0_0_20px_rgba(255,255,255,0.3)]"
-                                alt="Logo">
-                        </div>
+<footer class="bg-slate-950 text-slate-300 pt-16 pb-10 border-t border-slate-800">
+    <div class="container mx-auto max-w-7xl px-6">
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 pb-12 border-b border-slate-800/80">
+            <!-- Col 1: Identitas Instansi -->
+            <div class="lg:col-span-5 space-y-5">
+                <div class="flex items-center gap-4">
+                    @if($profile->logo_path)
+                        <img src="{{ asset('storage/' . $profile->logo_path) }}"
+                            class="w-14 h-14 object-contain shrink-0"
+                            alt="Logo {{ $regionFull }}">
                     @endif
                     <div>
-                        <h4
-                            class="text-white font-black text-2xl leading-none uppercase tracking-tighter group-hover:text-teal-400 transition-colors">
-                            {{ appProfile()->region_name }}
+                        <h4 class="text-white font-bold text-xl leading-tight tracking-normal">
+                            {{ strtoupper($regionFull) }}
                         </h4>
-                        <p
-                            class="text-[10px] text-teal-500 font-extrabold uppercase tracking-[0.4em] mt-2 flex items-center gap-2">
-                            <span class="w-6 h-px bg-teal-500/40"></span>
-                            {{ appProfile()->tagline }}
-                        </p>
+                        @if($profile->tagline)
+                            <p class="text-xs text-emerald-400 font-medium tracking-wide mt-1">
+                                {{ $profile->tagline }}
+                            </p>
+                        @endif
                     </div>
                 </div>
 
-                <div class="space-y-6">
-                    <p class="text-[15px] leading-relaxed text-slate-400 font-medium max-w-sm">
-                        <span class="text-white font-bold">{{ appProfile()->app_name }}</span> — Portal informasi publik
-                        resmi terintegrasi untuk mendukung percepatan digitalisasi pelayanan masyarakat di wilayah <span
-                            class="text-teal-400">{{ appProfile()->region_level }}
-                            {{ appProfile()->region_name }}</span>.
-                    </p>
+                <p class="text-sm leading-relaxed text-slate-400 max-w-md">
+                    <span class="text-slate-100 font-semibold">{{ $profile->app_name }}</span> — Portal informasi dan layanan administrasi publik resmi Pemerintah {{ $regionFull }}, Kabupaten Probolinggo.
+                </p>
 
-                    <div class="pt-4 space-y-4">
-                        <h6
-                            class="text-white font-black text-[10px] uppercase tracking-[0.3em] flex items-center gap-3">
-                            Ikuti Media Sosial
-                            <span class="flex-grow h-px bg-white/5"></span>
-                        </h6>
-                        <div class="flex gap-4">
-                            @if(appProfile()->facebook_url)
-                                <a href="{{ appProfile()->facebook_url }}" target="_blank"
-                                    class="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-400 hover:bg-[#1877F2] hover:text-white hover:-translate-y-1.5 transition-all duration-300 shadow-xl group"
-                                    aria-label="Facebook">
-                                    <i class="fab fa-facebook-f text-lg"></i>
+                @if($hasSocial)
+                    <div class="pt-1">
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-3">Media Sosial Resmi</div>
+                        <div class="flex items-center gap-2.5">
+                            @if($profile->facebook_url)
+                                <a href="{{ $profile->facebook_url }}" target="_blank" rel="noopener noreferrer"
+                                    class="w-9 h-9 rounded-lg border border-slate-800 bg-slate-900 flex items-center justify-center text-slate-400 hover:text-white hover:border-slate-600 transition-colors"
+                                    aria-label="Facebook Resmi">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/></svg>
                                 </a>
                             @endif
-                            @if(appProfile()->instagram_url)
-                                <a href="{{ appProfile()->instagram_url }}" target="_blank"
-                                    class="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-400 hover:bg-gradient-to-tr hover:from-[#f9ce34] hover:via-[#ee2a7b] hover:to-[#6228d7] hover:text-white hover:-translate-y-1.5 transition-all duration-300 shadow-xl group"
-                                    aria-label="Instagram">
-                                    <i class="fab fa-instagram text-lg"></i>
+                            @if($profile->instagram_url)
+                                <a href="{{ $profile->instagram_url }}" target="_blank" rel="noopener noreferrer"
+                                    class="w-9 h-9 rounded-lg border border-slate-800 bg-slate-900 flex items-center justify-center text-slate-400 hover:text-white hover:border-slate-600 transition-colors"
+                                    aria-label="Instagram Resmi">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="20" x="2" y="2" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/></svg>
                                 </a>
                             @endif
-                            @if(appProfile()->youtube_url)
-                                <a href="{{ appProfile()->youtube_url }}" target="_blank"
-                                    class="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-400 hover:bg-[#FF0000] hover:text-white hover:-translate-y-1.5 transition-all duration-300 shadow-xl group"
-                                    aria-label="YouTube">
-                                    <i class="fab fa-youtube text-lg"></i>
+                            @if($profile->youtube_url)
+                                <a href="{{ $profile->youtube_url }}" target="_blank" rel="noopener noreferrer"
+                                    class="w-9 h-9 rounded-lg border border-slate-800 bg-slate-900 flex items-center justify-center text-slate-400 hover:text-white hover:border-slate-600 transition-colors"
+                                    aria-label="YouTube Resmi">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17"/><path d="m10 15 5-3-5-3z"/></svg>
                                 </a>
                             @endif
-                            @if(appProfile()->x_url)
-                                <a href="{{ appProfile()->x_url }}" target="_blank"
-                                    class="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-400 hover:bg-black hover:text-white hover:-translate-y-1.5 transition-all duration-300 shadow-xl group"
-                                    aria-label="X">
-                                    <i class="fab fa-x-twitter text-lg"></i>
+                            @if($profile->x_url)
+                                <a href="{{ $profile->x_url }}" target="_blank" rel="noopener noreferrer"
+                                    class="w-9 h-9 rounded-lg border border-slate-800 bg-slate-900 flex items-center justify-center text-slate-400 hover:text-white hover:border-slate-600 transition-colors"
+                                    aria-label="X Resmi">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l11.733 16h4.267l-11.733 -16z"/><path d="M4 20l6.768 -6.768m2.46 -2.46l6.772 -6.772"/></svg>
                                 </a>
                             @endif
                         </div>
                     </div>
-                </div>
+                @endif
             </div>
 
-            <!-- Col 2: Navigation (3 cols) -->
+            <!-- Col 2: Navigasi -->
             <div class="lg:col-span-3">
-                <h5 class="text-white font-black text-xs uppercase tracking-[0.2em] mb-10 flex items-center gap-3">
-                    <span class="w-8 h-px bg-teal-500"></span>
-                    Navigasi Cepat
-                </h5>
-                <ul class="space-y-5">
+                <h5 class="text-xs font-bold uppercase tracking-wider text-slate-200 mb-5">Navigasi</h5>
+                <ul class="space-y-3 text-sm">
                     <li>
-                        <a href="/"
-                            class="text-slate-400 hover:text-white transition-all flex items-center gap-3 group">
-                            <i
-                                class="fas fa-chevron-right text-[10px] text-teal-500 group-hover:translate-x-1 transition-transform"></i>
-                            <span class="font-bold text-sm">Beranda Utama</span>
+                        <a href="/" class="text-slate-400 hover:text-white transition-colors inline-flex items-center gap-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="text-slate-600" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                            <span>Beranda</span>
                         </a>
                     </li>
-                    @if(appProfile()->is_menu_pelayanan_active)
-                    <li>
-                        <a href="{{ request()->is('/') ? '#layanan' : '/#layanan' }}"
-                            class="text-slate-400 hover:text-white transition-all flex items-center gap-3 group">
-                            <i
-                                class="fas fa-chevron-right text-[10px] text-teal-500 group-hover:translate-x-1 transition-transform"></i>
-                            <span class="font-bold text-sm">Portal Layanan</span>
-                        </a>
-                    </li>
+                    @if($profile->is_menu_pelayanan_active)
+                        <li>
+                            <a href="{{ request()->is('/') ? '#layanan' : '/#layanan' }}" class="text-slate-400 hover:text-white transition-colors inline-flex items-center gap-2">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="text-slate-600" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                                <span>Layanan Publik</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="{{ route('public.tracking') }}" class="text-slate-400 hover:text-white transition-colors inline-flex items-center gap-2">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="text-slate-600" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                                <span>Lacak Berkas</span>
+                            </a>
+                        </li>
                     @endif
-                    @if(appProfile()->is_menu_umkm_active)
-                    <li>
-                        <a href="{{ route('economy.index') }}"
-                            class="text-slate-400 hover:text-white transition-all flex items-center gap-3 group">
-                            <i
-                                class="fas fa-chevron-right text-[10px] text-teal-500 group-hover:translate-x-1 transition-transform"></i>
-                            <span class="font-bold text-sm">Pusat Ekonomi</span>
-                        </a>
-                    </li>
+                    @if($profile->is_menu_umkm_active)
+                        <li>
+                            <a href="{{ route('economy.index') }}" class="text-slate-400 hover:text-white transition-colors inline-flex items-center gap-2">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="text-slate-600" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                                <span>Pusat Ekonomi</span>
+                            </a>
+                        </li>
                     @endif
-                    @if(appProfile()->is_menu_pelayanan_active)
-                    <li>
-                        <a href="{{ route('public.tracking') }}"
-                            class="text-slate-400 hover:text-white transition-all flex items-center gap-3 group">
-                            <i
-                                class="fas fa-chevron-right text-[10px] text-teal-500 group-hover:translate-x-1 transition-transform"></i>
-                            <span class="font-bold text-sm">Tracking Berkas</span>
-                        </a>
-                    </li>
+                    @if($profile->is_menu_berita_active)
+                        <li>
+                            <a href="{{ route('public.berita.index') }}" class="text-slate-400 hover:text-white transition-colors inline-flex items-center gap-2">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="text-slate-600" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                                <span>Berita &amp; Informasi</span>
+                            </a>
+                        </li>
                     @endif
                 </ul>
             </div>
 
-            <!-- Col 3: Contact Details (4 cols) -->
+            <!-- Col 3: Kontak Resmi (Lucide SVG inline, tanpa kotak squircle neon) -->
             <div class="lg:col-span-4">
-                <h5 class="text-white font-black text-xs uppercase tracking-[0.2em] mb-10 flex items-center gap-3">
-                    <span class="w-8 h-px bg-blue-500"></span>
-                    Hubungi Kami
-                </h5>
-                <div class="space-y-8">
-                    <div class="flex gap-5 group">
-                        <div
-                            class="w-12 h-12 shrink-0 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-teal-500 group-hover:bg-teal-500/10 group-hover:border-teal-500/30 transition-all duration-300">
-                            <i class="fas fa-map-marked-alt text-xl"></i>
+                <h5 class="text-xs font-bold uppercase tracking-wider text-slate-200 mb-5">Kontak Kantor</h5>
+                <ul class="space-y-4 text-sm">
+                    <li class="flex items-start gap-3">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400 shrink-0 mt-0.5" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                        <div>
+                            <div class="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Alamat Kantor</div>
+                            <div class="text-slate-200 leading-relaxed mt-0.5">{{ $profile->address ?: 'Jl. Raya Besuk No. 87, Kecamatan Besuk, Kabupaten Probolinggo' }}</div>
                         </div>
-                        <div class="space-y-1">
-                            <span class="block text-[10px] font-black text-slate-500 uppercase tracking-widest">Alamat
-                                Kantor</span>
-                            <p
-                                class="text-white font-bold leading-relaxed text-sm group-hover:text-teal-400 transition-colors">
-                                {{ appProfile()->address ?? 'Alamat Belum Diatur' }}
-                            </p>
-                        </div>
-                    </div>
-                    <div class="flex gap-5 group">
-                        <div
-                            class="w-12 h-12 shrink-0 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-blue-500 group-hover:bg-blue-500/10 group-hover:border-blue-500/30 transition-all duration-300">
-                            <i class="fas fa-phone-volume text-xl"></i>
-                        </div>
-                        <div class="space-y-1">
-                            <span class="block text-[10px] font-black text-slate-500 uppercase tracking-widest">Hotline
-                                Resmi</span>
-                            <p class="text-white font-black text-lg group-hover:text-blue-400 transition-colors">
-                                {{ appProfile()->phone ?? '(0335) 123456' }}
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-        </div>
-
-        {{-- Bottom Attribution Bar --}}
-        <div class="pt-10 border-t border-slate-800/80 flex flex-col lg:flex-row justify-between items-center gap-8">
-            <div class="order-2 lg:order-1 text-center lg:text-left space-y-2">
-                <p class="text-sm text-slate-500 font-medium">
-                    &copy; {{ date('Y') }} <span class="text-white font-black">Beniwijaya.id</span> – Inovasi Teknologi dari Besuk untuk Negeri.
-                </p>
-                <div
-                    class="flex flex-wrap justify-center lg:justify-start gap-x-6 gap-y-2 text-[11px] font-bold uppercase tracking-widest text-slate-600">
-                    <a href="#" class="hover:text-teal-400 transition-colors">Kebijakan Privasi</a>
-                    <a href="#" class="hover:text-teal-400 transition-colors">Syarat & Ketentuan</a>
-                    <a href="#" class="hover:text-teal-400 transition-colors">Peta Situs</a>
-                </div>
-            </div>
-
-            <div class="flex flex-wrap justify-center items-center gap-4 order-1 lg:order-2">
-                <div
-                    class="group flex items-center gap-3 px-5 py-2.5 bg-slate-900 border border-slate-800 rounded-2xl hover:border-teal-500/30 transition-all duration-300">
-                    <div
-                        class="w-8 h-8 rounded-lg bg-teal-500/10 flex items-center justify-center text-teal-400 group-hover:scale-110 transition-transform">
-                        <i class="fas fa-shield-alt text-sm"></i>
-                    </div>
-                    <span
-                        class="text-[10px] font-black text-slate-400 uppercase tracking-widest group-hover:text-slate-200 transition-colors">Portal
-                        Resmi Pemerintah</span>
-                </div>
-                <div
-                    class="group flex items-center gap-3 px-5 py-2.5 bg-slate-900 border border-slate-800 rounded-2xl hover:border-amber-500/30 transition-all duration-300">
-                    <div
-                        class="w-8 h-8 rounded-lg bg-amber-500/10 flex items-center justify-center text-amber-400 group-hover:scale-110 transition-transform">
-                        <i class="fas fa-bolt text-sm"></i>
-                    </div>
-                    <span
-                        class="text-[10px] font-black text-slate-400 uppercase tracking-widest group-hover:text-slate-200 transition-colors">Powered
-                        by Sae-Digital</span>
-                </div>
+                    </li>
+                    @if($profile->phone)
+                        <li class="flex items-start gap-3">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400 shrink-0 mt-0.5" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                            <div>
+                                <div class="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Telepon Kantor</div>
+                                <div class="text-slate-100 font-semibold mt-0.5" style="font-variant-numeric: tabular-nums;">{{ $profile->phone }}</div>
+                            </div>
+                        </li>
+                    @endif
+                    @if($profile->office_hours_mon_thu || $profile->office_hours_fri)
+                        <li class="flex items-start gap-3">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400 shrink-0 mt-0.5" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                            <div>
+                                <div class="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Jam Pelayanan</div>
+                                <div class="text-slate-300 text-xs mt-0.5">
+                                    Senin–Kamis: {{ $profile->office_hours_mon_thu ?: '07:30 - 16:00 WIB' }}<br>
+                                    Jumat: {{ $profile->office_hours_fri ?: '07:30 - 15:00 WIB' }}
+                                </div>
+                            </div>
+                        </li>
+                    @endif
+                </ul>
             </div>
         </div>
-    </div>
 
-    {{-- Essential SEO Keywords (Visually Hidden) --}}
-    <div class="sr-only text-slate-900 opacity-0 pointer-events-none">
-        Pemerintahan {{ appProfile()->region_level }} {{ appProfile()->region_name }},
-        Layanan publik {{ appProfile()->region_name }},
-        Kantor Kecamatan {{ appProfile()->region_name }},
-        Informatika Kecamatan {{ appProfile()->region_name }},
-        Website Desa Probolinggo.
+        {{-- Bottom Bar Bersih (Tanpa Badge AI Slop) --}}
+        <div class="pt-6 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-slate-500">
+            <p>&copy; {{ date('Y') }} Pemerintah {{ $regionFull }}, Kabupaten Probolinggo.</p>
+            <p>Aksesibilitas: tekan <kbd class="px-1.5 py-0.5 bg-slate-900 border border-slate-700 rounded text-slate-300">Alt</kbd> + <kbd class="px-1.5 py-0.5 bg-slate-900 border border-slate-700 rounded text-slate-300">A</kbd> untuk membuka menu disabilitas.</p>
+        </div>
     </div>
 </footer>
+
+{{-- Global Civic Accessibility Panel (aktif di seluruh halaman publik) --}}
+@include('layouts.partials.public.accessibility-panel')

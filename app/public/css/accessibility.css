@@ -1,222 +1,387 @@
-/**
- * ACCESSIBILITY CORE v3.0 (Strict WCAG 2.1 Compliant)
- * Implementing Mandatory Global State Styling
- */
+/* ==========================================================================
+   KecamatanSAE — Civic Accessibility Suite (WCAG 2.1 AA)
+   Clean, non-slop, zero layout-breaking filters on fixed drawers
+   ========================================================================== */
 
-:root {
-    /* Default Branding Fallbacks */
-    --bg: #ffffff;
-    --text: #2d342d;
-    --muted: #749274;
-    --accent: #4f46e5;
-    --border: #e8eee8;
-    --card: #ffffff;
+@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap');
+
+/* 1. Skip to Main Content Link */
+.a11y-skip-link {
+    position: fixed;
+    top: -100px;
+    left: 16px;
+    z-index: 100000;
+    background: #0f172a;
+    color: #ffffff !important;
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none !important;
+    border: 2px solid #ffe600;
+    transition: top 0.15s ease;
+}
+.a11y-skip-link:focus {
+    top: 16px;
+    outline: none;
 }
 
-/* 1️⃣ MODE TAMPILAN */
-
-/* A. MODE ABU-ABU (Low saturation + contrast) */
-[data-theme="gray"] {
-    --bg: #f5f5f5;
-    --text: #1a1a1a;
-    --muted: #555;
-    --accent: #2f6f6f;
-    --card: #ffffff;
-    --border: #cccccc;
-}
-
-/* B. KONTRAS ++ (WCAG AAA) */
-[data-theme="high-contrast"] {
-    --bg: #000000;
-    --text: #ffffff;
-    --accent: #ffd400;
-    --border: #ffffff;
-    --card: #000000;
-    --muted: #ffff00;
-}
-
-[data-theme="high-contrast"] a {
-    color: var(--accent) !important;
-    text-decoration: underline !important;
-}
-
-[data-theme="high-contrast"] button:not(.a11y-btn) {
-    background: var(--accent) !important;
-    color: #000 !important;
-    border: 2px solid #ffffff !important;
-}
-
-/* C. MODE GELAP (Persistent) */
-[data-theme="dark"] {
-    --bg: #121212;
-    --card: #1e1e1e;
-    --text: #eaeaea;
-    --border: #333333;
-    --accent: #818cf8;
-    --muted: #999999;
-}
-
-/* Apply Root Variables */
-body {
-    background-color: var(--bg) !important;
-    color: var(--text) !important;
-    transition: background 0.3s ease, color 0.3s ease;
-}
-
-/* D. FONT DISLEKSIA */
-@font-face {
-    font-family: 'OpenDyslexic';
-    src: url('https://cdn.jsdelivr.net/npm/opendyslexic@1.0.3/font/OpenDyslexic-Regular.otf');
-}
-
-[data-dyslexia="true"] * {
-    font-family: 'OpenDyslexic', 'Lexend', Arial, sans-serif !important;
-    letter-spacing: 0.05em !important;
-    word-spacing: 0.12em !important;
-    line-height: 1.8 !important;
-}
-
-/* 2️⃣ UKURAN TEKS (Strictly using REM) */
-html {
-    font-size: 100%;
-    /* Default 16px */
-}
-
-[data-font="large"] {
-    font-size: 112.5% !important;
-    /* ~18px */
-}
-
-[data-font="xlarge"] {
-    font-size: 125% !important;
-    /* ~20px */
-}
-
-/* 3️⃣ GARIS LINK & FOCUS */
-[data-underline-links="true"] a {
-    text-decoration: underline !important;
-    text-underline-offset: 4px !important;
-}
-
-a:focus-visible,
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-    outline: 3px solid #ffbf00 !important;
+/* 2. Global Keyboard Focus Indicator */
+:focus-visible {
+    outline: 2px solid #047857 !important;
     outline-offset: 2px !important;
 }
 
-/* 4️⃣ PANEL STYLING (Ensures Visibility) */
-#accessibility-panel {
+/* 3. Font Scale (4 steps) */
+html[data-a11y-font="112"] { font-size: 112.5% !important; }
+html[data-a11y-font="125"] { font-size: 125% !important; }
+html[data-a11y-font="140"] { font-size: 140% !important; }
+
+/* 4. Text Spacing & Line Height */
+html[data-a11y-spacing="true"] body,
+html[data-a11y-spacing="true"] body p,
+html[data-a11y-spacing="true"] body li,
+html[data-a11y-spacing="true"] body a,
+html[data-a11y-spacing="true"] body span {
+    letter-spacing: 0.055em !important;
+    word-spacing: 0.14em !important;
+    line-height: 1.8 !important;
+}
+
+/* 5. Dyslexia / Low-Vision Friendly Font (Atkinson Hyperlegible) */
+html[data-a11y-dyslexia="true"] body,
+html[data-a11y-dyslexia="true"] body * {
+    font-family: 'Atkinson Hyperlegible', system-ui, -apple-system, sans-serif !important;
+}
+html[data-a11y-dyslexia="true"] .fas,
+html[data-a11y-dyslexia="true"] .far,
+html[data-a11y-dyslexia="true"] .fab,
+html[data-a11y-dyslexia="true"] .fa {
+    font-family: "Font Awesome 6 Free", "Font Awesome 6 Brands" !important;
+}
+
+/* 6. Underline All Links */
+html[data-a11y-underline="true"] a {
+    text-decoration: underline !important;
+    text-underline-offset: 3px !important;
+}
+
+/* 7. Visual Themes */
+/* 7a. High Contrast (WCAG AAA > 15:1) */
+html[data-a11y-theme="high-contrast"] body,
+html[data-a11y-theme="high-contrast"] main,
+html[data-a11y-theme="high-contrast"] section,
+html[data-a11y-theme="high-contrast"] header,
+html[data-a11y-theme="high-contrast"] nav,
+html[data-a11y-theme="high-contrast"] footer,
+html[data-a11y-theme="high-contrast"] .card,
+html[data-a11y-theme="high-contrast"] .bg-white,
+html[data-a11y-theme="high-contrast"] .bg-slate-50,
+html[data-a11y-theme="high-contrast"] .bg-slate-100 {
+    background-color: #000000 !important;
+    background-image: none !important;
+    color: #ffffff !important;
+    border-color: #ffe600 !important;
+}
+html[data-a11y-theme="high-contrast"] p,
+html[data-a11y-theme="high-contrast"] span,
+html[data-a11y-theme="high-contrast"] h1,
+html[data-a11y-theme="high-contrast"] h2,
+html[data-a11y-theme="high-contrast"] h3,
+html[data-a11y-theme="high-contrast"] h4,
+html[data-a11y-theme="high-contrast"] h5,
+html[data-a11y-theme="high-contrast"] h6,
+html[data-a11y-theme="high-contrast"] li,
+html[data-a11y-theme="high-contrast"] label {
+    color: #ffffff !important;
+}
+html[data-a11y-theme="high-contrast"] a,
+html[data-a11y-theme="high-contrast"] button {
+    color: #ffe600 !important;
+    border-color: #ffe600 !important;
+}
+html[data-a11y-theme="high-contrast"] :focus-visible {
+    outline: 3px solid #ffe600 !important;
+}
+
+/* 7b. Comfortable Dark Mode */
+html[data-a11y-theme="dark"] body,
+html[data-a11y-theme="dark"] main,
+html[data-a11y-theme="dark"] section,
+html[data-a11y-theme="dark"] .bg-slate-50 {
+    background-color: #0f172a !important;
+    color: #f1f5f9 !important;
+}
+html[data-a11y-theme="dark"] header,
+html[data-a11y-theme="dark"] nav,
+html[data-a11y-theme="dark"] .bg-white,
+html[data-a11y-theme="dark"] .card {
+    background-color: #1e293b !important;
+    color: #f1f5f9 !important;
+    border-color: #334155 !important;
+}
+html[data-a11y-theme="dark"] .text-slate-900,
+html[data-a11y-theme="dark"] .text-slate-800,
+html[data-a11y-theme="dark"] .text-slate-700,
+html[data-a11y-theme="dark"] .text-slate-600 {
+    color: #e2e8f0 !important;
+}
+
+/* 7c. Grayscale (applied to siblings of #a11y-root so fixed positioning never breaks) */
+html[data-a11y-theme="grayscale"] body > *:not(#a11y-root) {
+    filter: grayscale(100%) !important;
+}
+
+/* 8. Hide Images */
+html[data-a11y-hide-images="true"] body > *:not(#a11y-root) img,
+html[data-a11y-hide-images="true"] body > *:not(#a11y-root) picture {
+    opacity: 0.08 !important;
+    filter: grayscale(100%) !important;
+}
+
+/* 9. Reduce Motion (Epilepsy / Vestibular Safe) */
+html[data-a11y-reduce-motion="true"] *,
+html[data-a11y-reduce-motion="true"] *::before,
+html[data-a11y-reduce-motion="true"] *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+}
+
+/* 10. Big Cursor */
+html[data-a11y-big-cursor="true"],
+html[data-a11y-big-cursor="true"] * {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' viewBox='0 0 36 36'%3E%3Cpath d='M4 3l24 14-10 3-4 11z' fill='%23000000' stroke='%23ffffff' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E") 4 3, auto !important;
+}
+
+/* 11. Reading Guide Bar */
+#a11y-reading-guide {
     position: fixed;
-    top: 1rem;
-    left: 1rem;
-    width: 20rem;
-    max-width: calc(100vw - 2rem);
-    max-height: calc(100vh - 2rem);
-    background: #ffffff;
-    border-radius: 1.5rem;
-    box-shadow: 0 1.25rem 3.125rem rgba(0, 0, 0, 0.15);
-    z-index: 10001;
+    left: 0;
+    right: 0;
+    height: 4px;
+    background: #047857;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+    pointer-events: none;
+    z-index: 99990;
     display: none;
-    flex-direction: column;
-    overflow: hidden;
-    border: 1px solid rgba(0, 0, 0, 0.1);
+    top: 50%;
+}
+html[data-a11y-reading-guide="true"] #a11y-reading-guide {
+    display: block;
 }
 
-#accessibility-panel.active {
+/* 12. Floating Trigger Button (Single Universal Access Button) */
+#a11y-trigger-wrap {
+    position: fixed;
+    bottom: 20px;
+    left: 20px;
+    z-index: 99995;
     display: flex;
+    align-items: center;
+    gap: 8px;
+}
+#a11y-trigger {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    background: #0f172a;
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.28);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+    transition: background-color 0.15s ease, transform 0.15s ease;
+}
+#a11y-trigger:hover {
+    background: #047857;
+    transform: translateY(-1px);
+}
+#a11y-active-dot {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: #10b981;
+    border: 2px solid #ffffff;
+    display: none;
+}
+#a11y-active-dot.is-visible {
+    display: block;
+}
+#a11y-stop-speech-fab {
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: #b91c1c;
+    color: #ffffff;
+    border: 1px solid #fecaca;
+    font-size: 12px;
+    font-weight: 700;
+    display: none;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(185, 28, 28, 0.3);
+}
+#a11y-stop-speech-fab.is-visible {
+    display: inline-flex;
 }
 
-.a11y-header {
-    padding: 1.25rem 1.5rem;
-    border-bottom: 1px solid #f0f0f0;
+/* 13. Accessibility Drawer */
+#a11y-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    z-index: 99996;
+    display: none;
+}
+#a11y-backdrop.is-open {
+    display: block;
+}
+#a11y-drawer {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 360px;
+    max-width: 92vw;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    z-index: 99997;
+    box-shadow: 8px 0 30px rgba(15, 23, 42, 0.22);
+    border-right: 1px solid #e2e8f0;
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+    display: flex;
+    flex-direction: column;
+    font-size: 14px !important;
+    line-height: 1.45 !important;
+}
+#a11y-drawer.is-open {
+    transform: translateX(0);
+}
+#a11y-drawer * {
+    letter-spacing: normal !important;
+    word-spacing: normal !important;
+}
+.a11y-drawer-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid #e2e8f0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #f8fafc;
+}
+.a11y-drawer-title {
+    font-size: 15px;
+    font-weight: 800;
+    color: #0f172a !important;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.a11y-close-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #334155 !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+.a11y-close-btn:hover {
+    background: #f1f5f9;
+}
+.a11y-drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+.a11y-section-label {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em !important;
+    color: #64748b !important;
+    margin-bottom: 8px;
+}
+.a11y-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+}
+.a11y-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+}
+.a11y-opt-btn {
+    padding: 10px 10px;
+    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #1e293b !important;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.a11y-opt-btn:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+}
+.a11y-opt-btn.is-active {
+    background: #ecfdf5 !important;
+    border-color: #047857 !important;
+    color: #065f46 !important;
+}
+.a11y-opt-btn.is-center {
+    justify-content: center;
+    text-align: center;
+    padding: 8px 6px;
+}
+.a11y-drawer-footer {
+    padding: 12px 20px;
+    border-top: 1px solid #e2e8f0;
+    background: #f8fafc;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
 }
-
-.a11y-title {
-    margin: 0;
-    font-size: 1rem;
-    font-weight: 700;
-    color: #1e293b;
-}
-
-.a11y-close-btn {
-    background: none;
-    border: none;
-    font-size: 1.5rem;
-    cursor: pointer;
-    color: #64748b;
-}
-
-.a11y-body {
-    padding: 1.5rem;
-    overflow-y: auto;
-}
-
-.a11y-group {
-    margin-bottom: 1.5rem;
-}
-
-.a11y-group-title {
-    font-size: 0.7rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: #94a3b8;
-    margin-bottom: 0.75rem;
-}
-
-.a11y-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.5rem;
-}
-
-.a11y-btn {
-    background: #f8fafc;
-    border: 2px solid #f1f5f9;
-    border-radius: 0.75rem;
-    padding: 0.75rem 0.5rem;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.5rem;
-    cursor: pointer;
-    color: #475569;
-    font-family: inherit;
-}
-
-.a11y-btn.active {
-    background: #eff6ff;
-    border-color: #3b82f6;
-    color: #2563eb;
-}
-
-.a11y-footer {
-    padding: 1rem 1.5rem 1.5rem;
-}
-
 .a11y-reset-btn {
-    width: 100%;
-    background: #fff1f2;
-    border: none;
-    padding: 0.75rem;
-    border-radius: 0.75rem;
-    color: #e11d48;
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #b91c1c !important;
+    font-size: 12px;
     font-weight: 700;
     cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
 }
-
-/* Prevent layout breaking on large font */
-main {
-    max-width: 100vw;
-    overflow-x: hidden;
+.a11y-reset-btn:hover {
+    background: #fef2f2;
+    border-color: #fca5a5;
+}
+.a11y-shortcut-hint {
+    font-size: 11px;
+    color: #64748b !important;
 }

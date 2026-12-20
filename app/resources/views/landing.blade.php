@@ -1179,33 +1179,6 @@
     <!-- Premium SEO Optimized Footer -->
     @include('layouts.partials.public.footer')
 
-
-    <!-- Accessibility Assets (Temporarily Disabled for Debugging) -->
-    {{-- <link rel="stylesheet" href="{{ asset('css/min/accessibility.min.css') }}">
-    <script src="{{ asset('js/min/accessibility.min.js') }}" defer></script> --}}
-
-    <!-- Accessibility & Voice Floating Buttons -->
-    <div class="fixed bottom-5 left-5 z-[60] flex items-center gap-3">
-        <!-- Voice Guide Toggle (Accessibility Orange) -->
-        <button id="btnVoiceGuideToggle" onclick="activateVoiceGuide()"
-            class="btn btn-circle bg-orange-600 hover:bg-orange-700 border-0 shadow-lg w-14 h-14 relative group transition-all duration-300"
-            aria-label="Aktifkan Pemandu Suara" title="Bantuan Suara">
-            <i class="fas fa-deaf text-white text-xl transition-transform group-hover:scale-110"></i>
-            <span class="absolute -top-1 -right-1 flex h-3 w-3">
-                <span id="voice-ping"
-                    class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 hidden"></span>
-                <span id="voice-dot" class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 hidden"></span>
-            </span>
-        </button>
-
-        <!-- Accessibility Toggle -->
-        <button id="accessibility-toggle"
-            class="btn btn-circle bg-blue-600 hover:bg-blue-700 border-0 shadow-lg w-14 h-14"
-            aria-label="Buka Menu Aksesibilitas">
-            <i class="fas fa-wheelchair text-white text-xl"></i>
-        </button>
-    </div>
-
     <!-- Sticky Survey Tab (Side) -->
     <div class="sticky-survey-tab">
         <button onclick="openSurveyModal()" class="survey-tab-btn">
