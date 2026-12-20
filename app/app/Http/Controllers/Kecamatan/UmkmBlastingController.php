@@ -249,12 +249,9 @@ class UmkmBlastingController extends Controller
         ]);
 
         $account = SocialMediaAccount::where('platform', $platform)->first();
-        if (! $account) {
-            return response()->json(['success' => false, 'message' => "Akun {$platform} belum terdaftar."], 404);
-        }
 
-        // Probe current form inputs in-memory without persisting to DB
-        $probe = clone $account;
+        // Probe current form inputs in-memory even if account row hasn't been saved yet
+        $probe = $account ? clone $account : new SocialMediaAccount(['platform' => $platform]);
         if ($request->filled('external_account_id')) {
             $probe->external_account_id = trim((string) $validated['external_account_id']);
         }

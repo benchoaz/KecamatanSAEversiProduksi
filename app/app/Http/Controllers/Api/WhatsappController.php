@@ -327,8 +327,33 @@ class WhatsappController extends Controller
             ]);
         }
 
-        $from = (string) ($request->input('from') ?? $request->input('sender_id') ?? $request->input('chat_id') ?? $request->input('payload.from') ?? '');
-        $isFromMe = filter_var($request->input('from_me') ?? $request->input('is_from_me') ?? $request->input('payload.fromMe') ?? false, FILTER_VALIDATE_BOOLEAN);
+        $fromCandidates = [
+            $request->input('from'),
+            $request->input('sender_id'),
+            $request->input('chat_id'),
+            $request->input('payload.from'),
+            $request->input('payload.chat_id'),
+            $request->input('payload.sender_id'),
+            $request->input('data.from'),
+            $request->input('data.chat_id'),
+        ];
+        $from = '';
+        foreach ($fromCandidates as $cand) {
+            if (is_string($cand) && trim($cand) !== '') {
+                $from = trim($cand);
+                break;
+            }
+        }
+
+        $isFromMe = filter_var(
+            $request->input('from_me')
+                ?? $request->input('is_from_me')
+                ?? $request->input('payload.fromMe')
+                ?? $request->input('payload.from_me')
+                ?? $request->input('payload.is_from_me')
+                ?? false,
+            FILTER_VALIDATE_BOOLEAN
+        );
         if (
             $isFromMe
             || empty($from)
@@ -336,6 +361,13 @@ class WhatsappController extends Controller
             || str_contains($from, '@newsletter')
             || str_contains($from, 'status@broadcast')
         ) {
+            \Log::info('[GOWA Webhook] Ignored message event', [
+                'event' => $event,
+                'is_from_me' => $isFromMe,
+                'has_from' => $from !== '',
+                'top_keys' => array_keys($request->all()),
+            ]);
+
             return response()->json(['success' => true, 'ignored' => true]);
         }
 
@@ -386,6 +418,7 @@ class WhatsappController extends Controller
             return response()->json(['success' => true, 'ignored' => true]);
         }
 
+        $replyTarget = $from; // Pertahankan JID utuh (@lid atau @s.whatsapp.net) saat membalas ke GOWA
         $phone = explode(':', explode('@', $from)[0])[0];
         $phone = preg_replace('/[^0-9]/', '', $phone);
         if (str_starts_with($phone, '0')) {
@@ -415,7 +448,7 @@ class WhatsappController extends Controller
 
         // 5. Return 200 OK to GOWA immediately (<15ms) so GOWA never times out or retries,
         //    then process AI & send WhatsApp reply right after flushing HTTP response.
-        dispatch(function () use ($phone, $text, $hasMedia, $mediaPath) {
+        dispatch(function () use ($phone, $replyTarget, $text, $hasMedia, $mediaPath) {
             try {
                 // Allow photo upload to pass straight through when user is in UMKM Promo, Jasa Registration, or News Creation photo step
                 $activeSession = WhatsappSession::where('phone', $phone)->first();
@@ -438,7 +471,7 @@ class WhatsappController extends Controller
                         "https://godigital-disdukcapil.probolinggokab.go.id/daftar_ktp\n\n".
                         "Jika mengalami kendala unggah online, silakan datang membawa berkas asli ke Operator Desa atau Kantor Kecamatan Besuk. Ketik *SYARAT* diikuti jenis layanan (mis. *syarat KK*) untuk cek berkas wajib.";
 
-                    \App\Services\WhatsApp\WhatsAppManager::send($phone, $reply);
+                    \App\Services\WhatsApp\WhatsAppManager::send($replyTarget, $reply);
                     WhatsappLog::logInteraction($phone, '[MEDIA_WITHOUT_CAPTION]', 'media_guidance', $reply, true);
 
                     return;
@@ -463,7 +496,7 @@ class WhatsappController extends Controller
                 }
 
                 if ($finalReply !== '') {
-                    \App\Services\WhatsApp\WhatsAppManager::send($phone, $finalReply);
+                    \App\Services\WhatsApp\WhatsAppManager::send($replyTarget, $finalReply);
                 }
             } catch (\Throwable $e) {
                 \Log::error('[GOWA Webhook Async Error] '.$e->getMessage());
