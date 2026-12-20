@@ -334,15 +334,17 @@ class ProbolinggoOfficialsService
      */
     protected function extractOfficialsViaGemini(string $pdfBytes): array
     {
-        $apiKey = trim((string) (AppProfile::first()?->google_api_key ?? ''));
+        $profile = AppProfile::first();
+        $apiKey = trim((string) ($profile?->google_api_key ?? ''));
         if ($apiKey === '') {
             return [];
         }
 
+        $baseUrl = $profile ? $profile->getGeminiBaseUrl() : 'https://generativelanguage.googleapis.com';
         $resp = Http::timeout(30)
             ->withOptions(['force_ip_resolve' => 'v4'])
             ->withHeaders(['x-goog-api-key' => $apiKey])
-            ->post('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent', [
+            ->post("{$baseUrl}/v1beta/models/gemini-flash-lite-latest:generateContent", [
                 'contents' => [[
                     'role' => 'user',
                     'parts' => [

@@ -189,11 +189,12 @@ class DocumentScreeningService
 
         try {
             if ($provider === 'gemini') {
+                $baseUrl = AppProfile::first()?->getGeminiBaseUrl() ?? 'https://generativelanguage.googleapis.com';
                 $response = Http::timeout(12)
                     ->connectTimeout(5)
                     ->withOptions(['force_ip_resolve' => 'v4'])
                     ->withHeaders(['x-goog-api-key' => $apiKey])
-                    ->get('https://generativelanguage.googleapis.com/v1beta/models?pageSize=20');
+                    ->get("{$baseUrl}/v1beta/models?pageSize=20");
 
                 if ($response->successful()) {
                     $models = collect($response->json('models', []))->pluck('name');
@@ -886,10 +887,11 @@ PROMPT;
             'gemini-flash-lite-latest',
         ];
 
+        $baseUrl = AppProfile::first()?->getGeminiBaseUrl() ?? 'https://generativelanguage.googleapis.com';
         $lastError = 'Tidak ada respons dari Gemini.';
         foreach ($models as $model) {
             try {
-                $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
+                $url = "{$baseUrl}/v1beta/models/{$model}:generateContent";
                 $response = Http::timeout(45)
                     ->connectTimeout(10)
                     ->withOptions(['force_ip_resolve' => 'v4'])

@@ -140,7 +140,9 @@ class UmkmMarketingAiService
         $client = Http::timeout(15)->withOptions(['force_ip_resolve' => 'v4']);
 
         if ($provider === 'gemini') {
-            $resp = $client->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}", [
+            $baseUrl = AppProfile::first()?->getGeminiBaseUrl() ?? 'https://generativelanguage.googleapis.com';
+            $resp = $client->withHeaders(['x-goog-api-key' => $apiKey])
+                ->post("{$baseUrl}/v1beta/models/gemini-2.5-flash:generateContent", [
                 'contents' => [['parts' => [['text' => $prompt]]]],
                 'generationConfig' => ['responseMimeType' => 'application/json', 'temperature' => 0.5],
             ]);
