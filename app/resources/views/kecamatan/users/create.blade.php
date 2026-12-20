@@ -34,7 +34,7 @@
                     </div>
                 </div>
 
-                <form action="{{ route('kecamatan.users.store') }}" method="POST">
+                <form action="{{ route('kecamatan.users.store') }}" method="POST" autocomplete="off">
                     @csrf
 
                     <div class="card border-0 shadow-sm rounded-4 mb-4 overflow-hidden">
@@ -56,7 +56,7 @@
                                     <label class="form-label fw-bold">Username</label>
                                     <div class="input-group">
                                         <span class="input-group-text border-end-0 bg-transparent text-muted">@</span>
-                                        <input type="text" name="username"
+                                        <input type="text" name="username" autocomplete="off"
                                             class="form-control border-start-0 @error('username') is-invalid @enderror"
                                             value="{{ old('username') }}" placeholder="username_unik" required>
                                     </div>
@@ -65,8 +65,8 @@
                                 <div class="col-md-6">
                                     <label class="form-label fw-bold">Password Awal</label>
                                     <div class="input-group">
-                                        <input type="password" name="password" id="password_input"
-                                            class="form-control @error('password') is-invalid @enderror" required placeholder="Min. 6 karakter">
+                                        <input type="password" name="password" id="password_input" autocomplete="new-password"
+                                            class="form-control @error('password') is-invalid @enderror" required placeholder="Min. 8 karakter">
                                         <button class="btn btn-outline-secondary" type="button" onclick="togglePassword('password_input', this)" title="Tampilkan/Sembunyikan">
                                             <i class="fas fa-eye"></i>
                                         </button>
@@ -76,7 +76,7 @@
                                 <div class="col-md-6">
                                     <label class="form-label fw-bold">Konfirmasi Password</label>
                                     <div class="input-group">
-                                        <input type="password" name="password_confirmation" id="password_confirm_input"
+                                        <input type="password" name="password_confirmation" id="password_confirm_input" autocomplete="new-password"
                                             class="form-control" required placeholder="Ulangi password">
                                         <button class="btn btn-outline-secondary" type="button" onclick="togglePassword('password_confirm_input', this)" title="Tampilkan/Sembunyikan">
                                             <i class="fas fa-eye"></i>
@@ -102,7 +102,7 @@
                                         <option value="">Pilih Role...</option>
                                         @foreach($roles as $role)
                                             <option value="{{ $role->id }}" data-role="{{ $role->nama_role }}" {{ old('role_id') == $role->id ? 'selected' : '' }}>
-                                                {{ $role->nama_role }}
+                                                {{ ucwords(str_replace('_', ' ', $role->nama_role)) }}
                                             </option>
                                         @endforeach
                                     </select>
@@ -290,7 +290,7 @@
                     if (!selectedOption) return;
 
                     const roleName = (selectedOption.getAttribute('data-role') || '').toLowerCase().trim();
-                    const isOperatorDesa = roleName === 'operator desa' || roleName === 'operator_desa';
+                    const isOperatorDesa = ['operator desa', 'operator_desa', 'operator_layanan_desa'].includes(roleName);
 
                     if (isOperatorDesa) {
                         desaContainer.style.display = 'block';

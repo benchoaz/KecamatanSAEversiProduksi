@@ -34,12 +34,12 @@
                 <p class="text-slate-400 small mb-0">{{ $pageDesc }}</p>
             </div>
             <div class="d-flex gap-2">
-                @if(auth()->user()->hasRole('Super Admin'))
+                @if(app()->environment('local') && auth()->user()?->isSuperAdmin())
                     <form action="{{ route('kecamatan.pelayanan.clear-all') }}" method="POST" onsubmit="return confirm('PERHATIAN: Anda akan menghapus SELURUH data pelayanan di kategori ini. Tindakan ini tidak dapat dibatalkan. Lanjutkan?')">
                         @csrf
                         <input type="hidden" name="category" value="pelayanan">
                         <button type="submit" class="btn btn-outline-danger rounded-3 px-3 small fw-bold shadow-sm">
-                            <i class="fas fa-trash-alt me-2"></i> Bersihkan Semua Data
+                            <i class="fas fa-trash-alt me-2"></i> Bersihkan (Local Only)
                         </button>
                     </form>
                 @endif
@@ -50,6 +50,55 @@
                 @endif
             </div>
         </div>
+
+        @if(!empty($inboxStats))
+            <div class="row g-3 mb-4">
+                <div class="col-6 col-md-3">
+                    <div class="card border-0 shadow-sm rounded-3 h-100">
+                        <div class="card-body py-3 px-3 d-flex align-items-center justify-content-between">
+                            <div>
+                                <div class="text-muted small">Menunggu</div>
+                                <h4 class="fw-bold mb-0 text-warning">{{ $inboxStats['menunggu'] ?? 0 }}</h4>
+                            </div>
+                            <i class="fas fa-clock text-warning fa-lg opacity-50"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="card border-0 shadow-sm rounded-3 h-100">
+                        <div class="card-body py-3 px-3 d-flex align-items-center justify-content-between">
+                            <div>
+                                <div class="text-muted small">Diproses</div>
+                                <h4 class="fw-bold mb-0 text-primary">{{ $inboxStats['diproses'] ?? 0 }}</h4>
+                            </div>
+                            <i class="fas fa-spinner text-primary fa-lg opacity-50"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="card border-0 shadow-sm rounded-3 h-100">
+                        <div class="card-body py-3 px-3 d-flex align-items-center justify-content-between">
+                            <div>
+                                <div class="text-muted small">Menunggu Desa</div>
+                                <h4 class="fw-bold mb-0 text-info">{{ $inboxStats['menunggu_desa'] ?? 0 }}</h4>
+                            </div>
+                            <i class="fas fa-house-user text-info fa-lg opacity-50"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="card border-0 shadow-sm rounded-3 h-100">
+                        <div class="card-body py-3 px-3 d-flex align-items-center justify-content-between">
+                            <div>
+                                <div class="text-muted small">Selesai</div>
+                                <h4 class="fw-bold mb-0 text-success">{{ $inboxStats['selesai'] ?? 0 }}</h4>
+                            </div>
+                            <i class="fas fa-check-circle text-success fa-lg opacity-50"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endif
 
         <div class="card border-0 shadow-sm rounded-4 overflow-hidden border border-slate-100 mb-4 bg-white p-3">
             <form action="{{ route('kecamatan.pelayanan.inbox') }}" method="GET" class="row g-2 align-items-center m-0">
@@ -182,13 +231,15 @@
                                      </td>
                                     <td class="py-3">
                                         @php 
-                                            $sourceIcon = 'fa-globe';
-                                            $sourceColor = 'slate';
-                                            if($item->source == 'whatsapp') { $sourceIcon = 'fa-whatsapp'; $sourceColor = 'emerald'; }
-                                            elseif($item->source == 'chatbox') { $sourceIcon = 'fa-comment-dots'; $sourceColor = 'blue'; }
+                                            $sourceInfo = match($item->source) {
+                                                'whatsapp' => ['icon' => 'fab fa-whatsapp', 'label' => 'WhatsApp', 'class' => 'bg-success-subtle text-success border-success-subtle'],
+                                                'operator_layanan_desa' => ['icon' => 'fas fa-user-check', 'label' => 'Operator Desa', 'class' => 'bg-info-subtle text-info border-info-subtle'],
+                                                'chatbox' => ['icon' => 'fas fa-comment-dots', 'label' => 'Chatbox', 'class' => 'bg-primary-subtle text-primary border-primary-subtle'],
+                                                default => ['icon' => 'fas fa-globe', 'label' => 'Portal Web', 'class' => 'bg-light text-dark border'],
+                                            };
                                         @endphp
-                                        <span class="text-[10px] fw-bold px-2 py-1 rounded-pill bg-{{ $sourceColor }}-50 text-{{ $sourceColor }}-500 border border-{{ $sourceColor }}-100 uppercase">
-                                            <i class="fab {{ $sourceIcon }} me-1"></i> {{ $item->source ?? 'Web Form' }}
+                                        <span class="badge rounded-pill border fw-semibold {{ $sourceInfo['class'] }}" style="font-size: 11px;">
+                                            <i class="{{ $sourceInfo['icon'] }} me-1"></i> {{ $sourceInfo['label'] }}
                                         </span>
                                     </td>
                                     <td class="py-3">
@@ -218,10 +269,12 @@
                                                 class="btn btn-sm btn-white border border-slate-200 rounded-3 px-2 fw-bold text-slate-600">
                                                 <i class="fas fa-eye"></i>
                                             </a>
-                                            <button type="button" class="btn btn-sm btn-outline-danger border-slate-200 rounded-3 px-2" 
-                                                onclick="deleteItem({{ $item->id }})" title="Hapus">
-                                                <i class="fas fa-trash-alt text-[10px]"></i>
-                                            </button>
+                                            @if(auth()->user()?->isSuperAdmin())
+                                                <button type="button" class="btn btn-sm btn-outline-danger border-slate-200 rounded-3 px-2" 
+                                                    onclick="deleteItem({{ $item->id }})" title="Hapus">
+                                                    <i class="fas fa-trash-alt text-[10px]"></i>
+                                                </button>
+                                            @endif
                                         </div>
                                     </td>
                                 </tr>

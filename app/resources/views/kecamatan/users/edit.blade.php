@@ -49,8 +49,8 @@
                                     <label class="form-label fw-bold">Ganti Password <small
                                             class="text-muted">(Opsional)</small></label>
                                     <div class="input-group">
-                                        <input type="password" name="password" id="password_input"
-                                            class="form-control @error('password') is-invalid @enderror" placeholder="Min. 6 karakter">
+                                        <input type="password" name="password" id="password_input" autocomplete="new-password"
+                                            class="form-control @error('password') is-invalid @enderror" placeholder="Min. 8 karakter">
                                         <button class="btn btn-outline-secondary" type="button" onclick="togglePassword('password_input', this)" title="Tampilkan/Sembunyikan">
                                             <i class="fas fa-eye"></i>
                                         </button>
@@ -61,7 +61,7 @@
                                 <div class="col-md-6">
                                     <label class="form-label fw-bold">Konfirmasi Password Baru</label>
                                     <div class="input-group">
-                                        <input type="password" name="password_confirmation" id="password_confirm_input"
+                                        <input type="password" name="password_confirmation" id="password_confirm_input" autocomplete="new-password"
                                             class="form-control" placeholder="Ulangi password baru">
                                         <button class="btn btn-outline-secondary" type="button" onclick="togglePassword('password_confirm_input', this)" title="Tampilkan/Sembunyikan">
                                             <i class="fas fa-eye"></i>
@@ -84,7 +84,7 @@
                                         class="form-select @error('role_id') is-invalid @enderror" required>
                                         @foreach($roles as $role)
                                             <option value="{{ $role->id }}" data-role="{{ $role->nama_role }}" {{ old('role_id', $user->role_id) == $role->id ? 'selected' : '' }}>
-                                                {{ $role->nama_role }}
+                                                {{ ucwords(str_replace('_', ' ', $role->nama_role)) }}
                                             </option>
                                         @endforeach
                                     </select>
@@ -272,7 +272,7 @@
                     if (!selectedOption) return;
 
                     const roleName = (selectedOption.getAttribute('data-role') || '').toLowerCase().trim();
-                    const isOperatorDesa = roleName === 'operator desa' || roleName === 'operator_desa';
+                    const isOperatorDesa = ['operator desa', 'operator_desa', 'operator_layanan_desa'].includes(roleName);
 
                     if (isOperatorDesa) {
                         desaContainer.style.display = 'block';

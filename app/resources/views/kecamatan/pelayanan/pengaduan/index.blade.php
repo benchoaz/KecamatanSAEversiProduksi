@@ -1,34 +1,34 @@
 @extends('layouts.kecamatan')
 
-@section('title', 'Pengaduan WhatsApp')
+@section('title', 'Pengaduan Masyarakat')
 
 @section('content')
     <div class="container-fluid py-4">
         <!-- Header -->
         <div class="row mb-4">
             <div class="col-12">
-                <div class="d-flex justify-content-between align-items-center">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <div>
                         <h1 class="text-slate-900 fw-bold fs-3 mb-1">
-                            <i class="fab fa-whatsapp text-success me-2"></i>
-                            Pengaduan WhatsApp
+                            <i class="fas fa-bullhorn text-primary me-2"></i>
+                            Pengaduan Masyarakat
                         </h1>
                         <p class="text-slate-600 small mb-0 fw-medium">
-                            Daftar pengaduan yang masuk melalui bot WhatsApp terintegrasi
+                            Daftar pengaduan &amp; aspirasi masyarakat yang masuk melalui Portal Web dan WhatsApp
                         </p>
                     </div>
                     <div class="d-flex gap-2">
-                        @if(auth()->user()->hasRole('Super Admin'))
+                        @if(app()->environment('local') && auth()->user()?->isSuperAdmin())
                             <form action="{{ route('kecamatan.pelayanan.clear-all') }}" method="POST" onsubmit="return confirm('Hapus seluruh data PENGADUAN? Tindakan ini tidak dapat dibatalkan.')">
                                 @csrf
                                 <input type="hidden" name="category" value="pengaduan">
                                 <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill px-3">
-                                    <i class="fas fa-trash-alt me-1"></i> Bersihkan Semua
+                                    <i class="fas fa-trash-alt me-1"></i> Bersihkan (Local Only)
                                 </button>
                             </form>
                         @endif
                         <a href="{{ route('kecamatan.pelayanan.inbox', ['category' => 'pelayanan']) }}"
-                            class="btn btn-outline-slate btn-sm rounded-pill px-3">
+                            class="btn btn-outline-secondary btn-sm rounded-pill px-3">
                             <i class="fas fa-inbox me-1"></i> Semua Inbox
                         </a>
                     </div>
@@ -105,6 +105,33 @@
                         </div>
                     </div>
                 </div>
+            </div>
+        </div>
+
+        <!-- Filter & Search -->
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body py-3">
+                <form action="{{ route('kecamatan.pelayanan.pengaduan') }}" method="GET" class="row g-2 align-items-center">
+                    <div class="col-md-5">
+                        <input type="text" name="search" value="{{ request('search') }}" class="form-control form-control-sm"
+                            placeholder="Cari nama pelapor, isi pengaduan, nomor WA, atau kode...">
+                    </div>
+                    <div class="col-md-4">
+                        <select name="status" class="form-select form-select-sm">
+                            <option value="">Semua Status</option>
+                            <option value="{{ \App\Models\PublicService::STATUS_MENUNGGU }}" {{ request('status') === \App\Models\PublicService::STATUS_MENUNGGU ? 'selected' : '' }}>Menunggu</option>
+                            <option value="{{ \App\Models\PublicService::STATUS_DIPROSES }}" {{ request('status') === \App\Models\PublicService::STATUS_DIPROSES ? 'selected' : '' }}>Diproses</option>
+                            <option value="{{ \App\Models\PublicService::STATUS_SELESAI }}" {{ request('status') === \App\Models\PublicService::STATUS_SELESAI ? 'selected' : '' }}>Selesai</option>
+                            <option value="{{ \App\Models\PublicService::STATUS_DITOLAK }}" {{ request('status') === \App\Models\PublicService::STATUS_DITOLAK ? 'selected' : '' }}>Ditolak</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary btn-sm flex-grow-1 fw-semibold">Terapkan</button>
+                        @if(request()->anyFilled(['search', 'status']))
+                            <a href="{{ route('kecamatan.pelayanan.pengaduan') }}" class="btn btn-light btn-sm border"><i class="fas fa-times"></i></a>
+                        @endif
+                    </div>
+                </form>
             </div>
         </div>
 

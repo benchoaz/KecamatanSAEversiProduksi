@@ -80,7 +80,11 @@ class OperatorLayananDesaController extends Controller
 
         $userId = null;
         if ($request->boolean('create_account')) {
-            $oldRole = Role::where('name', User::ROLE_OPERATOR_LAYANAN_DESA)->first();
+            abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Hanya Super Admin yang dapat membuat akun login Operator Layanan Desa.');
+
+            $oldRole = Role::where('name', User::ROLE_OPERATOR_LAYANAN_DESA)
+                ->orWhere('nama_role', User::ROLE_OPERATOR_LAYANAN_DESA)
+                ->first();
             if ($oldRole) {
                 $username = trim((string) ($validated['username'] ?? '')) ?: 'old_'.Str::slug($validated['nama'], '_').'_'.random_int(10, 99);
                 if (User::where('username', $username)->exists()) {

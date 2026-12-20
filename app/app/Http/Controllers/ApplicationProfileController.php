@@ -20,13 +20,23 @@ class ApplicationProfileController extends Controller
 
     public function index()
     {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Hanya Super Admin yang berwenang mengakses Pengaturan Profil Aplikasi.');
+
         $profile = $this->profileService->getProfile();
 
-        return view('kecamatan.settings.profile', compact('profile'));
+        $googleDriveClientEmail = null;
+        if (! empty($profile->google_drive_json)) {
+            $decoded = json_decode((string) $profile->google_drive_json, true);
+            $googleDriveClientEmail = is_array($decoded) ? ($decoded['client_email'] ?? 'Tersimpan') : 'Tersimpan';
+        }
+
+        return view('kecamatan.settings.profile', compact('profile', 'googleDriveClientEmail'));
     }
 
     public function update(Request $request)
     {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Hanya Super Admin yang berwenang mengubah Pengaturan Profil Aplikasi.');
+
         $request->validate([
             'app_name' => 'required|string|max:100',
             'region_name' => 'required|string|max:100',
@@ -51,7 +61,6 @@ class ApplicationProfileController extends Controller
             'phone' => 'nullable|string|max:50',
             'whatsapp_complaint' => 'nullable|string|max:50',
             'whatsapp_service' => 'nullable|string|max:50',
-            'is_ai_active' => 'nullable|boolean',
             'facebook_url' => 'nullable|url|max:255',
             'instagram_url' => 'nullable|url|max:255',
             'youtube_url' => 'nullable|url|max:255',
@@ -63,24 +72,10 @@ class ApplicationProfileController extends Controller
             'map_latitude' => 'nullable|numeric|between:-90,90',
             'map_longitude' => 'nullable|numeric|between:-180,180',
             'public_url' => 'nullable|url|max:500',
-            'whatsapp_bot_menu' => 'nullable|array',
-            'whatsapp_bot_menu.*.label' => 'nullable|string|max:100',
-            'whatsapp_bot_menu.*.description' => 'nullable|string|max:255',
-            'whatsapp_bot_menu.*.action' => 'nullable|string|max:100',
-            'whatsapp_bot_menu.*.enabled' => 'nullable',
             'is_operator_notification_enabled' => 'nullable|in:0,1,on',
-            'ai_provider' => 'nullable|string',
-            'openai_api_key' => 'nullable|string',
-            'google_api_key' => 'nullable|string',
-            'anthropic_api_key' => 'nullable|string',
-            'xai_api_key' => 'nullable|string',
-            'deepseek_api_key' => 'nullable|string',
-            'dashscope_api_key' => 'nullable|string',
-            'zhipu_api_key' => 'nullable|string',
-            'openrouter_api_key' => 'nullable|string',
-            'alpha_vantage_api_key' => 'nullable|string',
             'is_branding_active' => 'nullable|in:0,1,on',
             'google_drive_json' => 'nullable|string',
+            'clear_google_drive_json' => 'nullable|in:0,1,on',
             'google_drive_folder_id' => 'nullable|string|max:100',
             'is_backup_active' => 'nullable|in:0,1,on',
             'backup_frequency' => 'nullable|in:daily,weekly,monthly',
@@ -88,36 +83,11 @@ class ApplicationProfileController extends Controller
 
         $profile = AppProfile::first() ?? new AppProfile;
 
-        // Reverse isolation guard: prevent Bot AI keys from reusing the dedicated Document AI key
-        $botKeyFields = [
-            'openai_api_key',
-            'google_api_key',
-            'anthropic_api_key',
-            'xai_api_key',
-            'deepseek_api_key',
-            'dashscope_api_key',
-            'zhipu_api_key',
-            'openrouter_api_key',
-        ];
-        $screeningService = app(\App\Services\DocumentScreeningService::class);
-        foreach ($botKeyFields as $keyField) {
-            if ($request->filled($keyField)) {
-                try {
-                    $screeningService->assertNotDocumentAiKey((string) $request->input($keyField), $profile);
-                } catch (\RuntimeException $e) {
-                    return redirect()->back()
-                        ->withErrors([$keyField => $e->getMessage()])
-                        ->withInput($request->except($botKeyFields));
-                }
-            }
-        }
-
         $data = $request->only([
             'app_name',
             'region_name',
             'region_level',
             'tagline',
-            'branding_image_path',
             'hero_image_alt',
             'hero_bg_opacity',
             'hero_bg_blur',
@@ -125,7 +95,6 @@ class ApplicationProfileController extends Controller
             'phone',
             'whatsapp_complaint',
             'whatsapp_service',
-            'is_ai_active',
             'facebook_url',
             'instagram_url',
             'youtube_url',
@@ -137,42 +106,19 @@ class ApplicationProfileController extends Controller
             'map_latitude',
             'map_longitude',
             'public_url',
-            'is_operator_notification_enabled',
-            'ai_provider',
-            'openai_api_key',
-            'google_api_key',
-            'anthropic_api_key',
-            'xai_api_key',
-            'deepseek_api_key',
-            'dashscope_api_key',
-            'zhipu_api_key',
-            'openrouter_api_key',
-            'alpha_vantage_api_key',
-            'is_branding_active',
-            'google_drive_json',
             'google_drive_folder_id',
             'backup_frequency',
         ]);
-        $data['hero_image_active'] = $request->has('hero_image_active') ? true : false;
-        $data['is_branding_active'] = $request->has('is_branding_active') ? true : false;
-        $data['is_menu_pengaduan_active'] = $request->has('is_menu_pengaduan_active') ? true : false;
-        $data['is_menu_umkm_active'] = $request->has('is_menu_umkm_active') ? true : false;
-        $data['is_menu_berita_active'] = $request->has('is_menu_berita_active') ? true : false;
-        $data['is_menu_pelayanan_active'] = $request->has('is_menu_pelayanan_active') ? true : false;
-        $data['is_menu_statistik_active'] = $request->has('is_menu_statistik_active') ? true : false;
-        $data['is_operator_notification_enabled'] = $request->has('is_operator_notification_enabled') ? true : false;
-        $data['is_backup_active'] = $request->has('is_backup_active') ? true : false;
+        $data['hero_image_active'] = $request->has('hero_image_active');
+        $data['is_branding_active'] = $request->has('is_branding_active');
+        $data['is_menu_pengaduan_active'] = $request->has('is_menu_pengaduan_active');
+        $data['is_menu_umkm_active'] = $request->has('is_menu_umkm_active');
+        $data['is_menu_berita_active'] = $request->has('is_menu_berita_active');
+        $data['is_menu_pelayanan_active'] = $request->has('is_menu_pelayanan_active');
+        $data['is_menu_statistik_active'] = $request->has('is_menu_statistik_active');
+        $data['is_operator_notification_enabled'] = $request->has('is_operator_notification_enabled');
+        $data['is_backup_active'] = $request->has('is_backup_active');
         $data['updated_by'] = auth()->id();
-
-        // Process whatsapp_bot_menu: normalize enabled field (checkbox only sends when checked)
-        if ($request->has('whatsapp_bot_menu')) {
-            $menuItems = $request->input('whatsapp_bot_menu', []);
-            foreach ($menuItems as $i => $item) {
-                $menuItems[$i]['enabled'] = ! empty($item['enabled']);
-                $menuItems[$i]['number'] = (string) ($i + 1);
-            }
-            $data['whatsapp_bot_menu'] = $menuItems;
-        }
 
         // Handle File Uploads
         $fileFields = [
@@ -204,18 +150,23 @@ class ApplicationProfileController extends Controller
             }
         }
 
-        // Clean Google Drive JSON before filling
-        if (isset($data['google_drive_json']) && ! empty($data['google_drive_json'])) {
-            $jsonContent = $data['google_drive_json'];
+        // Google Drive JSON: hanya update jika diisi baru atau eksplisit dihapus (cegah timpa kosong)
+        if ($request->boolean('clear_google_drive_json')) {
+            $data['google_drive_json'] = null;
+        } elseif ($request->filled('google_drive_json')) {
+            $jsonContent = trim((string) $request->input('google_drive_json'));
             $decoded = json_decode($jsonContent, true);
             if (json_last_error() !== JSON_ERROR_NONE) {
                 $cleaned = str_replace(["\r", "\n"], ['', '\\n'], $jsonContent);
                 $cleaned = str_replace('\\\\n', '\\n', $cleaned);
                 $decoded = json_decode($cleaned, true);
             }
-            if ($decoded && isset($decoded['private_key'])) {
-                $data['google_drive_json'] = json_encode($decoded);
+            if (! is_array($decoded) || empty($decoded['private_key']) || empty($decoded['client_email'])) {
+                return redirect()->back()
+                    ->withErrors(['google_drive_json' => 'Format JSON Google Service Account tidak valid (wajib memuat client_email dan private_key).'])
+                    ->withInput($request->except('google_drive_json'));
             }
+            $data['google_drive_json'] = json_encode($decoded);
         }
 
         $profile->fill($data);

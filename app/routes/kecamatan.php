@@ -84,16 +84,17 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
 
         // Pelayanan Detail & Status Update: Catch-all ID routes moved to end
         // to avoid hijacking static prefixes like /visitor, /faq, /layanan
-        Route::get('/{id}', [PelayananController::class, 'show'])->name('show');
-        Route::put('/{id}', [PelayananController::class, 'updateStatus'])->name('update-status');
-        Route::delete('/{id}', [PelayananController::class, 'destroy'])->name('destroy');
+        Route::get('/{id}', [PelayananController::class, 'show'])->whereNumber('id')->name('show');
+        Route::put('/{id}', [PelayananController::class, 'updateStatus'])->whereNumber('id')->name('update-status');
+        Route::delete('/{id}', [PelayananController::class, 'destroy'])->whereNumber('id')->name('destroy');
         Route::post('/bulk-destroy', [PelayananController::class, 'bulkDestroy'])->name('bulk-destroy');
         Route::post('/clear-all', [PelayananController::class, 'clearAll'])->name('clear-all');
-        Route::post('/{id}/history-comment', [PelayananController::class, 'addHistoryComment'])->name('history-comment');
+        Route::post('/{id}/history-comment', [PelayananController::class, 'addHistoryComment'])->whereNumber('id')->name('history-comment');
         Route::post('/{id}/screen-documents', [PelayananController::class, 'screenDocuments'])
+            ->whereNumber('id')
             ->middleware('throttle:10,1')
             ->name('screen-documents');
-        Route::post('/{id}/attachments', [PelayananController::class, 'storeAttachment'])->name('attachments.store');
+        Route::post('/{id}/attachments', [PelayananController::class, 'storeAttachment'])->whereNumber('id')->name('attachments.store');
         Route::get('/attachment/{attachmentId}/file', [PelayananController::class, 'serveAttachment'])->name('attachment.file');
         Route::delete('/attachment/{attachmentId}', [PelayananController::class, 'destroyAttachment'])->name('attachment.destroy');
         Route::post('/attachment/{attachmentId}/validate', [PelayananController::class, 'validateAttachment'])

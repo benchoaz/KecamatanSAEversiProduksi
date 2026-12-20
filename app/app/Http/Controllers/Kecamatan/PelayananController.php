@@ -47,7 +47,8 @@ class PelayananController extends Controller
                     ->orWhere('uraian', 'like', "%{$search}%")
                     ->orWhere('whatsapp', 'like', "%{$search}%")
                     ->orWhere('uuid', 'like', "%{$search}%")
-                    ->orWhere('tracking_code', 'like', "%{$search}%");
+                    ->orWhere('tracking_code', 'like', "%{$search}%")
+                    ->orWhere('nik', 'like', "%{$search}%");
             });
         }
 
@@ -63,7 +64,23 @@ class PelayananController extends Controller
         $complaints = $query->orderBy('created_at', 'desc')
             ->paginate(15)->withQueryString();
 
-        return view('kecamatan.pelayanan.inbox', compact('complaints', 'category', 'search', 'statusFilter', 'desaConfirmFilter'));
+        $baseCatQuery = PublicService::query();
+        if ($category === 'pelayanan') {
+            $baseCatQuery->where('category', PublicService::CATEGORY_PELAYANAN);
+        } elseif ($category === 'ekonomi') {
+            $baseCatQuery->whereIn('category', [PublicService::CATEGORY_UMKM, PublicService::CATEGORY_PEKERJAAN]);
+        } else {
+            $baseCatQuery->where('category', $category);
+        }
+
+        $inboxStats = [
+            'menunggu' => (clone $baseCatQuery)->where('status', PublicService::STATUS_MENUNGGU)->count(),
+            'diproses' => (clone $baseCatQuery)->where('status', PublicService::STATUS_DIPROSES)->count(),
+            'menunggu_desa' => (clone $baseCatQuery)->where('desa_confirmation_status', PublicService::DESA_CONFIRM_MENUNGGU)->count(),
+            'selesai' => (clone $baseCatQuery)->where('status', PublicService::STATUS_SELESAI)->count(),
+        ];
+
+        return view('kecamatan.pelayanan.inbox', compact('complaints', 'category', 'search', 'statusFilter', 'desaConfirmFilter', 'inboxStats'));
     }
 
     /**
@@ -325,9 +342,7 @@ class PelayananController extends Controller
      */
     public function visitorClear()
     {
-        if (! auth()->user()->hasRole('Super Admin')) {
-            abort(403, 'Hanya Super Admin yang dapat menghapus seluruh data.');
-        }
+        abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Hanya Super Admin yang dapat menghapus seluruh data.');
 
         $count = PengunjungKecamatan::count();
         PengunjungKecamatan::truncate();
@@ -481,19 +496,43 @@ class PelayananController extends Controller
 
     public function layananDestroy($id)
     {
-        $layanan = MasterLayanan::findOrFail($id);
+        abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Hanya Super Admin yang berwenang menghapus Master Layanan.');
+
+        $layanan = MasterLayanan::withCount('nodes')->findOrFail($id);
+        if ($layanan->nodes_count > 0) {
+            return redirect()->route('kecamatan.pelayanan.layanan.index')
+                ->with('error', "Layanan \"{$layanan->nama_layanan}\" masih memiliki {$layanan->nodes_count} sub-layanan. Nonaktifkan statusnya saja agar tidak merusak formulir publik.");
+        }
+
         $layanan->delete();
 
         return redirect()->route('kecamatan.pelayanan.layanan.index')->with('success', 'Layanan berhasil dihapus.');
     }
 
-    public function pengaduanIndex()
+    public function pengaduanIndex(Request $request)
     {
+        $search = $request->query('search');
+        $statusFilter = $request->query('status');
+
+        $query = PublicService::with(['desa', 'handler'])
+            ->where('category', PublicService::CATEGORY_PENGADUAN);
+
+        if ($search) {
+            $query->where(function ($q) use ($search) {
+                $q->where('nama_pemohon', 'like', "%{$search}%")
+                    ->orWhere('uraian', 'like', "%{$search}%")
+                    ->orWhere('whatsapp', 'like', "%{$search}%")
+                    ->orWhere('tracking_code', 'like', "%{$search}%");
+            });
+        }
+
+        if ($statusFilter) {
+            $query->where('status', $statusFilter);
+        }
+
         // Filter all complaints (unlimited by source)
-        $pengaduans = PublicService::with(['desa', 'handler'])
-            ->where('category', PublicService::CATEGORY_PENGADUAN)
-            ->orderBy('created_at', 'desc')
-            ->paginate(15);
+        $pengaduans = $query->orderBy('created_at', 'desc')
+            ->paginate(15)->withQueryString();
 
         // Statistik pengaduan (all sources)
         $stats = [
@@ -673,6 +712,8 @@ class PelayananController extends Controller
      */
     public function destroy($id)
     {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Hanya Super Admin yang berwenang menghapus arsip pelayanan.');
+
         $service = PublicService::findOrFail($id);
 
         // Delete physical files and related records
@@ -689,6 +730,8 @@ class PelayananController extends Controller
      */
     public function bulkDestroy(Request $request)
     {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Hanya Super Admin yang berwenang menghapus arsip pelayanan.');
+
         $ids = $request->input('ids', []);
         if (empty($ids)) {
             return redirect()->back()->with('error', 'Tidak ada data yang dipilih.');
@@ -709,11 +752,12 @@ class PelayananController extends Controller
      */
     public function clearAll(Request $request)
     {
-        if (! auth()->user()->hasRole('Super Admin')) {
-            abort(403, 'Hanya Super Admin yang dapat menghapus seluruh data.');
-        }
+        abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Hanya Super Admin yang dapat menghapus seluruh data.');
 
-        $category = $request->input('category'); // 'pelayanan', 'pengaduan', 'all'
+        $category = $request->input('category'); // wajib eksplisit: 'pelayanan', 'pengaduan', 'feedback'
+        if (! in_array($category, ['pelayanan', 'pengaduan', 'feedback'], true)) {
+            return redirect()->back()->with('error', 'Kategori penghapusan tidak valid.');
+        }
 
         $query = PublicService::query();
         if ($category === 'pelayanan') {
@@ -816,6 +860,8 @@ class PelayananController extends Controller
      */
     public function destroyAttachment($attachmentId)
     {
+        abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Hanya Super Admin yang berwenang menghapus lampiran warga.');
+
         $attachment = \App\Models\PublicServiceAttachment::findOrFail($attachmentId);
         $label = $attachment->label;
         $this->deletePhysicalFile($attachment->file_path);
