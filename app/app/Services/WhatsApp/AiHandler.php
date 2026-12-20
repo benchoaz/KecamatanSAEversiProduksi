@@ -370,17 +370,18 @@ class AiHandler
 
         foreach ($models as $model) {
             try {
-                $response = Http::timeout(15)
-                    ->connectTimeout(5)
+                $response = Http::timeout(25)
+                    ->connectTimeout(6)
                     ->withHeaders([
                         'Authorization' => "Bearer {$apiKey}",
                         'Accept-Language' => 'id-ID,id;q=0.9,en-US;q=0.8',
                     ])
                     ->post('https://api.z.ai/api/paas/v4/chat/completions', [
                         'model' => $model,
+                        'thinking' => ['type' => 'disabled'],
                         'messages' => $messages,
                         'temperature' => 0.7,
-                        'max_tokens' => 1536,
+                        'max_tokens' => 768,
                         'stream' => false,
                     ]);
 
@@ -391,8 +392,9 @@ class AiHandler
                     }
                 }
 
-                $lastError = "HTTP {$response->status()} ({$model}): ".mb_substr($response->body(), 0, 220);
-                if (in_array($response->status(), [401, 403], true)) {
+                $body = $response->body();
+                $lastError = "HTTP {$response->status()} ({$model}): ".mb_substr($body, 0, 220);
+                if (in_array($response->status(), [401, 403], true) || str_contains($body, '"1113"')) {
                     break;
                 }
             } catch (\Throwable $e) {

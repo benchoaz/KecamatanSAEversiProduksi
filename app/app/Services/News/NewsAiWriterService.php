@@ -281,6 +281,7 @@ PROMPT;
                     ])
                     ->post('https://api.z.ai/api/paas/v4/chat/completions', [
                         'model' => $model,
+                        'thinking' => ['type' => 'disabled'],
                         'messages' => [
                             ['role' => 'system', 'content' => $systemPrompt.$schemaHint],
                             ['role' => 'user', 'content' => $userPrompt],
