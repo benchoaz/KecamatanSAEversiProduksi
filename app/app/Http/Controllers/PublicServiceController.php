@@ -349,8 +349,12 @@ class PublicServiceController extends Controller
             }
 
             // 2. Security Verification
-            // Skip verification if searching directly by full WhatsApp number
-            $isPhoneSearch = (strlen($cleanInput) >= 10 && str_contains($service->whatsapp, $cleanInput));
+            // Skip verification if searching directly by full WhatsApp number (normalized 08xx <-> 628xx)
+            $ownerPhone = preg_replace('/[^0-9]/', '', (string) $service->whatsapp);
+            $normOwner = str_starts_with($ownerPhone, '0') ? '62'.substr($ownerPhone, 1) : $ownerPhone;
+            $normCleanInput = str_starts_with($cleanInput, '0') ? '62'.substr($cleanInput, 1) : $cleanInput;
+            $isPhoneSearch = strlen($normCleanInput) >= 10
+                && ($normCleanInput === $normOwner || str_contains($normOwner, $normCleanInput));
 
             if (! $isPhoneSearch && ! $inputWa) {
                 return response()->json([
@@ -361,8 +365,6 @@ class PublicServiceController extends Controller
             }
 
             if ($inputWa) {
-                $ownerPhone = preg_replace('/[^0-9]/', '', $service->whatsapp);
-                $normOwner = str_starts_with($ownerPhone, '0') ? '62'.substr($ownerPhone, 1) : $ownerPhone;
                 $normInput = str_starts_with($inputWa, '0') ? '62'.substr($inputWa, 1) : $inputWa;
 
                 // Match full normalized number (supports 08xx vs 628xx) or last 4+ digits

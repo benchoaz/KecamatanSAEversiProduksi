@@ -111,12 +111,33 @@ class WeatherBroadcastService
                 $guid = (string) $alert['id'];
                 $hash = (string) $alert['content_hash'];
 
-                // Strict deduplication against unique (source_type, alert_guid, content_hash)
+                $severity = (string) ($alert['severity'] ?? 'Moderate');
+                $severityRankMap = ['minor' => 1, 'moderate' => 2, 'severe' => 3, 'extreme' => 4];
+                $currentRank = $severityRankMap[strtolower($severity)] ?? 2;
+
+                // Strict deduplication: exact (source_type, alert_guid, content_hash)
+                // OR same alert_guid already sent/partial with equal or higher severity
                 $exists = BmkgAlertLog::query()
                     ->where('source_type', 'nowcast')
                     ->where('alert_guid', $guid)
                     ->where('content_hash', $hash)
                     ->exists();
+
+                if (! $exists) {
+                    $previousLogs = BmkgAlertLog::query()
+                        ->where('source_type', 'nowcast')
+                        ->where('alert_guid', $guid)
+                        ->whereIn('broadcast_status', ['sent', 'partial'])
+                        ->get(['severity']);
+
+                    foreach ($previousLogs as $prev) {
+                        $prevRank = $severityRankMap[strtolower((string) $prev->severity)] ?? 2;
+                        if ($prevRank >= $currentRank) {
+                            $exists = true;
+                            break;
+                        }
+                    }
+                }
 
                 if ($exists) {
                     $skippedDuplicates++;
@@ -124,7 +145,6 @@ class WeatherBroadcastService
                     continue;
                 }
 
-                $severity = (string) ($alert['severity'] ?? 'Moderate');
                 $isExtreme = strtolower($severity) === 'extreme';
 
                 if (! $isExtreme && $sentTodayCount >= $dailyLimit) {
