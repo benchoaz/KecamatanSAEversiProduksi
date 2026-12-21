@@ -307,7 +307,8 @@ class PublicServiceController extends Controller
         ]);
 
         try {
-            $identifier = trim($request->identifier);
+            $identifier = ltrim(trim($request->identifier), '#');
+            $upperIdentifier = strtoupper($identifier);
             $inputWa = $request->whatsapp ? preg_replace('/[^0-9]/', '', $request->whatsapp) : null;
             $cleanInput = preg_replace('/[^0-9]/', '', $identifier);
 
@@ -318,9 +319,9 @@ class PublicServiceController extends Controller
             if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $identifier)) {
                 $query->where('uuid', $identifier);
             }
-            // Check for PIN (6 digits)
-            elseif (preg_match('/^[0-9]{6}$/', $identifier)) {
-                $query->where('tracking_code', $identifier);
+            // Check for legacy 6-digit PIN or 8-character alphanumeric tracking code
+            elseif (preg_match('/^[0-9]{6}$/', $identifier) || preg_match('/^[A-Z0-9]{8}$/', $upperIdentifier)) {
+                $query->whereRaw('UPPER(tracking_code) = ?', [$upperIdentifier]);
             }
             // Check for Phone (>= 9 digits)
             elseif (strlen($cleanInput) >= 9) {
@@ -330,7 +331,10 @@ class PublicServiceController extends Controller
                         ->orWhere('whatsapp', 'like', "%$cleanInput%");
                 });
             } else {
-                return response()->json(['found' => false, 'message' => 'Format identitas tidak dikenali.'], 400);
+                return response()->json([
+                    'found' => false,
+                    'message' => 'Format identitas tidak dikenali. Gunakan Kode Lacak 8 karakter, PIN 6 digit lama, UUID, atau No. WhatsApp.',
+                ], 400);
             }
 
             $service = $query->with(['desa', 'handler', 'histories'])
@@ -340,7 +344,7 @@ class PublicServiceController extends Controller
             if (! $service) {
                 return response()->json([
                     'found' => false,
-                    'message' => 'Berkas tidak ditemukan. Mohon periksa kembali PIN atau nomor WhatsApp Anda.',
+                    'message' => 'Berkas tidak ditemukan. Mohon periksa kembali Kode Lacak, PIN, atau nomor WhatsApp Anda.',
                 ], 404);
             }
 
@@ -358,8 +362,14 @@ class PublicServiceController extends Controller
 
             if ($inputWa) {
                 $ownerPhone = preg_replace('/[^0-9]/', '', $service->whatsapp);
-                // Match either full number or last 4 digits
-                if (! str_contains($ownerPhone, $inputWa) && ! str_contains($inputWa, substr($ownerPhone, -4))) {
+                $normOwner = str_starts_with($ownerPhone, '0') ? '62'.substr($ownerPhone, 1) : $ownerPhone;
+                $normInput = str_starts_with($inputWa, '0') ? '62'.substr($inputWa, 1) : $inputWa;
+
+                // Match full normalized number (supports 08xx vs 628xx) or last 4+ digits
+                $isMatch = ($normInput === $normOwner)
+                    || (strlen($normInput) >= 4 && str_ends_with($normOwner, $normInput));
+
+                if (! $isMatch) {
                     return response()->json([
                         'found' => false,
                         'auth_required' => true,

@@ -44,7 +44,7 @@
                                                 <i class="fas fa-fingerprint text-xl"></i>
                                             </div>
                                             <input type="text" id="identifier" name="identifier" required
-                                                placeholder="PIN 6-Digit atau No. WhatsApp"
+                                                placeholder="Kode Lacak (8 Karakter / PIN 6-Digit) atau No. WhatsApp"
                                                 class="input input-lg w-full h-16 md:h-20 pl-16 bg-white/80 border-slate-200 focus:border-teal-500 rounded-[1.5rem] md:rounded-[2rem] transition-all duration-300 font-bold text-slate-800 placeholder:text-slate-300 shadow-sm focus:shadow-teal-500/10 text-lg" />
                                         </div>
                                     </div>
@@ -65,7 +65,7 @@
                                                 class="input input-lg w-full h-16 md:h-20 pl-16 bg-teal-50/30 border-teal-100 focus:border-teal-500 rounded-[1.5rem] md:rounded-[2rem] transition-all duration-300 font-bold text-slate-800 placeholder:text-teal-200 shadow-sm" />
                                         </div>
                                         <p class="mt-3 px-2 text-[10px] font-bold text-slate-400 italic">
-                                            *Wajib diisi jika menggunakan pelacakan via PIN.
+                                            *Wajib diisi jika menggunakan pelacakan via Kode Lacak / PIN.
                                         </p>
                                     </div>
                                 </div>
@@ -213,8 +213,8 @@
                         'X-CSRF-TOKEN': '{{ csrf_token() }}'
                     },
                     body: JSON.stringify({ 
-                        identifier: idInput.value, 
-                        whatsapp: waInput.value 
+                        identifier: idInput.value.trim(), 
+                        whatsapp: waInput.value.trim() 
                     })
                 });
 
@@ -248,12 +248,12 @@
         };
 
         function handleIdentifierChange(val) {
-            const trimmed = val.trim();
+            const trimmed = val.trim().replace(/^#/, '');
             const vf = document.getElementById('verificationField');
             const wv = document.getElementById('whatsapp_verify');
             if (!vf || !wv) return;
 
-            if (/^[0-9]{6}$/.test(trimmed)) {
+            if (/^[0-9]{6}$/.test(trimmed) || /^[A-Z0-9]{8}$/i.test(trimmed)) {
                 vf.classList.remove('hidden');
                 wv.required = true;
             } else {

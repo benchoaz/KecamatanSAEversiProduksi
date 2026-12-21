@@ -33,8 +33,11 @@ class StatusHandler
             }
 
             $senderPhone = $this->normalizePhone($phone);
-            // Try cache first for PIN/UUID lookup (store base reply without sender-specific securityWarning)
-            $cacheKey = $this->getCacheKey('pin', $query);
+            $normalizedQuery = ltrim(trim($query), '#');
+            $upperQuery = strtoupper($normalizedQuery);
+
+            // Try cache first for PIN/Code/UUID lookup (store base reply without sender-specific securityWarning)
+            $cacheKey = $this->getCacheKey('pin', $upperQuery);
             $cached = Cache::get($cacheKey);
 
             if ($cached && isset($cached['record_phone'], $cached['result'])) {
@@ -47,8 +50,8 @@ class StatusHandler
                 return $result;
             }
 
-            $service = PublicService::where('tracking_code', $query)
-                ->orWhere('uuid', $query)
+            $service = PublicService::whereRaw('UPPER(tracking_code) = ?', [$upperQuery])
+                ->orWhere('uuid', $normalizedQuery)
                 ->first();
 
             if ($service) {
@@ -299,7 +302,7 @@ class StatusHandler
         }
 
         $msg .= "━━━━━━━━━━━━━━━━━\n\n";
-        $msg .= "💡 *Tips:* Ketik langsung **PIN Lacak** (6 angka) untuk melihat detail lengkap, atau kunjungi portal kami:\n";
+        $msg .= "💡 *Tips:* Ketik langsung **Kode Lacak** (8 karakter atau PIN 6 angka lama) untuk melihat detail lengkap, atau kunjungi portal kami:\n";
         $msg .= rtrim($baseUrl, '/')."/layanan\n\n";
         $msg .= '_Ketik MENU untuk kembali._';
 
@@ -344,7 +347,7 @@ class StatusHandler
             "🔗 *Cek Langsung di Website:*\n".
             "{$trackingUrl}\n\n".
             "💡 *Saran Aktif:*\n".
-            "- Ketik langsung **PIN Lacak** (6 angka) jika ada.\n".
+            "- Ketik langsung **Kode Lacak** (8 karakter atau PIN 6 angka lama) jika ada.\n".
             "- Ketik **MENU** untuk melihat opsi lain.\n\n".
             "━━━━━━━━━━━━━━━━━\n".
             'Butuh bantuan? Silakan hubungi petugas kecamatan.';
