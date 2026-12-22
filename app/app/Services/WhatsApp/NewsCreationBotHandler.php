@@ -518,7 +518,7 @@ class NewsCreationBotHandler
             if ($trusted->hasPin() && ! $trusted->verifyPin($pin)) {
                 return $this->reply(
                     'news_pin_required',
-                    "🔐 Akun Anda dilindungi PIN.\nSilakan balas: *YA <PIN_ANDA>* (atau *{$cmd} <PIN_ANDA>*) untuk melanjutkan publikasi."
+                    "🔐 Akun Anda dilindungi PIN.\nSilakan balas: *{$cmd} <PIN_ANDA>* (contoh: YA 123456) untuk melanjutkan publikasi."
                 );
             }
 
@@ -565,6 +565,7 @@ class NewsCreationBotHandler
             'status' => $status,
             'published_at' => $canAutoPublish ? now() : null,
             'input_channel' => 'whatsapp',
+            'author_id' => $this->resolveAuthorId(),
             'source_trusted_number_id' => $trusted->id,
         ]);
 
@@ -607,6 +608,16 @@ class NewsCreationBotHandler
             ."*Judul:* {$berita->judul}\n"
             .'Notifikasi persetujuan telah dikirim ke Editor/Admin Kecamatan. Anda akan dikabari begitu berita disetujui.'
         );
+    }
+
+    /**
+     * Kolom berita.author_id wajib terisi; berita dari WA dicatat atas nama admin pertama (nomor WA tidak terhubung ke akun user).
+     */
+    protected function resolveAuthorId(): int
+    {
+        $id = \App\Models\User::query()->orderBy('id')->value('id');
+
+        return (int) ($id ?: 1);
     }
 
     protected function handleApproveBerita(AiTrustedNumber $approver, int $beritaId): array
