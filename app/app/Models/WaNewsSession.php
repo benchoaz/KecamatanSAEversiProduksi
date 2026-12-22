@@ -15,6 +15,10 @@ class WaNewsSession extends Model
 
     public const STATE_PREVIEW = 'preview_confirmation';
 
+    public const STATE_INTERVIEW = 'interview_5w1h';
+
+    public const STATE_CONFIRM_DATA = 'confirm_data';
+
     public const STATE_COMPLETED = 'completed';
 
     public const STATE_CANCELLED = 'cancelled';
@@ -58,6 +62,17 @@ class WaNewsSession extends Model
         return $this->belongsTo(Berita::class, 'berita_id');
     }
 
+    public static function activeStates(): array
+    {
+        return [
+            self::STATE_INTERVIEW,
+            self::STATE_CONFIRM_DATA,
+            self::STATE_COLLECTING,
+            self::STATE_CLARIFYING,
+            self::STATE_PREVIEW,
+        ];
+    }
+
     public function isExpired(): bool
     {
         return $this->expires_at !== null && $this->expires_at->isPast();
@@ -66,7 +81,7 @@ class WaNewsSession extends Model
     public static function findActiveForPhone(string $phone): ?self
     {
         $session = static::where('phone', $phone)
-            ->whereIn('state', [self::STATE_COLLECTING, self::STATE_CLARIFYING, self::STATE_PREVIEW])
+            ->whereIn('state', self::activeStates())
             ->latest()
             ->first();
 

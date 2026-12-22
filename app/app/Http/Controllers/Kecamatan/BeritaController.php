@@ -120,7 +120,7 @@ class BeritaController extends Controller
             'ringkasan' => 'nullable|string|max:500',
             'konten' => 'required|string',
             'kategori' => 'required|string',
-            'thumbnail' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+            'thumbnail' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:15360', // foto HP; dikompres otomatis saat disimpan
             'status' => 'required|in:draft,published',
             'published_at' => 'nullable|date',
             'five_w_one_h' => 'nullable|array',
@@ -204,7 +204,7 @@ class BeritaController extends Controller
             'ringkasan' => 'nullable|string|max:500',
             'konten' => 'required|string',
             'kategori' => 'required|string',
-            'thumbnail' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+            'thumbnail' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:15360', // foto HP; dikompres otomatis saat disimpan
             'status' => 'required|in:draft,published',
             'published_at' => 'nullable|date',
             'five_w_one_h' => 'nullable|array',

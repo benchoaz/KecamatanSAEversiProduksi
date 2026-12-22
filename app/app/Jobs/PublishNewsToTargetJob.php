@@ -4,6 +4,8 @@ namespace App\Jobs;
 
 use App\Models\NewsDistributionLog;
 use App\Services\News\NewsDistributionOrchestrator;
+use App\Services\WhatsApp\WhatsAppManager;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -40,6 +42,7 @@ class PublishNewsToTargetJob implements ShouldQueue
 
         try {
             $result = $orchestrator->executeLog($log);
+            $willRetry = false;
 
             // Jika gagal karena error jaringan / timeout / rate-limit 429 / HTTP 5xx (transient), jadwalkan retry sesuai backoff
             if ($result->status === NewsDistributionLog::STATUS_FAILED
@@ -47,10 +50,47 @@ class PublishNewsToTargetJob implements ShouldQueue
                 && $this->isTransientError((string) $result->error_message)) {
                 $delay = $this->backoff[$this->attempts() - 1] ?? 300;
                 $result->update(['status' => NewsDistributionLog::STATUS_QUEUED]);
+                $willRetry = true;
                 $this->release($delay);
+            }
+
+            if (! $willRetry) {
+                $this->notifySource($result);
             }
         } finally {
             optional($lock)->release();
+        }
+    }
+
+    /**
+     * Kabari pengirim berita (WhatsApp) tentang hasil akhir distribusi per kanal.
+     */
+    protected function notifySource(NewsDistributionLog $log): void
+    {
+        try {
+            $berita = $log->berita;
+            if (! $berita || $berita->input_channel !== 'whatsapp') {
+                return;
+            }
+
+            $phone = $berita->sourceTrustedNumber?->phone_number;
+            if (! $phone) {
+                return;
+            }
+
+            $target = $log->target_name_snapshot;
+            if ($log->status === NewsDistributionLog::STATUS_PUBLISHED) {
+                $msg = "✅ Berita *{$berita->judul}* berhasil terkirim ke *{$target}*.".($log->remote_url ? "\nLink: {$log->remote_url}" : '');
+            } elseif ($log->status === NewsDistributionLog::STATUS_MANUAL_REQUIRED) {
+                $msg = "✋ Berita *{$berita->judul}* untuk *{$target}* perlu diunggah manual oleh admin.";
+            } else {
+                $reason = mb_substr((string) $log->error_message, 0, 400);
+                $msg = "⚠️ Berita *{$berita->judul}* GAGAL terkirim ke *{$target}*.\nAlasan: {$reason}\nAdmin dapat mengirim ulang dari menu Status Distribusi.";
+            }
+
+            WhatsAppManager::send($phone, $msg);
+        } catch (\Throwable $e) {
+            Log::warning('[PublishNewsToTargetJob] Gagal kirim notifikasi WA', ['error' => $e->getMessage()]);
         }
     }
 

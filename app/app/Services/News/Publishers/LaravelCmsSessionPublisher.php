@@ -5,6 +5,7 @@ namespace App\Services\News\Publishers;
 use App\Models\Berita;
 use App\Models\NewsDistributionLog;
 use App\Models\NewsDistributionTarget;
+use App\Services\Media\NewsImageCompressor;
 use App\Services\News\Publishers\Contracts\NewsPublisherInterface;
 use GuzzleHttp\Cookie\CookieJar;
 use Illuminate\Support\Facades\Http;
@@ -131,6 +132,13 @@ class LaravelCmsSessionPublisher implements NewsPublisherInterface
                 if (Storage::disk('public')->exists($berita->thumbnail)) {
                     $fileContents = Storage::disk('public')->get($berita->thumbnail);
                     $fileName = basename($berita->thumbnail);
+
+                    // Kompres otomatis sebelum dikirim ke portal: maks 1600 px & < 1 MB
+                    $compressed = app(NewsImageCompressor::class)->compress($fileContents);
+                    if ($compressed) {
+                        $fileContents = $compressed['content'];
+                        $fileName = pathinfo($fileName, PATHINFO_FILENAME).'.'.$compressed['extension'];
+                    }
                     $client = $client->attach($imageField, $fileContents, $fileName);
                     $hasAttachedFile = true;
                 }
@@ -140,12 +148,12 @@ class LaravelCmsSessionPublisher implements NewsPublisherInterface
                 $client = $client->asForm();
             }
 
-            $multipartPayload = [
-                '_token' => $csrf,
-                $titleField => $berita->judul,
-                $contentField => $berita->konten,
-                $actionField => $actionValue,
-            ];
+            // Sertakan hidden input lain dari form portal (selain _token) agar field wajib tersembunyi tidak hilang.
+            $multipartPayload = $this->extractHiddenFields($formHtml);
+            $multipartPayload['_token'] = $csrf;
+            $multipartPayload[$titleField] = $berita->judul;
+            $multipartPayload[$contentField] = $berita->konten;
+            $multipartPayload[$actionField] = $actionValue;
 
             if (! empty($categoryId)) {
                 $multipartPayload[$categoryField] = $categoryId;
@@ -172,15 +180,21 @@ class LaravelCmsSessionPublisher implements NewsPublisherInterface
                 ];
             }
 
-            // Deteksi error validasi Laravel jika dikembalikan kembali ke halaman create dengan alert-danger
-            if (Str::contains($finalUrl, 'berita-create') && preg_match('/alert-danger|invalid-feedback|is-invalid/i', $body)) {
-                $errExcerpt = $this->extractValidationError($body);
+            // Deteksi error validasi: server dikembalikan ke halaman create, atau halaman memuat elemen error (bukan sekadar CSS/JS).
+            $createPathNeedle = trim((string) ($target->create_path ?: '/cms/berita-create'), '/');
+            $redirectedBack = Str::contains($finalUrl, $createPathNeedle) && ! Str::contains($finalUrl, '/store');
+            $errExcerpt = $this->extractValidationError($body);
+
+            if ($errExcerpt !== '' || $redirectedBack) {
+                $sent = implode(', ', array_keys($multipartPayload));
+                $imgInfo = $hasAttachedFile ? 'foto terlampir' : 'tanpa foto';
 
                 return [
                     'success' => false,
                     'status' => NewsDistributionLog::STATUS_FAILED,
-                    'response_excerpt' => $errExcerpt,
-                    'error_message' => 'Validasi form CMS gagal: '.($errExcerpt ?: 'Periksa field kategori/konten.'),
+                    'response_excerpt' => $errExcerpt ?: mb_substr(trim(preg_replace('/\s+/', ' ', strip_tags($this->stripScriptsAndStyles($body))) ?? ''), 0, 400),
+                    'error_message' => 'Validasi form CMS gagal: '.($errExcerpt ?: 'portal tidak menyebut field penyebab')
+                        ." [field terkirim: {$sent}; kategori: ".($categoryId ?: 'kosong')."; {$imgInfo}]",
                 ];
             }
 
@@ -308,11 +322,50 @@ class LaravelCmsSessionPublisher implements NewsPublisherInterface
 
     protected function extractTextareaName(string $html): string
     {
-        if (preg_match('/<textarea[^>]+name=["\']([^"\']+)["\']/i', $html, $m)) {
-            return $m[1];
+        if (! preg_match_all('/<textarea[^>]+name=["\']([^"\']+)["\']/i', $html, $all) || empty($all[1])) {
+            return 'description';
         }
 
-        return 'description';
+        $names = $all[1];
+
+        // Prioritaskan textarea yang namanya menunjukkan isi berita, bukan ringkasan/meta.
+        foreach (['content', 'isi', 'konten', 'body', 'description', 'text', 'editor'] as $preferred) {
+            foreach ($names as $name) {
+                if (strtolower($name) === $preferred || Str::contains(strtolower($name), $preferred)) {
+                    if (! Str::contains(strtolower($name), ['meta', 'excerpt', 'ringkas', 'summary', 'seo'])) {
+                        return $name;
+                    }
+                }
+            }
+        }
+
+        // Fallback: textarea terakhir (biasanya editor utama; yang pertama sering ringkasan).
+        return end($names);
+    }
+
+    /**
+     * Ambil hidden input statis dari form (selain _token/_method) agar field wajib tersembunyi ikut terkirim.
+     */
+    protected function extractHiddenFields(string $html): array
+    {
+        $fields = [];
+        if (preg_match_all('/<input[^>]*type=["\']hidden["\'][^>]*>/i', $html, $inputs)) {
+            foreach ($inputs[0] as $tag) {
+                if (preg_match('/name=["\']([^"\']+)["\']/i', $tag, $n)
+                    && preg_match('/value=["\']([^"\']*)["\']/i', $tag, $v)
+                    && ! in_array($n[1], ['_token', '_method'], true)
+                    && ! Str::endsWith($n[1], '[]')) {
+                    $fields[$n[1]] = html_entity_decode($v[1]);
+                }
+            }
+        }
+
+        return $fields;
+    }
+
+    protected function stripScriptsAndStyles(string $html): string
+    {
+        return preg_replace('/<(script|style)\b[^>]*>.*?<\/\1>/is', '', $html) ?? $html;
     }
 
     protected function extractCategories(string $html): array
@@ -375,12 +428,33 @@ class LaravelCmsSessionPublisher implements NewsPublisherInterface
         return (bool) preg_match('/<form[^>]+action=["\'][^"\']*\/login["\']/i', $html);
     }
 
+    /**
+     * Kumpulkan pesan error validasi asli dari portal (alert, daftar error, invalid-feedback, text-danger).
+     * Hanya membaca elemen nyata (script/style dibuang) agar CSS/JS tidak memicu false-positive.
+     */
     protected function extractValidationError(string $html): string
     {
-        if (preg_match('/<div[^>]+class=["\'][^"\']*alert-danger[^"\']*["\'][^>]*>(.*?)<\/div>/is', $html, $m)) {
-            return trim(preg_replace('/\s+/', ' ', strip_tags($m[1])) ?? '');
+        $html = $this->stripScriptsAndStyles($html);
+        $messages = [];
+
+        $patterns = [
+            '/<div[^>]+class=["\'][^"\']*alert-danger[^"\']*["\'][^>]*>(.*?)<\/div>/is',
+            '/<(?:div|span|small|p)[^>]+class=["\'][^"\']*invalid-feedback[^"\']*["\'][^>]*>(.*?)<\/(?:div|span|small|p)>/is',
+            '/<(?:div|span|small|p)[^>]+class=["\'][^"\']*text-danger[^"\']*["\'][^>]*>(.*?)<\/(?:div|span|small|p)>/is',
+            '/<(?:div|span)[^>]+class=["\'][^"\']*(?:error|help-block)[^"\']*["\'][^>]*>(.*?)<\/(?:div|span)>/is',
+        ];
+
+        foreach ($patterns as $pattern) {
+            if (preg_match_all($pattern, $html, $matches)) {
+                foreach ($matches[1] as $chunk) {
+                    $text = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($chunk))) ?? '');
+                    if (mb_strlen($text) > 2 && ! in_array($text, $messages, true)) {
+                        $messages[] = $text;
+                    }
+                }
+            }
         }
 
-        return '';
+        return mb_substr(implode(' | ', $messages), 0, 500);
     }
 }

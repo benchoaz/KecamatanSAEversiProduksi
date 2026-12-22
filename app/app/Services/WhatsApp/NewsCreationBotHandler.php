@@ -10,6 +10,7 @@ use App\Models\SocialMediaAccount;
 use App\Models\WahaN8nSetting;
 use App\Models\WaNewsSession;
 use App\Services\News\NewsAiWriterService;
+use App\Services\Media\NewsImageCompressor;
 use App\Services\News\NewsDistributionOrchestrator;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
@@ -41,9 +42,9 @@ class NewsCreationBotHandler
         }
 
         $trimmed = trim($message);
-        $isNewsCommand = (bool) preg_match('/^(\/berita|buat\s+berita|setuju\s+#?\d+|tolak\s+#?\d+)/i', $trimmed);
+        $isNewsCommand = (bool) preg_match('/^(\/berita|!berita|buat\s+berita|setuju\s+#?\d+|tolak\s+#?\d+)/i', $trimmed);
         $hasActiveSession = WaNewsSession::where('phone', $phone)
-            ->whereIn('state', [WaNewsSession::STATE_COLLECTING, WaNewsSession::STATE_CLARIFYING, WaNewsSession::STATE_PREVIEW])
+            ->whereIn('state', WaNewsSession::activeStates())
             ->exists();
 
         if (! $isNewsCommand && ! $hasActiveSession) {
@@ -83,8 +84,8 @@ class NewsCreationBotHandler
         // 2. Cek apakah sudah ada sesi berita aktif untuk nomor ini
         $activeSession = WaNewsSession::findActiveForPhone($phone);
 
-        // 3. Perintah mulai berita baru: /berita atau BUAT BERITA
-        if (preg_match('/^(\/berita|buat\s+berita)\b(.*)$/is', $trimmed, $m)) {
+        // 3. Perintah mulai berita baru: !berita (wawancara), /berita atau BUAT BERITA
+        if (preg_match('/^(\/berita|!berita|buat\s+berita)\b(.*)$/is', $trimmed, $m)) {
             if (! $trusted->canCreateNews()) {
                 return $this->reply(
                     'news_unauthorized',
@@ -96,7 +97,15 @@ class NewsCreationBotHandler
                 $activeSession->update(['state' => WaNewsSession::STATE_CANCELLED]);
             }
 
-            return $this->startNewSession($trusted, $phone, trim($m[2]), $mediaInput);
+            $initialText = trim($m[2]);
+            $isBang = str_starts_with(strtolower($trimmed), '!berita');
+
+            // !berita atau perintah tanpa isi => mode wawancara bertahap; /berita <kronologi> => jalur cepat.
+            if ($isBang || $initialText === '') {
+                return $this->startInterview($trusted, $phone, $mediaInput);
+            }
+
+            return $this->startNewSession($trusted, $phone, $initialText, $mediaInput);
         }
 
         // 4. Jika tidak ada sesi berita aktif, biarkan handler lain memproses pesan ini
@@ -124,10 +133,197 @@ class NewsCreationBotHandler
 
         // 6. Routing berdasarkan state sesi
         return match ($activeSession->state) {
+            WaNewsSession::STATE_INTERVIEW => $this->handleInterview($trusted, $activeSession, $trimmed, $mediaInput),
+            WaNewsSession::STATE_CONFIRM_DATA => $this->handleConfirmData($trusted, $activeSession, $trimmed, $mediaInput),
             WaNewsSession::STATE_COLLECTING, WaNewsSession::STATE_CLARIFYING => $this->handleCollectingOrClarifying($trusted, $activeSession, $trimmed, $mediaInput),
             WaNewsSession::STATE_PREVIEW => $this->handlePreviewAction($trusted, $activeSession, $trimmed, $mediaInput),
             default => null,
         };
+    }
+
+    /** Urutan pertanyaan wawancara. */
+    protected const INTERVIEW_STEPS = ['judul', 'what', 'who', 'when', 'where', 'why', 'how', 'foto'];
+
+    protected const FIELD_LABELS = [
+        'judul' => 'Judul',
+        'what' => 'Apa kegiatannya',
+        'who' => 'Siapa yang terlibat',
+        'when' => 'Kapan',
+        'where' => 'Di mana',
+        'why' => 'Tujuan kegiatan',
+        'how' => 'Jalannya kegiatan',
+    ];
+
+    protected function interviewQuestion(string $step): string
+    {
+        return match ($step) {
+            'judul' => '(1/7) Apa *judul berita* yang diinginkan? (boleh singkat, nanti dirapikan AI)',
+            'what' => '(2/7) *Apa* kegiatan atau peristiwanya? (What)',
+            'who' => '(3/7) *Siapa* pejabat/pihak yang hadir atau menyelenggarakan? (Who)',
+            'when' => '(4/7) *Kapan* terjadinya? Tulis hari, tanggal, dan jam. (When)',
+            'where' => '(5/7) *Di mana* lokasinya? (Where)',
+            'why' => '(6/7) *Mengapa* kegiatan ini dilakukan? Tujuannya? (Why) Ketik tanda *-* jika tidak ada.',
+            'how' => '(7/7) *Bagaimana* jalannya kegiatan dan hasilnya? (How) Ketik tanda *-* jika tidak ada.',
+            'foto' => '📷 Silakan *kirim foto* kegiatan (boleh lebih dari satu). Jika sudah selesai atau tidak ada foto, ketik *SELESAI*.',
+            default => 'Silakan lanjutkan.',
+        };
+    }
+
+    protected function startInterview(AiTrustedNumber $trusted, string $phone, ?string $mediaInput): array
+    {
+        $mediaPaths = [];
+        if ($mediaInput && ($stored = $this->storeIncomingMedia($mediaInput))) {
+            $mediaPaths[] = $stored;
+        }
+
+        WaNewsSession::create([
+            'trusted_number_id' => $trusted->id,
+            'phone' => $phone,
+            'state' => WaNewsSession::STATE_INTERVIEW,
+            'raw_inputs' => [],
+            'media_paths' => $mediaPaths,
+            'extracted_5w1h' => ['_step' => 'judul'],
+            'clarification_round' => 0,
+            'selected_website_ids' => NewsDistributionTarget::where('is_active', true)->where('is_default_selected', true)->pluck('id')->all(),
+            'selected_social_ids' => SocialMediaAccount::where('is_active', true)->pluck('id')->all(),
+            'expires_at' => now()->addHours(2),
+        ]);
+
+        $trusted->update(['last_command_at' => now()]);
+
+        return $this->reply(
+            'news_interview_start',
+            "📝 *Pembuatan Berita Dimulai*\nSaya akan menanyakan beberapa hal satu per satu. Ketik *BATAL* kapan saja untuk berhenti.\n\n"
+            .$this->interviewQuestion('judul')
+        );
+    }
+
+    protected function handleInterview(AiTrustedNumber $trusted, WaNewsSession $session, string $text, ?string $mediaInput): array
+    {
+        $data = is_array($session->extracted_5w1h) ? $session->extracted_5w1h : [];
+        $step = (string) ($data['_step'] ?? 'judul');
+        if (! in_array($step, self::INTERVIEW_STEPS, true)) {
+            $step = 'judul';
+        }
+
+        $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
+        $photoAdded = false;
+        if ($mediaInput && ($stored = $this->storeIncomingMedia($mediaInput))) {
+            $mediaPaths[] = $stored;
+            $photoAdded = true;
+            $session->update(['media_paths' => $mediaPaths]);
+        }
+
+        if ($step === 'foto') {
+            $finish = in_array(strtoupper($text), ['SELESAI', 'LEWATI', 'SKIP', 'TIDAK', 'TIDAK ADA', 'CUKUP'], true);
+
+            if ($finish) {
+                return $this->moveToConfirmData($session, $data);
+            }
+
+            if ($photoAdded) {
+                return $this->reply(
+                    'news_media_added',
+                    '📷 Foto diterima (total '.count($mediaPaths)." foto).\nKirim foto lagi atau ketik *SELESAI* jika sudah cukup."
+                );
+            }
+
+            if ($mediaInput && ! $photoAdded) {
+                return $this->reply('news_media_failed', '⚠️ Foto gagal diproses. Mohon kirim ulang fotonya (format JPG/PNG).');
+            }
+
+            return $this->reply('news_interview_photo', $this->interviewQuestion('foto'));
+        }
+
+        if ($text === '') {
+            $note = $photoAdded ? "📷 Foto tersimpan. Silakan jawab pertanyaan berikut:\n\n" : '';
+
+            return $this->reply('news_interview_repeat', $note.$this->interviewQuestion($step));
+        }
+
+        $data[$step] = $text === '-' ? '' : $text;
+
+        $next = self::INTERVIEW_STEPS[array_search($step, self::INTERVIEW_STEPS, true) + 1];
+        $data['_step'] = $next;
+        $session->update(['extracted_5w1h' => $data]);
+
+        return $this->reply('news_interview_next', $this->interviewQuestion($next));
+    }
+
+    protected function moveToConfirmData(WaNewsSession $session, array $data): array
+    {
+        $data['_step'] = 'confirm';
+        $session->update([
+            'state' => WaNewsSession::STATE_CONFIRM_DATA,
+            'extracted_5w1h' => $data,
+        ]);
+
+        return $this->reply('news_confirm_data', $this->formatRecap($session->fresh()));
+    }
+
+    protected function formatRecap(WaNewsSession $session): string
+    {
+        $data = is_array($session->extracted_5w1h) ? $session->extracted_5w1h : [];
+        $lines = [];
+        foreach (self::FIELD_LABELS as $key => $label) {
+            $value = trim((string) ($data[$key] ?? ''));
+            $lines[] = "• *{$label}:* ".($value !== '' ? $value : '_(kosong)_');
+        }
+        $photoCount = count(is_array($session->media_paths) ? $session->media_paths : []);
+
+        return "📋 *Rekap Data Berita*\n\n".implode("\n", $lines)."\n• *Foto:* {$photoCount} gambar\n\n"
+            ."Apakah data ini sudah benar?\n"
+            ."• Balas *YA* untuk disusun AI menjadi berita\n"
+            ."• Balas *UBAH <bagian> <isi baru>*, contoh: _UBAH KAPAN Senin, 21 Desember 2026_\n"
+            ."  (bagian: judul, apa, siapa, kapan, dimana, mengapa, bagaimana)\n"
+            .'• Kirim foto untuk menambah gambar • *BATAL* untuk membatalkan';
+    }
+
+    protected function handleConfirmData(AiTrustedNumber $trusted, WaNewsSession $session, string $text, ?string $mediaInput): array
+    {
+        $data = is_array($session->extracted_5w1h) ? $session->extracted_5w1h : [];
+
+        if ($mediaInput && ($stored = $this->storeIncomingMedia($mediaInput))) {
+            $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
+            $mediaPaths[] = $stored;
+            $session->update(['media_paths' => $mediaPaths]);
+            if ($text === '') {
+                return $this->reply('news_media_added', "📷 Foto tambahan tersimpan (total ".count($mediaPaths)." foto).\nBalas *YA* jika data sudah benar.");
+            }
+        }
+
+        if (preg_match('/^(ya|iya|ok|oke|yes|y|benar|sudah benar|betul|lanjut)[\s.!]*$/i', $text)) {
+            $notes = [];
+            foreach (self::FIELD_LABELS as $key => $label) {
+                $value = trim((string) ($data[$key] ?? ''));
+                if ($value !== '') {
+                    $notes[] = ($key === 'judul' ? 'Judul usulan pelapor' : $label).": {$value}";
+                }
+            }
+
+            $session->update([
+                'raw_inputs' => [implode("\n", $notes)],
+                'clarification_round' => 0,
+            ]);
+
+            return $this->runAiAndBuildResponse($trusted, $session->fresh(), null, true);
+        }
+
+        if (preg_match('/^ubah\s+(judul|apa|siapa|kapan|di\s*mana|dimana|mengapa|bagaimana)\s+(.+)$/is', $text, $m)) {
+            $map = [
+                'judul' => 'judul', 'apa' => 'what', 'siapa' => 'who', 'kapan' => 'when',
+                'dimana' => 'where', 'mengapa' => 'why', 'bagaimana' => 'how',
+            ];
+            $key = $map[strtolower(str_replace(' ', '', $m[1]))] ?? null;
+            if ($key) {
+                $data[$key] = trim($m[2]);
+                $session->update(['extracted_5w1h' => $data]);
+
+                return $this->reply('news_confirm_data', $this->formatRecap($session->fresh()));
+            }
+        }
+
+        return $this->reply('news_confirm_help', "Mohon balas *YA* jika data sudah benar, atau *UBAH <bagian> <isi baru>* untuk memperbaiki.\n\n".$this->formatRecap($session->fresh()));
     }
 
     protected function startNewSession(AiTrustedNumber $trusted, string $phone, string $initialText, ?string $mediaInput): array
@@ -314,15 +510,15 @@ class NewsCreationBotHandler
             return $this->runAiAndBuildResponse($trusted, $session, trim($m[1]), true);
         }
 
-        // Konfirmasi TERBIT / TERBIT WEB SAJA
-        if (preg_match('/^(TERBIT\s+WEB\s+SAJA|TERBIT|KIRIM)(?:\s+(\d{4,6}))?$/i', $text, $m)) {
+        // Konfirmasi YA / OK / TERBIT / TERBIT WEB SAJA
+        if (preg_match('/^(TERBIT\s+WEB\s+SAJA|TERBIT|KIRIM|YA|IYA|OK|OKE|SIAP|YES|Y)(?:\s+(\d{4,6}))?[\s.!]*$/i', $text, $m)) {
             $cmd = strtoupper(preg_replace('/\s+/', ' ', trim($m[1])) ?? '');
             $pin = $m[2] ?? '';
 
             if ($trusted->hasPin() && ! $trusted->verifyPin($pin)) {
                 return $this->reply(
                     'news_pin_required',
-                    "🔐 Akun Anda dilindungi PIN.\nSilakan balas: *{$cmd} <PIN_ANDA>* untuk melanjutkan publikasi."
+                    "🔐 Akun Anda dilindungi PIN.\nSilakan balas: *YA <PIN_ANDA>* (atau *{$cmd} <PIN_ANDA>*) untuk melanjutkan publikasi."
                 );
             }
 
@@ -334,7 +530,7 @@ class NewsCreationBotHandler
         return $this->reply(
             'news_preview_help',
             "Pilihan konfirmasi draf berita:\n"
-            ."• *TERBIT* — Terbitkan ke Website & Medsos\n"
+            ."• *YA* / *OK* — Terbitkan ke Website & Medsos\n"
             ."• *TERBIT WEB SAJA* — Hanya ke Website (tanpa medsos)\n"
             ."• *REVISI <catatan>* — Minta AI perbaiki draf\n"
             ."• Kirim foto untuk menambah lampiran gambar\n"
@@ -389,15 +585,16 @@ class NewsCreationBotHandler
 
             $targetLines = ['✅ KecamatanSAE (Website Internal)'];
             foreach ($logs as $log) {
-                $targetLines[] = '⏳ '.$log->target_name_snapshot.' (Dalam antrean kirim)';
+                $targetLines[] = '⏳ '.$log->target_name_snapshot.' (Sedang dikirim)';
             }
 
             return $this->reply(
                 'news_published',
-                "🎉 *BERITA BERHASIL DITERBITKAN (#{$berita->id})*\n\n"
+                "🎉 *BERITA TERBIT DI WEBSITE INTERNAL (#{$berita->id})*\n\n"
                 ."*Judul:* {$berita->judul}\n"
                 ."*Link:* {$publicUrl}\n\n"
-                ."*Status Distribusi:*\n".implode("\n", $targetLines)
+                ."*Status Distribusi:*\n".implode("\n", $targetLines)."\n\n"
+                .'Hasil pengiriman ke setiap portal/medsos akan dikabarkan lewat WhatsApp ini.'
             );
         }
 
@@ -532,14 +729,22 @@ class NewsCreationBotHandler
         $pinHint = $trusted->hasPin() ? ' <PIN>' : '';
         $publishActionLabel = $trusted->canAutoPublishNews() ? 'Langsung terbitkan ke semua target' : 'Kirim ke Editor untuk persetujuan';
 
-        return "📋 *PRATINJAU DRAF BERITA*\n\n"
+        // Isi berita lengkap (teks polos) agar bisa divalidasi penuh oleh pengirim
+        $html = (string) ($draft['konten_html'] ?? '');
+        $plain = strip_tags(str_ireplace(['</p>', '<br>', '<br/>', '<br />', '</li>'], "\n\n", $html));
+        $plain = trim(preg_replace("/\n{3,}/", "\n\n", html_entity_decode($plain)) ?? $plain);
+        if (mb_strlen($plain) > 3000) {
+            $plain = mb_substr($plain, 0, 3000)."\n…(dipotong untuk pratinjau)";
+        }
+
+        return "📋 *DRAF BERITA — MOHON DIPERIKSA*\n\n"
             ."*Judul:* ".($draft['judul'] ?? '-')."\n"
             ."*Kategori:* ".($draft['kategori_saran'] ?? 'Pemerintahan')."\n"
-            ."*Ringkasan:* ".($draft['ringkasan'] ?? '-')."\n"
             ."*Foto terlampir:* {$photoCount} gambar\n"
             ."*Target:* ".implode(', ', $targetNames)."\n\n"
+            ."*Isi Berita:*\n{$plain}\n\n"
             ."*Konfirmasi:*\n"
-            ."• *TERBIT{$pinHint}* — {$publishActionLabel}\n"
+            ."• *YA{$pinHint}* atau *OK{$pinHint}* — {$publishActionLabel}\n"
             ."• *TERBIT WEB SAJA{$pinHint}* — Khusus website (tanpa medsos)\n"
             ."• *REVISI <catatan>* — Perbaiki isi berita\n"
             ."• Kirim foto lagi untuk menambah gambar\n"
@@ -599,8 +804,8 @@ class NewsCreationBotHandler
             }
 
             $body = $resp->body();
-            // Batasi maksimal 5 MB untuk mencegah DoS memori
-            if ($body === '' || strlen($body) > 5 * 1024 * 1024) {
+            // Batasi unduhan maksimal 20 MB (foto HP) untuk mencegah DoS memori; selanjutnya dikompres < 1 MB
+            if ($body === '' || strlen($body) > 20 * 1024 * 1024) {
                 return null;
             }
 
@@ -620,6 +825,13 @@ class NewsCreationBotHandler
 
             if ($ext === null) {
                 return null;
+            }
+
+            // Kompres otomatis: maks 1600 px & < 1 MB (JPEG). Jika gagal, simpan asli.
+            $compressed = app(NewsImageCompressor::class)->compress($body);
+            if ($compressed) {
+                $body = $compressed['content'];
+                $ext = $compressed['extension'];
             }
 
             $relPath = 'berita/wa/'.now()->format('Y/m').'/wa_'.now()->format('YmdHis').'_'.Str::random(6).'.'.$ext;
