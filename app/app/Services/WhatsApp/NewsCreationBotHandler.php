@@ -764,7 +764,15 @@ class NewsCreationBotHandler
                     return $clean;
                 }
 
-                return null;
+                // Path relatif dari GOWA (mis. statics/media/xxx.jpg): unduh dari server GOWA dengan Basic Auth.
+                $bytes = $this->downloadGowaMedia($clean);
+                if ($bytes === null) {
+                    Log::warning('[NewsCreationBot] Media GOWA gagal diunduh', ['path' => mb_substr($clean, 0, 120)]);
+
+                    return null;
+                }
+
+                return $this->persistImageBytes($bytes);
             }
 
             $parts = parse_url($mediaInput);
@@ -843,6 +851,71 @@ class NewsCreationBotHandler
 
             return null;
         }
+    }
+
+    /**
+     * Unduh file media relatif dari GOWA (mengikuti pola handler Jasa/UMKM yang sudah berjalan).
+     */
+    protected function downloadGowaMedia(string $relativePath): ?string
+    {
+        $settings = WahaN8nSetting::getSettings();
+        $basicAuth = (string) ($settings?->waha_api_key ?: env('GOWA_BASIC_AUTH', ''));
+
+        $bases = array_values(array_unique(array_filter([
+            rtrim((string) ($settings?->waha_api_url ?: ''), '/'),
+            rtrim((string) env('GOWA_API_URL', ''), '/'),
+            'http://gowa:3000',
+        ])));
+
+        foreach ($bases as $base) {
+            try {
+                $req = Http::timeout(20)->connectTimeout(5);
+                if ($basicAuth !== '' && str_contains($basicAuth, ':')) {
+                    [$user, $pass] = explode(':', $basicAuth, 2);
+                    $req = $req->withBasicAuth($user, $pass);
+                }
+
+                $resp = $req->get($base.'/'.$relativePath);
+                $body = $resp->body();
+                if ($resp->successful() && $body !== '' && strlen($body) <= 25 * 1024 * 1024 && @getimagesizefromstring($body) !== false) {
+                    return $body;
+                }
+            } catch (\Throwable $e) {
+                Log::info('[NewsCreationBot] GOWA base gagal', ['base' => $base, 'error' => mb_substr($e->getMessage(), 0, 150)]);
+            }
+        }
+
+        return null;
+    }
+
+    /** Validasi, kompres (maks 1600 px & < 1 MB), lalu simpan gambar ke storage publik. */
+    protected function persistImageBytes(string $body): ?string
+    {
+        $imgInfo = @getimagesizefromstring($body);
+        if ($imgInfo === false || empty($imgInfo['mime'])) {
+            return null;
+        }
+
+        $ext = match (strtolower((string) $imgInfo['mime'])) {
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            'image/jpeg', 'image/jpg' => 'jpg',
+            default => null,
+        };
+        if ($ext === null) {
+            return null;
+        }
+
+        $compressed = app(NewsImageCompressor::class)->compress($body);
+        if ($compressed) {
+            $body = $compressed['content'];
+            $ext = $compressed['extension'];
+        }
+
+        $relPath = 'berita/wa/'.now()->format('Y/m').'/wa_'.now()->format('YmdHis').'_'.Str::random(6).'.'.$ext;
+        Storage::disk('public')->put($relPath, $body);
+
+        return $relPath;
     }
 
     protected function logCommand(AiTrustedNumber $trusted, string $phone, string $command, string $summary): void
