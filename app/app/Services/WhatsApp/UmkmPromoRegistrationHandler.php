@@ -666,6 +666,37 @@ class UmkmPromoRegistrationHandler
             return $digits !== '' ? (float) $digits : null;
         }
 
+        // Indonesian word-based prices (e.g. "Seribu Rupiah", "dua ribu", "lima belas ribu", "lima ratus")
+        $wordMap = [
+            'seratus ribu' => 100000,
+            'lima puluh ribu' => 50000,
+            'empat puluh ribu' => 40000,
+            'tiga puluh ribu' => 30000,
+            'dua puluh lima ribu' => 25000,
+            'dua puluh ribu' => 20000,
+            'lima belas ribu' => 15000,
+            'dua belas ribu' => 12000,
+            'sepuluh ribu' => 10000,
+            'sembilan ribu' => 9000,
+            'delapan ribu' => 8000,
+            'tujuh ribu' => 7000,
+            'enam ribu' => 6000,
+            'lima ribu' => 5000,
+            'empat ribu' => 4000,
+            'tiga ribu' => 3000,
+            'dua ribu lima ratus' => 2500,
+            'dua ribu' => 2000,
+            'seribu lima ratus' => 1500,
+            'seribu' => 1000,
+            'lima ratus' => 500,
+        ];
+        $lower = mb_strtolower($text);
+        foreach ($wordMap as $phrase => $val) {
+            if (preg_match('/\b'.preg_quote($phrase, '/').'\b/iu', $lower)) {
+                return (float) $val;
+            }
+        }
+
         return null;
     }
 
@@ -680,7 +711,7 @@ class UmkmPromoRegistrationHandler
             }
         }
 
-        if (preg_match('/kerupuk|kripik|madu|kue|roti|kopi|sambal|es\s|nasi|gorengan|lontong|soto|ayam|ikan|peyek|jamu|cemilan|jajanan/iu', $lower)) {
+        if (preg_match('/cangkarok|kerupuk|kripik|madu|kue|roti|kopi|sambal|es\s|nasi|gorengan|lontong|soto|ayam|ikan|peyek|jamu|cemilan|camilan|jajanan|snack|gurih|renyah|pedas|rengginang|opak|tape|bakso|seblak|dimsum|minuman|makanan/iu', $lower)) {
             return 'Kuliner';
         }
 

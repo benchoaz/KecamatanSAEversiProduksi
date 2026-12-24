@@ -190,9 +190,9 @@ class UmkmMarketingAiService
         }
 
         return [
-            'facebook' => (string) $parsed['facebook'],
-            'instagram' => (string) ($parsed['instagram'] ?? $parsed['facebook']),
-            'tiktok' => (string) $parsed['tiktok'],
+            'facebook' => str_replace('*', '', (string) $parsed['facebook']),
+            'instagram' => str_replace('*', '', (string) ($parsed['instagram'] ?? $parsed['facebook'])),
+            'tiktok' => str_replace('*', '', (string) $parsed['tiktok']),
             'whatsapp' => (string) ($parsed['whatsapp'] ?? $parsed['facebook']),
             'tiktok_video_script' => (string) ($parsed['tiktok_video_script'] ?? ''),
             'ai_source' => "umkm_ai:{$provider}",
@@ -216,11 +216,20 @@ class UmkmMarketingAiService
         $igUrl = preg_replace('/([?&])src=[^&]+/', '$1src=instagram', $smartUrl);
         $waUrl = preg_replace('/([?&])src=[^&]+/', '$1src=whatsapp', $smartUrl);
 
+        $hasWa = trim($wa) !== '' && trim($wa) !== '-';
+        $fbContactLine = $hasWa
+            ? "Pesan langsung via WhatsApp penjual: {$wa}"
+            : "Info & pemesanan melalui Portal UMKM Kecamatan {$region}";
+        $igContactLine = $hasWa
+            ? "• Order langsung WA: {$wa}"
+            : "• Info & pemesanan via Portal UMKM Kecamatan {$region}";
+        $ttContactLine = $hasWa ? "Order WA: {$wa}" : "Info: kecamatanbesuk.web.id";
+
         $facebook = "Dukung Produk Lokal Kecamatan {$region}!\n\n"
-            ."Kenalkan *{$namaUsaha}* dari Desa {$desa}, menyediakan {$namaProduk}.\n"
+            ."Kenalkan {$namaUsaha} dari Desa {$desa}, menyediakan {$namaProduk}.\n"
             ."{$desc}\n\n"
             ."Harga: {$hargaStr}\n"
-            ."Pesan langsung via WhatsApp penjual: {$wa}\n"
+            ."{$fbContactLine}\n"
             ."Info lengkap & foto produk: {$fbUrl}\n\n"
             ."#UMKM{$tagKec} #Desa{$tagDesa} #ProbolinggoSAE #BeliProdukLokal";
 
@@ -228,11 +237,11 @@ class UmkmMarketingAiService
             ."• Usaha: {$namaUsaha}\n"
             ."• Harga: {$hargaStr}\n"
             ."• Lokasi: Desa {$desa}, Kec. {$region}\n"
-            ."• Order langsung WA: {$wa}\n\n"
+            ."{$igContactLine}\n\n"
             ."Klik tautan di bio atau buka: {$igUrl}\n\n"
             ."#UMKM{$tagKec} #Kecamatan{$tagKec} #Desa{$tagDesa} #ProbolinggoSAE #KulinerProbolinggo #ProdukLokal #EkonomiWarga #BesukSAE";
 
-        $tiktok = "{$namaProduk} dari {$namaUsaha}, Desa {$desa}! Order WA: {$wa} #UMKM{$tagKec} #ProbolinggoSAE #ProdukLokal #Desa{$tagDesa} #JualanLokal";
+        $tiktok = "{$namaProduk} dari {$namaUsaha}, Desa {$desa}! {$ttContactLine} #UMKM{$tagKec} #ProbolinggoSAE #ProdukLokal #Desa{$tagDesa} #JualanLokal";
 
         $whatsapp = "🛍️ *PROMO UMKM PILIHAN — KEC. {$region}*\n"
             ."*{$namaUsaha}* (Desa {$desa})\n"

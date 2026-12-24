@@ -260,6 +260,17 @@
                             </select>
                         </div>
                         <div class="mb-3">
+                            <label class="form-label small fw-semibold text-slate-700">Gaya Visual &amp; Foto Studio</label>
+                            <select name="poster_style" class="form-select form-select-sm">
+                                @foreach($posterPresets ?? [] as $pKey => $pLabel)
+                                    <option value="{{ $pKey }}">{{ $pLabel }}</option>
+                                @endforeach
+                            </select>
+                            <div class="text-slate-500 mt-1" style="font-size:0.71rem;">
+                                Pilih <strong>Gambar Asli Polos</strong> jika foto/desain sudah diedit oleh warga. Mode AI memakai studio gratis (fallback lokal otomatis bila sibuk).
+                            </div>
+                        </div>
+                        <div class="mb-3">
                             <label class="form-label small fw-semibold text-slate-700 d-block">Target Platform</label>
                             <div class="d-flex flex-wrap gap-3 small">
                                 <label class="form-check-label"><input type="checkbox" name="platforms[]" value="facebook" class="form-check-input me-1" checked>Facebook</label>
@@ -363,8 +374,17 @@
                     @forelse($campaigns as $camp)
                         @php
                             $caps = $camp->captions ?? [];
-                            $sqUrl = $camp->poster_square_path ? asset('storage/'.$camp->poster_square_path) : null;
-                            $vtUrl = $camp->poster_vertical_path ? asset('storage/'.$camp->poster_vertical_path) : null;
+                            $cacheVer = $camp->updated_at?->timestamp ?? time();
+                            $sqUrl = $camp->poster_square_path ? asset('storage/'.$camp->poster_square_path).'?v='.$cacheVer : null;
+                            $vtUrl = $camp->poster_vertical_path ? asset('storage/'.$camp->poster_vertical_path).'?v='.$cacheVer : null;
+                            $activeStyle = (string) ($caps['_poster_style'] ?? 'auto');
+                            $activeEngine = (string) ($caps['_image_engine'] ?? '');
+                            $engineBadge = match($activeEngine) {
+                                'ai_pollinations_kontext' => ['AI Studio', '#ede9fe', '#5b21b6'],
+                                'original' => ['Gambar Asli', '#e0f2fe', '#075985'],
+                                'local_enhanced' => ['Banner Lokal', '#f1f5f9', '#334155'],
+                                default => null,
+                            };
                             $statusBadge = match($camp->status) {
                                 'published' => ['#dcfce7', '#166534', 'Tayang'],
                                 'ready_manual' => ['#dbeafe', '#1e40af', 'Siap Posting (WA)'],
@@ -378,6 +398,9 @@
                                     <div class="d-flex align-items-center gap-2 flex-wrap">
                                         <span class="fw-bold text-slate-900">{{ $camp->title }}</span>
                                         <span class="badge" style="background:{{ $statusBadge[0] }};color:{{ $statusBadge[1] }};">{{ $statusBadge[2] }}</span>
+                                        @if($engineBadge)
+                                            <span class="badge" style="background:{{ $engineBadge[1] }};color:{{ $engineBadge[2] }};">{{ $engineBadge[0] }}</span>
+                                        @endif
                                         <span class="badge bg-light text-slate-600 border">{{ $camp->ai_source ?: 'template' }}</span>
                                     </div>
                                     <div class="text-slate-500 small mt-1">
@@ -389,10 +412,15 @@
                                         @endif
                                     </div>
                                 </div>
-                                <div class="d-flex flex-wrap gap-1">
-                                    <form action="{{ route('kecamatan.umkm.blasting.regenerate', $camp->id) }}" method="POST">
+                                <div class="d-flex flex-wrap gap-1 align-items-center">
+                                    <form action="{{ route('kecamatan.umkm.blasting.regenerate', $camp->id) }}" method="POST" class="d-flex gap-1 align-items-center">
                                         @csrf
-                                        <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi AI & Poster"><i class="fas fa-sync-alt"></i></button>
+                                        <select name="poster_style" class="form-select form-select-sm rounded-3" style="max-width:175px;font-size:0.74rem;" title="Pilih gaya foto/banner lalu klik Regenerasi">
+                                            @foreach($posterPresets ?? [] as $pKey => $pLabel)
+                                                <option value="{{ $pKey }}" {{ $activeStyle === $pKey ? 'selected' : '' }}>{{ $pLabel }}</option>
+                                            @endforeach
+                                        </select>
+                                        <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi Poster & Caption dengan gaya terpilih"><i class="fas fa-sync-alt"></i></button>
                                     </form>
                                     <form action="{{ route('kecamatan.umkm.blasting.publish-meta', $camp->id) }}" method="POST" onsubmit="return confirm('Publikasikan poster 1:1 & caption ini langsung ke Facebook Page dan/atau Instagram aktif?')">
                                         @csrf

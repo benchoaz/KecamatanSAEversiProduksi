@@ -13,6 +13,7 @@ use App\Services\SocialMedia\MetaGraphService;
 use App\Services\SocialMedia\TikTokPostingService;
 use App\Services\UmkmBlastingService;
 use App\Services\UmkmMarketingAiService;
+use App\Services\UmkmPhotoStudioService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
@@ -44,6 +45,7 @@ class UmkmBlastingController extends Controller
             ->get();
 
         $socialAccounts = SocialMediaAccount::orderBy('platform')->get()->keyBy('platform');
+        $posterPresets = UmkmPhotoStudioService::presetOptions();
 
         return view('kecamatan.layanan.umkm.blasting', compact(
             'profile',
@@ -52,16 +54,19 @@ class UmkmBlastingController extends Controller
             'campaigns',
             'stats',
             'platformClicks',
-            'socialAccounts'
+            'socialAccounts',
+            'posterPresets'
         ));
     }
 
     public function generate(Request $request, UmkmBlastingService $blastingService)
     {
+        $presetKeys = implode(',', array_keys(UmkmPhotoStudioService::presetOptions()));
         $validated = $request->validate([
             'umkm_id' => 'nullable|string|exists:umkm,id',
             'platforms' => 'nullable|array',
             'platforms.*' => 'in:facebook,instagram,tiktok,whatsapp_group',
+            'poster_style' => "nullable|in:{$presetKeys}",
         ]);
 
         if (! empty($validated['umkm_id'])) {
@@ -76,10 +81,17 @@ class UmkmBlastingController extends Controller
         }
 
         $platforms = ! empty($validated['platforms']) ? $validated['platforms'] : ['facebook', 'instagram', 'tiktok'];
-        $campaign = $blastingService->createDraftCampaign($umkm, null, $platforms);
+        $posterStyle = (string) ($validated['poster_style'] ?? UmkmPhotoStudioService::PRESET_AUTO);
+        $campaign = $blastingService->createDraftCampaign($umkm, null, $platforms, $posterStyle);
+        $engine = (string) (($campaign->captions ?? [])['_image_engine'] ?? 'local_enhanced');
+        $engineLabel = match ($engine) {
+            'ai_pollinations_kontext' => 'AI Studio (Pollinations FLUX Kontext)',
+            'original' => 'Gambar Asli User',
+            default => 'Banner Studio Lokal',
+        };
 
         return redirect()->route('kecamatan.umkm.blasting.index')
-            ->with('success', "Draf kampanye & poster 1:1 / 9:16 untuk \"{$campaign->title}\" berhasil dibuat (sumber copy: {$campaign->ai_source}).");
+            ->with('success', "Draf kampanye & poster 1:1 / 9:16 untuk \"{$campaign->title}\" berhasil dibuat (visual: {$engineLabel}, copy: {$campaign->ai_source}).");
     }
 
     public function update(Request $request, int $id)
@@ -94,13 +106,22 @@ class UmkmBlastingController extends Controller
             'scheduled_at' => 'nullable|date',
         ]);
 
+        $prevCaps = $campaign->captions ?? [];
+        $newCaps = [
+            'facebook' => $validated['caption_facebook'] ?? '',
+            'instagram' => $validated['caption_instagram'] ?? '',
+            'tiktok' => $validated['caption_tiktok'] ?? '',
+            'whatsapp' => $validated['caption_whatsapp'] ?? '',
+        ];
+        if (isset($prevCaps['_poster_style'])) {
+            $newCaps['_poster_style'] = $prevCaps['_poster_style'];
+        }
+        if (isset($prevCaps['_image_engine'])) {
+            $newCaps['_image_engine'] = $prevCaps['_image_engine'];
+        }
+
         $campaign->update([
-            'captions' => [
-                'facebook' => $validated['caption_facebook'] ?? '',
-                'instagram' => $validated['caption_instagram'] ?? '',
-                'tiktok' => $validated['caption_tiktok'] ?? '',
-                'whatsapp' => $validated['caption_whatsapp'] ?? '',
-            ],
+            'captions' => $newCaps,
             'tiktok_video_script' => $validated['tiktok_video_script'] ?? '',
             'scheduled_at' => $validated['scheduled_at'] ?: null,
             'status' => $validated['scheduled_at'] ? 'scheduled' : $campaign->status,
@@ -109,12 +130,23 @@ class UmkmBlastingController extends Controller
         return redirect()->back()->with('success', "Perubahan caption & jadwal untuk \"{$campaign->title}\" disimpan.");
     }
 
-    public function regenerate(int $id, UmkmBlastingService $blastingService)
+    public function regenerate(Request $request, int $id, UmkmBlastingService $blastingService)
     {
-        $campaign = UmkmBlastCampaign::findOrFail($id);
-        $blastingService->regenerateCampaign($campaign);
+        $presetKeys = implode(',', array_keys(UmkmPhotoStudioService::presetOptions()));
+        $validated = $request->validate([
+            'poster_style' => "nullable|in:{$presetKeys}",
+        ]);
 
-        return redirect()->back()->with('success', "Poster & caption AI untuk \"{$campaign->title}\" berhasil dibuat ulang.");
+        $campaign = UmkmBlastCampaign::findOrFail($id);
+        $updated = $blastingService->regenerateCampaign($campaign, $validated['poster_style'] ?? null);
+        $engine = (string) (($updated->captions ?? [])['_image_engine'] ?? 'local_enhanced');
+        $engineLabel = match ($engine) {
+            'ai_pollinations_kontext' => 'AI Studio (Pollinations FLUX Kontext)',
+            'original' => 'Gambar Asli User',
+            default => 'Banner Studio Lokal',
+        };
+
+        return redirect()->back()->with('success', "Poster & caption untuk \"{$updated->title}\" berhasil dibuat ulang ({$engineLabel}).");
     }
 
     public function sendWaPack(Request $request, int $id, UmkmBlastingService $blastingService)

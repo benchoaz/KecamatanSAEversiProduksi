@@ -50,8 +50,12 @@ class UmkmBlastingService
         return "{$base}/go/umkm/{$slug}?c={$campaignId}&src={$platform}";
     }
 
-    public function createDraftCampaign(Umkm $umkm, ?UmkmProduct $product = null, array $platforms = ['facebook', 'instagram', 'tiktok']): UmkmBlastCampaign
-    {
+    public function createDraftCampaign(
+        Umkm $umkm,
+        ?UmkmProduct $product = null,
+        array $platforms = ['facebook', 'instagram', 'tiktok'],
+        string $posterStyle = UmkmPhotoStudioService::PRESET_AUTO
+    ): UmkmBlastCampaign {
         if (! $product) {
             $product = $umkm->products()->where('is_available', true)->first();
         }
@@ -68,7 +72,7 @@ class UmkmBlastingService
 
         $smartUrl = $this->buildSmartUrl($umkm, $campaign->id, 'facebook');
         $copy = $this->aiService->generateCampaignCopy($umkm, $product, $smartUrl);
-        $posters = $this->posterService->generatePosters($umkm, $product, $campaign->id);
+        $posters = $this->posterService->generatePosters($umkm, $product, $campaign->id, $posterStyle);
 
         $campaign->update([
             'poster_square_path' => $posters['square'],
@@ -78,6 +82,8 @@ class UmkmBlastingService
                 'instagram' => $copy['instagram'],
                 'tiktok' => $copy['tiktok'],
                 'whatsapp' => $copy['whatsapp'],
+                '_poster_style' => $posters['preset'],
+                '_image_engine' => $posters['image_engine'],
             ],
             'tiktok_video_script' => $copy['tiktok_video_script'],
             'ai_source' => $copy['ai_source'],
@@ -95,12 +101,15 @@ class UmkmBlastingService
         return $campaign->fresh(['umkm', 'product', 'targets']);
     }
 
-    public function regenerateCampaign(UmkmBlastCampaign $campaign): UmkmBlastCampaign
-    {
+    public function regenerateCampaign(
+        UmkmBlastCampaign $campaign,
+        ?string $posterStyle = null
+    ): UmkmBlastCampaign {
         $campaign->load(['umkm', 'product']);
+        $style = $posterStyle ?: (string) (($campaign->captions ?? [])['_poster_style'] ?? UmkmPhotoStudioService::PRESET_AUTO);
         $smartUrl = $this->buildSmartUrl($campaign->umkm, $campaign->id, 'facebook');
         $copy = $this->aiService->generateCampaignCopy($campaign->umkm, $campaign->product, $smartUrl);
-        $posters = $this->posterService->generatePosters($campaign->umkm, $campaign->product, $campaign->id);
+        $posters = $this->posterService->generatePosters($campaign->umkm, $campaign->product, $campaign->id, $style);
 
         $campaign->update([
             'poster_square_path' => $posters['square'],
@@ -110,6 +119,8 @@ class UmkmBlastingService
                 'instagram' => $copy['instagram'],
                 'tiktok' => $copy['tiktok'],
                 'whatsapp' => $copy['whatsapp'],
+                '_poster_style' => $posters['preset'],
+                '_image_engine' => $posters['image_engine'],
             ],
             'tiktok_video_script' => $copy['tiktok_video_script'],
             'ai_source' => $copy['ai_source'],
