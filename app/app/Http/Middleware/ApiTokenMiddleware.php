@@ -29,11 +29,9 @@ class ApiTokenMiddleware
         }
 
         if (empty($token)) {
-            // Debug: Log headers if token is missing
             \Log::warning('API access attempt with NO token provided', [
                 'ip' => $request->ip(),
                 'path' => $request->path(),
-                'headers' => collect($request->headers->all())->map(fn ($h) => $h[0])->toArray(),
             ]);
 
             return response()->json([
@@ -70,9 +68,9 @@ class ApiTokenMiddleware
         $n8nSetting = \App\Models\WahaN8nSetting::getSettings();
         $dbN8nToken = $n8nSetting ? $n8nSetting->n8n_token : null;
 
-        if ((! empty($whatsappToken) && $token === $whatsappToken) ||
-            (! empty($dashboardToken) && $token === $dashboardToken) ||
-            (! empty($dbN8nToken) && $token === $dbN8nToken)) {
+        if ((! empty($whatsappToken) && hash_equals((string) $whatsappToken, (string) $token)) ||
+            (! empty($dashboardToken) && hash_equals((string) $dashboardToken, (string) $token)) ||
+            (! empty($dbN8nToken) && hash_equals((string) $dbN8nToken, (string) $token))) {
             return $next($request);
         }
 

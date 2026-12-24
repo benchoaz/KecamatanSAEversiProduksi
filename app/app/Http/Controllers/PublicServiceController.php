@@ -39,8 +39,8 @@ class PublicServiceController extends Controller
         }
 
         // 2. Rate Limiting (2 reports / 24h per normalized WA number)
-        // Skip rate limiting for chatbox handoff requests (source=chatbox)
-        $isChatboxHandoff = $request->input('source') === 'chatbox';
+        // Only allow chatbox handoff bypass for authenticated internal API requests
+        $isChatboxHandoff = $request->input('source') === 'chatbox' && $request->attributes->has('api_token');
         if (! $isChatboxHandoff && $normalizedWa !== '') {
             $suffix = strlen($normalizedWa) >= 10 ? substr($normalizedWa, -10) : $normalizedWa;
             $count = PublicService::where(function ($q) use ($normalizedWa, $suffix) {

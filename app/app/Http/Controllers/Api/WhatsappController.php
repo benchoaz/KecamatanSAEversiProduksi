@@ -310,7 +310,7 @@ class WhatsappController extends Controller
     public function handleGowaWebhook(Request $request): JsonResponse
     {
         // HMAC-SHA256 verification: mandatory in production when exposed externally
-        $secret = env('GOWA_WEBHOOK_SECRET');
+        $secret = config('services.gowa.webhook_secret') ?: env('GOWA_WEBHOOK_SECRET');
         if (empty($secret)) {
             if (app()->isProduction()) {
                 return response()->json(['success' => false, 'message' => 'Webhook secret not configured in production'], 401);

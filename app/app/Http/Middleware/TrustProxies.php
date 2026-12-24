@@ -12,7 +12,10 @@ class TrustProxies extends Middleware
      *
      * @var array<int, string>|string|null
      */
-    protected $proxies = '*';
+    protected $proxies = [
+        '172.16.0.0/12',
+        '127.0.0.1',
+    ];
 
     /**
      * The headers that should be used to detect proxies.

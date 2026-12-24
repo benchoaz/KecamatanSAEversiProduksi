@@ -58,6 +58,10 @@ return [
         'reply_webhook_url' => env('N8N_REPLY_WEBHOOK_URL'),
     ],
 
+    'gowa' => [
+        'webhook_secret' => env('GOWA_WEBHOOK_SECRET'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | API Security Configuration

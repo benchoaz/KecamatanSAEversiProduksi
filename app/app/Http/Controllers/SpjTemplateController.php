@@ -16,11 +16,33 @@ class SpjTemplateController extends Controller
     }
 
     /**
+     * Pastikan hanya admin kecamatan atau pemilik desa yang berhak mengakses SPJ.
+     */
+    private function authorizeSpjAccess(PembangunanDokumenSpj $spjDoc): void
+    {
+        $user = auth()->user();
+
+        if (! $user) {
+            abort(401, 'Unauthenticated.');
+        }
+
+        if ($user->isSuperAdmin() || $user->isOperatorKecamatan() || $user->isVerifikator()) {
+            return;
+        }
+
+        $ownerDesaId = $spjDoc->pembangunanDesa?->desa_id;
+        if ($ownerDesaId === null || (int) $ownerDesaId !== (int) $user->desa_id) {
+            abort(403, 'Anda tidak memiliki izin untuk mengakses dokumen SPJ desa lain.');
+        }
+    }
+
+    /**
      * Mengunduh draft dokumen SPJ.
      */
     public function downloadDraft($id)
     {
         $spjDoc = PembangunanDokumenSpj::with(['pembangunanDesa.desa', 'masterDokumen'])->findOrFail($id);
+        $this->authorizeSpjAccess($spjDoc);
 
         $metadata = $this->templateService->generateDraftMetadata($spjDoc);
         $preview = $this->templateService->getDraftPreview($spjDoc);
@@ -39,7 +61,8 @@ class SpjTemplateController extends Controller
      */
     public function destroy($id)
     {
-        $spjDoc = PembangunanDokumenSpj::findOrFail($id);
+        $spjDoc = PembangunanDokumenSpj::with('pembangunanDesa')->findOrFail($id);
+        $this->authorizeSpjAccess($spjDoc);
 
         if ($spjDoc->status !== 'pending') {
             return response()->json(['message' => 'Dokumen yang sudah diunggah/diverifikasi tidak dapat dihapus.'], 422);

@@ -7,6 +7,13 @@ services:
     container_name: traefik-gateway
     restart: unless-stopped
     mem_limit: 96m
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
     stop_grace_period: 30s
     command:
       - "--log.level=INFO"
@@ -51,17 +58,26 @@ services:
     entrypoint: ["php-fpm"]
     restart: unless-stopped
     mem_limit: 384m
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
     working_dir: /var/www
     env_file: ./app/.env
     environment:
       - FORENSIC_SERVICE_URL=${FORENSIC_SERVICE_URL:-http://forensic:8001}
     volumes:
-      - ./app/app:/var/www/app:rw
-      - ./app/routes:/var/www/routes:rw
-      - ./app/resources/views:/var/www/resources/views:rw
-      - ./app/database/migrations:/var/www/database/migrations:rw
+      - ./app/app:/var/www/app:ro
+      - ./app/routes:/var/www/routes:ro
+      - ./app/resources/views:/var/www/resources/views:ro
+      - ./app/database/migrations:/var/www/database/migrations:ro
       - ./app/storage:/var/www/storage:rw
-      - ./app/.env:/var/www/.env
+      - ./app/.env:/var/www/.env:ro
     networks:
       - kecamatan-network
     depends_on:
@@ -82,6 +98,16 @@ services:
     container_name: kecamatan-nginx
     restart: unless-stopped
     mem_limit: 64m
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+      - NET_BIND_SERVICE
     ports:
       - "127.0.0.1:8000:80"    # Akses lokal saja (publik wajib lewat Traefik HTTPS)
     labels:
@@ -115,12 +141,24 @@ services:
     container_name: kecamatan-db
     restart: unless-stopped
     mem_limit: 256m
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
     command:
       - "--innodb-buffer-pool-size=128M"
       - "--innodb-log-file-size=32M"
       - "--max-connections=60"
       - "--character-set-server=utf8mb4"
       - "--collation-server=utf8mb4_unicode_ci"
+      - "--local-infile=0"
+      - "--skip-name-resolve"
     environment:
       MARIADB_DATABASE: ${DB_DATABASE:-dashboard_kecamatan}
       MARIADB_USER: ${DB_USERNAME:-kecamatan}
@@ -146,6 +184,14 @@ services:
     container_name: kecamatan-redis
     restart: unless-stopped
     mem_limit: 96m
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETGID
+      - SETUID
     command: redis-server --appendonly yes --maxmemory 64mb --maxmemory-policy allkeys-lru
     volumes:
       - redis_data:/data
@@ -168,16 +214,21 @@ services:
     user: "www-data:www-data"
     restart: unless-stopped
     mem_limit: 128m
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     working_dir: /var/www
     env_file: ./app/.env
     entrypoint: ["php", "artisan", "schedule:work", "--no-interaction"]
     volumes:
-      - ./app/app:/var/www/app:rw
-      - ./app/routes:/var/www/routes:rw
-      - ./app/resources/views:/var/www/resources/views:rw
-      - ./app/database/migrations:/var/www/database/migrations:rw
+      - ./app/app:/var/www/app:ro
+      - ./app/routes:/var/www/routes:ro
+      - ./app/resources/views:/var/www/resources/views:ro
+      - ./app/database/migrations:/var/www/database/migrations:ro
       - ./app/storage:/var/www/storage:rw
-      - ./app/.env:/var/www/.env
+      - ./app/.env:/var/www/.env:ro
     networks:
       - kecamatan-network
     depends_on:
@@ -236,6 +287,11 @@ services:
     container_name: gowa-kecamatan
     restart: unless-stopped
     mem_limit: 128m
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     ports:
       - "127.0.0.1:3099:3000"
     environment:
@@ -271,6 +327,11 @@ services:
     container_name: kecamatan-forensic
     restart: unless-stopped
     mem_limit: 256m
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     ports:
       - "127.0.0.1:8001:8001"
     networks:
