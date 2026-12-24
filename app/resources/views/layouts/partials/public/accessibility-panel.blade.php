@@ -17,7 +17,7 @@
         } catch (e) {}
     })();
 </script>
-<link rel="stylesheet" href="{{ asset('css/accessibility.css') }}?v=20261220">
+<link rel="stylesheet" href="{{ asset('css/accessibility.css') }}?v=20261224">
 
 <div id="a11y-root">
     {{-- Reading Guide Line --}}
@@ -175,4 +175,4 @@
     </aside>
 </div>
 
-<script src="{{ asset('js/accessibility.js') }}?v=20261220" defer></script>
+<script src="{{ asset('js/accessibility.js') }}?v=20261224" defer></script>

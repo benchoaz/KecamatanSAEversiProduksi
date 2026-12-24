@@ -111,6 +111,14 @@ main[id="main-content"]:focus {
 }
 
 /* 8. Mobile Touch Targets (WCAG 2.5.8 / 44x44px target for motor accessibility) */
+@media (max-width: 1023px) {
+    /* Force floating accessibility trigger above the fixed 64px mobile bottom nav bar (immune to old CSS cache) */
+    #a11y-trigger-wrap {
+        bottom: 84px !important;
+        left: 12px !important;
+    }
+}
+
 @media (max-width: 768px) {
     button:not(.a11y-no-min-touch),
     a.btn,

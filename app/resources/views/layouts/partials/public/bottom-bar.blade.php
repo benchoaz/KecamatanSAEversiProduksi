@@ -2,7 +2,7 @@
     $items = [
         ['icon' => 'fa-home', 'label' => 'BERANDA', 'url' => '/', 'active' => request()->is('/') || request()->is('home')],
         ['icon' => 'fa-landmark', 'label' => 'LAYANAN', 'url' => '#layanan', 'active' => request()->is('layanan*') || request()->is('#layanan'), 'visible' => appProfile()->is_menu_pelayanan_active],
-        ['icon' => 'fa-bullhorn', 'label' => 'PENGADUAN', 'url' => '#pengaduan', 'active' => false, 'isAction' => true, 'visible' => appProfile()->is_menu_pengaduan_active],
+        ['icon' => 'fa-bullhorn', 'label' => 'LAPOR', 'ariaLabel' => 'Pengaduan Masyarakat', 'url' => '#pengaduan', 'active' => false, 'isAction' => true, 'visible' => appProfile()->is_menu_pengaduan_active],
         ['icon' => 'fa-chart-bar', 'label' => 'STATISTIK', 'url' => route('landing.statistik.index'), 'active' => request()->is('statistik*'), 'visible' => appProfile()->is_menu_statistik_active],
         ['icon' => 'fa-newspaper', 'label' => 'BERITA', 'url' => '#berita', 'active' => request()->is('berita*') || request()->is('#berita'), 'visible' => appProfile()->is_menu_berita_active],
         ['icon' => 'fa-store', 'label' => 'UMKM', 'url' => route('economy.index'), 'active' => request()->is('ekonomi*'), 'visible' => appProfile()->is_menu_umkm_active],
@@ -22,31 +22,31 @@
             @if(isset($item['isAction']) && $item['isAction'])
             <button type="button"
                onclick="const m=document.getElementById('complaintModal'); if(m && m.showModal) m.showModal();"
-               aria-label="{{ ucfirst(strtolower($item['label'])) }}"
-               class="flex flex-col items-center justify-center relative min-h-[44px] min-w-[44px] py-1.5 transition-all duration-300 active:scale-90 active:bg-slate-50 nav-item-press">
-                <div class="flex flex-col items-center gap-0.5 transition-transform duration-300">
+               aria-label="{{ $item['ariaLabel'] ?? ucfirst(strtolower($item['label'])) }}"
+               class="flex flex-col items-center justify-center relative min-h-[48px] min-w-0 px-0.5 py-1.5 transition-colors duration-150 active:bg-slate-100 nav-item-press">
+                <span class="flex flex-col items-center gap-1 max-w-full">
                     <i class="fas {{ $item['icon'] }} text-base {{ $inactiveColor }}" aria-hidden="true"></i>
-                    <span class="text-[10px] font-bold uppercase tracking-tight leading-none {{ $inactiveColor }}">
+                    <span class="text-[9px] font-bold uppercase tracking-tight leading-none truncate max-w-full {{ $inactiveColor }}">
                         {{ $item['label'] }}
                     </span>
-                </div>
+                </span>
             </button>
             @else
             <a href="{{ $item['url'] }}"
                @if($item['active']) aria-current="page" @endif
-               class="flex flex-col items-center justify-center relative min-h-[44px] min-w-[44px] py-1.5 transition-all duration-300 active:scale-90 active:bg-slate-50 nav-item-press">
+               class="flex flex-col items-center justify-center relative min-h-[48px] min-w-0 px-0.5 py-1.5 transition-colors duration-150 active:bg-slate-100 nav-item-press">
                 
-                {{-- Active Dot Indicator (ABOVE ICON) --}}
+                {{-- Active Indicator Bar --}}
                 @if($item['active'])
-                    <div class="absolute top-1 w-1.5 h-0.5 bg-[#003366] rounded-full" aria-hidden="true"></div>
+                    <span class="absolute top-0 inset-x-3 h-0.5 bg-[#047857]" aria-hidden="true"></span>
                 @endif
 
-                <div class="flex flex-col items-center gap-0.5 {{ $item['active'] ? 'translate-y-[-1px]' : '' }} transition-transform duration-300">
-                    <i class="fas {{ $item['icon'] }} text-base {{ $item['active'] ? $activeColor : $inactiveColor }}" aria-hidden="true"></i>
-                    <span class="text-[10px] font-bold uppercase tracking-tight leading-none {{ $item['active'] ? $activeColor : $inactiveColor }}">
+                <span class="flex flex-col items-center gap-1 max-w-full">
+                    <i class="fas {{ $item['icon'] }} text-base {{ $item['active'] ? 'text-[#047857]' : $inactiveColor }}" aria-hidden="true"></i>
+                    <span class="text-[9px] font-bold uppercase tracking-tight leading-none truncate max-w-full {{ $item['active'] ? 'text-[#047857]' : $inactiveColor }}">
                         {{ $item['label'] }}
                     </span>
-                </div>
+                </span>
             </a>
             @endif
         @endforeach

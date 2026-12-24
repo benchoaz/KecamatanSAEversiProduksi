@@ -1058,13 +1058,15 @@
                                 </a>
                             </h3>
 
-                            <p class="text-xs text-slate-500 line-clamp-3 leading-relaxed mb-6 font-medium">
-                                {{ Str::limit($item->ringkasan, 120) }}
+                            <p class="text-xs text-slate-600 line-clamp-3 leading-relaxed mb-6 font-medium">
+                                {{ Str::limit(trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags((string) ($item->ringkasan ?: $item->konten)))) ?? ''), 120) }}
                             </p>
 
-                            <div class="mt-auto pt-6 border-t border-slate-50">
-                                <a href="{{ route('public.berita.show', $item->slug) }}" class="text-[10px] font-black text-rose-600 uppercase tracking-widest flex items-center gap-2 group/btn">
-                                    Baca Selengkapnya <i class="fas fa-arrow-right group-hover/btn:translate-x-1 transition-transform"></i>
+                            <div class="mt-auto pt-6 border-t border-slate-100">
+                                <a href="{{ route('public.berita.show', $item->slug) }}"
+                                   aria-label="Baca selengkapnya: {{ $item->judul }}"
+                                   class="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-2 group/btn">
+                                    Baca Selengkapnya <i class="fas fa-arrow-right group-hover/btn:translate-x-1 transition-transform" aria-hidden="true"></i>
                                 </a>
                             </div>
                         </div>
