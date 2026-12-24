@@ -88,6 +88,7 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::post('/analyze', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'analyze'])->middleware('throttle:10,1')->name('analyze');
             Route::get('/{id}', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'show'])->whereNumber('id')->name('show');
             Route::get('/{id}/preview', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'preview'])->whereNumber('id')->name('preview');
+            Route::post('/{id}/decision', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'saveDecision'])->whereNumber('id')->name('decision');
             Route::delete('/{id}', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'destroy'])->whereNumber('id')->name('destroy');
         });
 

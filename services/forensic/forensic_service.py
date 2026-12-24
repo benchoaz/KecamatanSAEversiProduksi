@@ -44,6 +44,7 @@ OFFICIAL_QR_DOMAINS = (
 class AnalyzeRequest(BaseModel):
     image_base64: str
     return_ela_base64: bool = True
+    source_mime: Optional[str] = None
 
 
 def _load_image(req: AnalyzeRequest) -> np.ndarray:
@@ -87,19 +88,41 @@ def _resize_cap(img: np.ndarray, max_dim: int = MAX_DIMENSION) -> np.ndarray:
 def _detect_physical_mode(img: np.ndarray) -> Dict[str, Any]:
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     sat = hsv[:, :, 1].astype(np.float32)
+    val = hsv[:, :, 2].astype(np.float32)
+
     mean_sat = float(np.mean(sat))
     p90_sat = float(np.percentile(sat, 90))
+    p98_sat = float(np.percentile(sat, 98))
     color_pixel_ratio = float(np.mean(sat > 35.0))
 
-    # Photocopies/B&W scans have very low saturation and minimal colored pixel area
-    is_photocopy = (mean_sat < 18.0 and color_pixel_ratio < 0.04) or p90_sat < 28.0
+    # Exclude bright white paper background so official white-paper color docs
+    # (KK, Akta, Surat with blue/red stamp/logo) are not misclassified as photocopy.
+    non_white_mask = (val < 215.0) | (sat > 25.0)
+    if np.any(non_white_mask):
+        nw_sat = sat[non_white_mask]
+        nw_p95_sat = float(np.percentile(nw_sat, 95))
+        nw_color_ratio = float(np.mean(nw_sat > 40.0))
+    else:
+        nw_p95_sat = p90_sat
+        nw_color_ratio = color_pixel_ratio
+
+    # Photocopies / B&W scans have near-zero colored ink even on non-white regions
+    is_photocopy = (
+        color_pixel_ratio < 0.008
+        and nw_color_ratio < 0.025
+        and p98_sat < 42.0
+        and nw_p95_sat < 35.0
+    )
     mode = "fotokopi" if is_photocopy else "berwarna"
 
     return {
         "mode_fisik": mode,
         "mean_saturation": round(mean_sat, 2),
         "p90_saturation": round(p90_sat, 2),
+        "p98_saturation": round(p98_sat, 2),
+        "non_white_p95_saturation": round(nw_p95_sat, 2),
         "color_pixel_ratio": round(color_pixel_ratio, 4),
+        "non_white_color_ratio": round(nw_color_ratio, 4),
     }
 
 
@@ -322,8 +345,13 @@ def _detect_qr_tte(img: np.ndarray) -> Dict[str, Any]:
         is_official = False
         if is_url:
             try:
-                domain = (urlparse(raw_val).hostname or "").lower()
-                is_official = any(domain == d or domain.endswith("." + d) for d in OFFICIAL_QR_DOMAINS)
+                parsed = urlparse(raw_val)
+                scheme = (parsed.scheme or "").lower()
+                domain = (parsed.hostname or "").lower()
+                # Require HTTPS for official government TTE verification links
+                is_official = scheme == "https" and any(
+                    domain == d or domain.endswith("." + d) for d in OFFICIAL_QR_DOMAINS
+                )
             except Exception:
                 pass
         if is_official:
@@ -395,17 +423,36 @@ def health() -> Dict[str, Any]:
 
 @app.post("/analyze")
 def analyze(req: AnalyzeRequest) -> Dict[str, Any]:
-    img = _load_image(req)
-    img = _resize_cap(img, MAX_DIMENSION)
+    raw_img = _load_image(req)
+    img = _resize_cap(raw_img, MAX_DIMENSION)
     h, w = img.shape[:2]
 
     mode_info = _detect_physical_mode(img)
     qr_info = _detect_qr_tte(img)
 
+    source_mime = (req.source_mime or "").strip().lower()
+    ela_skipped_reason: Optional[str] = None
+
     if mode_info["mode_fisik"] == "berwarna":
-        forensic = _analyze_color_ela(img, req.return_ela_base64)
-        anomaly_score = forensic["ela_score"]
-        ela_b64 = forensic.pop("ela_heatmap_base64", None)
+        if source_mime in ("application/pdf", "image/png"):
+            ela_skipped_reason = (
+                "ELA dilewati karena sumber dokumen adalah PDF/PNG lossless (ELA hanya relevan untuk JPEG)."
+            )
+            forensic = {
+                "ela_score": None,
+                "ela_skipped": True,
+                "ela_skipped_reason": ela_skipped_reason,
+                "noise_variance_ratio": 0.0,
+                "suspicious_regions": 0,
+            }
+            anomaly_score = None
+            ela_b64 = None
+        else:
+            # Run ELA on unresized JPEG when dimensions are within safe cap to preserve 8x8 DCT grid
+            ela_input = raw_img if max(raw_img.shape[:2]) <= 2400 else img
+            forensic = _analyze_color_ela(ela_input, req.return_ela_base64)
+            anomaly_score = forensic["ela_score"]
+            ela_b64 = forensic.pop("ela_heatmap_base64", None)
     else:
         forensic = _analyze_photocopy_tampering(img)
         anomaly_score = forensic["photocopy_tamper_score"]
@@ -417,6 +464,7 @@ def analyze(req: AnalyzeRequest) -> Dict[str, Any]:
         "mode": mode_info,
         "qr": qr_info,
         "anomaly_score": anomaly_score,
+        "ela_skipped_reason": ela_skipped_reason,
         "metrics": forensic,
         "ela_heatmap_base64": ela_b64,
     }

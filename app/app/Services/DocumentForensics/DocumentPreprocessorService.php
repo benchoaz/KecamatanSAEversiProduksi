@@ -8,11 +8,15 @@ use RuntimeException;
 
 class DocumentPreprocessorService
 {
-    private const SUSPICIOUS_EDITORS = [
-        'photoshop', 'adobe photoshop', 'canva', 'coreldraw', 'corel', 'ilovepdf',
+    private const HIGH_RISK_EDITORS = [
+        'photoshop', 'adobe photoshop', 'canva', 'coreldraw', 'corel',
         'gimp', 'inkscape', 'picsart', 'pixellab', 'snapseed', 'lightroom',
-        'paint.net', 'sejda', 'pdfescape', 'smallpdf', 'foxit phantom',
-        'nitro pdf', 'wondershare', 'pdfeditor', 'camscanner mod',
+        'paint.net', 'pdfescape', 'foxit phantom', 'nitro pdf',
+        'wondershare', 'pdfeditor', 'camscanner mod',
+    ];
+
+    private const UTILITY_EDITORS = [
+        'ilovepdf', 'smallpdf', 'sejda', 'camscanner',
     ];
 
     public function __construct(protected DocumentScreeningService $screeningService) {}
@@ -44,7 +48,7 @@ class DocumentPreprocessorService
 
         if ($isPdf) {
             $metadata = $this->extractPdfMetadata($absolutePath);
-            $rendered = $this->renderPdfToPng($absolutePath, 2, 200);
+            $rendered = $this->renderPdfToPng($absolutePath, 1, 180);
             if (empty($rendered)) {
                 throw new RuntimeException('Gagal mengonversi halaman PDF ke gambar PNG. Pastikan pdftoppm tersedia di server atau unggah foto JPG/PNG.');
             }
@@ -59,6 +63,12 @@ class DocumentPreprocessorService
             $primaryImageMime = $mime;
         }
 
+        // Create a compact resized JPEG specifically for Cloud AI to save image tokens
+        $aiPayload = $this->createAiPayloadImage($primaryImagePath, $primaryImageMime, 1280);
+        if ($aiPayload['is_temp']) {
+            $tempFiles[] = $aiPayload['path'];
+        }
+
         $nikCheck = $this->screeningService->validateNikStructure($inputNik);
 
         return [
@@ -66,6 +76,8 @@ class DocumentPreprocessorService
             'is_pdf' => $isPdf,
             'primary_image_path' => $primaryImagePath,
             'primary_image_mime' => $primaryImageMime,
+            'ai_image_path' => $aiPayload['path'],
+            'ai_image_mime' => $aiPayload['mime'],
             'page_paths' => $pagePaths,
             'temp_files' => $tempFiles,
             'metadata' => $metadata,
@@ -90,6 +102,7 @@ class DocumentPreprocessorService
             'datetime_original' => null,
             'suspicious_software_detected' => false,
             'matched_editors' => [],
+            'utility_tools_detected' => [],
             'notes' => [],
         ];
 
@@ -113,11 +126,15 @@ class DocumentPreprocessorService
                 $info['datetime_original'] = $dt !== '' ? $dt : null;
 
                 if ($software !== '') {
-                    $matched = $this->findSuspiciousEditors($software);
-                    if (! empty($matched)) {
+                    $matched = $this->findEditorsByTier($software);
+                    if (! empty($matched['high_risk'])) {
                         $info['suspicious_software_detected'] = true;
-                        $info['matched_editors'] = $matched;
-                        $info['notes'][] = 'EXIF Software menunjukkan jejak aplikasi pengedit: '.implode(', ', $matched).'.';
+                        $info['matched_editors'] = $matched['high_risk'];
+                        $info['notes'][] = 'EXIF Software menunjukkan jejak aplikasi pengedit: '.implode(', ', $matched['high_risk']).'.';
+                    }
+                    if (! empty($matched['utility'])) {
+                        $info['utility_tools_detected'] = $matched['utility'];
+                        $info['notes'][] = 'EXIF Software mencatat alat utilitas/pemindai: '.implode(', ', $matched['utility']).' (informasional).';
                     }
                 }
             } else {
@@ -127,14 +144,20 @@ class DocumentPreprocessorService
             $info['notes'][] = 'Format gambar tidak membawa metadata EXIF kamera lengkap.';
         }
 
-        // Light PNG tEXt/Software scan without heavy parsers
+        // Parse PNG tEXt/iTXt chunks instead of scanning raw binary bytes
         if ($mime === 'image/png') {
-            $head = @file_get_contents($path, false, null, 0, 65536) ?: '';
-            $matched = $this->findSuspiciousEditors($head);
-            if (! empty($matched)) {
-                $info['suspicious_software_detected'] = true;
-                $info['matched_editors'] = $matched;
-                $info['notes'][] = 'Header PNG mengandung jejak software pengedit: '.implode(', ', $matched).'.';
+            $pngText = $this->extractPngTextChunks($path);
+            if ($pngText !== '') {
+                $matched = $this->findEditorsByTier($pngText);
+                if (! empty($matched['high_risk'])) {
+                    $info['suspicious_software_detected'] = true;
+                    $info['matched_editors'] = $matched['high_risk'];
+                    $info['notes'][] = 'Metadata chunk PNG mengandung jejak software pengedit: '.implode(', ', $matched['high_risk']).'.';
+                }
+                if (! empty($matched['utility'])) {
+                    $info['utility_tools_detected'] = $matched['utility'];
+                    $info['notes'][] = 'Metadata chunk PNG mencatat alat utilitas: '.implode(', ', $matched['utility']).'.';
+                }
             }
         }
 
@@ -160,6 +183,7 @@ class DocumentPreprocessorService
             'pages' => null,
             'suspicious_software_detected' => false,
             'matched_editors' => [],
+            'utility_tools_detected' => [],
             'notes' => [],
         ];
 
@@ -190,11 +214,15 @@ class DocumentPreprocessorService
             $info['pages'] = isset($map['pages']) ? (int) $map['pages'] : null;
 
             $combined = implode(' ', array_filter([$info['producer'], $info['creator'], $info['author']]));
-            $matched = $this->findSuspiciousEditors($combined);
-            if (! empty($matched)) {
+            $matched = $this->findEditorsByTier($combined);
+            if (! empty($matched['high_risk'])) {
                 $info['suspicious_software_detected'] = true;
-                $info['matched_editors'] = $matched;
-                $info['notes'][] = 'Metadata PDF (Producer/Creator) mengandung jejak pengedit: '.implode(', ', $matched).'.';
+                $info['matched_editors'] = $matched['high_risk'];
+                $info['notes'][] = 'Metadata PDF (Producer/Creator) mengandung jejak pengedit: '.implode(', ', $matched['high_risk']).'.';
+            }
+            if (! empty($matched['utility'])) {
+                $info['utility_tools_detected'] = $matched['utility'];
+                $info['notes'][] = 'Metadata PDF menunjukkan alat kompres/gabung PDF: '.implode(', ', $matched['utility']).' (sering dipakai wajar, tidak otomatis mencurigakan).';
             }
 
             if (! empty($info['creation_date']) && ! empty($info['mod_date']) && $info['creation_date'] !== $info['mod_date']) {
@@ -258,18 +286,138 @@ class DocumentPreprocessorService
     }
 
     /**
-     * @return array<int, string>
+     * Create a token-friendly resized JPEG copy for Cloud AI without altering the original file.
+     *
+     * @return array{path: string, mime: string, is_temp: bool}
      */
-    protected function findSuspiciousEditors(string $haystack): array
+    public function createAiPayloadImage(string $imagePath, string $mime, int $maxDim = 1280): array
+    {
+        if (! function_exists('imagecreatefromstring') || ! function_exists('imagejpeg')) {
+            return ['path' => $imagePath, 'mime' => $mime, 'is_temp' => false];
+        }
+
+        $bytes = @file_get_contents($imagePath);
+        if ($bytes === false || $bytes === '') {
+            return ['path' => $imagePath, 'mime' => $mime, 'is_temp' => false];
+        }
+
+        $src = @imagecreatefromstring($bytes);
+        if (! $src) {
+            return ['path' => $imagePath, 'mime' => $mime, 'is_temp' => false];
+        }
+
+        $w = imagesx($src);
+        $h = imagesy($src);
+        $longest = max($w, $h);
+
+        // Already small JPEG -> no need to recompress
+        if ($mime === 'image/jpeg' && $longest <= $maxDim && strlen($bytes) <= 450 * 1024) {
+            imagedestroy($src);
+
+            return ['path' => $imagePath, 'mime' => $mime, 'is_temp' => false];
+        }
+
+        $scale = $longest > $maxDim ? ($maxDim / $longest) : 1.0;
+        $nw = max(1, (int) round($w * $scale));
+        $nh = max(1, (int) round($h * $scale));
+
+        $dst = imagecreatetruecolor($nw, $nh);
+        $white = imagecolorallocate($dst, 255, 255, 255);
+        imagefilledrectangle($dst, 0, 0, $nw, $nh, $white);
+        imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
+        imagedestroy($src);
+
+        $tmpDir = storage_path('app/private/forensics_tmp');
+        if (! is_dir($tmpDir)) {
+            @mkdir($tmpDir, 0700, true);
+        }
+
+        $outPath = $tmpDir.DIRECTORY_SEPARATOR.'ai_'.bin2hex(random_bytes(8)).'.jpg';
+        $ok = @imagejpeg($dst, $outPath, 82);
+        imagedestroy($dst);
+
+        if (! $ok || ! is_file($outPath)) {
+            return ['path' => $imagePath, 'mime' => $mime, 'is_temp' => false];
+        }
+
+        return ['path' => $outPath, 'mime' => 'image/jpeg', 'is_temp' => true];
+    }
+
+    /**
+     * Parse PNG tEXt / iTXt metadata chunks safely without scanning compressed pixel data.
+     */
+    protected function extractPngTextChunks(string $path): string
+    {
+        $fp = @fopen($path, 'rb');
+        if (! $fp) {
+            return '';
+        }
+
+        try {
+            $sig = fread($fp, 8);
+            if ($sig !== "\x89PNG\r\n\x1a\n") {
+                return '';
+            }
+
+            $texts = [];
+            $chunksRead = 0;
+            while (! feof($fp) && $chunksRead < 64) {
+                $header = fread($fp, 8);
+                if (strlen($header) < 8) {
+                    break;
+                }
+                $unpacked = unpack('Nlen/a4type', $header);
+                $len = (int) ($unpacked['len'] ?? 0);
+                $type = (string) ($unpacked['type'] ?? '');
+                $chunksRead++;
+
+                if ($type === 'IEND') {
+                    break;
+                }
+
+                if (in_array($type, ['tEXt', 'iTXt'], true) && $len > 0 && $len <= 65536) {
+                    $data = fread($fp, $len);
+                    if ($data !== false) {
+                        $texts[] = str_replace("\0", ' ', $data);
+                    }
+                    fseek($fp, 4, SEEK_CUR); // skip CRC
+                } else {
+                    if ($len < 0 || $len > 50_000_000) {
+                        break;
+                    }
+                    fseek($fp, $len + 4, SEEK_CUR);
+                }
+            }
+
+            return implode(' ', $texts);
+        } finally {
+            fclose($fp);
+        }
+    }
+
+    /**
+     * @return array{high_risk: array<int, string>, utility: array<int, string>}
+     */
+    protected function findEditorsByTier(string $haystack): array
     {
         $lower = strtolower($haystack);
-        $hits = [];
-        foreach (self::SUSPICIOUS_EDITORS as $editor) {
+        $highRisk = [];
+        $utility = [];
+
+        foreach (self::HIGH_RISK_EDITORS as $editor) {
             if (str_contains($lower, $editor)) {
-                $hits[] = $editor;
+                $highRisk[] = $editor;
+            }
+        }
+        foreach (self::UTILITY_EDITORS as $tool) {
+            if (str_contains($lower, $tool)) {
+                $utility[] = $tool;
             }
         }
 
-        return array_values(array_unique($hits));
+        return [
+            'high_risk' => array_values(array_unique($highRisk)),
+            'utility' => array_values(array_unique($utility)),
+        ];
     }
 }

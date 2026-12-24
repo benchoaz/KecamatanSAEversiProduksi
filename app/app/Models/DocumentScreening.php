@@ -9,6 +9,14 @@ class DocumentScreening extends Model
 {
     use HasFactory;
 
+    public const STATUS_NO_INDICATION = 'TIDAK_ADA_INDIKASI';
+
+    public const STATUS_NEEDS_REVIEW = 'PERLU_VERIFIKASI';
+
+    public const STATUS_STRONG_INDICATION = 'INDIKASI_KUAT';
+
+    public const STATUS_CANNOT_ASSESS = 'TIDAK_DAPAT_DINILAI';
+
     protected $guarded = [];
 
     protected $casts = [
@@ -17,11 +25,34 @@ class DocumentScreening extends Model
         'lapisan0_json' => 'array',
         'forensik_json' => 'array',
         'ekstraksi_json' => 'array',
+        'kelengkapan_bukti' => 'array',
         'consensus_used' => 'boolean',
         'skor' => 'integer',
         'keyakinan' => 'integer',
         'attachments_count' => 'integer',
+        'ai_tokens_used' => 'integer',
+        'keputusan_at' => 'datetime',
     ];
+
+    public static function normalizeAdvisoryStatus(?string $status): string
+    {
+        return match (strtoupper(trim((string) $status))) {
+            'ASLI', self::STATUS_NO_INDICATION => self::STATUS_NO_INDICATION,
+            'PALSU', self::STATUS_STRONG_INDICATION => self::STATUS_STRONG_INDICATION,
+            self::STATUS_CANNOT_ASSESS => self::STATUS_CANNOT_ASSESS,
+            default => self::STATUS_NEEDS_REVIEW,
+        };
+    }
+
+    public static function advisoryLabel(?string $status): string
+    {
+        return match (self::normalizeAdvisoryStatus($status)) {
+            self::STATUS_NO_INDICATION => 'Tidak Ditemukan Indikasi Anomali',
+            self::STATUS_STRONG_INDICATION => 'Indikasi Kuat Manipulasi',
+            self::STATUS_CANNOT_ASSESS => 'Tidak Dapat Dinilai',
+            default => 'Perlu Diperiksa Lebih Lanjut',
+        };
+    }
 
     public function publicService()
     {
@@ -36,5 +67,10 @@ class DocumentScreening extends Model
     public function screener()
     {
         return $this->belongsTo(User::class, 'screened_by');
+    }
+
+    public function decider()
+    {
+        return $this->belongsTo(User::class, 'keputusan_oleh');
     }
 }

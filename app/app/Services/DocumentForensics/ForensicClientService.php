@@ -38,7 +38,7 @@ class ForensicClientService
      *
      * @return array<string, mixed>
      */
-    public function analyzeImage(string $imagePath, bool $wantElaHeatmap = true): array
+    public function analyzeImage(string $imagePath, bool $wantElaHeatmap = true, ?string $sourceMime = null): array
     {
         if (! is_file($imagePath)) {
             return $this->fallbackResult('File gambar tidak ditemukan untuk analisis piksel.');
@@ -50,12 +50,13 @@ class ForensicClientService
         }
 
         try {
-            $resp = Http::timeout(25)
+            $resp = Http::timeout(20)
                 ->connectTimeout(3)
                 ->acceptJson()
                 ->post($this->getBaseUrl().'/analyze', [
                     'image_base64' => base64_encode($bytes),
                     'return_ela_base64' => $wantElaHeatmap,
+                    'source_mime' => $sourceMime,
                 ]);
 
             if (! $resp->successful()) {

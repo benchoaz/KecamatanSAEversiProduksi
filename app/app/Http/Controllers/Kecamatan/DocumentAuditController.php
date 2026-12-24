@@ -21,7 +21,7 @@ class DocumentAuditController extends Controller
         $profile = AppProfile::first();
         $forensicHealth = $forensicClient->health();
 
-        $audits = DocumentScreening::with('screener')
+        $audits = DocumentScreening::with(['screener', 'decider'])
             ->whereNull('public_service_id')
             ->latest()
             ->paginate(10);
@@ -45,13 +45,13 @@ class DocumentAuditController extends Controller
     public function analyze(Request $request, DocumentAuditPipelineService $pipeline)
     {
         $validated = $request->validate([
-            'document' => 'required|file|mimes:jpg,jpeg,png,pdf|max:10240',
+            'document' => 'required|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
             'jenis_layanan' => 'nullable|string|max:120',
             'nik' => 'nullable|string|max:20',
             'catatan_petugas' => 'nullable|string|max:500',
         ], [
-            'document.required' => 'Pilih atau tarik file dokumen (JPG, PNG, atau PDF) terlebih dahulu.',
-            'document.mimes' => 'Format file harus JPG, PNG, atau PDF.',
+            'document.required' => 'Pilih atau tarik file dokumen (JPG, PNG, WebP, atau PDF) terlebih dahulu.',
+            'document.mimes' => 'Format file harus JPG, PNG, WebP, atau PDF.',
             'document.max' => 'Ukuran file maksimal 10 MB.',
         ]);
 
@@ -74,14 +74,15 @@ class DocumentAuditController extends Controller
             $ext = match ($mime) {
                 'image/jpeg' => 'jpg',
                 'image/png' => 'png',
+                'image/webp' => 'webp',
                 'application/pdf' => 'pdf',
                 default => strtolower($file->getClientOriginalExtension()),
             };
 
-            if (! in_array($ext, ['jpg', 'png', 'pdf'], true)) {
+            if (! in_array($ext, ['jpg', 'png', 'webp', 'pdf'], true)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Format file tidak didukung. Gunakan JPG, PNG, atau PDF.',
+                    'message' => 'Format file tidak didukung. Gunakan JPG, PNG, WebP, atau PDF.',
                 ], 422);
             }
 
@@ -143,12 +144,37 @@ class DocumentAuditController extends Controller
 
     public function show(int $id)
     {
-        $screening = DocumentScreening::with('screener')
+        $screening = DocumentScreening::with(['screener', 'decider'])
             ->whereNull('public_service_id')
             ->findOrFail($id);
 
         return response()->json([
             'success' => true,
+            'audit' => $this->formatAuditResponse($screening),
+        ]);
+    }
+
+    public function saveDecision(Request $request, int $id)
+    {
+        $screening = DocumentScreening::whereNull('public_service_id')->findOrFail($id);
+
+        $validated = $request->validate([
+            'keputusan_petugas' => 'required|in:diterima,perlu_verifikasi_fisik,ditolak',
+            'keputusan_catatan' => 'nullable|string|max:500',
+        ]);
+
+        $screening->update([
+            'keputusan_petugas' => $validated['keputusan_petugas'],
+            'keputusan_catatan' => $validated['keputusan_catatan'] ?? null,
+            'keputusan_oleh' => auth()->id(),
+            'keputusan_at' => now(),
+        ]);
+
+        $screening->load(['screener', 'decider']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Keputusan petugas berhasil dicatat.',
             'audit' => $this->formatAuditResponse($screening),
         ]);
     }
@@ -190,24 +216,36 @@ class DocumentAuditController extends Controller
      */
     protected function formatAuditResponse(DocumentScreening $s): array
     {
+        $normalizedStatus = DocumentScreening::normalizeAdvisoryStatus($s->status_final);
+        $res = $s->result_json ?? [];
+
         return [
             'id' => $s->id,
             'original_filename' => $s->original_filename,
             'file_mime' => $s->file_mime,
             'is_pdf' => $s->file_mime === 'application/pdf',
             'preview_url' => route('kecamatan.pelayanan.audit-dokumen.preview', $s->id),
+            'decision_url' => route('kecamatan.pelayanan.audit-dokumen.decision', $s->id),
             'destroy_url' => route('kecamatan.pelayanan.audit-dokumen.destroy', $s->id),
-            'status_final' => $s->status_final ?: 'MENCURIGAKAN',
+            'status_final' => $normalizedStatus,
+            'status_label' => DocumentScreening::advisoryLabel($normalizedStatus),
+            'disclaimer' => $res['disclaimer'] ?? DocumentAuditPipelineService::ADVISORY_DISCLAIMER,
             'skor_risiko' => $s->skor,
             'keyakinan' => $s->keyakinan,
             'tipe_dokumen_fisik' => $s->tipe_dokumen_fisik ?: $s->bentuk_dokumen,
             'jenis_dokumen' => $s->jenis_dokumen,
             'model_used' => $s->model_used,
+            'ai_tokens_used' => $s->ai_tokens_used,
             'consensus_used' => (bool) $s->consensus_used,
             'consensus_provider' => $s->consensus_provider,
+            'kelengkapan_bukti' => $s->kelengkapan_bukti ?: ($res['kelengkapan_bukti'] ?? []),
+            'keputusan_petugas' => $s->keputusan_petugas,
+            'keputusan_catatan' => $s->keputusan_catatan,
+            'keputusan_oleh_nama' => $s->decider?->nama_lengkap ?? $s->decider?->username,
+            'keputusan_at_formatted' => $s->keputusan_at?->timezone('Asia/Jakarta')->format('d M Y, H:i').($s->keputusan_at ? ' WIB' : ''),
             'screened_by' => $s->screener?->nama_lengkap ?? $s->screener?->username ?? 'Petugas',
             'created_at_formatted' => $s->created_at?->timezone('Asia/Jakarta')->format('d M Y, H:i').' WIB',
-            'result' => $s->result_json ?? [],
+            'result' => $res,
         ];
     }
 }
