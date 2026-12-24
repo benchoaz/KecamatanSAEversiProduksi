@@ -128,6 +128,7 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::put('/{id}', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'update'])->name('update');
             Route::post('/{id}/regenerate', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'regenerate'])->middleware('throttle:10,1')->name('regenerate');
             Route::post('/{id}/send-wa-pack', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'sendWaPack'])->middleware('throttle:10,1')->name('send-wa-pack');
+            Route::post('/{id}/send-tiktok-inbox', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'sendTikTokInbox'])->middleware('throttle:10,1')->name('send-tiktok-inbox');
             Route::post('/{id}/mark-published', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'markPublished'])->name('mark-published');
             Route::delete('/{id}', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'destroy'])->name('destroy');
         });

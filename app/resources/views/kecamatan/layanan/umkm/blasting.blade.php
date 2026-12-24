@@ -394,6 +394,12 @@
                                         @csrf
                                         <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi AI & Poster"><i class="fas fa-sync-alt"></i></button>
                                     </form>
+                                    <form action="{{ route('kecamatan.umkm.blasting.send-tiktok-inbox', $camp->id) }}" method="POST">
+                                        @csrf
+                                        <button type="submit" class="btn btn-dark btn-sm rounded-3" title="Kirim poster 9:16 langsung ke Draf Kotak Masuk TikTok">
+                                            <i class="fab fa-tiktok me-1"></i>Kirim ke TikTok Inbox
+                                        </button>
+                                    </form>
                                     <form action="{{ route('kecamatan.umkm.blasting.send-wa-pack', $camp->id) }}" method="POST">
                                         @csrf
                                         <button type="submit" class="btn btn-success btn-sm rounded-3"><i class="fab fa-whatsapp me-1"></i>Kirim Paket WA</button>

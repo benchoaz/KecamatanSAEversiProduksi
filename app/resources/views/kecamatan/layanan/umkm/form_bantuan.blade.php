@@ -73,17 +73,16 @@
 
                             <div class="row">
                                 <div class="col-md-6 mb-3">
-                                    <label class="form-label small fw-bold text-slate-700">Nomor WhatsApp Aktif <span
-                                            class="text-danger">*</span></label>
+                                    <label class="form-label small fw-bold text-slate-700">Nomor WhatsApp Promosi <span
+                                            class="text-slate-400 fw-normal">(Opsional)</span></label>
                                     <div class="input-group">
                                         <span
                                             class="input-group-text bg-slate-100 border-slate-200 text-slate-500 fw-bold">+</span>
                                         <input type="text" name="no_wa"
                                             class="form-control bg-slate-50 border-slate-200 @error('no_wa') is-invalid @enderror"
-                                            placeholder="628xxxxxxxxxx" value="{{ old('no_wa', $prefill['no_wa'] ?? '') }}" required>
+                                            placeholder="628xxxxxxxxxx (boleh kosong)" value="{{ old('no_wa', $prefill['no_wa'] ?? '') }}">
                                     </div>
-                                    <div class="form-text text-xs">Gunakan format 62 (contoh: 62812345678). Link akses
-                                        dikirim ke sini.</div>
+                                    <div class="form-text text-xs">Format 62 (contoh: 62812345678). Boleh dikosongkan bila pemilik belum memakai WA atau tidak ingin nomornya ditampilkan.</div>
                                     @error('no_wa') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
                                 </div>
                                 <div class="col-md-6 mb-3">

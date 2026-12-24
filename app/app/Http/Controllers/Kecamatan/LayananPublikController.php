@@ -68,7 +68,7 @@ class LayananPublikController extends Controller
         $validated = $request->validate([
             'nama_usaha' => 'required|string|max:255',
             'nama_pemilik' => 'required|string|max:255',
-            'no_wa' => 'required|string|max:20', // Format 62...
+            'no_wa' => 'nullable|string|max:20', // Opsional (Format 62... atau kosong bila warga belum punya WA)
             'jenis_usaha' => 'required|string|max:100',
             'desa' => 'required|string',
             'notes' => 'nullable|string',
@@ -80,7 +80,7 @@ class LayananPublikController extends Controller
         $umkm = new Umkm;
         $umkm->nama_usaha = $validated['nama_usaha'];
         $umkm->nama_pemilik = $validated['nama_pemilik'];
-        $umkm->no_wa = $validated['no_wa'];
+        $umkm->no_wa = trim((string) ($validated['no_wa'] ?? ''));
         $umkm->jenis_usaha = $validated['jenis_usaha'];
         $umkm->desa = $validated['desa'];
         $umkm->is_verified = $request->boolean('is_verified');

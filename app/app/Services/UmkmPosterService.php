@@ -131,10 +131,15 @@ class UmkmPosterService
         imageline($img, $padX, $y, $w - $padX, $y, $borderCol);
         $y += $isVertical ? 66 : 52;
 
-        // Location & WhatsApp footer
+        // Location & contact footer (avoid raw phone number on 9:16 TikTok poster for TikTok compliance & privacy;
+        // show promo WA on 1:1 FB/IG/WA poster only when seller provided a number)
         $this->drawText($img, $isVertical ? 28 : 24, $padX, $y, $ink, 'Lokasi: '.$data['desa'], false);
         $y += $isVertical ? 54 : 44;
-        $this->drawText($img, $isVertical ? 32 : 26, $padX, $y, $bgDark, 'Pesan WA: '.$data['wa'], true);
+        $hasPromoWa = ! empty($data['wa']) && $data['wa'] !== '-';
+        $contactLine = (! $isVertical && $hasPromoWa)
+            ? 'Pesan WA: '.$data['wa']
+            : 'Info & Pesan: kecamatanbesuk.web.id';
+        $this->drawText($img, $isVertical ? 32 : 26, $padX, $y, $bgDark, $contactLine, true);
 
         // Bottom civic attribution line
         $footerY = $h - ($isVertical ? 90 : 42);

@@ -125,6 +125,51 @@ class UmkmBlastingController extends Controller
         return redirect()->back()->with($res['success'] ? 'success' : 'error', $res['message']);
     }
 
+    public function sendTikTokInbox(int $id, TikTokPostingService $tiktok)
+    {
+        $campaign = UmkmBlastCampaign::with(['umkm', 'targets'])->findOrFail($id);
+        $account = SocialMediaAccount::where('platform', 'tiktok')->first();
+
+        if (! $account || empty($account->access_token)) {
+            return redirect()->back()->with('error', 'Akun TikTok belum terhubung via OAuth. Klik "Hubungkan TikTok via OAuth" terlebih dahulu.');
+        }
+
+        $baseUrl = rtrim((string) (AppProfile::first()?->public_url ?: config('app.url')), '/');
+        $posterRel = $campaign->poster_vertical_path ?: $campaign->poster_square_path;
+        if (! $posterRel) {
+            return redirect()->back()->with('error', 'Poster kampanye belum tersedia. Klik tombol Regenerasi terlebih dahulu.');
+        }
+
+        $imageUrl = "{$baseUrl}/storage/{$posterRel}";
+        $res = $tiktok->uploadPhotoToInbox($account, [$imageUrl], $campaign->title);
+
+        if ($res['success'] ?? false) {
+            $campaign->targets()->updateOrCreate(
+                ['platform' => 'tiktok'],
+                [
+                    'mode' => 'inbox_draft',
+                    'status' => 'ready_manual',
+                    'external_post_id' => $res['external_post_id'] ?? null,
+                    'error_message' => null,
+                ]
+            );
+            $campaign->update(['status' => 'ready_manual']);
+
+            return redirect()->back()->with('success', $res['message'].' (ID Draf: '.($res['external_post_id'] ?: '-').')');
+        }
+
+        $campaign->targets()->updateOrCreate(
+            ['platform' => 'tiktok'],
+            [
+                'mode' => 'inbox_draft',
+                'status' => 'failed',
+                'error_message' => mb_substr((string) ($res['message'] ?? 'TikTok error'), 0, 500),
+            ]
+        );
+
+        return redirect()->back()->with('error', $res['message'] ?? 'Gagal mengirim draf ke TikTok Inbox.');
+    }
+
     public function markPublished(Request $request, int $id, UmkmBlastingService $blastingService)
     {
         $request->validate(['permalink_url' => 'nullable|url|max:500']);
