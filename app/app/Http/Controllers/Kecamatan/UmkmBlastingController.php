@@ -267,11 +267,18 @@ class UmkmBlastingController extends Controller
                 'approved_by' => $campaign->approved_by ?: auth()->id(),
                 'approved_at' => $campaign->approved_at ?: now(),
             ]);
-            if ($campaign->umkm && ! $campaign->umkm->last_blasted_at?->isToday()) {
-                $campaign->umkm->update([
-                    'last_blasted_at' => now(),
-                    'blast_count' => (int) ($campaign->umkm->blast_count ?? 0) + 1,
-                ]);
+            if ($campaign->umkm) {
+                $umkmUpdates = [];
+                if ($campaign->umkm->status === Umkm::STATUS_PENDING) {
+                    $umkmUpdates['status'] = Umkm::STATUS_AKTIF;
+                }
+                if (! $campaign->umkm->last_blasted_at?->isToday()) {
+                    $umkmUpdates['last_blasted_at'] = now();
+                    $umkmUpdates['blast_count'] = (int) ($campaign->umkm->blast_count ?? 0) + 1;
+                }
+                if (! empty($umkmUpdates)) {
+                    $campaign->umkm->update($umkmUpdates);
+                }
             }
         }
 

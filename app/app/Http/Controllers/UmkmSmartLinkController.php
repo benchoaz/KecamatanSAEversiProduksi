@@ -14,7 +14,7 @@ class UmkmSmartLinkController extends Controller
     public function show(Request $request, string $slug)
     {
         $umkm = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)])
-            ->where('status', Umkm::STATUS_AKTIF)
+            ->whereIn('status', [Umkm::STATUS_AKTIF, Umkm::STATUS_PENDING])
             ->where(function ($q) use ($slug) {
                 $q->where('slug', $slug)->orWhere('id', $slug);
             })
@@ -60,7 +60,7 @@ class UmkmSmartLinkController extends Controller
     public function redirectWhatsapp(Request $request, string $slug)
     {
         $umkm = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->limit(1)])
-            ->where('status', Umkm::STATUS_AKTIF)
+            ->whereIn('status', [Umkm::STATUS_AKTIF, Umkm::STATUS_PENDING])
             ->where(function ($q) use ($slug) {
                 $q->where('slug', $slug)->orWhere('id', $slug);
             })
