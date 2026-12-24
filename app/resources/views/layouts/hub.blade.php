@@ -137,13 +137,15 @@
             box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.15) !important;
         }
     </style>
+    @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
 </head>
 
 <body>
+    <a href="#main-content" class="a11y-skip-link">Langsung ke Konten Utama</a>
     <div class="app-container">
         @include('layouts.partials.sidebar.hub')
 
-        <main class="main-content">
+        <main id="main-content" tabindex="-1" class="main-content">
             @include('layouts.partials.header')
 
             <div class="page-content py-4 px-4">
@@ -170,5 +172,6 @@
     <script src="{{ asset('js/dashboard.js?v=2.1') }}"></script>
     @stack('modals')
     @stack('scripts')
+    @include('layouts.partials.session-timeout')
 </body>
 </html>

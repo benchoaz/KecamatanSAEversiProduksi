@@ -16,9 +16,9 @@
                             alt="Logo {{ $regionFull }}">
                     @endif
                     <div>
-                        <h4 class="text-white font-bold text-xl leading-tight tracking-normal">
+                        <h2 class="text-white font-bold text-xl leading-tight tracking-normal">
                             {{ strtoupper($regionFull) }}
-                        </h4>
+                        </h2>
                         @if($profile->tagline)
                             <p class="text-xs text-emerald-400 font-medium tracking-wide mt-1">
                                 {{ $profile->tagline }}
@@ -70,7 +70,7 @@
 
             <!-- Col 2: Navigasi -->
             <div class="lg:col-span-3">
-                <h5 class="text-xs font-bold uppercase tracking-wider text-slate-200 mb-5">Navigasi</h5>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-200 mb-5">Navigasi</h3>
                 <ul class="space-y-3 text-sm">
                     <li>
                         <a href="/" class="text-slate-400 hover:text-white transition-colors inline-flex items-center gap-2">
@@ -113,7 +113,7 @@
 
             <!-- Col 3: Kontak Resmi (Lucide SVG inline, tanpa kotak squircle neon) -->
             <div class="lg:col-span-4">
-                <h5 class="text-xs font-bold uppercase tracking-wider text-slate-200 mb-5">Kontak Kantor</h5>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-200 mb-5">Kontak Kantor</h3>
                 <ul class="space-y-4 text-sm">
                     <li class="flex items-start gap-3">
                         <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400 shrink-0 mt-0.5" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>

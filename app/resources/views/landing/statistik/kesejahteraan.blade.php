@@ -111,8 +111,8 @@
     </div>
 
     <!-- Modal Rincian Desil -->
-    <div id="desilModal" class="fixed inset-0 z-[100] hidden">
-        <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity" onclick="closeDesilModal()"></div>
+    <div id="desilModal" role="dialog" aria-modal="true" aria-labelledby="modalVillageName" class="fixed inset-0 z-[100] hidden">
+        <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity" aria-hidden="true" onclick="closeDesilModal()"></div>
         <div class="absolute inset-0 flex items-center justify-center p-4 pointer-events-none">
             <div class="bg-white rounded-[2.5rem] shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden pointer-events-auto flex flex-col scale-95 opacity-0 transition-all duration-300 transform" id="modalContainer">
                 <!-- Header -->
@@ -121,8 +121,8 @@
                         <h4 class="text-xl font-black text-slate-800" id="modalVillageName">Rincian Desa</h4>
                         <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Struktur Kesejahteraan (Desil 1-10)</p>
                     </div>
-                    <button onclick="closeDesilModal()" class="w-10 h-10 rounded-full bg-white border border-slate-100 flex items-center justify-center text-slate-400 hover:text-rose-500 hover:border-rose-100 hover:bg-rose-50 transition-all shadow-sm">
-                        <i class="fas fa-times"></i>
+                    <button type="button" aria-label="Tutup rincian desa" onclick="closeDesilModal()" class="w-11 h-11 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition-all shadow-sm">
+                        <i class="fas fa-times" aria-hidden="true"></i>
                     </button>
                 </div>
 

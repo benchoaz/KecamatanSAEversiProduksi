@@ -49,7 +49,7 @@ class AuthController extends Controller
             return back()->withErrors([
                 'username' => 'Username atau password salah.',
             ])->onlyInput('username');
-        } catch (\ValidationException $e) {
+        } catch (ValidationException $e) {
             throw $e;
         } catch (\Exception $e) {
             \Log::error('Login error: '.$e->getMessage(), [

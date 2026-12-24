@@ -287,15 +287,17 @@
         }
     </style>
     @stack('styles')
+    @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
 </head>
 
 <body>
+    <a href="#main-content" class="a11y-skip-link">Langsung ke Konten Utama</a>
     <div class="app-container">
         <!-- Sidebar Trantibum (Isolated) -->
         @include('layouts.partials.sidebar.trantibum')
 
         <!-- Main Content -->
-        <main class="main-content">
+        <main id="main-content" tabindex="-1" class="main-content">
             <!-- Header -->
             @include('layouts.partials.header')
 
@@ -367,6 +369,7 @@
 
     {{-- Modal Section - Rendered outside of stacked context --}}
     @yield('modal')
+    @include('layouts.partials.session-timeout')
 </body>
 
 </html>

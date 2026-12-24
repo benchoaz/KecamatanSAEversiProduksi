@@ -23,7 +23,8 @@
 }
 .a11y-skip-link:focus {
     top: 16px;
-    outline: none;
+    outline: 3px solid #ffe600 !important;
+    outline-offset: 2px !important;
 }
 
 /* 2. Global Keyboard Focus Indicator */
@@ -182,6 +183,13 @@ html[data-a11y-reading-guide="true"] #a11y-reading-guide {
     align-items: center;
     gap: 8px;
 }
+/* Avoid overlapping the fixed mobile bottom navigation bar (h-16 = 64px) */
+@media (max-width: 1023px) {
+    #a11y-trigger-wrap {
+        bottom: 80px;
+        left: 12px;
+    }
+}
 #a11y-trigger {
     width: 48px;
     height: 48px;
@@ -289,8 +297,8 @@ html[data-a11y-reading-guide="true"] #a11y-reading-guide {
     gap: 8px;
 }
 .a11y-close-btn {
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
     border-radius: 8px;
     border: 1px solid #cbd5e1;
     background: #ffffff;

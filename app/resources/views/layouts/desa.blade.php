@@ -402,15 +402,17 @@
     <link rel="stylesheet" href="{{ asset('css/premium-forms.css') }}">
 
     @stack('styles')
+    @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
 </head>
 
 <body>
+    <a href="#main-content" class="a11y-skip-link">Langsung ke Konten Utama</a>
     <div class="desa-layout">
         <!-- Sidebar -->
         @include('layouts.partials.sidebar.desa')
 
         <!-- Main Content -->
-        <main class="desa-main">
+        <main id="main-content" tabindex="-1" class="desa-main">
             <!-- Top Bar -->
             @include('layouts.partials.header.desa')
 
@@ -547,6 +549,7 @@
 
     {{-- Modal Section - Rendered outside of stacked context --}}
     @yield('modal')
+    @include('layouts.partials.session-timeout')
 </body>
 
 </html>

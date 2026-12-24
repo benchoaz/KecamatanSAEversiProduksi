@@ -28,29 +28,31 @@
     <!-- Styles -->
     <link rel="stylesheet" href="{{ asset('css/min/dashboard.min.css?v=2.1') }}">
     @stack('styles')
+    @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
 </head>
 
 <body>
+    <a href="#main-content" class="a11y-skip-link">Langsung ke Konten Utama</a>
     <div class="app-container">
         <!-- Sidebar -->
         @include('layouts.partials.sidebar')
 
         <!-- Main Content -->
-        <main class="main-content">
+        <main id="main-content" tabindex="-1" class="main-content">
             <!-- Header -->
             @include('layouts.partials.header')
 
             <!-- Page Content -->
             <div class="page-content">
                 @if(session('success'))
-                    <div class="alert alert-success">
+                    <div class="alert alert-success" role="status" aria-live="polite">
                         <i class="fas fa-check-circle"></i>
                         {{ session('success') }}
                     </div>
                 @endif
 
                 @if(session('error'))
-                    <div class="alert alert-error">
+                    <div class="alert alert-error" role="alert">
                         <i class="fas fa-exclamation-circle"></i>
                         {{ session('error') }}
                     </div>
@@ -68,6 +70,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="{{ asset('js/dashboard.js?v=2.1') }}"></script>
     @stack('scripts')
+    @include('layouts.partials.session-timeout')
 </body>
 
 </html>

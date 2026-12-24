@@ -44,16 +44,17 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 
     @stack('styles')
+    @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
 </head>
 
 <body class="bg-slate-50 text-slate-900">
-    <a href="#main-content" class="a11y-skip-link">Lewati ke Konten Utama</a>
+    <a href="#main-content" class="a11y-skip-link">Langsung ke Konten Utama</a>
 
     {{-- Header / Navbar --}}
     @include('layouts.partials.public.navbar')
 
     {{-- Content Area --}}
-    <main id="main-content">
+    <main id="main-content" tabindex="-1">
         @yield('content')
     </main>
 

@@ -38,6 +38,9 @@
             state = { ...DEFAULT_STATE };
         }
         applyState();
+        if (typeof window.a11yAnnounce === 'function') {
+            window.a11yAnnounce('Pengaturan aksesibilitas dikembalikan ke awal.');
+        }
     }
 
     function saveState() {
@@ -47,6 +50,9 @@
             // ignore storage quota errors
         }
         applyState();
+        if (typeof window.a11yAnnounce === 'function') {
+            window.a11yAnnounce('Pengaturan aksesibilitas dikembalikan ke awal.');
+        }
     }
 
     function hasAnyActiveSetting() {
@@ -223,6 +229,13 @@
             state = { ...state, reduceMotion: true };
             saveState();
         }
+        // Announce changes to screen readers
+        if (typeof window.a11yAnnounce === 'function') {
+            if (name === 'blind') window.a11yAnnounce('Mode ramah tunanetra aktif.');
+            else if (name === 'low-vision') window.a11yAnnounce('Mode low-vision dan kontras tinggi aktif.');
+            else if (name === 'dyslexia') window.a11yAnnounce('Mode ramah disleksia aktif.');
+            else if (name === 'epilepsy') window.a11yAnnounce('Animasi dihentikan.');
+        }
     }
 
     function resetAll() {
@@ -234,6 +247,9 @@
             // ignore
         }
         applyState();
+        if (typeof window.a11yAnnounce === 'function') {
+            window.a11yAnnounce('Pengaturan aksesibilitas dikembalikan ke awal.');
+        }
     }
 
     // --- Event Bindings ---
@@ -298,6 +314,24 @@
             if (e.altKey && (e.key === 'a' || e.key === 'A')) {
                 e.preventDefault();
                 toggleDrawer();
+                return;
+            }
+            if (e.key === 'Tab') {
+                const drawer = document.getElementById('a11y-drawer');
+                if (drawer && drawer.classList.contains('is-open')) {
+                    const focusables = drawer.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+                    if (focusables.length > 0) {
+                        const first = focusables[0];
+                        const last = focusables[focusables.length - 1];
+                        if (e.shiftKey && document.activeElement === first) {
+                            e.preventDefault();
+                            last.focus();
+                        } else if (!e.shiftKey && document.activeElement === last) {
+                            e.preventDefault();
+                            first.focus();
+                        }
+                    }
+                }
                 return;
             }
             if (e.key === 'Escape') {

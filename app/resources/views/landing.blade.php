@@ -122,23 +122,18 @@
         }
 
         a,
-        a:hover,
-        a:focus,
-        a:active,
-        .underline,
-        .hover\:underline,
         .menu a,
         .navbar a,
         .navbar span,
         .navbar div {
-            text-decoration: none !important;
-            border-bottom-width: 0 !important;
-            border-bottom-style: none !important;
-            box-shadow: none !important;
+            text-decoration: none;
+            border-bottom-width: 0;
+            border-bottom-style: none;
         }
-
-        * {
-            text-decoration: none !important;
+        /* Keep keyboard focus visible and respect data-a11y-underline="true" */
+        html[data-a11y-underline="true"] a {
+            text-decoration: underline !important;
+            text-underline-offset: 3px !important;
         }
     </style>
 
@@ -175,12 +170,15 @@
     }
     </script>
     <link rel="stylesheet" href="{{ asset('css/min/common-map.min.css') }}">
+    @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
 </head>
 
 <body class="bg-slate-50">
+    <a href="#main-content" class="a11y-skip-link">Langsung ke Konten Utama</a>
 
     @include('layouts.partials.public.navbar')
     @include('layouts.partials.public.announcements')
+    <main id="main-content" tabindex="-1">
 
     <!-- Hero Section Styles -->
     <style>
@@ -207,8 +205,13 @@
         .slide-overlay {
             position: absolute;
             inset: 0;
-            background: linear-gradient(to right, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.8) 30%, rgba(255, 255, 255, 0.2) 60%, transparent 100%);
+            background: linear-gradient(to right, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.9) 55%, rgba(255, 255, 255, 0.72) 100%);
             z-index: 15;
+        }
+        @media (min-width: 1024px) {
+            .slide-overlay {
+                background: linear-gradient(to right, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.85) 38%, rgba(255, 255, 255, 0.25) 65%, transparent 100%);
+            }
         }
 
         .hero-content {
@@ -471,7 +474,8 @@
                                 $cardUrl = $svc->custom_link ?? '';
                             }
                         @endphp
-                        <div onclick="handlePopularServiceClick(this)"
+                        <div role="button" tabindex="0" onclick="handlePopularServiceClick(this)"
+                            aria-label="Layanan {{ $svc->nama_layanan }}"
                             data-action="{{ $cardAction }}"
                             data-url="{{ $cardUrl }}"
                             data-name="{{ $svc->nama_layanan }}"
@@ -517,7 +521,7 @@
                         
                         <!-- QR Code (Always Visible Now) -->
                         <div class="shrink-0 group relative">
-                            <div class="bg-white p-1 rounded-2xl shadow-lg transform group-hover:scale-110 transition-all duration-300 cursor-zoom-in" onclick="showMobileQR()">
+                            <div role="button" tabindex="0" aria-label="Perbesar QR Code WhatsApp" class="bg-white p-1 rounded-2xl shadow-lg transform group-hover:scale-110 transition-all duration-300 cursor-zoom-in" onclick="showMobileQR()">
                                 <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data={{ $qrData }}&margin=4" 
                                      alt="QR Code WA"
                                      class="w-12 h-12 md:w-16 md:h-16 rounded-xl">
@@ -654,7 +658,7 @@
                     <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Respon Cepat</p>
                     <div class="w-8 h-1 bg-blue-100 mx-auto mt-4 rounded-full"></div>
                 </div>
-                <div onclick="openSurveyModal()" class="text-center group cursor-pointer">
+                <div role="button" tabindex="0" aria-label="Beri penilaian kepuasan layanan" onclick="openSurveyModal()" class="text-center group cursor-pointer">
                     <div
                         class="text-4xl md:text-5xl font-black text-emerald-600 mb-2 group-hover:scale-110 transition-transform">
                         98%</div>
@@ -817,13 +821,14 @@
                 </div>
                 <div class="bg-white p-2 rounded-[2.5rem] shadow-xl border border-slate-200 flex flex-col md:flex-row items-center gap-2 mb-8">
                     <div class="flex-grow flex items-center px-6 gap-3 w-full">
-                        <i class="fas fa-search text-teal-500 text-xl"></i>
+                        <i class="fas fa-search text-teal-600 text-xl" aria-hidden="true"></i>
+                        <label for="trackingInput" class="sr-only">Masukkan Nomor WhatsApp atau ID Permohonan untuk melacak berkas</label>
                         <input type="text" id="trackingInput" name="q"
                             placeholder="Masukkan No. WhatsApp atau ID Permohonan..."
-                            class="bg-transparent border-none focus:ring-0 text-base font-bold w-full text-slate-800 h-14">
+                            class="bg-transparent border-none text-base font-bold w-full text-slate-800 h-14">
                     </div>
-                    <button onclick="handleTracking()"
-                        class="btn bg-teal-600 hover:bg-teal-700 text-white border-0 rounded-[1.8rem] px-10 h-14 w-full md:w-auto font-black shadow-lg shadow-teal-900/10">
+                    <button type="button" onclick="handleTracking()"
+                        class="btn bg-teal-700 hover:bg-teal-800 text-white border-0 rounded-[1.8rem] px-10 h-14 w-full md:w-auto font-black shadow-lg shadow-teal-900/10">
                         Lacak Berkas
                     </button>
                 </div>
@@ -849,6 +854,7 @@
                         <div class="w-full lg:w-1/2 group relative">
                             <div class="aspect-video rounded-[3rem] overflow-hidden shadow-2xl border-8 border-white">
                                 <img src="{{ asset('storage/' . appProfile()->image_pariwisata) }}" 
+                                     alt="Potensi Pariwisata {{ appProfile()->full_region_name }}"
                                      loading="lazy"
                                      decoding="async"
                                      class="w-full h-full object-cover group-hover:scale-110 transition-transform duration-1000">
@@ -865,6 +871,7 @@
                         <div class="w-full lg:w-1/2 group relative">
                             <div class="aspect-video rounded-[3rem] overflow-hidden shadow-2xl border-8 border-white">
                                 <img src="{{ asset('storage/' . appProfile()->image_festival) }}" 
+                                     alt="Festival Budaya {{ appProfile()->full_region_name }}"
                                      loading="lazy"
                                      decoding="async"
                                      class="w-full h-full object-cover group-hover:scale-110 transition-transform duration-1000">
@@ -917,6 +924,7 @@
                         <div class="group bg-white rounded-[2.5rem] p-4 border border-slate-100 hover:border-teal-200 transition-all duration-500 hover:shadow-2xl hover:shadow-teal-900/5">
                             <div class="aspect-[4/3] rounded-[2rem] overflow-hidden mb-5 relative">
                                 <img src="{{ $fp->image_path ? asset('storage/' . $fp->image_path) : 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=800&auto=format&fit=crop&q=60' }}" 
+                                     alt="{{ $fp->nama_produk ?? 'Produk UMKM unggulan' }}"
                                      loading="lazy"
                                      decoding="async"
                                      class="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700">
@@ -956,6 +964,7 @@
                                 <div class="w-16 h-16 rounded-2xl overflow-hidden bg-slate-100 shrink-0 border border-slate-100 group-hover/toko:scale-110 transition-transform">
                                     @if($ou->foto_usaha)
                                         <img src="{{ asset('storage/' . $ou->foto_usaha) }}" 
+                                             alt="Foto usaha {{ $ou->nama_usaha ?? 'UMKM resmi' }}"
                                              loading="lazy"
                                              decoding="async"
                                              class="w-full h-full object-cover">
@@ -1177,6 +1186,7 @@
     </div>
 
     <!-- Premium SEO Optimized Footer -->
+    </main>
     @include('layouts.partials.public.footer')
 
     <!-- Sticky Survey Tab (Side) -->
@@ -1189,14 +1199,17 @@
 
     @if(appProfile()->is_ai_active)
     <!-- Floating Action Button (Chatbot) -->
-    <div class="fixed bottom-5 right-5 z-[60] group">
+    <div class="fixed bottom-20 right-3 lg:bottom-5 lg:right-5 z-[60] group">
         <div class="absolute bottom-full right-0 mb-3 hidden group-hover:block transition-all animate-bounce">
             <span
                 class="bg-teal-600 text-white text-xs px-3 py-1 rounded-full shadow-lg whitespace-nowrap italic">Asisten Digital</span>
         </div>
-        <button onclick="document.getElementById('publicServiceModal').showModal()"
-            class="btn btn-circle bg-teal-600 hover:bg-teal-700 border-0 shadow-xl w-16 h-16 transform transition-transform hover:scale-110">
-            <i class="fas fa-robot text-white text-2xl"></i>
+        <button type="button"
+            aria-label="Buka Asisten Virtual Layanan Publik"
+            title="Asisten Virtual"
+            onclick="document.getElementById('publicServiceModal').showModal()"
+            class="btn btn-circle bg-teal-700 hover:bg-teal-800 border-0 shadow-xl w-16 h-16 transform transition-transform hover:scale-110">
+            <i class="fas fa-robot text-white text-2xl" aria-hidden="true"></i>
         </button>
     </div>
     @endif

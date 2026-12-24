@@ -75,9 +75,11 @@
         }
     </style>
     @stack('styles')
+    @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
 </head>
 
 <body class="font-sans text-slate-700">
+    <a href="#main-content" class="a11y-skip-link">Langsung ke Konten Utama</a>
 
     <!-- Sidebar (Desktop) -->
     <aside class="fixed inset-y-0 left-0 z-50 w-72 bg-white border-r border-slate-200 hidden lg:flex flex-col">
@@ -194,7 +196,7 @@
     </div>
 
     <!-- Main Content Area -->
-    <main class="lg:ml-72 min-h-screen pt-20 lg:pt-0 pb-12">
+    <main id="main-content" tabindex="-1" class="lg:ml-72 min-h-screen pt-20 lg:pt-0 pb-12">
         <div class="p-6 md:p-12 max-w-7xl mx-auto">
             <!-- Header Info (Desktop) -->
             <div class="hidden lg:flex items-center justify-between mb-12">
@@ -224,6 +226,7 @@
     </main>
 
     @stack('scripts')
+    @include('layouts.partials.session-timeout')
 </body>
 
 </html>

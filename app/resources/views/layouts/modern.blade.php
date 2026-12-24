@@ -37,9 +37,11 @@
         }
     </style>
     @stack('styles')
+    @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
 </head>
 
 <body>
+    <a href="#main-content" class="a11y-skip-link">Langsung ke Konten Utama</a>
     <div class="drawer lg:drawer-open">
         <input id="main-drawer" type="checkbox" class="drawer-toggle" />
         <div class="drawer-content flex flex-col min-h-screen">
@@ -80,7 +82,7 @@
             </header>
 
             <!-- Main Content -->
-            <main class="p-4 lg:p-8 flex-1">
+            <main id="main-content" tabindex="-1" class="p-4 lg:p-8 flex-1">
                 @if(session('success'))
                     <div class="alert alert-success shadow-lg mb-6 rounded-2xl border-none text-white">
                         <i class="fas fa-check-circle"></i>
@@ -150,6 +152,7 @@
     </div>
 
     @stack('scripts')
+    @include('layouts.partials.session-timeout')
 </body>
 
 </html>

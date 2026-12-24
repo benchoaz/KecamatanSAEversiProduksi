@@ -73,9 +73,11 @@
             display: none !important;
         }
     </style>
+    @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
 </head>
 
 <body class="bg-slate-50 min-h-screen flex items-center justify-center p-4">
+    <a href="#main-content" class="a11y-skip-link">Langsung ke Konten Utama</a>
 
     <!-- Background Decoration -->
     <div
@@ -84,7 +86,7 @@
         <div class="absolute bottom-[-10%] left-[-10%] w-[30%] h-[30%] bg-blue-200/20 rounded-full blur-[120px]"></div>
     </div>
 
-    <div
+    <main id="main-content" tabindex="-1"
         class="container max-w-5xl mx-auto flex flex-col md:flex-row bg-white rounded-3xl overflow-hidden premium-shadow min-h-[650px] fade-in-up">
 
         <!-- Left Side: Visual & Info (Hidden on small screens) -->
@@ -146,19 +148,19 @@
 
             <!-- Notifications -->
             @if (session('logout_success'))
-                <div
-                    class="alert bg-teal-50 border border-teal-100 text-teal-700 mb-6 rounded-2xl py-3 px-4 flex items-center gap-3">
-                    <i class="fas fa-check-circle text-teal-500"></i>
+                <div role="status" aria-live="polite"
+                    class="alert bg-teal-50 border border-teal-100 text-teal-800 mb-6 rounded-2xl py-3 px-4 flex items-center gap-3">
+                    <i class="fas fa-check-circle text-teal-600" aria-hidden="true"></i>
                     <div class="text-sm font-medium">Logout Berhasil! <span
-                            class="block text-xs font-normal opacity-80 mt-0.5">Sesi Anda telah berakhir dengan aman.</span>
+                            class="block text-xs font-normal opacity-90 mt-0.5">Sesi Anda telah berakhir dengan aman.</span>
                     </div>
                 </div>
             @endif
 
             @if (isset($errors) && is_object($errors) && $errors->any())
-                <div
-                    class="alert bg-rose-50 border border-rose-100 text-rose-700 mb-6 rounded-2xl py-3 px-4 flex items-center gap-3">
-                    <i class="fas fa-exclamation-circle text-rose-500"></i>
+                <div role="alert"
+                    class="alert bg-rose-50 border border-rose-200 text-rose-800 mb-6 rounded-2xl py-3 px-4 flex items-center gap-3">
+                    <i class="fas fa-exclamation-circle text-rose-600" aria-hidden="true"></i>
                     <div class="text-sm">
                         <span class="font-bold">Gagal Masuk</span>
                         @foreach ($errors->all() as $error)
@@ -167,9 +169,9 @@
                     </div>
                 </div>
             @elseif(isset($errors) && is_array($errors) && count($errors) > 0)
-                <div
-                    class="alert bg-rose-50 border border-rose-100 text-rose-700 mb-6 rounded-2xl py-3 px-4 flex items-center gap-3">
-                    <i class="fas fa-exclamation-circle text-rose-500"></i>
+                <div role="alert"
+                    class="alert bg-rose-50 border border-rose-200 text-rose-800 mb-6 rounded-2xl py-3 px-4 flex items-center gap-3">
+                    <i class="fas fa-exclamation-circle text-rose-600" aria-hidden="true"></i>
                     <div class="text-sm">
                         <span class="font-bold">Gagal Masuk</span>
                         @foreach ($errors as $error)
@@ -182,36 +184,36 @@
             <form action="{{ route('login') }}" method="POST" class="space-y-6">
                 @csrf
                 <div class="form-control">
-                    <label class="label mb-1">
+                    <label for="username" class="label mb-1">
                         <span class="label-text font-semibold text-slate-700">Username</span>
                     </label>
                     <div class="relative group">
                         <div
-                            class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none group-focus-within:text-teal-600 transition-colors text-slate-400">
+                            class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none group-focus-within:text-teal-700 transition-colors text-slate-500" aria-hidden="true">
                             <i class="fas fa-user-circle"></i>
                         </div>
-                        <input type="text" name="username" placeholder="admin_kec" value="{{ old('username') }}"
-                            class="input input-bordered w-full pl-11 bg-slate-50 border-slate-200 focus:bg-white focus:border-teal-500 focus:ring-4 focus:ring-teal-100 transition-all rounded-2xl h-14"
+                        <input type="text" id="username" name="username" autocomplete="username" placeholder="admin_kec" value="{{ old('username') }}"
+                            class="input input-bordered w-full pl-11 bg-slate-50 border-slate-300 focus:bg-white focus:border-teal-600 focus:ring-4 focus:ring-teal-100 transition-all rounded-2xl h-14"
                             required autofocus />
                     </div>
                 </div>
 
                 <div class="form-control">
-                    <label class="label mb-1">
+                    <label for="password" class="label mb-1">
                         <span class="label-text font-semibold text-slate-700">Password</span>
                     </label>
                     <div class="relative group">
                         <div
-                            class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none group-focus-within:text-teal-600 transition-colors text-slate-400">
+                            class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none group-focus-within:text-teal-700 transition-colors text-slate-500" aria-hidden="true">
                             <i class="fas fa-key"></i>
                         </div>
-                        <input type="password" name="password" id="password" placeholder="••••••••"
-                            class="input input-bordered w-full pl-11 pr-12 bg-slate-50 border-slate-200 focus:bg-white focus:border-teal-500 focus:ring-4 focus:ring-teal-100 transition-all rounded-2xl h-14"
+                        <input type="password" name="password" id="password" autocomplete="current-password" placeholder="••••••••"
+                            class="input input-bordered w-full pl-11 pr-12 bg-slate-50 border-slate-300 focus:bg-white focus:border-teal-600 focus:ring-4 focus:ring-teal-100 transition-all rounded-2xl h-14"
                             required />
                         <button type="button"
-                            class="absolute inset-y-0 right-0 pr-4 flex items-center text-slate-400 hover:text-teal-600 focus:outline-none transition-colors toggle-password"
-                            tabindex="-1">
-                            <i class="fas fa-eye text-lg"></i>
+                            aria-label="Tampilkan atau sembunyikan kata sandi"
+                            class="absolute inset-y-0 right-0 w-12 flex items-center justify-center text-slate-600 hover:text-teal-700 transition-colors toggle-password">
+                            <i class="fas fa-eye text-lg" aria-hidden="true"></i>
                         </button>
                     </div>
                 </div>
@@ -243,7 +245,7 @@
                 Internal Gov System • Version 2.0
             </p>
         </div>
-    </div>
+    </main>
 
     <script>
         document.addEventListener('DOMContentLoaded', function () {

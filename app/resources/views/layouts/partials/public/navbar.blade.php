@@ -1,13 +1,13 @@
 
-<div class="navbar bg-white/95 backdrop-blur-xl shadow-sm px-3 md:px-6 py-2 sticky top-0 z-50 border-b border-slate-100">
+<nav aria-label="Navigasi Utama" class="navbar bg-white/95 backdrop-blur-xl shadow-sm px-3 md:px-6 py-2 sticky top-0 z-50 border-b border-slate-100">
     <div class="navbar-start flex items-center">
         <!-- Mobile Drawer Toggle -->
         <div class="dropdown lg:hidden mr-2">
-            <label tabindex="0" class="btn btn-ghost btn-circle text-teal-600">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <button type="button" tabindex="0" aria-label="Buka menu navigasi" aria-haspopup="true" class="btn btn-ghost btn-circle text-teal-700 min-w-[44px] min-h-[44px]">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16" />
                 </svg>
-            </label>
+            </button>
             <ul tabindex="0" class="menu menu-sm dropdown-content mt-3 z-[1] p-2 shadow-xl bg-white rounded-2xl w-64 border border-teal-50">
                 <div class="px-4 py-3 mb-2 border-b border-slate-50">
                     <span class="text-[10px] font-black uppercase tracking-[0.2em] text-teal-600">Menu Navigasi</span>
@@ -105,14 +105,16 @@
         
         <!-- Mobile Portal Admin Icon -->
         <a href="{{ route('login') }}"
-            class="lg:hidden btn btn-ghost btn-circle text-teal-600 transition-all active:scale-90">
-            <i class="fas fa-fingerprint text-xl"></i>
+            aria-label="Masuk ke Portal Admin"
+            title="Portal Admin"
+            class="lg:hidden btn btn-ghost btn-circle text-teal-700 transition-all active:scale-90 min-w-[44px] min-h-[44px]">
+            <i class="fas fa-fingerprint text-xl" aria-hidden="true"></i>
         </a>
 
         <!-- Desktop Portal Admin Button -->
         <a href="{{ route('login') }}"
-            class="hidden lg:flex btn btn-sm bg-teal-600 hover:bg-teal-700 text-white border-0 rounded-xl px-6 font-black shadow-lg shadow-teal-900/10 transition-all">
+            class="hidden lg:flex btn btn-sm bg-teal-700 hover:bg-teal-800 text-white border-0 rounded-xl px-6 font-black shadow-lg shadow-teal-900/10 transition-all">
             Portal Admin
         </a>
     </div>
-</div>
+</nav>

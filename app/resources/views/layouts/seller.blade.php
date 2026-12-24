@@ -34,8 +34,10 @@
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     </style>
     @yield('extra_css')
+    @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
 </head>
 <body class="text-slate-700 antialiased">
+    <a href="#main-content" class="a11y-skip-link">Langsung ke Konten Utama</a>
 
     <div class="flex min-h-screen overflow-hidden">
         
@@ -49,7 +51,7 @@
             @include('public.seller.partials.navbar')
 
             <!-- CONTENT -->
-            <main class="flex-1 overflow-y-auto no-scrollbar p-4 md:p-8">
+            <main id="main-content" tabindex="-1" class="flex-1 overflow-y-auto no-scrollbar p-4 md:p-8">
                 <div class="max-w-6xl mx-auto">
                     @yield('content')
                 </div>
@@ -78,5 +80,6 @@
     </div>
 
     @yield('extra_js')
+    @include('layouts.partials.session-timeout')
 </body>
 </html>

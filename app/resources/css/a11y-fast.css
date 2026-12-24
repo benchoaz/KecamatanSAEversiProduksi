@@ -1,0 +1,160 @@
+/* ==========================================================================
+   BesukSAE — WCAG 2.2 Level AA & Microsoft FAST Integration Styles
+   ========================================================================== */
+
+/* 1. Screen-reader-only helper */
+.sr-only {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+
+/* 2. Global Skip to Main Content Link (never hide focus outline) */
+.a11y-skip-link {
+    position: fixed;
+    top: -120px;
+    left: 16px;
+    z-index: 100001;
+    background: #0f172a;
+    color: #ffffff !important;
+    padding: 12px 20px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none !important;
+    border: 2px solid #ffe600;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.35);
+    transition: top 0.15s ease;
+}
+
+.a11y-skip-link:focus,
+.a11y-skip-link:focus-visible {
+    top: 16px;
+    outline: 3px solid #ffe600 !important;
+    outline-offset: 2px !important;
+}
+
+/* 3. Strong, visible keyboard focus ring (WCAG 2.4.7 / 2.4.11) */
+:where(a, button, input, select, textarea, summary, [tabindex], [role="button"], fluent-button, fluent-text-input, fluent-checkbox, fluent-dropdown, fluent-link):focus-visible {
+    outline: 3px solid #047857 !important;
+    outline-offset: 2px !important;
+}
+
+html[data-a11y-theme="dark"] :where(a, button, input, select, textarea, summary, [tabindex], [role="button"], fluent-button, fluent-text-input, fluent-checkbox, fluent-dropdown, fluent-link):focus-visible {
+    outline-color: #34d399 !important;
+}
+
+html[data-a11y-theme="high-contrast"] :where(a, button, input, select, textarea, summary, [tabindex], [role="button"], fluent-button, fluent-text-input, fluent-checkbox, fluent-dropdown, fluent-link):focus-visible {
+    outline: 3px solid #ffe600 !important;
+    outline-offset: 2px !important;
+}
+
+/* 4. Zoom 200% & reflow safety */
+html,
+body {
+    overflow-x: clip;
+}
+
+/* 5. Ensure main landmark target is focusable cleanly when skip-link jumps */
+main[id="main-content"]:focus {
+    outline: none;
+}
+
+/* 6. High Contrast / Windows Forced Colors Mode */
+@media (forced-colors: active) {
+    button,
+    [role="button"],
+    input,
+    select,
+    textarea,
+    fluent-button,
+    fluent-text-input,
+    fluent-checkbox,
+    fluent-dropdown,
+    .btn,
+    .card {
+        border: 1px solid ButtonText !important;
+        forced-color-adjust: auto;
+    }
+
+    :focus-visible {
+        outline: 3px solid Highlight !important;
+        outline-offset: 2px !important;
+    }
+
+    .a11y-skip-link {
+        background: Canvas !important;
+        color: CanvasText !important;
+        border: 2px solid Highlight !important;
+    }
+}
+
+/* 7. Reduced motion preference (OS-level) */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+/* 8. Mobile Touch Targets (WCAG 2.5.8 / 44x44px target for motor accessibility) */
+@media (max-width: 768px) {
+    button:not(.a11y-no-min-touch),
+    a.btn,
+    [role="button"],
+    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+    select,
+    fluent-button,
+    fluent-text-input,
+    .a11y-opt-btn,
+    .a11y-close-btn,
+    .a11y-reset-btn {
+        min-height: 44px;
+    }
+
+    .a11y-close-btn,
+    #a11y-trigger {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
+/* 9. Fluent Web Component layout helpers */
+fluent-button,
+fluent-text-input,
+fluent-textarea,
+fluent-dropdown,
+fluent-checkbox,
+fluent-message-bar {
+    font-family: inherit;
+}
+
+fluent-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+/* 10. Improved contrast for common muted text utilities */
+.text-slate-400 {
+    color: #526071 !important;
+}
+html[data-a11y-theme="dark"] .text-slate-400 {
+    color: #cbd5e1 !important;
+}
+html[data-a11y-theme="high-contrast"] .text-slate-400 {
+    color: #ffffff !important;
+}
