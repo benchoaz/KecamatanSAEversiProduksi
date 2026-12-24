@@ -114,7 +114,59 @@
         });
     }
 
-    // --- Speech Synthesis (Bahasa Indonesia id-ID) ---
+    // --- Speech Synthesis (Bahasa Indonesia id-ID / in-ID) ---
+    let cachedVoices = [];
+
+    function refreshVoices() {
+        if (!supportsSpeech()) return [];
+        const list = window.speechSynthesis.getVoices() || [];
+        if (list.length > 0) {
+            cachedVoices = list;
+        }
+        return cachedVoices;
+    }
+
+    function findIndonesianVoice(voices) {
+        const list = Array.isArray(voices) ? voices : [];
+        const matches = list.filter(v => {
+            const lang = String(v.lang || '').toLowerCase().replace('_', '-');
+            const name = String(v.name || '').toLowerCase();
+            return lang === 'id'
+                || lang.startsWith('id-')
+                || lang === 'in'
+                || lang.startsWith('in-')
+                || lang === 'ind'
+                || name.includes('indonesia')
+                || name.includes('bahasa');
+        });
+        if (matches.length === 0) return null;
+        return matches.find(v => (v.name || '').toLowerCase().includes('google') && !v.localService)
+            || matches.find(v => v.localService)
+            || matches[0];
+    }
+
+    if (supportsSpeech()) {
+        refreshVoices();
+        if (typeof window.speechSynthesis.addEventListener === 'function') {
+            window.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+        } else {
+            window.speechSynthesis.onvoiceschanged = refreshVoices;
+        }
+    }
+
+    function showTtsNotice(message) {
+        const notice = document.getElementById('a11y-tts-notice');
+        if (!notice) return;
+        if (message) {
+            notice.setAttribute('role', 'status');
+            notice.textContent = message;
+            notice.style.display = 'block';
+        } else {
+            notice.style.display = 'none';
+            notice.textContent = '';
+        }
+    }
+
     function supportsSpeech() {
         return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
     }
@@ -135,33 +187,52 @@
 
     function speakText(text) {
         if (!supportsSpeech()) {
-            const notice = document.getElementById('a11y-tts-notice');
-            if (notice) {
-                notice.textContent = 'Browser Anda belum mendukung fitur pembaca suara.';
-                notice.style.display = 'block';
-            }
+            showTtsNotice('Browser Anda belum mendukung fitur pembaca suara.');
             return;
         }
 
         const clean = String(text || '').replace(/\s+/g, ' ').trim();
         if (!clean || clean.length < 2) return;
 
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(clean.slice(0, 600));
-        utter.lang = 'id-ID';
-        utter.rate = state.ttsRate || 1.0;
+        const doSpeak = () => {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(clean.slice(0, 600));
+            utter.lang = 'id-ID';
+            utter.rate = state.ttsRate || 1.0;
 
-        const voices = window.speechSynthesis.getVoices();
-        const idVoice = voices.find(v => (v.lang || '').toLowerCase().startsWith('id'));
-        if (idVoice) {
-            utter.voice = idVoice;
+            const voices = refreshVoices();
+            const idVoice = findIndonesianVoice(voices);
+            if (idVoice) {
+                utter.voice = idVoice;
+                utter.lang = idVoice.lang || 'id-ID';
+                showTtsNotice('');
+            } else if (voices.length > 0) {
+                showTtsNotice('Suara Bahasa Indonesia belum terpasang di HP ini. Unduh paket suara "Indonesian" di Pengaturan → Teks-ke-ucapan.');
+            }
+
+            utter.onstart = () => setSpeakingUi(true);
+            utter.onend = () => setSpeakingUi(false);
+            utter.onerror = () => setSpeakingUi(false);
+
+            window.speechSynthesis.speak(utter);
+        };
+
+        // On mobile Chrome, getVoices() may be empty until voiceschanged fires
+        const current = refreshVoices();
+        if (current.length === 0) {
+            let started = false;
+            const onReady = () => {
+                if (started) return;
+                started = true;
+                doSpeak();
+            };
+            if (typeof window.speechSynthesis.addEventListener === 'function') {
+                window.speechSynthesis.addEventListener('voiceschanged', onReady, { once: true });
+            }
+            window.setTimeout(onReady, 350);
+        } else {
+            doSpeak();
         }
-
-        utter.onstart = () => setSpeakingUi(true);
-        utter.onend = () => setSpeakingUi(false);
-        utter.onerror = () => setSpeakingUi(false);
-
-        window.speechSynthesis.speak(utter);
     }
 
     function readPageSummary() {

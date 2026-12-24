@@ -175,4 +175,4 @@
     </aside>
 </div>
 
-<script src="{{ asset('js/accessibility.js') }}?v=20261224" defer></script>
+<script src="{{ asset('js/accessibility.js') }}?v=20261224b" defer></script>
