@@ -14,6 +14,8 @@ use App\Services\SocialMedia\TikTokPostingService;
 use App\Services\UmkmBlastingService;
 use App\Services\UmkmMarketingAiService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Str;
 
 class UmkmBlastingController extends Controller
 {
@@ -176,6 +178,8 @@ class UmkmBlastingController extends Controller
             'accounts' => 'required|array',
             'accounts.*.external_account_id' => 'nullable|string|max:120',
             'accounts.*.access_token' => 'nullable|string|max:1000',
+            'accounts.*.client_key' => 'nullable|string|max:200',
+            'accounts.*.client_secret' => 'nullable|string|max:300',
             'accounts.*.is_active' => 'nullable|boolean',
             'accounts.*.audit_status' => 'nullable|in:ready,manual_pack,inbox_draft,pending,approved',
         ]);
@@ -208,12 +212,18 @@ class UmkmBlastingController extends Controller
             $input = $validated['accounts'][$platform];
             $account = SocialMediaAccount::firstOrNew(['platform' => $platform]);
 
-            if (! $account->exists) {
-                $account->account_name = $def['account_name'];
-                $account->meta = ['url' => $def['url']];
-            } else {
-                $account->meta = array_merge($account->meta ?? [], ['url' => $account->meta['url'] ?? $def['url']]);
+            $meta = array_merge($account->meta ?? [], ['url' => $account->meta['url'] ?? $def['url']]);
+            if ($platform === 'tiktok') {
+                $ck = trim((string) ($input['client_key'] ?? ''));
+                if ($ck !== '') {
+                    $meta['client_key'] = $ck;
+                }
+                $cs = trim((string) ($input['client_secret'] ?? ''));
+                if ($cs !== '') {
+                    $meta['client_secret_enc'] = Crypt::encryptString($cs);
+                }
             }
+            $account->meta = $meta;
 
             $extId = trim((string) ($input['external_account_id'] ?? ''));
             $account->external_account_id = $extId !== '' ? $extId : $account->external_account_id;
@@ -226,6 +236,7 @@ class UmkmBlastingController extends Controller
                 $account->access_token = $newToken;
             }
 
+            $account->account_name = $account->account_name ?: $def['account_name'];
             $account->save();
         }
 
@@ -277,14 +288,20 @@ class UmkmBlastingController extends Controller
             if (empty($probe->access_token)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Token OAuth TikTok belum diisi. Simpan token atau pilih mode Paket 1-Klik WA Admin.',
-                ]);
+                    'message' => 'Token OAuth TikTok belum terhubung. Isi Client Key & Client Secret lalu klik "Hubungkan TikTok (OAuth)".',
+                ], 422);
             }
-            $direct = $tiktok->canDirectPost($probe) ? 'Direct Post Aktif (Approved)' : 'Upload ke Draf Inbox (MEDIA_UPLOAD)';
+
+            $userRes = $tiktok->fetchUserInfo($probe);
+            if (! ($userRes['success'] ?? false)) {
+                return response()->json($userRes, 422);
+            }
+
+            $direct = $tiktok->canDirectPost($probe) ? 'Direct Post Aktif (Approved)' : 'Upload ke Draf Inbox (video.upload)';
 
             return response()->json([
                 'success' => true,
-                'message' => "Kesiapan TikTok @officialkecamatanbesuk OK — {$direct}. Token tersimpan terenkripsi.{$saveReminder}",
+                'message' => ($userRes['message'] ?? 'TikTok terhubung.')." — {$direct}.{$saveReminder}",
             ]);
         }
 
@@ -294,6 +311,92 @@ class UmkmBlastingController extends Controller
         }
 
         return response()->json($result, ($result['success'] ?? false) ? 200 : 422);
+    }
+
+    public function tiktokConnect(Request $request, TikTokPostingService $tiktok)
+    {
+        $account = SocialMediaAccount::firstOrNew(['platform' => 'tiktok']);
+        $creds = $tiktok->getClientCredentials($account);
+
+        if ($creds['client_key'] === '' || $creds['client_secret'] === '') {
+            return redirect()->route('kecamatan.umkm.blasting.index')
+                ->with('error', 'Isi dan simpan TikTok Client Key serta Client Secret (Sandbox/Production) terlebih dahulu sebelum menghubungkan akun.');
+        }
+
+        $state = Str::random(40);
+        $request->session()->put('tiktok_oauth_state', $state);
+
+        $redirectUri = route('kecamatan.umkm.blasting.tiktok.callback');
+        $scopes = ['user.info.basic', 'video.upload'];
+        if (($account->audit_status ?? '') === 'approved') {
+            $scopes[] = 'video.publish';
+        }
+
+        return redirect()->away($tiktok->buildAuthorizeUrl($creds['client_key'], $redirectUri, $state, $scopes));
+    }
+
+    public function tiktokCallback(Request $request, TikTokPostingService $tiktok)
+    {
+        if ($request->filled('error')) {
+            $desc = (string) ($request->query('error_description') ?: $request->query('error'));
+
+            return redirect()->route('kecamatan.umkm.blasting.index')
+                ->with('error', 'Otorisasi TikTok dibatalkan atau gagal: '.$desc);
+        }
+
+        $expectedState = (string) $request->session()->pull('tiktok_oauth_state', '');
+        $incomingState = (string) $request->query('state', '');
+        if ($expectedState === '' || ! hash_equals($expectedState, $incomingState)) {
+            return redirect()->route('kecamatan.umkm.blasting.index')
+                ->with('error', 'Sesi otorisasi TikTok tidak valid (state mismatch). Silakan ulangi klik "Hubungkan TikTok".');
+        }
+
+        $code = trim((string) $request->query('code', ''));
+        if ($code === '') {
+            return redirect()->route('kecamatan.umkm.blasting.index')
+                ->with('error', 'Kode otorisasi TikTok tidak diterima.');
+        }
+
+        $account = SocialMediaAccount::firstOrNew(['platform' => 'tiktok']);
+        if (! $account->exists) {
+            $account->account_name = '@officialkecamatanbesuk';
+            $account->meta = ['url' => 'https://www.tiktok.com/@officialkecamatanbesuk'];
+        }
+
+        $creds = $tiktok->getClientCredentials($account);
+        $redirectUri = route('kecamatan.umkm.blasting.tiktok.callback');
+        $tokRes = $tiktok->exchangeCodeForToken($creds['client_key'], $creds['client_secret'], $code, $redirectUri);
+
+        if (! ($tokRes['success'] ?? false)) {
+            return redirect()->route('kecamatan.umkm.blasting.index')
+                ->with('error', $tokRes['message'] ?? 'Gagal menukar token TikTok.');
+        }
+
+        $account->access_token = $tokRes['access_token'];
+        if (! empty($tokRes['refresh_token'])) {
+            $account->refresh_token = $tokRes['refresh_token'];
+        }
+        $account->token_expires_at = now()->addSeconds(max(300, (int) ($tokRes['expires_in'] ?? 86400)));
+        if (empty($account->audit_status) || $account->audit_status === 'manual_pack') {
+            $account->audit_status = 'inbox_draft';
+        }
+        $account->is_active = true;
+
+        $meta = is_array($account->meta) ? $account->meta : [];
+        $meta['open_id'] = $tokRes['open_id'] ?? ($meta['open_id'] ?? null);
+        $meta['oauth_scope'] = $tokRes['scope'] ?? null;
+        $meta['connected_at'] = now()->toIso8601String();
+        $account->meta = $meta;
+        $account->save();
+
+        // Fetch display name for confirmation
+        $profileRes = $tiktok->fetchUserInfo($account);
+        if (($profileRes['success'] ?? false) && ! empty($profileRes['display_name'])) {
+            $account->update(['account_name' => $profileRes['display_name']]);
+        }
+
+        return redirect()->route('kecamatan.umkm.blasting.index')
+            ->with('success', 'Akun TikTok berhasil terhubung melalui OAuth Login Kit ('.($account->account_name ?: 'TikTok').'). Mode draf Inbox aktif.');
     }
 
     public function destroy(int $id, UmkmBlastingService $blastingService)

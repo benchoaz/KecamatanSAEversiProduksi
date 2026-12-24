@@ -141,13 +141,21 @@ class UmkmMarketingAiService
 
         if ($provider === 'gemini') {
             $baseUrl = AppProfile::first()?->getGeminiBaseUrl() ?? 'https://generativelanguage.googleapis.com';
-            $resp = $client->withHeaders(['x-goog-api-key' => $apiKey])
-                ->post("{$baseUrl}/v1beta/models/gemini-3.1-flash-lite:generateContent", [
-                'contents' => [['parts' => [['text' => $prompt]]]],
-                'generationConfig' => ['responseMimeType' => 'application/json', 'temperature' => 0.5],
-            ]);
-            if ($resp->successful()) {
-                $text = (string) ($resp->json('candidates.0.content.parts.0.text') ?? '');
+            foreach (['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash-lite', 'gemini-flash-lite-latest'] as $gModel) {
+                $resp = $client->withHeaders(['x-goog-api-key' => $apiKey])
+                    ->post("{$baseUrl}/v1beta/models/{$gModel}:generateContent", [
+                        'contents' => [['parts' => [['text' => $prompt]]]],
+                        'generationConfig' => ['responseMimeType' => 'application/json', 'temperature' => 0.5],
+                    ]);
+                if ($resp->successful()) {
+                    $text = (string) ($resp->json('candidates.0.content.parts.0.text') ?? '');
+                    if ($text !== '') {
+                        break;
+                    }
+                }
+                if (in_array($resp->status(), [401, 403], true)) {
+                    break;
+                }
             }
         } elseif ($provider === 'openai') {
             $resp = $client->withToken($apiKey)->post('https://api.openai.com/v1/chat/completions', [

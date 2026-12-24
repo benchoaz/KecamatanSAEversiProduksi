@@ -167,6 +167,31 @@
                                 </div>
 
                                 @if($row['key'] === 'tiktok')
+                                    @php
+                                        $ttMeta = is_array($acc?->meta) ? $acc->meta : [];
+                                        $hasTtSecret = ! empty($ttMeta['client_secret_enc']);
+                                    @endphp
+                                    <div class="mb-2">
+                                        <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">TikTok Client Key (Sandbox / Production)</label>
+                                        <input type="text"
+                                               name="accounts[tiktok][client_key]"
+                                               value="{{ $ttMeta['client_key'] ?? '' }}"
+                                               placeholder="Dari developers.tiktok.com"
+                                               class="form-control form-control-sm">
+                                    </div>
+                                    <div class="mb-2">
+                                        <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">
+                                            TikTok Client Secret
+                                            @if($hasTtSecret)
+                                                <span class="text-success fw-normal">(Tersimpan terenkripsi)</span>
+                                            @endif
+                                        </label>
+                                        <input type="password"
+                                               name="accounts[tiktok][client_secret]"
+                                               placeholder="{{ $hasTtSecret ? 'Kosongkan jika tidak diganti' : 'Client Secret dari portal TikTok' }}"
+                                               autocomplete="new-password"
+                                               class="form-control form-control-sm">
+                                    </div>
                                     <div class="mb-2">
                                         <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">Mode Posting TikTok</label>
                                         <select name="accounts[tiktok][audit_status]" class="form-select form-select-sm">
@@ -174,6 +199,15 @@
                                             <option value="inbox_draft" {{ ($acc?->audit_status ?? '') === 'inbox_draft' ? 'selected' : '' }}>Upload ke Draf TikTok (Inbox)</option>
                                             <option value="approved" {{ ($acc?->audit_status ?? '') === 'approved' ? 'selected' : '' }}>Direct Post (Lolos Audit)</option>
                                         </select>
+                                    </div>
+                                    <div class="mb-2 d-grid">
+                                        <a href="{{ route('kecamatan.umkm.blasting.tiktok.connect') }}" class="btn btn-sm btn-outline-dark rounded-3 fw-semibold" style="font-size:0.74rem;">
+                                            <i class="fab fa-tiktok me-1"></i> Hubungkan TikTok via OAuth
+                                        </a>
+                                    </div>
+                                    <div class="text-slate-500" style="font-size:0.68rem;line-height:1.4;">
+                                        Redirect URI: <code class="text-slate-700">{{ route('kecamatan.umkm.blasting.tiktok.callback') }}</code><br>
+                                        Privasi: <a href="{{ route('legal.privacy') }}" target="_blank">/kebijakan-privasi</a> · Ketentuan: <a href="{{ route('legal.terms') }}" target="_blank">/ketentuan-layanan</a>
                                     </div>
                                 @else
                                     <input type="hidden" name="accounts[{{ $row['key'] }}][audit_status]" value="{{ $acc?->audit_status ?? 'ready' }}">

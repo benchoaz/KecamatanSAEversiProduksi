@@ -87,6 +87,12 @@ Route::get('/service/result/{service}', [PublicServiceController::class, 'downlo
     ->whereNumber('service')
     ->name('public.service.download-result');
 
+// Public Legal Pages (Required for TikTok & Meta Developer App Review)
+Route::view('/kebijakan-privasi', 'public.legal_privacy')->name('legal.privacy');
+Route::view('/privacy', 'public.legal_privacy');
+Route::view('/ketentuan-layanan', 'public.legal_terms')->name('legal.terms');
+Route::view('/terms', 'public.legal_terms');
+
 // Receipt Routes
 Route::get('/receipt/{uuid}/download', [\App\Http\Controllers\ReceiptController::class, 'generateReceipt'])->name('receipt.download');
 Route::get('/receipt/{uuid}/preview', [\App\Http\Controllers\ReceiptController::class, 'previewReceipt'])->name('receipt.preview');
