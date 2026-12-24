@@ -32,6 +32,8 @@ class DocumentScreening extends Model
         'attachments_count' => 'integer',
         'ai_tokens_used' => 'integer',
         'keputusan_at' => 'datetime',
+        'purge_after_at' => 'datetime',
+        'pii_purged_at' => 'datetime',
     ];
 
     public static function normalizeAdvisoryStatus(?string $status): string

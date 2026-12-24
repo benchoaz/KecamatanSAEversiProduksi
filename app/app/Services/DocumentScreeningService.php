@@ -580,7 +580,7 @@ class DocumentScreeningService
             $match = ($prefix === $expected);
             $msg = $match
                 ? "NISN 10 digit valid dan prefiks {$prefix} cocok dengan tahun lahir {$birthYear}."
-                : "Prefiks 3 digit awal NISN ({$prefix}) tidak cocok dengan tahun lahir tercetak ({$birthYear}, seharusnya {$expected}).";
+                : "Prefiks 3 digit awal NISN ({$prefix}) berbeda dengan tahun lahir tercetak ({$birthYear}, lazimnya {$expected}); sebagian NISN lama pra-2012 dapat berbeda — pastikan melalui portal Cek NISN Kemdikbud.";
         }
 
         return [

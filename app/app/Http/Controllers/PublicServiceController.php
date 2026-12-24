@@ -423,9 +423,19 @@ class PublicServiceController extends Controller
             }),
         ];
 
-        // Digital completion
-        if ($service->completion_type === 'digital' && $service->result_file_path) {
-            $response['download_url'] = asset('storage/'.$service->result_file_path);
+        // Digital completion (serve via expiring temporary signed URL, never direct public storage URL)
+        if ($service->completion_type === 'digital' && $service->result_file_path && ! $service->result_purged_at) {
+            $expiresAt = ($service->result_expires_at && $service->result_expires_at->isFuture())
+                ? $service->result_expires_at
+                : now()->addDays(7);
+            $response['download_url'] = \Illuminate\Support\Facades\URL::temporarySignedRoute(
+                'public.service.download-result',
+                $expiresAt,
+                ['service' => $service->id]
+            );
+            $response['download_expires_at'] = $expiresAt->timezone('Asia/Jakarta')->format('d M Y, H:i').' WIB';
+        } elseif ($service->completion_type === 'digital' && $service->result_purged_at) {
+            $response['result_purged'] = true;
         }
 
         // Physical completion
@@ -438,6 +448,53 @@ class PublicServiceController extends Controller
         }
 
         return $response;
+    }
+
+    /**
+     * Serve Dukcapil result PDF securely via temporary signed URL with download cap & tracking.
+     */
+    public function downloadResult(Request $request, PublicService $service)
+    {
+        if ($service->result_purged_at || empty($service->result_file_path)) {
+            abort(410, 'Dokumen hasil telah melewati masa retensi privasi dan dihapus otomatis dari server. Hubungi petugas kecamatan bila memerlukan salinan ulang.');
+        }
+
+        if ((int) $service->result_download_count >= 5) {
+            abort(403, 'Batas maksimal unduhan (5 kali) telah tercapai demi keamanan privasi. Hubungi petugas kecamatan bila memerlukan salinan ulang.');
+        }
+
+        $rel = (string) $service->result_file_path;
+        if (str_contains($rel, '..')) {
+            abort(404);
+        }
+
+        $disk = null;
+        if (\Illuminate\Support\Facades\Storage::disk('local')->exists($rel)) {
+            $disk = 'local';
+        } elseif (\Illuminate\Support\Facades\Storage::disk('public')->exists($rel)) {
+            // Backward compatibility for legacy tickets stored before private migration
+            $disk = 'public';
+        }
+
+        if (! $disk) {
+            abort(404, 'File dokumen hasil tidak ditemukan.');
+        }
+
+        $service->update([
+            'result_downloaded_at' => $service->result_downloaded_at ?? now(),
+            'result_download_count' => (int) $service->result_download_count + 1,
+        ]);
+
+        $full = \Illuminate\Support\Facades\Storage::disk($disk)->path($rel);
+        $safeName = 'dokumen_hasil_'.preg_replace('/[^A-Za-z0-9_-]/', '', (string) $service->uuid).'.pdf';
+
+        return response()->file($full, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$safeName.'"',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'Pragma' => 'no-cache',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     /**

@@ -266,4 +266,38 @@ class DocumentAuditAdvisoryRulesTest extends TestCase
         $this->assertGreaterThanOrEqual(90, $res['skor_kewajaran']);
         $this->assertNotEmpty($res['external_verify_links']);
     }
+
+    public function test_parent_nik_input_on_skl_does_not_trigger_dob_mismatch(): void
+    {
+        $screening = new DocumentScreeningService();
+        $parentNik = $screening->validateNikStructure('3513134505900001'); // Mother born 05-05-1990
+        $parentNik['source'] = 'petugas';
+
+        $svc = $this->makeService();
+        $res = $svc->applyDeterministicRules(
+            [
+                'metadata' => ['suspicious_software_detected' => false, 'matched_editors' => [], 'utility_tools_detected' => []],
+                'nik_petugas' => $parentNik,
+                'nik_ocr' => ['provided' => false, 'valid' => null],
+                'nik_validation' => $parentNik,
+                'nik_mismatch' => false,
+                'no_kk_validation' => ['provided' => false, 'valid' => null],
+                'nisn_validation' => ['provided' => false, 'valid' => null],
+                'qr_verification' => ['qr_status' => 'not_detected'],
+            ],
+            ['available' => true, 'anomaly_score' => 0.05],
+            [
+                'jenis_dokumen' => 'Surat Keterangan Lahir',
+                'tanggal_lahir' => '20-12-2026', // Baby's DOB
+                'jenis_kelamin' => 'Laki-laki',  // Baby's gender
+            ],
+            ['skor_visual' => 23, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
+            null,
+            'berwarna'
+        );
+
+        $this->assertSame('skipped', $res['hasil_cek_teknis']['konsistensi_internal']['dob_status']);
+        $this->assertSame('skipped', $res['hasil_cek_teknis']['konsistensi_internal']['gender_status']);
+        $this->assertSame(DocumentScreening::STATUS_NO_INDICATION, $res['status']);
+    }
 }

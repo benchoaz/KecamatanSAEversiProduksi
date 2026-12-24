@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers\Kecamatan;
 
+use App\Console\Commands\CleanupOldDocumentAudits;
+use App\Helpers\AuditHelper;
 use App\Http\Controllers\Controller;
 use App\Models\AppProfile;
 use App\Models\DocumentScreening;
 use App\Services\DocumentForensics\DocumentAuditPipelineService;
+use App\Services\DocumentForensics\DocumentPreprocessorService;
 use App\Services\DocumentForensics\ForensicClientService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -163,11 +166,27 @@ class DocumentAuditController extends Controller
             'keputusan_catatan' => 'nullable|string|max:500',
         ]);
 
+        // Set privacy auto-purge timer based on officer decision: 24h if accepted, 7d if rejected/needs physical check
+        $purgeAfter = $validated['keputusan_petugas'] === 'diterima'
+            ? now()->addHours(24)
+            : now()->addDays(7);
+
+        $old = [
+            'keputusan_petugas' => $screening->keputusan_petugas,
+            'purge_after_at' => $screening->purge_after_at?->toIso8601String(),
+        ];
+
         $screening->update([
             'keputusan_petugas' => $validated['keputusan_petugas'],
             'keputusan_catatan' => $validated['keputusan_catatan'] ?? null,
             'keputusan_oleh' => auth()->id(),
             'keputusan_at' => now(),
+            'purge_after_at' => $screening->pii_purged_at ? $screening->purge_after_at : $purgeAfter,
+        ]);
+
+        AuditHelper::log('audit_dokumen_decision', 'document_screenings', $screening->id, $old, [
+            'keputusan_petugas' => $validated['keputusan_petugas'],
+            'purge_after_at' => $screening->purge_after_at?->toIso8601String(),
         ]);
 
         $screening->load(['screener', 'decider']);
@@ -179,19 +198,82 @@ class DocumentAuditController extends Controller
         ]);
     }
 
-    public function preview(int $id)
+    public function purgeNow(int $id)
+    {
+        $screening = DocumentScreening::whereNull('public_service_id')->findOrFail($id);
+
+        if (! $screening->pii_purged_at) {
+            CleanupOldDocumentAudits::purgeAuditPii($screening);
+            AuditHelper::log('audit_dokumen_purge_pii', 'document_screenings', $screening->id, null, [
+                'purged_by' => auth()->id(),
+            ]);
+        }
+
+        $screening->refresh()->load(['screener', 'decider']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Berkas fisik dan data pribadi berhasil dimusnahkan. Jejak audit anonim tetap tersimpan.',
+            'audit' => $this->formatAuditResponse($screening),
+        ]);
+    }
+
+    public function preview(int $id, DocumentPreprocessorService $preprocessor)
     {
         $screening = DocumentScreening::whereNull('public_service_id')->findOrFail($id);
         $rel = (string) $screening->uploaded_file_path;
 
         if ($rel === '' || str_contains($rel, '..') || ! Storage::disk('local')->exists($rel)) {
-            abort(404, 'File dokumen tidak ditemukan.');
+            abort(404, 'File dokumen sudah dihapus atau tidak ditemukan.');
         }
 
+        AuditHelper::log('audit_dokumen_preview', 'document_screenings', $screening->id, null, [
+            'ip' => request()->ip(),
+            'mime' => $screening->file_mime,
+        ]);
+
         $full = Storage::disk('local')->path($rel);
+        $mime = $screening->file_mime ?: mime_content_type($full) ?: 'application/octet-stream';
+        $officerName = auth()->user()?->nama_lengkap ?? auth()->user()?->username ?? ('User#'.auth()->id());
+        $wmText = 'AUDIT KEC. BESUK | '.strtoupper(mb_substr($officerName, 0, 24)).' | '.now()->timezone('Asia/Jakarta')->format('d/m/Y H:i');
+
+        $sourceImagePath = $full;
+        $tempToClean = [];
+        if ($mime === 'application/pdf') {
+            $rendered = $preprocessor->renderPdfToPng($full, 1, 150);
+            if (! empty($rendered)) {
+                $sourceImagePath = $rendered[0];
+                $tempToClean = $rendered;
+            } else {
+                return response()->file($full, [
+                    'Content-Type' => 'application/pdf',
+                    'Content-Disposition' => 'inline; filename="dokumen_audit_'.$screening->id.'.pdf"',
+                    'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+                    'Pragma' => 'no-cache',
+                    'X-Content-Type-Options' => 'nosniff',
+                ]);
+            }
+        }
+
+        try {
+            $watermarked = $this->renderWatermarkedPreviewJpeg($sourceImagePath, $wmText);
+            if ($watermarked !== null) {
+                return response($watermarked, 200, [
+                    'Content-Type' => 'image/jpeg',
+                    'Content-Disposition' => 'inline; filename="preview_audit_'.$screening->id.'.jpg"',
+                    'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+                    'Pragma' => 'no-cache',
+                    'X-Content-Type-Options' => 'nosniff',
+                ]);
+            }
+        } finally {
+            if (! empty($tempToClean)) {
+                $preprocessor->cleanupTempFiles($tempToClean);
+            }
+        }
 
         return response()->file($full, [
-            'Content-Type' => $screening->file_mime ?: mime_content_type($full) ?: 'application/octet-stream',
+            'Content-Type' => $mime,
             'Content-Disposition' => 'inline; filename="dokumen_audit_'.$screening->id.'"',
             'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
             'Pragma' => 'no-cache',
@@ -202,13 +284,84 @@ class DocumentAuditController extends Controller
     public function destroy(int $id)
     {
         $screening = DocumentScreening::whereNull('public_service_id')->findOrFail($id);
+        $user = auth()->user();
+        $isSuperAdmin = $user && method_exists($user, 'hasRole') && $user->hasRole('Super Admin');
+
+        if (! $isSuperAdmin && (int) $screening->screened_by !== (int) auth()->id()) {
+            abort(403, 'Hanya petugas pembuat audit atau Super Admin yang dapat menghapus riwayat ini.');
+        }
+
         if (! empty($screening->uploaded_file_path) && Storage::disk('local')->exists($screening->uploaded_file_path)) {
             Storage::disk('local')->delete($screening->uploaded_file_path);
         }
+
+        AuditHelper::log('audit_dokumen_destroy', 'document_screenings', $screening->id, [
+            'jenis_dokumen' => $screening->jenis_dokumen,
+            'file_sha256' => $screening->file_sha256,
+        ], null);
+
         $screening->delete();
 
         return redirect()->route('kecamatan.pelayanan.audit-dokumen.index')
             ->with('success', 'Riwayat audit beserta file dokumen sementara telah dihapus.');
+    }
+
+    /**
+     * Render a dynamic watermarked JPEG copy on-the-fly via PHP GD so raw KTP/KK cannot be saved clean.
+     */
+    protected function renderWatermarkedPreviewJpeg(string $imagePath, string $watermarkText): ?string
+    {
+        if (! function_exists('imagecreatefromstring') || ! function_exists('imagejpeg')) {
+            return null;
+        }
+
+        $bytes = @file_get_contents($imagePath);
+        if ($bytes === false || $bytes === '') {
+            return null;
+        }
+
+        $src = @imagecreatefromstring($bytes);
+        if (! $src) {
+            return null;
+        }
+
+        $w = imagesx($src);
+        $h = imagesy($src);
+        $maxDim = 1280;
+        $longest = max($w, $h);
+        if ($longest > $maxDim) {
+            $scale = $maxDim / $longest;
+            $nw = max(1, (int) round($w * $scale));
+            $nh = max(1, (int) round($h * $scale));
+            $dst = imagecreatetruecolor($nw, $nh);
+            imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
+            imagedestroy($src);
+            $src = $dst;
+            $w = $nw;
+            $h = $nh;
+        }
+
+        imagealphablending($src, true);
+        $dark = imagecolorallocatealpha($src, 15, 23, 42, 82);
+        $light = imagecolorallocatealpha($src, 255, 255, 255, 88);
+
+        $font = 4;
+        $stepY = max(90, (int) round($h / 5));
+        $stepX = max(280, (int) round($w / 2));
+        for ($y = 35; $y < $h; $y += $stepY) {
+            $offsetX = (($y / $stepY) % 2 === 0) ? 20 : 120;
+            for ($x = $offsetX; $x < $w; $x += $stepX) {
+                imagestring($src, $font, $x + 1, $y + 1, $watermarkText, $light);
+                imagestring($src, $font, $x, $y, $watermarkText, $dark);
+            }
+        }
+
+        ob_start();
+        imagejpeg($src, null, 82);
+        $out = ob_get_clean();
+        imagedestroy($src);
+
+        return is_string($out) && $out !== '' ? $out : null;
     }
 
     /**
@@ -223,14 +376,23 @@ class DocumentAuditController extends Controller
             ? (int) $res['skor_kewajaran']
             : max(0, min(100, 100 - (int) $s->skor));
 
+        $hasFile = ! empty($s->uploaded_file_path)
+            && ! str_contains((string) $s->uploaded_file_path, '..')
+            && Storage::disk('local')->exists((string) $s->uploaded_file_path);
+
         return [
             'id' => $s->id,
             'original_filename' => $s->original_filename,
             'file_mime' => $s->file_mime,
             'is_pdf' => $s->file_mime === 'application/pdf',
-            'preview_url' => route('kecamatan.pelayanan.audit-dokumen.preview', $s->id),
+            'has_file' => $hasFile,
+            'file_sha256_short' => $s->file_sha256 ? substr($s->file_sha256, 0, 12) : null,
+            'preview_url' => $hasFile ? route('kecamatan.pelayanan.audit-dokumen.preview', $s->id) : null,
             'decision_url' => route('kecamatan.pelayanan.audit-dokumen.decision', $s->id),
+            'purge_url' => route('kecamatan.pelayanan.audit-dokumen.purge', $s->id),
             'destroy_url' => route('kecamatan.pelayanan.audit-dokumen.destroy', $s->id),
+            'pii_purged_at_formatted' => $s->pii_purged_at?->timezone('Asia/Jakarta')->format('d M Y, H:i').($s->pii_purged_at ? ' WIB' : ''),
+            'purge_after_formatted' => $s->purge_after_at?->timezone('Asia/Jakarta')->format('d M Y, H:i').($s->purge_after_at ? ' WIB' : ''),
             'status_final' => $normalizedStatus,
             'status_label' => DocumentScreening::advisoryLabel($normalizedStatus),
             'disclaimer' => $res['disclaimer'] ?? DocumentAuditPipelineService::ADVISORY_DISCLAIMER,

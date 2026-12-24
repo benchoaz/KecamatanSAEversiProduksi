@@ -305,6 +305,71 @@ class DocumentPreprocessorService
     }
 
     /**
+     * Zero-token pre-check for Dukcapil result PDFs before sending to applicant:
+     * checks BSrE signature integrity (pdfsig) and whether applicant name/NIK appears in PDF text (pdftotext).
+     *
+     * @return array{warnings: array<int, string>, signature_ok: ?bool, recipient_matched: ?bool}
+     */
+    public function verifyDukcapilResultPdf(string $absolutePath, ?string $applicantName, ?string $applicantNik = null): array
+    {
+        $warnings = [];
+        $sig = $this->extractPdfSignature($absolutePath);
+        $signatureOk = null;
+
+        if ($sig['checked']) {
+            if ($sig['modified_after_signing']) {
+                $signatureOk = false;
+                $warnings[] = 'Tanda tangan digital PDF terdeteksi rusak / berubah setelah ditandatangani.';
+            } elseif ($sig['has_signature']) {
+                $signatureOk = true;
+            }
+        }
+
+        $recipientMatched = null;
+        if (function_exists('exec')) {
+            $out = [];
+            $code = 1;
+            @exec('pdftotext -f 1 -l 2 '.escapeshellarg($absolutePath).' - 2>/dev/null', $out, $code);
+            $text = strtolower(trim(implode(' ', $out)));
+
+            if ($code === 0 && mb_strlen($text) >= 20) {
+                $matched = false;
+                $nikDigits = preg_replace('/\D/', '', (string) $applicantNik);
+                if (strlen($nikDigits) === 16 && str_contains($text, $nikDigits)) {
+                    $matched = true;
+                }
+
+                if (! $matched && ! empty($applicantName)) {
+                    $tokens = array_values(array_filter(
+                        preg_split('/\s+/', strtolower(trim($applicantName))) ?: [],
+                        static fn ($t) => mb_strlen($t) >= 3
+                    ));
+                    if (! empty($tokens)) {
+                        $hits = 0;
+                        foreach ($tokens as $tok) {
+                            if (str_contains($text, $tok)) {
+                                $hits++;
+                            }
+                        }
+                        $matched = $hits >= min(2, count($tokens));
+                    }
+                }
+
+                $recipientMatched = $matched;
+                if (! $matched && (! empty($applicantName) || strlen($nikDigits) === 16)) {
+                    $warnings[] = 'Nama/NIK pemohon pada tiket tidak terbaca di dalam teks PDF yang diunggah — mohon pastikan tidak salah unggah berkas warga lain.';
+                }
+            }
+        }
+
+        return [
+            'warnings' => $warnings,
+            'signature_ok' => $signatureOk,
+            'recipient_matched' => $recipientMatched,
+        ];
+    }
+
+    /**
      * Inspect embedded cryptographic PDF signatures (e.g. BSrE / TTE SIAK) using poppler's pdfsig.
      *
      * @return array{checked: bool, has_signature: bool, signature_count: int, modified_after_signing: bool, signers: array<int, string>, summary: string}
@@ -446,12 +511,33 @@ class DocumentPreprocessorService
             return ['path' => $imagePath, 'mime' => $mime, 'is_temp' => false];
         }
 
+        // Apply EXIF Orientation for phone camera JPEGs (PHP GD ignores EXIF orientation by default)
+        $wasRotated = false;
+        if ($mime === 'image/jpeg' && function_exists('exif_read_data') && function_exists('imagerotate')) {
+            $exif = @exif_read_data($imagePath);
+            $orientation = (int) ($exif['Orientation'] ?? 1);
+            $angle = match ($orientation) {
+                3 => 180,
+                6 => -90,
+                8 => 90,
+                default => 0,
+            };
+            if ($angle !== 0) {
+                $rotated = @imagerotate($src, $angle, 0);
+                if ($rotated) {
+                    imagedestroy($src);
+                    $src = $rotated;
+                    $wasRotated = true;
+                }
+            }
+        }
+
         $w = imagesx($src);
         $h = imagesy($src);
         $longest = max($w, $h);
 
-        // Already small JPEG -> no need to recompress
-        if ($mime === 'image/jpeg' && $longest <= $maxDim && strlen($bytes) <= 450 * 1024) {
+        // Already small upright JPEG -> no need to recompress
+        if (! $wasRotated && $mime === 'image/jpeg' && $longest <= $maxDim && strlen($bytes) <= 450 * 1024) {
             imagedestroy($src);
 
             return ['path' => $imagePath, 'mime' => $mime, 'is_temp' => false];

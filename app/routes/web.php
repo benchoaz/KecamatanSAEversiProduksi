@@ -82,6 +82,10 @@ Route::get('/lacak-berkas', function () {
 });
 Route::post('/service/submit', [PublicServiceController::class, 'submit'])->name('public.service.submit');
 Route::post('/service/feedback/{uuid}', [PublicServiceController::class, 'submitFeedback'])->name('public.service.feedback');
+Route::get('/service/result/{service}', [PublicServiceController::class, 'downloadResult'])
+    ->middleware('signed')
+    ->whereNumber('service')
+    ->name('public.service.download-result');
 
 // Receipt Routes
 Route::get('/receipt/{uuid}/download', [\App\Http\Controllers\ReceiptController::class, 'generateReceipt'])->name('receipt.download');

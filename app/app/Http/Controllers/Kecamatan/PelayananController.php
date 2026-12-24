@@ -195,10 +195,25 @@ class PelayananController extends Controller
             'pickup_notes' => $request->pickup_notes ?? null,
         ];
 
-        // Handle PDF upload for digital completion
+        // Handle PDF upload for digital completion (stored on PRIVATE local disk, never public!)
+        $pdfPrecheckWarnings = [];
         if ($request->hasFile('result_file')) {
-            $path = $request->file('result_file')->store('public_services/results', 'public');
+            $path = $request->file('result_file')->store('private/public_services/results', 'local');
             $updateData['result_file_path'] = $path;
+            $updateData['result_expires_at'] = now()->addDays(7);
+            $updateData['result_downloaded_at'] = null;
+            $updateData['result_download_count'] = 0;
+            $updateData['result_purged_at'] = null;
+
+            // Zero-token pre-check: verify BSrE signature & applicant name/NIK presence to prevent wrong-recipient upload
+            try {
+                $absPdf = \Illuminate\Support\Facades\Storage::disk('local')->path($path);
+                $precheck = app(\App\Services\DocumentForensics\DocumentPreprocessorService::class)
+                    ->verifyDukcapilResultPdf($absPdf, $complaint->nama_pemohon, $complaint->nik ?? null);
+                $pdfPrecheckWarnings = $precheck['warnings'] ?? [];
+            } catch (\Throwable $e) {
+                // Non-blocking pre-check
+            }
         }
 
         if (! empty($publicResponse)) {
@@ -252,7 +267,12 @@ class PelayananController extends Controller
             }
         }
 
-        return redirect()->back()->with('success', 'Tindak lanjut pengaduan/pelayanan berhasil diperbarui.');
+        $redirect = redirect()->back()->with('success', 'Tindak lanjut pengaduan/pelayanan berhasil diperbarui.');
+        if (! empty($pdfPrecheckWarnings)) {
+            $redirect->with('warning', 'Peringatan Pra-Cek PDF Hasil Dukcapil: '.implode(' ', $pdfPrecheckWarnings));
+        }
+
+        return $redirect;
     }
 
     /**

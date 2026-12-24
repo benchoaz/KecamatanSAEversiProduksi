@@ -358,12 +358,13 @@
     }
 
     function showServerPreview(audit) {
-        previewMeta.textContent = audit.is_pdf ? 'PDF' : 'Gambar';
-        if (!audit.is_pdf) {
-            previewBox.innerHTML = `<img src="${esc(audit.preview_url)}" alt="Pratinjau dokumen">`;
-        } else {
-            previewBox.innerHTML = `<div class="text-center p-4"><i class="fas fa-file-pdf fa-3x text-danger mb-2"></i><div class="small fw-semibold mb-2">${esc(audit.original_filename || 'Dokumen PDF')}</div><a href="${esc(audit.preview_url)}" target="_blank" class="btn btn-outline-secondary btn-sm rounded-3">Buka PDF</a></div>`;
+        previewMeta.textContent = audit.is_pdf ? 'PDF (Pratinjau Hal. 1 Ber-Watermark)' : 'Gambar (Ber-Watermark)';
+        if (!audit.has_file || !audit.preview_url) {
+            previewMeta.textContent = 'Berkas Dihapus (Privasi)';
+            previewBox.innerHTML = `<div class="text-center text-slate-500 p-4"><i class="fas fa-user-shield fa-2x mb-2 text-success opacity-75"></i><div class="small fw-semibold text-slate-700 mb-1">Berkas fisik telah dimusnahkan sesuai kebijakan privasi</div><div style="font-size:0.75rem;">${audit.pii_purged_at_formatted ? 'Dimusnahkan: ' + esc(audit.pii_purged_at_formatted) : 'File tidak lagi tersedia di server.'}${audit.file_sha256_short ? ' · SHA-256: ' + esc(audit.file_sha256_short) + '…' : ''}</div></div>`;
+            return;
         }
+        previewBox.innerHTML = `<img src="${esc(audit.preview_url)}" alt="Pratinjau dokumen ber-watermark">`;
     }
 
     function renderAudit(audit) {
@@ -478,10 +479,20 @@
                 ${externalBtns}
             </div>` : '';
 
+        const privacyBanner = audit.pii_purged_at_formatted
+            ? `<div class="alert alert-success border rounded-3 py-2 px-3 small mb-3 d-flex justify-content-between align-items-center">
+                    <span><i class="fas fa-user-shield me-1"></i> Berkas fisik &amp; data pribadi telah dimusnahkan pada <strong>${esc(audit.pii_purged_at_formatted)}</strong>.${audit.file_sha256_short ? ' (SHA-256: ' + esc(audit.file_sha256_short) + '…)' : ''}</span>
+               </div>`
+            : `<div class="alert alert-light border rounded-3 py-2 px-3 small mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2" style="border-color:#cbd5e1;">
+                    <span class="text-slate-600"><i class="fas fa-clock me-1 text-secondary"></i> Auto-hapus berkas &amp; PII: <strong>${esc(audit.purge_after_formatted || '7 hari')}</strong></span>
+                    ${audit.purge_url ? `<button type="button" id="btnPurgeNow" class="btn btn-outline-danger btn-sm rounded-3 py-0 px-2" style="font-size:0.74rem;"><i class="fas fa-eraser me-1"></i>Hapus Berkas &amp; PII Sekarang</button>` : ''}
+               </div>`;
+
         resultBody.innerHTML = `
             <div class="alert alert-light border rounded-3 py-2 px-3 small text-slate-700 mb-3" style="border-color:#cbd5e1;">
                 <i class="fas fa-circle-info me-1 text-primary"></i> ${esc(disclaimer)}
             </div>
+            ${privacyBanner}
             ${photocopyBanner}
             ${handwritingBanner}
             <div class="p-3 rounded-3 border mb-3" style="background:#f8fafc;border-color:#e2e8f0;">
@@ -598,6 +609,30 @@
                     decFeedback.textContent = 'Gagal menghubungi server.';
                 } finally {
                     btn.disabled = false;
+                }
+            });
+        }
+
+        const btnPurge = document.getElementById('btnPurgeNow');
+        if (btnPurge && audit.purge_url) {
+            btnPurge.addEventListener('click', async () => {
+                if (!confirm('Hapus berkas fisik & data pribadi (nama/alamat/TTL) sekarang? Jejak audit anonim & hash tetap tersimpan.')) return;
+                btnPurge.disabled = true;
+                try {
+                    const r = await fetch(audit.purge_url, {
+                        method: 'POST',
+                        headers: {
+                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '{{ csrf_token() }}',
+                            'Accept': 'application/json',
+                        },
+                    });
+                    const d = await r.json();
+                    if (r.ok && d.success && d.audit) {
+                        showServerPreview(d.audit);
+                        renderAudit(d.audit);
+                    }
+                } finally {
+                    btnPurge.disabled = false;
                 }
             });
         }

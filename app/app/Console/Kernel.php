@@ -34,8 +34,8 @@ class Kernel extends ConsoleKernel
         // Auto-publish scheduled UMKM social media blasts (Facebook Page, Instagram, TikTok Inbox draft)
         $schedule->command('app:publish-umkm-blasts')->everyFiveMinutes()->withoutOverlapping();
 
-        // Purge temporary uploaded KTP/KK files older than 30 days while keeping audit metadata
-        $schedule->command('app:cleanup-document-audits --days=30')->dailyAt('03:30')->withoutOverlapping();
+        // Hourly auto-purge of expired audit files+PII (24h after approved / 7d fallback) & Dukcapil result PDFs
+        $schedule->command('app:cleanup-document-audits --days=7')->hourly()->withoutOverlapping();
 
         // Process queued background jobs (omnichannel news distribution to external CMS & social media)
         $schedule->command('queue:work --stop-when-empty --max-time=50 --tries=3')

@@ -85,6 +85,10 @@ class PublicService extends Model
         'desa_sla_reminded_at' => 'datetime',
         'desa_sla_escalated_at' => 'datetime',
         'risk_flag' => 'boolean',
+        'result_downloaded_at' => 'datetime',
+        'result_download_count' => 'integer',
+        'result_expires_at' => 'datetime',
+        'result_purged_at' => 'datetime',
     ];
 
     public function histories()

@@ -127,10 +127,12 @@ class DocumentAuditPipelineService
             $nikOfficerCheck = $prep['nik_check'];
             $nikOcrCheck = $this->screeningService->validateNikStructure($nikOcrRaw !== '' ? $nikOcrRaw : null);
             $nikMismatch = ($nikOfficerRaw !== '' && $nikOcrRaw !== '' && $nikOfficerRaw !== $nikOcrRaw);
-            $noKkCheck = $this->screeningService->validateNoKkStructure(is_string($extraction['no_kk'] ?? null) ? $extraction['no_kk'] : null);
+            $noKkRaw = is_scalar($extraction['no_kk'] ?? null) ? (string) $extraction['no_kk'] : null;
+            $nisnRaw = is_scalar($extraction['nisn'] ?? null) ? (string) $extraction['nisn'] : null;
+            $noKkCheck = $this->screeningService->validateNoKkStructure($noKkRaw);
             $dobForNisn = $this->parseIndonesianDate($extraction['tanggal_lahir'] ?? null);
             $nisnCheck = $this->screeningService->validateNisnStructure(
-                is_string($extraction['nisn'] ?? null) ? $extraction['nisn'] : null,
+                $nisnRaw,
                 $dobForNisn ? (int) $dobForNisn->year : null
             );
 
@@ -232,12 +234,15 @@ class DocumentAuditPipelineService
                 default => 'tidak_jelas',
             };
 
+            $fileSha256 = is_file($absolutePath) ? (@hash_file('sha256', $absolutePath) ?: null) : null;
+
             $screening = DocumentScreening::create([
                 'public_service_id' => null,
                 'attachment_id' => null,
                 'uploaded_file_path' => $storedRelativePath,
                 'original_filename' => mb_substr($originalFilename, 0, 255),
                 'file_mime' => $mime,
+                'file_sha256' => $fileSha256,
                 'screened_by' => $userId,
                 'provider' => 'gemini',
                 'model_used' => $aiUnified['model'],
@@ -262,6 +267,7 @@ class DocumentAuditPipelineService
                 'consensus_used' => $consensusUsed,
                 'consensus_provider' => $consensusProvider,
                 'ai_tokens_used' => $totalTokens > 0 ? $totalTokens : null,
+                'purge_after_at' => now()->addDays(7),
             ]);
 
             return $screening->load(['screener', 'decider']);
@@ -491,7 +497,8 @@ PROMPT;
         $nikOcr = $layer0['nik_ocr'] ?? [];
         $nikMismatch = (bool) ($layer0['nik_mismatch'] ?? false);
         $activeNikCheck = ($nikOfficer['provided'] ?? false) ? $nikOfficer : $nikOcr;
-        $consistency = $this->crossCheckDocumentConsistency($extraction, $activeNikCheck, $jenisDokumen);
+        $nikSource = (string) ($layer0['nik_validation']['source'] ?? (($nikOfficer['provided'] ?? false) ? 'petugas' : 'ocr'));
+        $consistency = $this->crossCheckDocumentConsistency($extraction, $activeNikCheck, $jenisDokumen, $nikSource);
 
         // ============================================================
         // COMPONENT 1: Konsistensi Data & NIK (maks 35 poin)
@@ -1047,7 +1054,7 @@ PROMPT;
      *
      * @return array<string, mixed>
      */
-    protected function crossCheckDocumentConsistency(array $extraction, array $nikCheck, string $jenisDokumen): array
+    protected function crossCheckDocumentConsistency(array $extraction, array $nikCheck, string $jenisDokumen, string $nikSource = 'ocr'): array
     {
         $dobStatus = 'skipped';
         $genderStatus = 'skipped';
@@ -1055,11 +1062,15 @@ PROMPT;
         $ageIssueNote = null;
         $domicileNote = null;
 
+        // Avoid false-positive mismatch when officer inputs parent's NIK for a child's SKL or Ijazah
+        $skipNikSubjectCrossCheck = ($nikSource === 'petugas')
+            && (str_contains($jenisDokumen, 'keterangan lahir') || str_contains($jenisDokumen, 'ijazah'));
+
         $dobParsed = $this->parseIndonesianDate($extraction['tanggal_lahir'] ?? null);
         $issueParsed = $this->parseIndonesianDate($extraction['tanggal_terbit'] ?? null);
 
         // 1. Compare NIK birth date (DD-MM-YY) with extracted tanggal_lahir
-        if (($nikCheck['valid'] ?? false) === true && ! empty($nikCheck['birth_date_short']) && $dobParsed !== null) {
+        if (! $skipNikSubjectCrossCheck && ($nikCheck['valid'] ?? false) === true && ! empty($nikCheck['birth_date_short']) && $dobParsed !== null) {
             if (preg_match('/^(\d{2})-(\d{2})-(\d{2})/', (string) $nikCheck['birth_date_short'], $m)) {
                 $nikDay = (int) $m[1];
                 $nikMonth = (int) $m[2];
@@ -1073,7 +1084,7 @@ PROMPT;
         }
 
         // 2. Compare NIK gender with extracted jenis_kelamin
-        if (($nikCheck['valid'] ?? false) === true && ! empty($nikCheck['gender']) && ! empty($extraction['jenis_kelamin'])) {
+        if (! $skipNikSubjectCrossCheck && ($nikCheck['valid'] ?? false) === true && ! empty($nikCheck['gender']) && ! empty($extraction['jenis_kelamin'])) {
             $docGender = strtolower(trim((string) $extraction['jenis_kelamin']));
             $nikGender = strtolower(trim((string) $nikCheck['gender']));
             $docIsFemale = str_contains($docGender, 'perempuan') || str_contains($docGender, 'wanita') || $docGender === 'p';
@@ -1240,8 +1251,15 @@ PROMPT;
         float $temperature = 0.1
     ): array {
         $lastError = 'Tidak ada respons dari Gemini.';
+        $startedAt = microtime(true);
 
         foreach ($models as $model) {
+            // Hard wall-clock budget (42s) so total request stays safely below Nginx 60s fastcgi_read_timeout
+            if ((microtime(true) - $startedAt) > 42.0) {
+                $lastError = 'Batas waktu tunggu total AI tercapai (42 detik). Silakan coba ulang.';
+                break;
+            }
+
             try {
                 $payload = [
                     'contents' => [['parts' => $parts]],
@@ -1252,8 +1270,8 @@ PROMPT;
                     ],
                 ];
 
-                $resp = Http::timeout(25)
-                    ->connectTimeout(6)
+                $resp = Http::timeout(18)
+                    ->connectTimeout(5)
                     ->withOptions(['force_ip_resolve' => 'v4'])
                     ->withHeaders(['x-goog-api-key' => $apiKey])
                     ->post("{$baseUrl}/v1beta/models/{$model}:generateContent", $payload);
