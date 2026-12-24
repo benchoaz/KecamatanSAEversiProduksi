@@ -433,10 +433,25 @@ def analyze(req: AnalyzeRequest) -> Dict[str, Any]:
     source_mime = (req.source_mime or "").strip().lower()
     ela_skipped_reason: Optional[str] = None
 
-    if mode_info["mode_fisik"] == "berwarna":
-        if source_mime in ("application/pdf", "image/png"):
+    if source_mime == "application/pdf":
+        # Vector PDFs (e.g. SIAK KK/Akta monochrome TTE) should not run JPEG ELA or photocopy box heuristics,
+        # because clean table grids trigger false-positive paste boxes.
+        ela_skipped_reason = (
+            "Analisis piksel/ELA dilewati untuk dokumen PDF digital (bukan foto kamera/scan)."
+        )
+        forensic = {
+            "ela_score": None,
+            "ela_skipped": True,
+            "ela_skipped_reason": ela_skipped_reason,
+            "noise_variance_ratio": 0.0,
+            "suspicious_regions": 0,
+        }
+        anomaly_score = None
+        ela_b64 = None
+    elif mode_info["mode_fisik"] == "berwarna":
+        if source_mime == "image/png":
             ela_skipped_reason = (
-                "ELA dilewati karena sumber dokumen adalah PDF/PNG lossless (ELA hanya relevan untuk JPEG)."
+                "ELA dilewati karena sumber gambar adalah PNG lossless (ELA hanya relevan untuk JPEG)."
             )
             forensic = {
                 "ela_score": None,

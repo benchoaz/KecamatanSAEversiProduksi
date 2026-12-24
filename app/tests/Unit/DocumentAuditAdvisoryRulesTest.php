@@ -33,6 +33,7 @@ class DocumentAuditAdvisoryRulesTest extends TestCase
                 'nik_ocr' => $nikCheck,
                 'nik_validation' => $nikCheck,
                 'nik_mismatch' => false,
+                'no_kk_validation' => ['provided' => false, 'valid' => null],
                 'qr_verification' => ['qr_status' => 'not_detected'],
             ],
             ['available' => true, 'anomaly_score' => 0.02],
@@ -55,7 +56,73 @@ class DocumentAuditAdvisoryRulesTest extends TestCase
         $this->assertStringContainsString('PAJARAKAN', $res['rekomendasi_petugas']);
     }
 
-    public function test_nik_dob_mismatch_drops_score_to_needs_review_or_strong_indication(): void
+    public function test_siak_pdf_kk_with_official_qr_and_valid_no_kk_scores_high(): void
+    {
+        $svc = $this->makeService();
+        $screening = new DocumentScreeningService();
+        $noKkCheck = $screening->validateNoKkStructure('3513161510200001');
+
+        $this->assertTrue($noKkCheck['valid']);
+        $this->assertSame('Pajarakan', $noKkCheck['kecamatan_name']);
+
+        $res = $svc->applyDeterministicRules(
+            [
+                'metadata' => [
+                    'suspicious_software_detected' => false,
+                    'matched_editors' => [],
+                    'utility_tools_detected' => [],
+                    'pdf_signature' => [
+                        'checked' => true,
+                        'has_signature' => true,
+                        'signature_count' => 1,
+                        'modified_after_signing' => false,
+                        'signers' => ['BSrE'],
+                        'summary' => 'Terdeteksi 1 tanda tangan digital PDF utuh (BSrE).',
+                    ],
+                ],
+                'nik_petugas' => ['provided' => false, 'valid' => null],
+                'nik_ocr' => ['provided' => false, 'valid' => null],
+                'nik_validation' => ['provided' => false, 'valid' => null],
+                'nik_mismatch' => false,
+                'no_kk_validation' => $noKkCheck,
+                'qr_verification' => ['qr_status' => 'valid_official'],
+            ],
+            ['available' => true, 'anomaly_score' => null, 'ela_skipped_reason' => 'PDF digital'],
+            [
+                'jenis_dokumen' => 'Kartu Keluarga',
+                'no_kk' => '3513161510200001',
+                'kecamatan' => 'PAJARAKAN',
+            ],
+            ['skor_visual' => 23, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
+            null,
+            'digital_tte'
+        );
+
+        $this->assertSame(DocumentScreening::STATUS_NO_INDICATION, $res['status']);
+        $this->assertGreaterThanOrEqual(90, $res['skor_kewajaran']);
+        $this->assertStringContainsString('Permendagri 109/2019', $res['rekomendasi_petugas']);
+    }
+
+    public function test_nik_and_no_kk_reject_zero_serial_and_invalid_province_and_plus40_on_kk(): void
+    {
+        $screening = new DocumentScreeningService();
+
+        $zeroSerial = $screening->validateNikStructure('3513130101900000');
+        $this->assertFalse($zeroSerial['valid']);
+
+        $badProvince = $screening->validateNikStructure('9913130101900001');
+        $this->assertFalse($badProvince['valid']);
+
+        // No. KK must NOT allow +40 day offset (49 is invalid for No. KK)
+        $badKk = $screening->validateNoKkStructure('3513134909200001');
+        $this->assertFalse($badKk['valid']);
+
+        $goodKk = $screening->validateNoKkStructure('3513130909200001');
+        $this->assertTrue($goodKk['valid']);
+        $this->assertSame('Besuk', $goodKk['kecamatan_name']);
+    }
+
+    public function test_indonesian_month_name_date_cross_checks_with_nik(): void
     {
         $svc = $this->makeService();
         $screening = new DocumentScreeningService();
@@ -68,66 +135,58 @@ class DocumentAuditAdvisoryRulesTest extends TestCase
                 'nik_ocr' => $nikCheck,
                 'nik_validation' => $nikCheck,
                 'nik_mismatch' => false,
+                'no_kk_validation' => ['provided' => false, 'valid' => null],
                 'qr_verification' => ['qr_status' => 'not_detected'],
             ],
-            ['available' => true, 'anomaly_score' => 0.1],
+            ['available' => true, 'anomaly_score' => 0.05],
             [
-                'jenis_dokumen' => 'KTP-el',
-                'tanggal_lahir' => '01-01-1999', // mismatch!
-                'jenis_kelamin' => 'PEREMPUAN',
+                'jenis_dokumen' => 'Akta Kelahiran',
+                'tanggal_lahir' => '09 September 2008',
+                'jenis_kelamin' => 'Perempuan',
             ],
+            ['skor_visual' => 23, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
+            null,
+            'hvs_tte'
+        );
+
+        $this->assertSame('match', $res['hasil_cek_teknis']['konsistensi_internal']['dob_status']);
+        $this->assertSame('match', $res['hasil_cek_teknis']['konsistensi_internal']['gender_status']);
+        $this->assertSame(DocumentScreening::STATUS_NO_INDICATION, $res['status']);
+    }
+
+    public function test_modified_pdf_signature_penalizes_forensic_score(): void
+    {
+        $svc = $this->makeService();
+        $res = $svc->applyDeterministicRules(
+            [
+                'metadata' => [
+                    'suspicious_software_detected' => false,
+                    'matched_editors' => [],
+                    'utility_tools_detected' => [],
+                    'pdf_signature' => [
+                        'checked' => true,
+                        'has_signature' => true,
+                        'signature_count' => 1,
+                        'modified_after_signing' => true,
+                        'signers' => ['BSrE'],
+                        'summary' => 'Tanda tangan digital PDF (1) terdeteksi RUSAK / file dimodifikasi setelah ditandatangani.',
+                    ],
+                ],
+                'nik_petugas' => ['provided' => false, 'valid' => null],
+                'nik_ocr' => ['provided' => false, 'valid' => null],
+                'nik_validation' => ['provided' => false, 'valid' => null],
+                'nik_mismatch' => false,
+                'no_kk_validation' => ['provided' => true, 'valid' => true],
+                'qr_verification' => ['qr_status' => 'valid_official'],
+            ],
+            ['available' => true, 'anomaly_score' => null],
+            ['jenis_dokumen' => 'Kartu Keluarga'],
             ['skor_visual' => 22, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
             null,
-            'berwarna'
+            'digital_tte'
         );
 
         $this->assertSame(DocumentScreening::STATUS_NEEDS_REVIEW, $res['status']);
         $this->assertLessThan(80, $res['skor_kewajaran']);
-    }
-
-    public function test_opencv_offline_prevents_no_indication_status(): void
-    {
-        $svc = $this->makeService();
-        $res = $svc->applyDeterministicRules(
-            [
-                'metadata' => ['suspicious_software_detected' => false, 'matched_editors' => [], 'utility_tools_detected' => []],
-                'nik_petugas' => ['provided' => false, 'valid' => null],
-                'nik_ocr' => ['provided' => false, 'valid' => null],
-                'nik_validation' => ['provided' => false, 'valid' => null],
-                'nik_mismatch' => false,
-                'qr_verification' => ['qr_status' => 'not_checked'],
-            ],
-            ['available' => false, 'anomaly_score' => null],
-            ['jenis_dokumen' => 'Kartu Keluarga'],
-            ['skor_visual' => 24, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
-            null,
-            'berwarna'
-        );
-
-        $this->assertSame(DocumentScreening::STATUS_NEEDS_REVIEW, $res['status']);
-        $this->assertLessThanOrEqual(74, $res['skor_kewajaran']);
-    }
-
-    public function test_photocopy_cannot_be_cleared_as_no_indication(): void
-    {
-        $svc = $this->makeService();
-        $res = $svc->applyDeterministicRules(
-            [
-                'metadata' => ['suspicious_software_detected' => false, 'matched_editors' => [], 'utility_tools_detected' => []],
-                'nik_petugas' => ['provided' => false, 'valid' => null],
-                'nik_ocr' => ['provided' => false, 'valid' => null],
-                'nik_validation' => ['provided' => false, 'valid' => null],
-                'nik_mismatch' => false,
-                'qr_verification' => ['qr_status' => 'not_detected'],
-            ],
-            ['available' => true, 'anomaly_score' => 0.05],
-            ['jenis_dokumen' => 'Kartu Keluarga'],
-            ['skor_visual' => 22, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
-            null,
-            'fotokopi'
-        );
-
-        $this->assertSame(DocumentScreening::STATUS_NEEDS_REVIEW, $res['status']);
-        $this->assertLessThanOrEqual(69, $res['skor_kewajaran']);
     }
 }

@@ -218,6 +218,10 @@ class DocumentAuditController extends Controller
     {
         $normalizedStatus = DocumentScreening::normalizeAdvisoryStatus($s->status_final);
         $res = $s->result_json ?? [];
+        // Normalize legacy rows where `skor` stored risk score (0=good) instead of skor_kewajaran (100=good)
+        $displayScore = isset($res['skor_kewajaran'])
+            ? (int) $res['skor_kewajaran']
+            : max(0, min(100, 100 - (int) $s->skor));
 
         return [
             'id' => $s->id,
@@ -230,8 +234,8 @@ class DocumentAuditController extends Controller
             'status_final' => $normalizedStatus,
             'status_label' => DocumentScreening::advisoryLabel($normalizedStatus),
             'disclaimer' => $res['disclaimer'] ?? DocumentAuditPipelineService::ADVISORY_DISCLAIMER,
-            'skor_kewajaran' => $res['skor_kewajaran'] ?? $s->skor,
-            'skor_risiko' => $res['skor_risiko'] ?? $s->skor,
+            'skor_kewajaran' => $displayScore,
+            'skor_risiko' => $res['skor_risiko'] ?? (100 - $displayScore),
             'skor_breakdown' => $res['skor_breakdown'] ?? [],
             'keyakinan' => $s->keyakinan,
             'tipe_dokumen_fisik' => $s->tipe_dokumen_fisik ?: $s->bentuk_dokumen,

@@ -269,6 +269,49 @@ class DocumentScreeningService
      *
      * @return array{provided: bool, masked: ?string, valid: ?bool, gender: ?string, birth_date_short: ?string, region_code: ?string, region_note: ?string, message: string}
      */
+    /**
+     * Official 38 Indonesian province codes (Kemendagri / BPS).
+     */
+    private const VALID_PROVINCE_CODES = [
+        '11', '12', '13', '14', '15', '16', '17', '18', '19', '21',
+        '31', '32', '33', '34', '35', '36',
+        '51', '52', '53',
+        '61', '62', '63', '64', '65',
+        '71', '72', '73', '74', '75', '76',
+        '81', '82',
+        '91', '92', '93', '94', '95', '96',
+    ];
+
+    /**
+     * 24 Kecamatan codes in Kabupaten Probolinggo (3513xx).
+     */
+    private const PROBOLINGGO_KECAMATAN_CODES = [
+        '351301' => 'Sukapura',
+        '351302' => 'Sumber',
+        '351303' => 'Kuripan',
+        '351304' => 'Bantaran',
+        '351305' => 'Leces',
+        '351306' => 'Banyuanyar',
+        '351307' => 'Tiris',
+        '351308' => 'Krucil',
+        '351309' => 'Gading',
+        '351310' => 'Pakuniran',
+        '351311' => 'Kotaanyar',
+        '351312' => 'Paiton',
+        '351313' => 'Besuk',
+        '351314' => 'Kraksaan',
+        '351315' => 'Krejengan',
+        '351316' => 'Pajarakan',
+        '351317' => 'Maron',
+        '351318' => 'Gending',
+        '351319' => 'Dringu',
+        '351320' => 'Tegalsiwalan',
+        '351321' => 'Sumberasih',
+        '351322' => 'Wonomerto',
+        '351323' => 'Tongas',
+        '351324' => 'Lumbang',
+    ];
+
     public function validateNikStructure(?string $nik): array
     {
         $digits = preg_replace('/\D/', '', (string) $nik);
@@ -301,19 +344,40 @@ class DocumentScreeningService
             ];
         }
 
+        $provinceCode = substr($digits, 0, 2);
         $regionCode = substr($digits, 0, 6);
         $rawDay = (int) substr($digits, 6, 2);
         $month = (int) substr($digits, 8, 2);
         $yy = (int) substr($digits, 10, 2);
+        $serial = substr($digits, 12, 4);
 
-        $regionNote = null;
-        if (str_starts_with($regionCode, '351313')) {
-            $regionNote = 'Kode wilayah sesuai Kecamatan Besuk, Kabupaten Probolinggo (351313).';
-        } elseif (str_starts_with($regionCode, '3513')) {
-            $regionNote = 'Kode wilayah Kabupaten Probolinggo ('.$regionCode.'), bukan kode awal Kecamatan Besuk (351313) — wajar bila pindah domisili.';
-        } else {
-            $regionNote = 'Kode wilayah luar Kabupaten Probolinggo ('.$regionCode.') — perlu dicocokkan dengan domisili/SKPWNI.';
+        if (! in_array($provinceCode, self::VALID_PROVINCE_CODES, true)) {
+            return [
+                'provided' => true,
+                'masked' => $masked,
+                'valid' => false,
+                'gender' => null,
+                'birth_date_short' => null,
+                'region_code' => $regionCode,
+                'region_note' => null,
+                'message' => "Kode provinsi pada NIK ({$provinceCode}) tidak terdaftar dalam 38 kode provinsi resmi Kemendagri.",
+            ];
         }
+
+        if ($serial === '0000') {
+            return [
+                'provided' => true,
+                'masked' => $masked,
+                'valid' => false,
+                'gender' => null,
+                'birth_date_short' => null,
+                'region_code' => $regionCode,
+                'region_note' => null,
+                'message' => 'Nomor urut 4 digit terakhir NIK bernilai 0000 (tidak valid menurut aturan SIAK).',
+            ];
+        }
+
+        $regionNote = $this->describeRegionCode($regionCode);
 
         if ($rawDay >= 1 && $rawDay <= 31) {
             $gender = 'Laki-laki';
@@ -358,8 +422,125 @@ class DocumentScreeningService
             'birth_date_short' => $dobDisplay,
             'region_code' => $regionCode,
             'region_note' => $regionNote,
-            'message' => "Struktur 16 digit valid: {$gender}, tgl lahir {$dobDisplay} — cocokkan abad lahir dengan dokumen. {$regionNote}",
+            'message' => "Struktur 16 digit valid: {$gender}, tgl lahir {$dobDisplay} — {$regionNote}",
         ];
+    }
+
+    /**
+     * Validate 16-digit Indonesian Nomor KK (PPKKCC DDMMYY SSSS; DD is 01-31 without +40 offset).
+     *
+     * @return array{provided: bool, masked: ?string, valid: ?bool, created_date_short: ?string, region_code: ?string, kecamatan_name: ?string, region_note: ?string, message: string}
+     */
+    public function validateNoKkStructure(?string $noKk): array
+    {
+        $digits = preg_replace('/\D/', '', (string) $noKk);
+
+        if ($digits === '') {
+            return [
+                'provided' => false,
+                'masked' => null,
+                'valid' => null,
+                'created_date_short' => null,
+                'region_code' => null,
+                'kecamatan_name' => null,
+                'region_note' => null,
+                'message' => 'Nomor KK tidak tersedia.',
+            ];
+        }
+
+        $masked = $this->maskSingleNumber($digits);
+
+        if (strlen($digits) !== 16) {
+            return [
+                'provided' => true,
+                'masked' => $masked,
+                'valid' => false,
+                'created_date_short' => null,
+                'region_code' => null,
+                'kecamatan_name' => null,
+                'region_note' => null,
+                'message' => 'Panjang Nomor KK tidak 16 digit ('.strlen($digits).' digit terdeteksi).',
+            ];
+        }
+
+        $provinceCode = substr($digits, 0, 2);
+        $regionCode = substr($digits, 0, 6);
+        $day = (int) substr($digits, 6, 2);
+        $month = (int) substr($digits, 8, 2);
+        $yy = (int) substr($digits, 10, 2);
+        $serial = substr($digits, 12, 4);
+        $kecName = self::PROBOLINGGO_KECAMATAN_CODES[$regionCode] ?? null;
+        $regionNote = $this->describeRegionCode($regionCode);
+
+        if (! in_array($provinceCode, self::VALID_PROVINCE_CODES, true)) {
+            return [
+                'provided' => true,
+                'masked' => $masked,
+                'valid' => false,
+                'created_date_short' => null,
+                'region_code' => $regionCode,
+                'kecamatan_name' => $kecName,
+                'region_note' => $regionNote,
+                'message' => "Kode provinsi pada Nomor KK ({$provinceCode}) tidak terdaftar dalam 38 kode provinsi resmi Kemendagri.",
+            ];
+        }
+
+        if ($serial === '0000') {
+            return [
+                'provided' => true,
+                'masked' => $masked,
+                'valid' => false,
+                'created_date_short' => null,
+                'region_code' => $regionCode,
+                'kecamatan_name' => $kecName,
+                'region_note' => $regionNote,
+                'message' => 'Nomor urut 4 digit terakhir Nomor KK bernilai 0000 (tidak valid menurut aturan SIAK).',
+            ];
+        }
+
+        if ($day < 1 || $day > 31 || ! (checkdate($month, $day, 2000 + $yy) || checkdate($month, $day, 1900 + $yy))) {
+            return [
+                'provided' => true,
+                'masked' => $masked,
+                'valid' => false,
+                'created_date_short' => sprintf('%02d-%02d-%02d', $day, $month, $yy),
+                'region_code' => $regionCode,
+                'kecamatan_name' => $kecName,
+                'region_note' => $regionNote,
+                'message' => 'Komponen tanggal pembentukan pada Nomor KK ('.sprintf('%02d-%02d-%02d', $day, $month, $yy).') tidak valid (harus DDMMYY, tanpa +40).',
+            ];
+        }
+
+        $createdShort = sprintf('%02d-%02d-%02d', $day, $month, $yy);
+
+        return [
+            'provided' => true,
+            'masked' => $masked,
+            'valid' => true,
+            'created_date_short' => $createdShort,
+            'region_code' => $regionCode,
+            'kecamatan_name' => $kecName,
+            'region_note' => $regionNote,
+            'message' => "Struktur 16 digit Nomor KK valid (tgl pencatatan {$createdShort}) — {$regionNote}",
+        ];
+    }
+
+    protected function describeRegionCode(string $regionCode): string
+    {
+        if (isset(self::PROBOLINGGO_KECAMATAN_CODES[$regionCode])) {
+            $kec = self::PROBOLINGGO_KECAMATAN_CODES[$regionCode];
+            if ($regionCode === '351313') {
+                return 'Kode wilayah sesuai Kecamatan Besuk, Kabupaten Probolinggo (351313).';
+            }
+
+            return "Kode wilayah Kecamatan {$kec}, Kabupaten Probolinggo ({$regionCode}).";
+        }
+
+        if (str_starts_with($regionCode, '3513')) {
+            return "Kode wilayah Kabupaten Probolinggo ({$regionCode}).";
+        }
+
+        return "Kode wilayah luar Kabupaten Probolinggo ({$regionCode}).";
     }
 
     /**
@@ -881,8 +1062,10 @@ PROMPT;
         ];
 
         $models = [
-            'gemini-3.1-flash-lite',
-            'gemini-3.5-flash-lite',
+            'gemini-2.5-flash-lite',
+            'gemini-2.5-flash',
+            'gemini-2.0-flash-lite',
+            'gemini-2.0-flash',
             'gemini-flash-lite-latest',
             'gemini-flash-latest',
         ];

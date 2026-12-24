@@ -193,19 +193,23 @@
                                         \App\Models\DocumentScreening::STATUS_CANNOT_ASSESS => 'ad-badge-unknown',
                                         default => 'ad-badge-mencurigakan',
                                     };
+                                    $rowRes = $row->result_json ?? [];
+                                    $rowScore = isset($rowRes['skor_kewajaran'])
+                                        ? (int) $rowRes['skor_kewajaran']
+                                        : max(0, min(100, 100 - (int) $row->skor));
                                 @endphp
-                                <tr>
+                                <tr data-audit-id="{{ $row->id }}">
                                     <td class="ps-4">
                                         <div class="fw-semibold text-slate-800">{{ Str::limit($row->original_filename ?: $row->jenis_dokumen, 36) }}</div>
-                                        <div class="text-slate-500" style="font-size:0.74rem;">
-                                            {{ $row->jenis_dokumen }} · {{ $row->tipe_dokumen_fisik ?: '-' }} · {{ $row->created_at->timezone('Asia/Jakarta')->format('d/m/y H:i') }}
+                                        <div class="text-slate-500 audit-row-meta" style="font-size:0.74rem;">
+                                            {{ $row->jenis_dokumen }} · {{ str_replace('_', ' ', $row->tipe_dokumen_fisik ?: '-') }} · {{ $row->created_at->timezone('Asia/Jakarta')->format('d/m/y H:i') }}
                                             @if($row->keputusan_petugas)
-                                                · <span class="fw-semibold text-slate-700">Petugas: {{ str_replace('_', ' ', $row->keputusan_petugas) }}</span>
+                                                · <span class="fw-semibold text-slate-700 audit-row-decision">Petugas: {{ str_replace('_', ' ', $row->keputusan_petugas) }}</span>
                                             @endif
                                         </div>
                                     </td>
                                     <td><span class="badge {{ $cls }}">{{ $lbl }}</span></td>
-                                    <td class="fw-semibold">{{ $row->skor }}/100</td>
+                                    <td class="fw-semibold">{{ $rowScore }}/100</td>
                                     <td class="text-end pe-4">
                                         <div class="d-inline-flex gap-1">
                                             <button type="button" class="btn btn-outline-primary btn-sm rounded-3 btn-load-audit" data-url="{{ route('kecamatan.pelayanan.audit-dokumen.show', $row->id) }}">
@@ -265,7 +269,7 @@
             currentBlobUrl = URL.createObjectURL(file);
             previewBox.innerHTML = `<img src="${currentBlobUrl}" alt="Pratinjau dokumen">`;
         } else {
-            previewBox.innerHTML = `<div class="text-center text-slate-600 p-4"><i class="fas fa-file-pdf fa-3x text-danger mb-2"></i><div class="small fw-semibold">${esc(file.name)}</div><div class="text-slate-500" style="font-size:0.75rem;">Halaman PDF dikonversi ke PNG 200 DPI di belakang layar saat audit berjalan.</div></div>`;
+            previewBox.innerHTML = `<div class="text-center text-slate-600 p-4"><i class="fas fa-file-pdf fa-3x text-danger mb-2"></i><div class="small fw-semibold">${esc(file.name)}</div><div class="text-slate-500" style="font-size:0.75rem;">Halaman 1 PDF dikonversi ke PNG 180 DPI untuk pemeriksaan QR &amp; AI.</div></div>`;
         }
     }
 
@@ -300,6 +304,19 @@
         return { code: 'PERLU_VERIFIKASI', label: 'Perlu Verifikasi Tambahan', cls: 'ad-badge-mencurigakan', barColor: '#d97706' };
     }
 
+    function physicalModeLabel(mode) {
+        const m = String(mode || 'tidak_jelas').toLowerCase();
+        const map = {
+            digital_tte: 'PDF Digital TTE (SIAK/BSrE)',
+            hvs_tte: 'Cetak HVS TTE',
+            dokumen_pdf: 'Dokumen PDF',
+            berwarna: 'Berwarna',
+            fotokopi: 'Fotokopi',
+            foto_layar: 'Foto Layar',
+        };
+        return map[m] || m.replace(/_/g, ' ');
+    }
+
     function prependHistoryRow(audit) {
         if (!historyBody) return;
         const emptyRow = historyBody.querySelector('td[colspan="4"]');
@@ -309,11 +326,12 @@
         const displayScore = Number(audit.skor_kewajaran ?? audit.result?.skor_kewajaran ?? audit.skor_risiko ?? 0);
         const showUrl = '{{ url("kecamatan/pelayanan/audit-dokumen") }}/' + audit.id;
         const tr = document.createElement('tr');
+        tr.dataset.auditId = String(audit.id);
         tr.innerHTML = `
             <td class="ps-4">
                 <div class="fw-semibold text-slate-800">${esc((audit.original_filename || audit.jenis_dokumen || 'Dokumen').slice(0, 36))}</div>
-                <div class="text-slate-500" style="font-size:0.74rem;">
-                    ${esc(audit.jenis_dokumen || '-')} · ${esc(audit.tipe_dokumen_fisik || '-')} · Baru saja
+                <div class="text-slate-500 audit-row-meta" style="font-size:0.74rem;">
+                    ${esc(audit.jenis_dokumen || '-')} · ${esc(physicalModeLabel(audit.tipe_dokumen_fisik))} · Baru saja
                 </div>
             </td>
             <td><span class="badge ${adv.cls}">${esc(adv.label)}</span></td>
@@ -448,7 +466,7 @@
                     <div>
                         <div class="small text-slate-500 mb-1">Saran Pemeriksaan Awal</div>
                         <span class="badge ${adv.cls} fs-6 px-3 py-2">${esc(adv.label)}</span>
-                        <span class="badge bg-light text-slate-700 border ms-2 text-capitalize">Fisik: ${esc(tipeFisik)}</span>
+                        <span class="badge bg-light text-slate-700 border ms-2">Fisik: ${esc(physicalModeLabel(tipeFisik))}</span>
                     </div>
                     <div class="text-end">
                         <div class="small text-slate-500">Skor Kewajaran Awal</div>
@@ -540,6 +558,16 @@
                         decFeedback.textContent = d.message || 'Gagal menyimpan keputusan petugas.';
                     } else {
                         renderAudit(d.audit);
+                        const row = historyBody?.querySelector(`tr[data-audit-id="${audit.id}"] .audit-row-meta`);
+                        if (row && d.audit.keputusan_petugas) {
+                            const existing = row.querySelector('.audit-row-decision');
+                            const labelText = 'Petugas: ' + String(d.audit.keputusan_petugas).replace(/_/g, ' ');
+                            if (existing) {
+                                existing.textContent = labelText;
+                            } else {
+                                row.insertAdjacentHTML('beforeend', ` · <span class="fw-semibold text-slate-700 audit-row-decision">${esc(labelText)}</span>`);
+                            }
+                        }
                     }
                 } catch (_) {
                     decFeedback.className = 'small mt-2 text-danger';

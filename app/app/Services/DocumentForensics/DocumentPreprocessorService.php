@@ -103,6 +103,7 @@ class DocumentPreprocessorService
             'suspicious_software_detected' => false,
             'matched_editors' => [],
             'utility_tools_detected' => [],
+            'pdf_signature' => null,
             'notes' => [],
         ];
 
@@ -184,6 +185,7 @@ class DocumentPreprocessorService
             'suspicious_software_detected' => false,
             'matched_editors' => [],
             'utility_tools_detected' => [],
+            'pdf_signature' => null,
             'notes' => [],
         ];
 
@@ -232,7 +234,80 @@ class DocumentPreprocessorService
             $info['notes'][] = 'pdfinfo tidak tersedia atau file PDF tidak memiliki metadata terbaca.';
         }
 
+        $info['pdf_signature'] = $this->extractPdfSignature($path);
+
         return $info;
+    }
+
+    /**
+     * Inspect embedded cryptographic PDF signatures (e.g. BSrE / TTE SIAK) using poppler's pdfsig.
+     *
+     * @return array{checked: bool, has_signature: bool, signature_count: int, modified_after_signing: bool, signers: array<int, string>, summary: string}
+     */
+    public function extractPdfSignature(string $path): array
+    {
+        $default = [
+            'checked' => false,
+            'has_signature' => false,
+            'signature_count' => 0,
+            'modified_after_signing' => false,
+            'signers' => [],
+            'summary' => 'Pemeriksaan tanda tangan digital PDF tidak tersedia.',
+        ];
+
+        if (! function_exists('exec')) {
+            return $default;
+        }
+
+        $output = [];
+        $code = 1;
+        @exec('pdfsig -nocert '.escapeshellarg($path).' 2>&1', $output, $code);
+        $joined = implode("\n", $output);
+
+        if ($joined === '' || str_contains(strtolower($joined), 'not found') || str_contains(strtolower($joined), 'is not recognized')) {
+            return $default;
+        }
+
+        if (str_contains(strtolower($joined), 'does not contain any signatures')) {
+            return [
+                'checked' => true,
+                'has_signature' => false,
+                'signature_count' => 0,
+                'modified_after_signing' => false,
+                'signers' => [],
+                'summary' => 'PDF tidak memiliki tanda tangan digital tertanam (embedded signature).',
+            ];
+        }
+
+        $sigCount = preg_match_all('/^Signature #\d+:/m', $joined) ?: 0;
+        $signers = [];
+        if (preg_match_all('/Signer Certificate Common Name:\s*(.+)$/m', $joined, $m)) {
+            foreach ($m[1] as $name) {
+                $clean = trim($name);
+                if ($clean !== '' && ! in_array($clean, $signers, true)) {
+                    $signers[] = mb_substr($clean, 0, 120);
+                }
+            }
+        }
+
+        $modified = str_contains($joined, 'Signature Validation: Digest Mismatch')
+            || str_contains(strtolower($joined), 'modified after signing')
+            || str_contains($joined, 'Signature is Invalid');
+
+        $summary = $sigCount > 0
+            ? ($modified
+                ? "Tanda tangan digital PDF ({$sigCount}) terdeteksi RUSAK / file dimodifikasi setelah ditandatangani."
+                : "Terdeteksi {$sigCount} tanda tangan digital PDF utuh".(! empty($signers) ? ' ('.implode(', ', $signers).')' : '').'.')
+            : 'PDF tidak memiliki tanda tangan digital tertanam.';
+
+        return [
+            'checked' => true,
+            'has_signature' => $sigCount > 0,
+            'signature_count' => $sigCount,
+            'modified_after_signing' => $modified,
+            'signers' => $signers,
+            'summary' => $summary,
+        ];
     }
 
     /**
