@@ -36,7 +36,7 @@ class DocumentPreprocessorService
      *   nik_check: array<string, mixed>
      * }
      */
-    public function prepare(string $absolutePath, string $mime, ?string $inputNik = null): array
+    public function prepare(string $absolutePath, string $mime, ?string $inputNik = null, int $pdfPage = 1): array
     {
         if (! is_file($absolutePath)) {
             throw new RuntimeException('File dokumen tidak ditemukan untuk pra-pemrosesan.');
@@ -45,10 +45,13 @@ class DocumentPreprocessorService
         $isPdf = ($mime === 'application/pdf');
         $tempFiles = [];
         $pagePaths = [];
+        $analyzedPage = 1;
 
         if ($isPdf) {
             $metadata = $this->extractPdfMetadata($absolutePath);
-            $rendered = $this->renderPdfToPng($absolutePath, 1, 180);
+            $totalPages = max(1, (int) ($metadata['pages'] ?? 1));
+            $analyzedPage = max(1, min($totalPages, $pdfPage));
+            $rendered = $this->renderPdfToPng($absolutePath, $analyzedPage, 180);
             if (empty($rendered)) {
                 throw new RuntimeException('Gagal mengonversi halaman PDF ke gambar PNG. Pastikan pdftoppm tersedia di server atau unggah foto JPG/PNG.');
             }
@@ -74,6 +77,7 @@ class DocumentPreprocessorService
         return [
             'mime' => $mime,
             'is_pdf' => $isPdf,
+            'pdf_page_analyzed' => $analyzedPage,
             'primary_image_path' => $primaryImagePath,
             'primary_image_mime' => $primaryImageMime,
             'ai_image_path' => $aiPayload['path'],
@@ -441,11 +445,11 @@ class DocumentPreprocessorService
     }
 
     /**
-     * Render up to $maxPages PDF pages as lossless PNG at 200 DPI using pdftoppm.
+     * Render a specific PDF page ($page, 1-indexed) as lossless PNG at given DPI using pdftoppm.
      *
      * @return array<int, string>
      */
-    public function renderPdfToPng(string $pdfPath, int $maxPages = 2, int $dpi = 200): array
+    public function renderPdfToPng(string $pdfPath, int $page = 1, int $dpi = 180): array
     {
         if (! function_exists('exec')) {
             return [];
@@ -456,11 +460,13 @@ class DocumentPreprocessorService
             @mkdir($tmpDir, 0700, true);
         }
 
+        $targetPage = max(1, min(10, $page));
         $prefix = $tmpDir.DIRECTORY_SEPARATOR.'pdf_'.bin2hex(random_bytes(8));
         $cmd = sprintf(
-            'pdftoppm -png -r %d -f 1 -l %d %s %s 2>/dev/null',
+            'pdftoppm -png -r %d -f %d -l %d %s %s 2>/dev/null',
             max(120, min(300, $dpi)),
-            max(1, min(3, $maxPages)),
+            $targetPage,
+            $targetPage,
             escapeshellarg($pdfPath),
             escapeshellarg($prefix)
         );

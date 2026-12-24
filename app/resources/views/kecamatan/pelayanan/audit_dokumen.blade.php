@@ -85,6 +85,10 @@
                 <i class="fas fa-scale-balanced me-1"></i>
                 AI 3 Konsensus: {{ $consensusActive ? strtoupper($profile->document_ai_consensus_provider) : 'Opsional' }}
             </span>
+            <span class="badge bg-light text-slate-700 border px-3 py-2" title="Total pemakaian token AI pada audit mandiri">
+                <i class="fas fa-coins me-1 text-warning"></i>
+                Token AI: {{ number_format($tokensToday ?? 0) }} hari ini · {{ number_format($tokensThisMonth ?? 0) }} bulan ini
+            </span>
             <a href="{{ route('kecamatan.settings.pelayanan') }}" class="btn btn-outline-secondary btn-sm rounded-3 px-3">
                 <i class="fas fa-cog me-1"></i> Pengaturan AI
             </a>
@@ -118,6 +122,17 @@
                                 <label class="form-label small fw-semibold text-slate-700 mb-1">NIK Pemohon (Opsional)</label>
                                 <input type="text" name="nik" maxlength="20" class="form-control form-control-sm" placeholder="Untuk cocok silang">
                             </div>
+                        </div>
+
+                        <div id="pdfPagePickerWrap" class="mb-3 d-none">
+                            <label class="form-label small fw-semibold text-slate-700 mb-1">Halaman PDF yang Diperiksa (untuk PDF multi-halaman)</label>
+                            <select name="pdf_page" id="pdfPageSelect" class="form-select form-select-sm">
+                                <option value="1" selected>Halaman 1 (Default)</option>
+                                <option value="2">Halaman 2</option>
+                                <option value="3">Halaman 3</option>
+                                <option value="4">Halaman 4</option>
+                                <option value="5">Halaman 5</option>
+                            </select>
                         </div>
 
                         <div class="mb-3">
@@ -247,6 +262,8 @@
     const form = document.getElementById('auditUploadForm');
     const btnRun = document.getElementById('btnRunAudit');
     const errAlert = document.getElementById('auditErrorAlert');
+    const pdfPageWrap = document.getElementById('pdfPagePickerWrap');
+    const pdfPageSelect = document.getElementById('pdfPageSelect');
     const resultBody = document.getElementById('auditResultBody');
     const resultTs = document.getElementById('resultTimestamp');
     const historyBody = document.getElementById('auditHistoryBody');
@@ -264,7 +281,12 @@
             currentBlobUrl = null;
         }
         selectedName.textContent = file.name + ' (' + Math.round(file.size / 1024) + ' KB)';
-        previewMeta.textContent = file.type === 'application/pdf' ? 'PDF' : 'Gambar';
+        const isPdfFile = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+        if (pdfPageWrap) {
+            pdfPageWrap.classList.toggle('d-none', !isPdfFile);
+            if (!isPdfFile && pdfPageSelect) pdfPageSelect.value = '1';
+        }
+        previewMeta.textContent = isPdfFile ? 'PDF' : 'Gambar';
         if (file.type && file.type.startsWith('image/')) {
             currentBlobUrl = URL.createObjectURL(file);
             previewBox.innerHTML = `<img src="${currentBlobUrl}" alt="Pratinjau dokumen">`;
@@ -485,7 +507,10 @@
                </div>`
             : `<div class="alert alert-light border rounded-3 py-2 px-3 small mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2" style="border-color:#cbd5e1;">
                     <span class="text-slate-600"><i class="fas fa-clock me-1 text-secondary"></i> Auto-hapus berkas &amp; PII: <strong>${esc(audit.purge_after_formatted || '7 hari')}</strong></span>
-                    ${audit.purge_url ? `<button type="button" id="btnPurgeNow" class="btn btn-outline-danger btn-sm rounded-3 py-0 px-2" style="font-size:0.74rem;"><i class="fas fa-eraser me-1"></i>Hapus Berkas &amp; PII Sekarang</button>` : ''}
+                    <div class="d-flex gap-1">
+                        <button type="button" id="btnPrintSummary" class="btn btn-outline-secondary btn-sm rounded-3 py-0 px-2" style="font-size:0.74rem;"><i class="fas fa-print me-1"></i>Cetak Ringkasan</button>
+                        ${audit.purge_url ? `<button type="button" id="btnPurgeNow" class="btn btn-outline-danger btn-sm rounded-3 py-0 px-2" style="font-size:0.74rem;"><i class="fas fa-eraser me-1"></i>Hapus Berkas &amp; PII Sekarang</button>` : ''}
+                    </div>
                </div>`;
 
         resultBody.innerHTML = `
@@ -613,6 +638,18 @@
             });
         }
 
+        const btnPrint = document.getElementById('btnPrintSummary');
+        if (btnPrint) {
+            btnPrint.addEventListener('click', () => {
+                const w = window.open('', '_blank', 'width=820,height=720');
+                if (!w) return;
+                const bRows = breakdown.map(b => `<tr><td>${esc(b.label)}</td><td><strong>${Number(b.score ?? 0)}/${Number(b.max ?? 0)}</strong></td><td>${esc(b.note || '-')}</td></tr>`).join('');
+                const tList = temuan.map(t => `<li>${esc(t)}</li>`).join('') || '<li>Tidak ada catatan anomali utama.</li>';
+                w.document.write(`<!doctype html><html><head><title>Ringkasan Pemeriksaan Dokumen #${audit.id}</title><style>body{font-family:Arial,sans-serif;font-size:13px;color:#1e293b;padding:24px;}h2{margin:0 0 4px;}table{width:100%;border-collapse:collapse;margin:10px 0;}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;}.box{background:#f8fafc;border:1px solid #cbd5e1;padding:10px;border-radius:6px;margin:10px 0;}</style></head><body><h2>Ringkasan Pemeriksaan Awal Dokumen (Arsip Anonim)</h2><div style="color:#64748b;margin-bottom:12px;">Kecamatan Besuk · ID #${audit.id} · ${esc(audit.created_at_formatted || '')}${audit.file_sha256_short ? ' · SHA-256: ' + esc(audit.file_sha256_short) + '…' : ''}</div><div class="box"><strong>Disclaimer:</strong> ${esc(disclaimer)}</div><table><tr><th>Jenis Dokumen</th><td>${esc(audit.jenis_dokumen || '-')} (${esc(physicalModeLabel(tipeFisik))})</td></tr><tr><th>Saran Sistem</th><td><strong>${esc(adv.label)}</strong> — Skor Kewajaran: <strong>${score}/100</strong></td></tr><tr><th>Keputusan Petugas</th><td><strong>${esc((audit.keputusan_petugas || 'Belum dicatat').replace(/_/g, ' '))}</strong>${audit.keputusan_oleh_nama ? ' oleh ' + esc(audit.keputusan_oleh_nama) : ''}${audit.keputusan_catatan ? ' — ' + esc(audit.keputusan_catatan) : ''}</td></tr></table><h4>Rincian Skor</h4><table><thead><tr><th>Komponen</th><th>Skor</th><th>Keterangan</th></tr></thead><tbody>${bRows}</tbody></table><h4>Observasi &amp; Catatan</h4><ul>${tList}</ul><div class="box"><strong>Saran Langkah Verifikasi:</strong><br>${esc(res.rekomendasi_petugas || '-')}</div><script>window.print();<\/script></body></html>`);
+                w.document.close();
+            });
+        }
+
         const btnPurge = document.getElementById('btnPurgeNow');
         if (btnPurge && audit.purge_url) {
             btnPurge.addEventListener('click', async () => {
@@ -653,8 +690,7 @@
         if (fileInput.files && fileInput.files[0]) showLocalPreview(fileInput.files[0]);
     });
 
-    form.addEventListener('submit', async e => {
-        e.preventDefault();
+    async function submitAuditForm(forceRecheck = false) {
         errAlert.classList.add('d-none');
         if (!fileInput.files || !fileInput.files[0]) {
             errAlert.textContent = 'Pilih file dokumen terlebih dahulu.';
@@ -663,6 +699,7 @@
         }
 
         const fd = new FormData(form);
+        if (forceRecheck) fd.set('force_recheck', '1');
         btnRun.disabled = true;
         btnRun.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Menganalisis (L0 → OpenCV → AI)...';
 
@@ -676,7 +713,25 @@
                 body: fd,
             });
             const data = await resp.json();
-            if (!resp.ok || !data.success) {
+            if (resp.status === 409 && data.duplicate_rejected) {
+                errAlert.innerHTML = `
+                    <div class="fw-bold mb-1"><i class="fas fa-ban me-1"></i>Berkas Duplikat Pernah Ditolak</div>
+                    <div class="mb-2">${esc(data.message)}</div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" id="btnViewPrevAudit" class="btn btn-sm btn-outline-dark rounded-3">Lihat Riwayat Sebelumnya</button>
+                        <button type="button" id="btnForceRecheck" class="btn btn-sm btn-danger rounded-3">Tetap Periksa Ulang dengan AI</button>
+                    </div>`;
+                errAlert.classList.remove('d-none');
+                document.getElementById('btnViewPrevAudit')?.addEventListener('click', async () => {
+                    const r2 = await fetch(data.previous_show_url, { headers: { 'Accept': 'application/json' } });
+                    const d2 = await r2.json();
+                    if (d2.success && d2.audit) {
+                        showServerPreview(d2.audit);
+                        renderAudit(d2.audit);
+                    }
+                });
+                document.getElementById('btnForceRecheck')?.addEventListener('click', () => submitAuditForm(true));
+            } else if (!resp.ok || !data.success) {
                 errAlert.textContent = data.message || 'Audit dokumen gagal diproses.';
                 errAlert.classList.remove('d-none');
             } else {
@@ -691,6 +746,11 @@
             btnRun.disabled = false;
             btnRun.innerHTML = '<i class="fas fa-magnifying-glass me-1"></i> Jalankan Pemeriksaan Awal';
         }
+    }
+
+    form.addEventListener('submit', e => {
+        e.preventDefault();
+        submitAuditForm(false);
     });
 
     document.querySelectorAll('.btn-load-audit').forEach(bindLoadAuditButton);

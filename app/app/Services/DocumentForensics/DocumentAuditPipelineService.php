@@ -76,7 +76,8 @@ class DocumentAuditPipelineService
         $apiKey = $config['api_key'];
         $baseUrl = $profile->getGeminiBaseUrl();
 
-        $prep = $this->preprocessor->prepare($absolutePath, $mime, $context['nik'] ?? null);
+        $pdfPage = max(1, min(10, (int) ($context['pdf_page'] ?? 1)));
+        $prep = $this->preprocessor->prepare($absolutePath, $mime, $context['nik'] ?? null, $pdfPage);
 
         try {
             // Layer 1: Local OpenCV + pyzbar forensics (uses original/unresized primary image)
@@ -204,8 +205,12 @@ class DocumentAuditPipelineService
                 : $preliminary;
 
             $pdfPages = (int) ($prep['metadata']['pages'] ?? count($prep['page_paths']));
+            $analyzedPage = (int) ($prep['pdf_page_analyzed'] ?? 1);
             if ($prep['is_pdf'] && $pdfPages > 1) {
-                $finalPayload['temuan_auditor'][] = "Dokumen PDF terdiri dari {$pdfPages} halaman; pemeriksaan otomatis dilakukan pada halaman 1. Mohon periksa halaman berikutnya secara manual.";
+                $finalPayload['temuan_auditor'][] = "Dokumen PDF terdiri dari {$pdfPages} halaman; pemeriksaan otomatis dilakukan pada halaman {$analyzedPage}. Gunakan pemilih halaman PDF bila ingin memeriksa halaman lain.";
+            }
+            if (! empty($context['previous_audit_note'])) {
+                array_unshift($finalPayload['temuan_auditor'], (string) $context['previous_audit_note']);
             }
 
             $finalPayload['token_usage'] = [

@@ -35,13 +35,23 @@ class DocumentAuditController extends Controller
         $consensusActive = ($profile?->document_ai_consensus_provider ?? 'none') !== 'none'
             && ! empty($profile?->document_ai_consensus_key);
 
+        $tokensToday = (int) DocumentScreening::whereNull('public_service_id')
+            ->whereDate('created_at', today())
+            ->sum('ai_tokens_used');
+        $tokensThisMonth = (int) DocumentScreening::whereNull('public_service_id')
+            ->whereYear('created_at', now()->year)
+            ->whereMonth('created_at', now()->month)
+            ->sum('ai_tokens_used');
+
         return view('kecamatan.pelayanan.audit_dokumen', compact(
             'profile',
             'forensicHealth',
             'audits',
             'latestAudit',
             'consensusProviders',
-            'consensusActive'
+            'consensusActive',
+            'tokensToday',
+            'tokensThisMonth'
         ));
     }
 
@@ -52,6 +62,8 @@ class DocumentAuditController extends Controller
             'jenis_layanan' => 'nullable|string|max:120',
             'nik' => 'nullable|string|max:20',
             'catatan_petugas' => 'nullable|string|max:500',
+            'pdf_page' => 'nullable|integer|min:1|max:10',
+            'force_recheck' => 'nullable|boolean',
         ], [
             'document.required' => 'Pilih atau tarik file dokumen (JPG, PNG, WebP, atau PDF) terlebih dahulu.',
             'document.mimes' => 'Format file harus JPG, PNG, WebP, atau PDF.',
@@ -89,11 +101,47 @@ class DocumentAuditController extends Controller
                 ], 422);
             }
 
-            if ($ext !== 'pdf' && @getimagesize($file->getRealPath()) === false) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'File gambar tampak rusak atau tidak dapat dibaca. Silakan unggah ulang.',
-                ], 422);
+            if ($ext !== 'pdf') {
+                $imgInfo = @getimagesize($file->getRealPath());
+                if ($imgInfo === false) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'File gambar tampak rusak atau tidak dapat dibaca. Silakan unggah ulang.',
+                    ], 422);
+                }
+                if (($imgInfo[0] ?? 0) < 320 || ($imgInfo[1] ?? 0) < 320) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => "Resolusi foto terlalu rendah ({$imgInfo[0]}×{$imgInfo[1]} px). Minimal 320×320 px agar teks terbaca jelas — mohon minta foto ulang yang lebih dekat & fokus.",
+                    ], 422);
+                }
+            }
+
+            // Zero-token duplicate SHA-256 check (blocks silent re-submission of previously REJECTED documents)
+            $sha256 = @hash_file('sha256', $file->getRealPath()) ?: null;
+            $previousAuditNote = null;
+            if ($sha256) {
+                $prevAudit = DocumentScreening::with('decider')
+                    ->whereNull('public_service_id')
+                    ->where('file_sha256', $sha256)
+                    ->latest()
+                    ->first();
+
+                if ($prevAudit) {
+                    $prevDate = $prevAudit->created_at?->timezone('Asia/Jakarta')->format('d M Y, H:i').' WIB';
+                    $prevOfficer = $prevAudit->decider?->nama_lengkap ?? $prevAudit->decider?->username ?? 'Petugas';
+                    if ($prevAudit->keputusan_petugas === 'ditolak' && ! $request->boolean('force_recheck')) {
+                        return response()->json([
+                            'success' => false,
+                            'duplicate_rejected' => true,
+                            'previous_audit_id' => $prevAudit->id,
+                            'previous_show_url' => route('kecamatan.pelayanan.audit-dokumen.show', $prevAudit->id),
+                            'message' => "Peringatan: Berkas identik (SHA-256 sama) pernah diperiksa pada {$prevDate} dan DITOLAK oleh {$prevOfficer}. Tinjau riwayat sebelumnya atau klik 'Tetap Periksa Ulang' bila diperlukan.",
+                        ], 409);
+                    }
+                    $decText = $prevAudit->keputusan_petugas ? str_replace('_', ' ', $prevAudit->keputusan_petugas) : 'belum diputuskan';
+                    $previousAuditNote = "Catatan duplikat: Berkas identik ini sebelumnya pernah diaudit pada {$prevDate} (keputusan petugas: {$decText}).";
+                }
             }
 
             $dir = 'document_audits/'.now()->format('Y/m');
@@ -110,6 +158,8 @@ class DocumentAuditController extends Controller
                     'jenis_layanan' => $validated['jenis_layanan'] ?? null,
                     'nik' => $validated['nik'] ?? null,
                     'catatan_petugas' => $validated['catatan_petugas'] ?? null,
+                    'pdf_page' => (int) ($validated['pdf_page'] ?? 1),
+                    'previous_audit_note' => $previousAuditNote,
                 ],
                 auth()->id()
             );
