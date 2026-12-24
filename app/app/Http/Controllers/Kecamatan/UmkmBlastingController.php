@@ -170,6 +170,89 @@ class UmkmBlastingController extends Controller
         return redirect()->back()->with('error', $res['message'] ?? 'Gagal mengirim draf ke TikTok Inbox.');
     }
 
+    public function publishMetaNow(int $id, MetaGraphService $meta)
+    {
+        $campaign = UmkmBlastCampaign::with(['umkm', 'targets'])->findOrFail($id);
+        $baseUrl = rtrim((string) (AppProfile::first()?->public_url ?: config('app.url')), '/');
+        $posterRel = $campaign->poster_square_path ?: $campaign->poster_vertical_path;
+
+        if (! $posterRel) {
+            return redirect()->back()->with('error', 'Poster kampanye belum tersedia. Klik tombol Regenerasi terlebih dahulu.');
+        }
+
+        $imageUrl = "{$baseUrl}/storage/{$posterRel}";
+        $caps = $campaign->captions ?? [];
+        $accounts = SocialMediaAccount::whereIn('platform', ['facebook', 'instagram'])->get()->keyBy('platform');
+
+        $okList = [];
+        $errList = [];
+
+        foreach (['facebook', 'instagram'] as $platform) {
+            $acc = $accounts->get($platform);
+            if (! $acc || ! $acc->is_active || empty($acc->access_token) || empty($acc->external_account_id)) {
+                continue;
+            }
+
+            $caption = (string) ($caps[$platform] ?? $campaign->title);
+            $res = $platform === 'facebook'
+                ? $meta->publishFacebookPhoto((string) $acc->external_account_id, (string) $acc->access_token, $imageUrl, $caption)
+                : $meta->publishInstagramPhoto((string) $acc->external_account_id, (string) $acc->access_token, $imageUrl, $caption);
+
+            if ($res['success'] ?? false) {
+                $campaign->targets()->updateOrCreate(
+                    ['platform' => $platform],
+                    [
+                        'mode' => 'auto_api',
+                        'status' => 'published',
+                        'external_post_id' => $res['external_post_id'] ?? null,
+                        'permalink_url' => $res['permalink_url'] ?? null,
+                        'error_message' => null,
+                        'published_at' => now(),
+                    ]
+                );
+                $okList[] = strtoupper($platform);
+            } else {
+                $msg = (string) ($res['message'] ?? 'Gagal publish');
+                $campaign->targets()->updateOrCreate(
+                    ['platform' => $platform],
+                    [
+                        'mode' => 'auto_api',
+                        'status' => 'failed',
+                        'error_message' => mb_substr($msg, 0, 500),
+                    ]
+                );
+                $errList[] = strtoupper($platform).': '.$msg;
+            }
+        }
+
+        if (empty($okList) && empty($errList)) {
+            return redirect()->back()->with('error', 'Belum ada akun Facebook Page atau Instagram yang aktif & memiliki System User Token. Simpan token dan aktifkan switch Auto-Post terlebih dahulu.');
+        }
+
+        if (! empty($okList)) {
+            $campaign->update([
+                'status' => 'published',
+                'approved_by' => $campaign->approved_by ?: auth()->id(),
+                'approved_at' => $campaign->approved_at ?: now(),
+            ]);
+            if ($campaign->umkm && ! $campaign->umkm->last_blasted_at?->isToday()) {
+                $campaign->umkm->update([
+                    'last_blasted_at' => now(),
+                    'blast_count' => (int) ($campaign->umkm->blast_count ?? 0) + 1,
+                ]);
+            }
+        }
+
+        if (! empty($okList) && empty($errList)) {
+            return redirect()->back()->with('success', 'Berhasil tayang langsung ke '.implode(' & ', $okList).'!');
+        }
+        if (! empty($okList)) {
+            return redirect()->back()->with('success', 'Tayang ke '.implode(' & ', $okList).'. Catatan gagal: '.implode(' | ', $errList));
+        }
+
+        return redirect()->back()->with('error', 'Gagal publish: '.implode(' | ', $errList));
+    }
+
     public function markPublished(Request $request, int $id, UmkmBlastingService $blastingService)
     {
         $request->validate(['permalink_url' => 'nullable|url|max:500']);

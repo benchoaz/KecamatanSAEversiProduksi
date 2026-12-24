@@ -394,6 +394,12 @@
                                         @csrf
                                         <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi AI & Poster"><i class="fas fa-sync-alt"></i></button>
                                     </form>
+                                    <form action="{{ route('kecamatan.umkm.blasting.publish-meta', $camp->id) }}" method="POST" onsubmit="return confirm('Publikasikan poster 1:1 & caption ini langsung ke Facebook Page dan/atau Instagram aktif?')">
+                                        @csrf
+                                        <button type="submit" class="btn btn-primary btn-sm rounded-3" title="Posting langsung ke Facebook Page & Instagram aktif via Meta Graph API">
+                                            <i class="fab fa-facebook me-1"></i>Posting FB &amp; IG
+                                        </button>
+                                    </form>
                                     <form action="{{ route('kecamatan.umkm.blasting.send-tiktok-inbox', $camp->id) }}" method="POST">
                                         @csrf
                                         <button type="submit" class="btn btn-dark btn-sm rounded-3" title="Kirim poster 9:16 langsung ke Draf Kotak Masuk TikTok">
