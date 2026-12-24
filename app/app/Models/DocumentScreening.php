@@ -47,10 +47,10 @@ class DocumentScreening extends Model
     public static function advisoryLabel(?string $status): string
     {
         return match (self::normalizeAdvisoryStatus($status)) {
-            self::STATUS_NO_INDICATION => 'Tidak Ditemukan Indikasi Anomali',
-            self::STATUS_STRONG_INDICATION => 'Indikasi Kuat Manipulasi',
+            self::STATUS_NO_INDICATION => 'Cenderung Wajar (Layak Dilanjutkan)',
+            self::STATUS_STRONG_INDICATION => 'Indikasi Kuat Anomali',
             self::STATUS_CANNOT_ASSESS => 'Tidak Dapat Dinilai',
-            default => 'Perlu Diperiksa Lebih Lanjut',
+            default => 'Perlu Verifikasi Tambahan',
         };
     }
 

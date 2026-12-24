@@ -20,51 +20,69 @@ class DocumentAuditAdvisoryRulesTest extends TestCase
         return new DocumentAuditPipelineService($screening, $preprocessor, $client);
     }
 
-    public function test_ocr_nik_failure_does_not_force_strong_indication(): void
+    public function test_clean_ktp_with_camscanner_and_consistent_nik_gets_high_score_and_domicile_note(): void
     {
         $svc = $this->makeService();
+        $screening = new DocumentScreeningService();
+        $nikCheck = $screening->validateNikStructure('3513164909080001');
+
+        $res = $svc->applyDeterministicRules(
+            [
+                'metadata' => ['suspicious_software_detected' => false, 'matched_editors' => [], 'utility_tools_detected' => ['camscanner']],
+                'nik_petugas' => ['provided' => false, 'valid' => null],
+                'nik_ocr' => $nikCheck,
+                'nik_validation' => $nikCheck,
+                'nik_mismatch' => false,
+                'qr_verification' => ['qr_status' => 'not_detected'],
+            ],
+            ['available' => true, 'anomaly_score' => 0.02],
+            [
+                'jenis_dokumen' => 'KTP-el',
+                'tanggal_lahir' => '09-09-2008',
+                'jenis_kelamin' => 'PEREMPUAN',
+                'status_perkawinan' => 'BELUM KAWIN',
+                'tanggal_terbit' => '15-10-2025',
+                'kecamatan' => 'PAJARAKAN',
+            ],
+            ['skor_visual' => 23, 'kualitas_gambar' => 'sedang', 'watermark_pemindai' => true, 'temuan_auditor' => []],
+            null,
+            'berwarna'
+        );
+
+        $this->assertSame(DocumentScreening::STATUS_NO_INDICATION, $res['status']);
+        $this->assertGreaterThanOrEqual(85, $res['skor_kewajaran']);
+        $this->assertCount(4, $res['skor_breakdown']);
+        $this->assertStringContainsString('PAJARAKAN', $res['rekomendasi_petugas']);
+    }
+
+    public function test_nik_dob_mismatch_drops_score_to_needs_review_or_strong_indication(): void
+    {
+        $svc = $this->makeService();
+        $screening = new DocumentScreeningService();
+        $nikCheck = $screening->validateNikStructure('3513164909080001'); // 09-09-08
+
         $res = $svc->applyDeterministicRules(
             [
                 'metadata' => ['suspicious_software_detected' => false, 'matched_editors' => [], 'utility_tools_detected' => []],
                 'nik_petugas' => ['provided' => false, 'valid' => null],
-                'nik_ocr' => ['provided' => true, 'valid' => false, 'message' => 'Panjang NIK tidak 16 digit'],
-                'nik_validation' => ['provided' => true, 'valid' => false, 'message' => 'Panjang NIK tidak 16 digit'],
+                'nik_ocr' => $nikCheck,
+                'nik_validation' => $nikCheck,
                 'nik_mismatch' => false,
                 'qr_verification' => ['qr_status' => 'not_detected'],
             ],
             ['available' => true, 'anomaly_score' => 0.1],
-            ['jenis_dokumen' => 'KTP-el'],
-            ['tingkat_indikasi' => 'TIDAK_ADA_INDIKASI', 'skor_risiko' => 10, 'temuan_auditor' => []],
-            null,
-            'berwarna'
-        );
-
-        $this->assertSame(DocumentScreening::STATUS_NEEDS_REVIEW, $res['status']);
-        $this->assertLessThan(75, $res['skor_risiko']);
-        $this->assertNotEmpty($res['disclaimer']);
-    }
-
-    public function test_officer_nik_mismatch_with_ocr_raises_risk_to_needs_review(): void
-    {
-        $svc = $this->makeService();
-        $res = $svc->applyDeterministicRules(
             [
-                'metadata' => ['suspicious_software_detected' => false, 'matched_editors' => [], 'utility_tools_detected' => []],
-                'nik_petugas' => ['provided' => true, 'valid' => true],
-                'nik_ocr' => ['provided' => true, 'valid' => true],
-                'nik_validation' => ['provided' => true, 'valid' => true],
-                'nik_mismatch' => true,
-                'qr_verification' => ['qr_status' => 'not_detected'],
+                'jenis_dokumen' => 'KTP-el',
+                'tanggal_lahir' => '01-01-1999', // mismatch!
+                'jenis_kelamin' => 'PEREMPUAN',
             ],
-            ['available' => true, 'anomaly_score' => 0.1],
-            ['jenis_dokumen' => 'KTP-el'],
-            ['tingkat_indikasi' => 'TIDAK_ADA_INDIKASI', 'skor_risiko' => 15, 'temuan_auditor' => []],
+            ['skor_visual' => 22, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
             null,
             'berwarna'
         );
 
         $this->assertSame(DocumentScreening::STATUS_NEEDS_REVIEW, $res['status']);
-        $this->assertGreaterThanOrEqual(65, $res['skor_risiko']);
+        $this->assertLessThan(80, $res['skor_kewajaran']);
     }
 
     public function test_opencv_offline_prevents_no_indication_status(): void
@@ -81,16 +99,16 @@ class DocumentAuditAdvisoryRulesTest extends TestCase
             ],
             ['available' => false, 'anomaly_score' => null],
             ['jenis_dokumen' => 'Kartu Keluarga'],
-            ['tingkat_indikasi' => 'TIDAK_ADA_INDIKASI', 'skor_risiko' => 5, 'temuan_auditor' => []],
+            ['skor_visual' => 24, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
             null,
             'berwarna'
         );
 
         $this->assertSame(DocumentScreening::STATUS_NEEDS_REVIEW, $res['status']);
-        $this->assertGreaterThanOrEqual(30, $res['skor_risiko']);
+        $this->assertLessThanOrEqual(74, $res['skor_kewajaran']);
     }
 
-    public function test_blurry_qr_is_ignored_for_ktp_el(): void
+    public function test_photocopy_cannot_be_cleared_as_no_indication(): void
     {
         $svc = $this->makeService();
         $res = $svc->applyDeterministicRules(
@@ -100,43 +118,16 @@ class DocumentAuditAdvisoryRulesTest extends TestCase
                 'nik_ocr' => ['provided' => false, 'valid' => null],
                 'nik_validation' => ['provided' => false, 'valid' => null],
                 'nik_mismatch' => false,
-                'qr_verification' => ['qr_status' => 'qr_blurry_unreadable'],
+                'qr_verification' => ['qr_status' => 'not_detected'],
             ],
-            ['available' => true, 'anomaly_score' => 0.1],
-            ['jenis_dokumen' => 'KTP-el'],
-            ['tingkat_indikasi' => 'TIDAK_ADA_INDIKASI', 'skor_risiko' => 10, 'temuan_auditor' => []],
-            null,
-            'berwarna'
-        );
-
-        $this->assertSame(DocumentScreening::STATUS_NO_INDICATION, $res['status']);
-        $this->assertSame(10, $res['skor_risiko']);
-    }
-
-    public function test_utility_pdf_tools_do_not_trigger_high_risk_penalty(): void
-    {
-        $svc = $this->makeService();
-        $res = $svc->applyDeterministicRules(
-            [
-                'metadata' => [
-                    'suspicious_software_detected' => false,
-                    'matched_editors' => [],
-                    'utility_tools_detected' => ['ilovepdf'],
-                ],
-                'nik_petugas' => ['provided' => false, 'valid' => null],
-                'nik_ocr' => ['provided' => false, 'valid' => null],
-                'nik_validation' => ['provided' => false, 'valid' => null],
-                'nik_mismatch' => false,
-                'qr_verification' => ['qr_status' => 'valid_official'],
-            ],
-            ['available' => true, 'anomaly_score' => null, 'ela_skipped_reason' => 'PDF'],
+            ['available' => true, 'anomaly_score' => 0.05],
             ['jenis_dokumen' => 'Kartu Keluarga'],
-            ['tingkat_indikasi' => 'TIDAK_ADA_INDIKASI', 'skor_risiko' => 10, 'temuan_auditor' => []],
+            ['skor_visual' => 22, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
             null,
-            'berwarna'
+            'fotokopi'
         );
 
-        $this->assertSame(DocumentScreening::STATUS_NO_INDICATION, $res['status']);
-        $this->assertSame(10, $res['skor_risiko']);
+        $this->assertSame(DocumentScreening::STATUS_NEEDS_REVIEW, $res['status']);
+        $this->assertLessThanOrEqual(69, $res['skor_kewajaran']);
     }
 }

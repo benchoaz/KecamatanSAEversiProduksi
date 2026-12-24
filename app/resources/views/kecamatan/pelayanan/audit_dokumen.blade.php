@@ -170,7 +170,7 @@
             <div class="card border shadow-sm rounded-4" style="border-color:#e2e8f0;">
                 <div class="card-header bg-white border-bottom py-3 px-4 d-flex justify-content-between align-items-center">
                     <h6 class="fw-bold text-slate-900 mb-0"><i class="fas fa-clock-rotate-left me-2 text-secondary"></i>Riwayat Audit Mandiri</h6>
-                    <span class="badge bg-light text-slate-700 border">{{ $audits->total() }} riwayat</span>
+                    <span id="auditHistoryCount" data-count="{{ $audits->total() }}" class="badge bg-light text-slate-700 border">{{ $audits->total() }} riwayat</span>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0 small">
@@ -178,7 +178,7 @@
                             <tr class="text-slate-600">
                                 <th class="ps-4">Dokumen &amp; Waktu</th>
                                 <th>Status</th>
-                                <th>Skor Risiko</th>
+                                <th>Skor Kewajaran</th>
                                 <th class="text-end pe-4">Aksi</th>
                             </tr>
                         </thead>
@@ -289,15 +289,15 @@
     function advisoryMeta(rawStatus) {
         const s = String(rawStatus || 'PERLU_VERIFIKASI').toUpperCase();
         if (s === 'ASLI' || s === 'TIDAK_ADA_INDIKASI') {
-            return { code: 'TIDAK_ADA_INDIKASI', label: 'Tidak Ditemukan Indikasi Anomali', cls: 'ad-badge-asli' };
+            return { code: 'TIDAK_ADA_INDIKASI', label: 'Cenderung Wajar (Layak Dilanjutkan)', cls: 'ad-badge-asli', barColor: '#16a34a' };
         }
         if (s === 'PALSU' || s === 'INDIKASI_KUAT') {
-            return { code: 'INDIKASI_KUAT', label: 'Indikasi Kuat Manipulasi', cls: 'ad-badge-palsu' };
+            return { code: 'INDIKASI_KUAT', label: 'Indikasi Kuat Anomali', cls: 'ad-badge-palsu', barColor: '#dc2626' };
         }
         if (s === 'TIDAK_DAPAT_DINILAI') {
-            return { code: 'TIDAK_DAPAT_DINILAI', label: 'Tidak Dapat Dinilai', cls: 'ad-badge-unknown' };
+            return { code: 'TIDAK_DAPAT_DINILAI', label: 'Tidak Dapat Dinilai', cls: 'ad-badge-unknown', barColor: '#64748b' };
         }
-        return { code: 'PERLU_VERIFIKASI', label: 'Perlu Diperiksa Lebih Lanjut', cls: 'ad-badge-mencurigakan' };
+        return { code: 'PERLU_VERIFIKASI', label: 'Perlu Verifikasi Tambahan', cls: 'ad-badge-mencurigakan', barColor: '#d97706' };
     }
 
     function prependHistoryRow(audit) {
@@ -306,6 +306,7 @@
         if (emptyRow) emptyRow.parentElement.remove();
 
         const adv = advisoryMeta(audit.status_final);
+        const displayScore = Number(audit.skor_kewajaran ?? audit.result?.skor_kewajaran ?? audit.skor_risiko ?? 0);
         const showUrl = '{{ url("kecamatan/pelayanan/audit-dokumen") }}/' + audit.id;
         const tr = document.createElement('tr');
         tr.innerHTML = `
@@ -316,7 +317,7 @@
                 </div>
             </td>
             <td><span class="badge ${adv.cls}">${esc(adv.label)}</span></td>
-            <td class="fw-semibold">${Number(audit.skor_risiko ?? 0)}/100</td>
+            <td class="fw-semibold">${displayScore}/100</td>
             <td class="text-end pe-4">
                 <div class="d-inline-flex gap-1">
                     <button type="button" class="btn btn-outline-primary btn-sm rounded-3 btn-load-audit" data-url="${esc(showUrl)}">Lihat</button>
@@ -329,6 +330,13 @@
             </td>`;
         historyBody.prepend(tr);
         bindLoadAuditButton(tr.querySelector('.btn-load-audit'));
+
+        const countEl = document.getElementById('auditHistoryCount');
+        if (countEl) {
+            const nextCount = Number(countEl.dataset.count || 0) + 1;
+            countEl.dataset.count = String(nextCount);
+            countEl.textContent = nextCount + ' riwayat';
+        }
     }
 
     function showServerPreview(audit) {
@@ -343,7 +351,10 @@
     function renderAudit(audit) {
         const res = audit.result || {};
         const adv = advisoryMeta(audit.status_final || res.status);
-        const score = Number(res.skor_risiko ?? audit.skor_risiko ?? 0);
+        const score = Number(audit.skor_kewajaran ?? res.skor_kewajaran ?? audit.skor_risiko ?? 0);
+        const breakdown = Array.isArray(audit.skor_breakdown) && audit.skor_breakdown.length
+            ? audit.skor_breakdown
+            : (Array.isArray(res.skor_breakdown) ? res.skor_breakdown : []);
         const tipeFisik = String(res.tipe_dokumen_fisik || audit.tipe_dokumen_fisik || 'tidak_jelas');
         const isPhotocopy = tipeFisik.toLowerCase() === 'fotokopi';
         const teknis = res.hasil_cek_teknis || {};
@@ -414,21 +425,40 @@
             ? `<div class="small text-slate-600 mb-2">Tercatat: <strong class="text-capitalize">${esc(currentDecision.replace(/_/g, ' '))}</strong> oleh <strong>${esc(audit.keputusan_oleh_nama || 'Petugas')}</strong> (${esc(audit.keputusan_at_formatted || '')})${audit.keputusan_catatan ? ' — ' + esc(audit.keputusan_catatan) : ''}</div>`
             : '<div class="small text-slate-500 mb-2">Belum ada keputusan petugas yang dicatat.</div>';
 
+        const breakdownHtml = breakdown.length ? `
+            <div class="row g-2 mt-2 pt-2 border-top" style="border-color:#e2e8f0 !important;">
+                ${breakdown.map(b => `
+                    <div class="col-6 col-md-3">
+                        <div class="bg-white border rounded-3 p-2 h-100">
+                            <div class="text-slate-500" style="font-size:0.7rem;">${esc(b.label)}</div>
+                            <div class="fw-bold text-slate-900" style="font-size:0.9rem;">${Number(b.score ?? 0)}<span class="text-slate-400 fw-normal">/${Number(b.max ?? 0)}</span></div>
+                            <div class="text-slate-500 text-truncate" title="${esc(b.note || '')}" style="font-size:0.68rem;">${esc(b.note || '')}</div>
+                        </div>
+                    </div>
+                `).join('')}
+            </div>` : '';
+
         resultBody.innerHTML = `
             <div class="alert alert-light border rounded-3 py-2 px-3 small text-slate-700 mb-3" style="border-color:#cbd5e1;">
                 <i class="fas fa-circle-info me-1 text-primary"></i> ${esc(disclaimer)}
             </div>
             ${photocopyBanner}
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 p-3 rounded-3 border mb-3" style="background:#f8fafc;border-color:#e2e8f0;">
-                <div>
-                    <div class="small text-slate-500 mb-1">Saran Tingkat Indikasi</div>
-                    <span class="badge ${adv.cls} fs-6 px-3 py-2">${esc(adv.label)}</span>
-                    <span class="badge bg-light text-slate-700 border ms-2 text-capitalize">Fisik: ${esc(tipeFisik)}</span>
+            <div class="p-3 rounded-3 border mb-3" style="background:#f8fafc;border-color:#e2e8f0;">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                    <div>
+                        <div class="small text-slate-500 mb-1">Saran Pemeriksaan Awal</div>
+                        <span class="badge ${adv.cls} fs-6 px-3 py-2">${esc(adv.label)}</span>
+                        <span class="badge bg-light text-slate-700 border ms-2 text-capitalize">Fisik: ${esc(tipeFisik)}</span>
+                    </div>
+                    <div class="text-end">
+                        <div class="small text-slate-500">Skor Kewajaran Awal</div>
+                        <div class="fs-3 fw-bold text-slate-900 lh-1">${score}<span class="fs-6 text-slate-400">/100</span></div>
+                    </div>
                 </div>
-                <div class="text-end">
-                    <div class="small text-slate-500">Skor Indikasi</div>
-                    <div class="fs-3 fw-bold text-slate-900 lh-1">${score}<span class="fs-6 text-slate-400">/100</span></div>
+                <div class="progress mt-2" style="height:6px;background:#e2e8f0;">
+                    <div class="progress-bar" role="progressbar" style="width:${Math.max(0, Math.min(100, score))}%;background:${adv.barColor};"></div>
                 </div>
+                ${breakdownHtml}
             </div>
 
             <div class="mb-3">
