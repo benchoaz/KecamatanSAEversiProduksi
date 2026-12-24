@@ -456,11 +456,27 @@
                 `).join('')}
             </div>` : '';
 
+        const officialQrUrl = (res.official_qr_url && String(res.official_qr_url).startsWith('https://')) ? String(res.official_qr_url) : null;
+        const editTeks = res.indikasi_edit_teks || {};
+        const handwritingBanner = editTeks.peringatan_khusus ? `
+            <div class="alert alert-danger border rounded-3 small mb-3">
+                <div class="fw-bold mb-1"><i class="fas fa-pen-nib me-1"></i>Indikasi Penimpaan / Koreksi Tulisan Tangan</div>
+                ${esc(editTeks.peringatan_khusus)}
+            </div>` : '';
+
+        const qrActionHtml = officialQrUrl ? `
+            <div class="mt-2">
+                <a href="${esc(officialQrUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-success rounded-3 fw-semibold">
+                    <i class="fas fa-qrcode me-1"></i> Buka Portal Verifikasi QR Resmi (Dukcapil/BSrE)
+                </a>
+            </div>` : '';
+
         resultBody.innerHTML = `
             <div class="alert alert-light border rounded-3 py-2 px-3 small text-slate-700 mb-3" style="border-color:#cbd5e1;">
                 <i class="fas fa-circle-info me-1 text-primary"></i> ${esc(disclaimer)}
             </div>
             ${photocopyBanner}
+            ${handwritingBanner}
             <div class="p-3 rounded-3 border mb-3" style="background:#f8fafc;border-color:#e2e8f0;">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
                     <div>
@@ -482,7 +498,8 @@
             <div class="mb-3">
                 <div class="fw-bold small text-slate-800 mb-2">Saran Langkah Verifikasi Petugas</div>
                 <div class="p-3 rounded-3 small" style="background:#f0fdf4;border:1px solid #bbf7d0;color:#14532d;">
-                    ${esc(res.rekomendasi_petugas || 'Lakukan verifikasi manual pada dokumen fisik sesuai SOP.')}
+                    <div>${esc(res.rekomendasi_petugas || 'Lakukan verifikasi manual pada dokumen fisik sesuai SOP.')}</div>
+                    ${qrActionHtml}
                 </div>
             </div>
 

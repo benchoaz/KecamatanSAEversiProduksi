@@ -63,8 +63,8 @@ class DocumentPreprocessorService
             $primaryImageMime = $mime;
         }
 
-        // Create a compact resized JPEG specifically for Cloud AI to save image tokens
-        $aiPayload = $this->createAiPayloadImage($primaryImagePath, $primaryImageMime, 1280);
+        // Create a compact resized JPEG specifically for Cloud AI (1536px preserves handwriting & guilloche detail while staying token-efficient)
+        $aiPayload = $this->createAiPayloadImage($primaryImagePath, $primaryImageMime, 1536);
         if ($aiPayload['is_temp']) {
             $tempFiles[] = $aiPayload['path'];
         }
@@ -104,6 +104,7 @@ class DocumentPreprocessorService
             'matched_editors' => [],
             'utility_tools_detected' => [],
             'pdf_signature' => null,
+            'pdf_structure' => null,
             'notes' => [],
         ];
 
@@ -186,6 +187,7 @@ class DocumentPreprocessorService
             'matched_editors' => [],
             'utility_tools_detected' => [],
             'pdf_signature' => null,
+            'pdf_structure' => null,
             'notes' => [],
         ];
 
@@ -235,8 +237,71 @@ class DocumentPreprocessorService
         }
 
         $info['pdf_signature'] = $this->extractPdfSignature($path);
+        $info['pdf_structure'] = $this->extractPdfStructure($path);
 
         return $info;
+    }
+
+    /**
+     * Inspect PDF font inventory (pdffonts) and text layer (pdftotext) to spot inserted fonts or image-only PDFs.
+     *
+     * @return array{checked: bool, has_text_layer: bool, font_count: int, fonts_sample: array<int, string>, summary: string}
+     */
+    public function extractPdfStructure(string $path): array
+    {
+        $default = [
+            'checked' => false,
+            'has_text_layer' => false,
+            'font_count' => 0,
+            'fonts_sample' => [],
+            'summary' => 'Pemeriksaan struktur font/teks PDF tidak tersedia.',
+        ];
+
+        if (! function_exists('exec')) {
+            return $default;
+        }
+
+        $fontOut = [];
+        $fontCode = 1;
+        @exec('pdffonts '.escapeshellarg($path).' 2>/dev/null', $fontOut, $fontCode);
+
+        $textOut = [];
+        $textCode = 1;
+        @exec('pdftotext -f 1 -l 1 '.escapeshellarg($path).' - 2>/dev/null', $textOut, $textCode);
+
+        if ($fontCode !== 0 && $textCode !== 0) {
+            return $default;
+        }
+
+        $fonts = [];
+        if ($fontCode === 0 && count($fontOut) > 2) {
+            foreach (array_slice($fontOut, 2) as $line) {
+                $trimmed = trim($line);
+                if ($trimmed === '') {
+                    continue;
+                }
+                $parts = preg_split('/\s+/', $trimmed);
+                if (! empty($parts[0])) {
+                    $name = preg_replace('/^[A-Z]{6}\+/', '', $parts[0]) ?: $parts[0];
+                    $fonts[] = $name;
+                }
+            }
+        }
+        $uniqueFonts = array_values(array_unique($fonts));
+        $rawText = trim(implode("\n", $textOut));
+        $hasText = mb_strlen($rawText) >= 20;
+
+        $summary = $hasText
+            ? 'PDF memiliki lapisan teks vektor ('.count($uniqueFonts).' jenis font).'
+            : 'PDF berupa gambar hasil scan tanpa lapisan teks vektor.';
+
+        return [
+            'checked' => true,
+            'has_text_layer' => $hasText,
+            'font_count' => count($uniqueFonts),
+            'fonts_sample' => array_slice($uniqueFonts, 0, 8),
+            'summary' => $summary,
+        ];
     }
 
     /**

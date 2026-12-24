@@ -189,4 +189,42 @@ class DocumentAuditAdvisoryRulesTest extends TestCase
         $this->assertSame(DocumentScreening::STATUS_NEEDS_REVIEW, $res['status']);
         $this->assertLessThan(80, $res['skor_kewajaran']);
     }
+
+    public function test_handwritten_skl_with_ink_overwrite_and_tipex_triggers_warning(): void
+    {
+        $svc = $this->makeService();
+        $res = $svc->applyDeterministicRules(
+            [
+                'metadata' => ['suspicious_software_detected' => false, 'matched_editors' => [], 'utility_tools_detected' => []],
+                'nik_petugas' => ['provided' => false, 'valid' => null],
+                'nik_ocr' => ['provided' => false, 'valid' => null],
+                'nik_validation' => ['provided' => false, 'valid' => null],
+                'nik_mismatch' => false,
+                'no_kk_validation' => ['provided' => false, 'valid' => null],
+                'qr_verification' => ['qr_status' => 'not_detected'],
+            ],
+            ['available' => true, 'anomaly_score' => 0.08],
+            ['jenis_dokumen' => 'Surat Keterangan Lahir'],
+            [
+                'skor_visual' => 14,
+                'kualitas_gambar' => 'jelas',
+                'indikasi_edit_teks' => [
+                    'dokumen_tulisan_tangan' => true,
+                    'timpaan_tinta' => true,
+                    'bekas_tipex_kerokan' => true,
+                    'beda_tinta_atau_gaya' => false,
+                    'pola_latar_terputus' => false,
+                    'ada_paraf_koreksi' => false,
+                    'area_terindikasi' => ['Tanggal Lahir'],
+                ],
+                'temuan_auditor' => [],
+            ],
+            null,
+            'berwarna'
+        );
+
+        $this->assertLessThanOrEqual(65, $res['skor_kewajaran']);
+        $this->assertNotSame(DocumentScreening::STATUS_NO_INDICATION, $res['status']);
+        $this->assertStringContainsString('cahaya miring', $res['rekomendasi_petugas']);
+    }
 }
