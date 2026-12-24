@@ -33,13 +33,18 @@ class WhatsappSession extends Model
     }
 
     /**
-     * Update session state
+     * Update session state (clears reminder flag when user advances to a new step)
      */
     public function updateState(?string $state, ?array $tempData = null): void
     {
         $payload = ['state' => $state];
         if ($tempData !== null) {
+            unset($tempData['reminded_at']);
             $payload['temp_data'] = $tempData;
+        } elseif (is_array($this->temp_data) && array_key_exists('reminded_at', $this->temp_data)) {
+            $td = $this->temp_data;
+            unset($td['reminded_at']);
+            $payload['temp_data'] = $td;
         }
         $this->update($payload);
     }
@@ -64,7 +69,80 @@ class WhatsappSession extends Model
     }
 
     /**
-     * Check if session is stale (older than 10 minutes for active, 30 mins for idle)
+     * Whether this session is in a multi-step guided flow (UMKM, Jasa, Pengaduan)
+     * that deserves a 12-hour TTL, 2-hour gentle reminder, and expiry notification.
+     */
+    public function isGuidedFlow(): bool
+    {
+        $state = (string) ($this->state ?? '');
+        if ($state === '') {
+            return false;
+        }
+
+        return str_starts_with($state, 'UMKM_PROMO_')
+            || str_starts_with($state, 'JASA_REG_')
+            || str_starts_with($state, 'JASA_DEL_')
+            || str_starts_with($state, 'WAITING_COMPLAINT_')
+            || str_starts_with($state, 'COMPLAINT_');
+    }
+
+    /**
+     * Human-readable flow & step description for reminders and expiry notifications.
+     *
+     * @return array{flow: string, step: string, restart_hint: string}|null
+     */
+    public function guidedFlowMeta(): ?array
+    {
+        $state = (string) ($this->state ?? '');
+        if (! $this->isGuidedFlow()) {
+            return null;
+        }
+
+        $umkmName = trim((string) data_get($this->temp_data, 'nama_usaha', ''));
+        $suffix = $umkmName !== '' ? " ({$umkmName})" : '';
+
+        return match ($state) {
+            'UMKM_PROMO_EXISTING_CHOICE' => [
+                'flow' => 'Promosi Produk UMKM'.$suffix,
+                'step' => 'Pilihan Tambah Produk / Kelola Usaha',
+                'restart_hint' => 'daftar umkm',
+            ],
+            'UMKM_PROMO_NAMA_DESA' => [
+                'flow' => 'Promosi Produk UMKM',
+                'step' => 'Langkah 1/4 — Nama Usaha & Desa',
+                'restart_hint' => 'daftar umkm',
+            ],
+            'UMKM_PROMO_PRODUK_HARGA' => [
+                'flow' => 'Promosi Produk UMKM'.$suffix,
+                'step' => 'Langkah 2/4 — Produk, Harga & Keunggulan',
+                'restart_hint' => 'daftar umkm',
+            ],
+            'UMKM_PROMO_FOTO' => [
+                'flow' => 'Promosi Produk UMKM'.$suffix,
+                'step' => 'Langkah 3/4 — Kirim Foto Produk',
+                'restart_hint' => 'daftar umkm',
+            ],
+            'UMKM_PROMO_CONFIRM' => [
+                'flow' => 'Promosi Produk UMKM'.$suffix,
+                'step' => 'Langkah 4/4 — Konfirmasi (balas YA / BATAL)',
+                'restart_hint' => 'daftar umkm',
+            ],
+            default => str_starts_with($state, 'JASA_')
+                ? [
+                    'flow' => 'Pendaftaran / Kelola Jasa Warga',
+                    'step' => 'Tahap pengisian data jasa ('.$state.')',
+                    'restart_hint' => 'daftar jasa',
+                ]
+                : [
+                    'flow' => 'Pengaduan / Aspirasi Masyarakat',
+                    'step' => 'Tahap pengisian laporan pengaduan',
+                    'restart_hint' => 'MENU lalu pilih Pengaduan',
+                ],
+        };
+    }
+
+    /**
+     * Check if session is stale.
      */
     public function isStale(): bool
     {
@@ -74,12 +152,17 @@ class WhatsappSession extends Model
                 return $this->updated_at->diffInSeconds(Carbon::now()) > 300;
             }
 
+            // Multi-step guided citizen flows (UMKM, Jasa, Pengaduan): 12 hours so citizens have time to prepare photos/info
+            if ($this->isGuidedFlow()) {
+                return $this->updated_at->diffInSeconds(Carbon::now()) > 43200;
+            }
+
             // Search modes expire faster (15 minutes) so returning citizens aren't trapped in search
             if (in_array((string) $this->state, ['MENU_JASA', 'WAITING_UMKM_SEARCH'], true)) {
                 return $this->updated_at->diffInSeconds(Carbon::now()) > 900;
             }
 
-            // Active citizen flows (menu navigation, sub-menus, complaint form, status PIN): 30 minutes
+            // Menu navigation / sub-menus / status PIN: 30 minutes
             return $this->updated_at->diffInSeconds(Carbon::now()) > 1800;
         }
 

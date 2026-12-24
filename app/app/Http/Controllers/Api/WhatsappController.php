@@ -505,16 +505,19 @@ class WhatsappController extends Controller
                     ], true))
                     || (\App\Models\WaNewsSession::findActiveForPhone($phone) !== null);
 
-                // If citizen sent a document/photo without text (and NOT uploading UMKM/Jasa photo), guide them firmly
+                // If citizen sent a document/photo without text (and NOT uploading UMKM/Jasa photo), guide them clearly for BOTH UMKM & Pelayanan
                 if ($hasMedia && $text === '' && ! $isWaitingWaPhoto) {
                     $profile = appProfile();
-                    $baseUrl = rtrim($profile->public_url ?: config('app.url', 'https://kecamatanbesuk.my.id'), '/');
-                    $reply = "Kami menerima lampiran file/foto Anda, namun berkas yang dikirim langsung di chat WhatsApp *belum otomatis tercatat* sebagai pengajuan resmi.\n\n".
-                        "Untuk keamanan data dan verifikasi petugas, silakan unggah foto/scan dokumen asli (maks. 2 MB per file) melalui formulir layanan resmi:\n".
+                    $baseUrl = rtrim($profile->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id'), '/');
+                    $reply = "Kami menerima foto/lampiran Anda. Agar tidak salah proses, mohon pilih tujuannya:\n\n".
+                        "1️⃣ *Promosi Produk UMKM* (FB, IG & TikTok Kecamatan)\n".
+                        "👉 Ketik *daftar umkm* lalu kirim foto produk saat diminta di Langkah 3.\n\n".
+                        "2️⃣ *Berkas Pelayanan Administrasi (KTP/KK/Akta/Surat)*\n".
+                        "👉 Demi keamanan data pribadi, unggah berkas asli (maks. 2 MB) melalui formulir resmi:\n".
                         "{$baseUrl}/#layanan\n\n".
-                        "Khusus cetak KTP-el Baru/Hilang (kirim via Pos):\n".
+                        "Khusus cetak KTP-el Baru/Hilang:\n".
                         "https://godigital-disdukcapil.probolinggokab.go.id/daftar_ktp\n\n".
-                        "Jika mengalami kendala unggah online, silakan datang membawa berkas asli ke Operator Desa atau Kantor Kecamatan Besuk. Ketik *SYARAT* diikuti jenis layanan (mis. *syarat KK*) untuk cek berkas wajib.";
+                        "Ketik *MENU* untuk melihat seluruh layanan Kecamatan Besuk.";
 
                     \App\Services\WhatsApp\WhatsAppManager::send($replyTarget, $reply);
                     WhatsappLog::logInteraction($phone, '[MEDIA_WITHOUT_CAPTION]', 'media_guidance', $reply, true);

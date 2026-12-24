@@ -391,7 +391,7 @@ class UmkmPromoRegistrationHandler
         if (! empty($temp['existing_umkm_id'])) {
             $umkm = Umkm::find($temp['existing_umkm_id']);
             if ($umkm) {
-                UmkmProduct::create([
+                $product = UmkmProduct::create([
                     'umkm_id' => $umkm->id,
                     'nama_produk' => $temp['nama_produk'],
                     'harga' => $harga,
@@ -399,6 +399,13 @@ class UmkmPromoRegistrationHandler
                     'foto_produk' => $fotoPath,
                     'is_available' => true,
                 ]);
+
+                // Automatically create a ready-to-review blasting draft (1:1 & 9:16 posters + AI captions)
+                try {
+                    app(\App\Services\UmkmBlastingService::class)->createDraftCampaign($umkm, $product);
+                } catch (\Throwable $e) {
+                    Log::warning('[UmkmPromoWA] Auto draft campaign failed: '.$e->getMessage());
+                }
 
                 $updates = ['allow_social_promo' => true];
                 if (empty($umkm->foto_usaha) && $fotoPath) {
@@ -449,7 +456,7 @@ class UmkmPromoRegistrationHandler
             'allow_social_promo' => true,
         ]);
 
-        UmkmProduct::create([
+        $product = UmkmProduct::create([
             'umkm_id' => $umkm->id,
             'nama_produk' => $namaProduk,
             'harga' => $harga,
@@ -457,6 +464,13 @@ class UmkmPromoRegistrationHandler
             'foto_produk' => $fotoPath,
             'is_available' => true,
         ]);
+
+        // Automatically create a ready-to-review blasting draft (1:1 & 9:16 posters + AI captions)
+        try {
+            app(\App\Services\UmkmBlastingService::class)->createDraftCampaign($umkm, $product);
+        } catch (\Throwable $e) {
+            Log::warning('[UmkmPromoWA] Auto draft campaign failed: '.$e->getMessage());
+        }
 
         $desaRecord = Desa::where('nama_desa', 'like', "%{$desaName}%")->first();
 
