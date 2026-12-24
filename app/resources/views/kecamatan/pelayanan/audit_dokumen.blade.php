@@ -105,7 +105,7 @@
                             <input type="file" name="document" id="auditFileInput" accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf" class="d-none" required>
                             <i class="fas fa-file-shield fa-2x mb-2" style="color:#0f5c4d;"></i>
                             <div class="fw-semibold text-slate-800 small">Tarik &amp; lepas file di sini atau klik untuk memilih</div>
-                            <div class="text-slate-500 mt-1" style="font-size:0.75rem;">JPG, PNG, WebP, atau PDF (maks. 10 MB) — KTP-el, KK, Akta, Buku Nikah, Surat Pindah</div>
+                            <div class="text-slate-500 mt-1" style="font-size:0.75rem;">JPG, PNG, WebP, atau PDF (maks. 10 MB) — KTP-el, KK, Akta, Buku Nikah, SKL, Ijazah, Surat Pindah</div>
                             <div id="selectedFileName" class="mt-2 small fw-semibold" style="color:#0f5c4d;"></div>
                         </div>
 
@@ -403,6 +403,8 @@
             ['Jenis Dokumen', ekstraksi.jenis_dokumen],
             ['NIK', ekstraksi.nik],
             ['No. KK', ekstraksi.no_kk],
+            ['NISN', ekstraksi.nisn],
+            ['Nomor Ijazah', ekstraksi.no_ijazah],
             ['Nama Lengkap', ekstraksi.nama_lengkap],
             ['Tempat / Tgl Lahir', [ekstraksi.tempat_lahir, ekstraksi.tanggal_lahir].filter(Boolean).join(', ')],
             ['Jenis Kelamin', ekstraksi.jenis_kelamin],
@@ -464,11 +466,16 @@
                 ${esc(editTeks.peringatan_khusus)}
             </div>` : '';
 
-        const qrActionHtml = officialQrUrl ? `
-            <div class="mt-2">
-                <a href="${esc(officialQrUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-success rounded-3 fw-semibold">
-                    <i class="fas fa-qrcode me-1"></i> Buka Portal Verifikasi QR Resmi (Dukcapil/BSrE)
-                </a>
+        const externalLinks = Array.isArray(res.external_verify_links) ? res.external_verify_links : [];
+        const externalBtns = externalLinks
+            .filter(l => l && l.url && String(l.url).startsWith('https://'))
+            .map(l => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary rounded-3 fw-semibold"><i class="fas fa-arrow-up-right-from-square me-1"></i> ${esc(l.label || 'Verifikasi Portal Resmi')}</a>`)
+            .join(' ');
+
+        const qrActionHtml = (officialQrUrl || externalBtns) ? `
+            <div class="mt-2 d-flex flex-wrap gap-2">
+                ${officialQrUrl ? `<a href="${esc(officialQrUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-success rounded-3 fw-semibold"><i class="fas fa-qrcode me-1"></i> Buka Portal Verifikasi QR Resmi</a>` : ''}
+                ${externalBtns}
             </div>` : '';
 
         resultBody.innerHTML = `

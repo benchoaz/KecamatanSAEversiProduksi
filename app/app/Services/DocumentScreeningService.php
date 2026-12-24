@@ -544,6 +544,55 @@ class DocumentScreeningService
     }
 
     /**
+     * Validate 10-digit Indonesian NISN (first 3 digits = last 3 digits of birth year per Kemdikbud standard).
+     *
+     * @return array{provided: bool, valid: ?bool, birth_year_prefix: ?string, birth_year_match: ?bool, message: string}
+     */
+    public function validateNisnStructure(?string $nisn, ?int $birthYear = null): array
+    {
+        $digits = preg_replace('/\D/', '', (string) $nisn);
+        if ($digits === '') {
+            return [
+                'provided' => false,
+                'valid' => null,
+                'birth_year_prefix' => null,
+                'birth_year_match' => null,
+                'message' => 'NISN tidak tersedia pada dokumen.',
+            ];
+        }
+
+        if (strlen($digits) !== 10 || $digits === '0000000000') {
+            return [
+                'provided' => true,
+                'valid' => false,
+                'birth_year_prefix' => null,
+                'birth_year_match' => null,
+                'message' => 'Format NISN tidak 10 digit valid ('.strlen($digits).' digit terdeteksi).',
+            ];
+        }
+
+        $prefix = substr($digits, 0, 3);
+        $match = null;
+        $msg = "Format 10 digit NISN valid (prefiks tahun lahir {$prefix}).";
+
+        if ($birthYear !== null && $birthYear >= 1950 && $birthYear <= 2030) {
+            $expected = substr((string) $birthYear, -3);
+            $match = ($prefix === $expected);
+            $msg = $match
+                ? "NISN 10 digit valid dan prefiks {$prefix} cocok dengan tahun lahir {$birthYear}."
+                : "Prefiks 3 digit awal NISN ({$prefix}) tidak cocok dengan tahun lahir tercetak ({$birthYear}, seharusnya {$expected}).";
+        }
+
+        return [
+            'provided' => true,
+            'valid' => true,
+            'birth_year_prefix' => $prefix,
+            'birth_year_match' => $match,
+            'message' => $msg,
+        ];
+    }
+
+    /**
      * Recursively mask any raw 16-digit sequence (NIK / No. KK) across strings and arrays.
      */
     public function maskSensitiveNumbers(mixed $value): mixed

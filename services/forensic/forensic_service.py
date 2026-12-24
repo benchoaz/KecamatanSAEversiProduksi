@@ -38,6 +38,9 @@ OFFICIAL_QR_DOMAINS = (
     "tte.kominfo.go.id",
     "bsre.bssn.go.id",
     "disdukcapil.probolinggokab.go.id",
+    "kemdikbud.go.id",
+    "kemdiktisaintek.go.id",
+    "kemenag.go.id",
 )
 
 

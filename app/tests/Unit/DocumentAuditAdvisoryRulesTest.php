@@ -227,4 +227,43 @@ class DocumentAuditAdvisoryRulesTest extends TestCase
         $this->assertNotSame(DocumentScreening::STATUS_NO_INDICATION, $res['status']);
         $this->assertStringContainsString('cahaya miring', $res['rekomendasi_petugas']);
     }
+
+    public function test_ijazah_validates_nisn_birth_year_and_no_missing_nik_penalty(): void
+    {
+        $screening = new DocumentScreeningService();
+        $nisnOk = $screening->validateNisnStructure('0081234567', 2008);
+        $this->assertTrue($nisnOk['valid']);
+        $this->assertTrue($nisnOk['birth_year_match']);
+
+        $nisnBad = $screening->validateNisnStructure('0051234567', 2008);
+        $this->assertFalse($nisnBad['birth_year_match']);
+
+        $svc = $this->makeService();
+        $res = $svc->applyDeterministicRules(
+            [
+                'metadata' => ['suspicious_software_detected' => false, 'matched_editors' => [], 'utility_tools_detected' => []],
+                'nik_petugas' => ['provided' => false, 'valid' => null],
+                'nik_ocr' => ['provided' => false, 'valid' => null],
+                'nik_validation' => ['provided' => false, 'valid' => null],
+                'nik_mismatch' => false,
+                'no_kk_validation' => ['provided' => false, 'valid' => null],
+                'nisn_validation' => $nisnOk,
+                'qr_verification' => ['qr_status' => 'not_detected'],
+            ],
+            ['available' => true, 'anomaly_score' => 0.04],
+            [
+                'jenis_dokumen' => 'Ijazah',
+                'nisn' => '0081234567',
+                'tanggal_lahir' => '09 September 2008',
+                'instansi_penerbit' => 'SMA Negeri 1 Besuk',
+            ],
+            ['skor_visual' => 23, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
+            null,
+            'berwarna'
+        );
+
+        $this->assertSame(DocumentScreening::STATUS_NO_INDICATION, $res['status']);
+        $this->assertGreaterThanOrEqual(90, $res['skor_kewajaran']);
+        $this->assertNotEmpty($res['external_verify_links']);
+    }
 }

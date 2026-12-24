@@ -128,6 +128,11 @@ class DocumentAuditPipelineService
             $nikOcrCheck = $this->screeningService->validateNikStructure($nikOcrRaw !== '' ? $nikOcrRaw : null);
             $nikMismatch = ($nikOfficerRaw !== '' && $nikOcrRaw !== '' && $nikOfficerRaw !== $nikOcrRaw);
             $noKkCheck = $this->screeningService->validateNoKkStructure(is_string($extraction['no_kk'] ?? null) ? $extraction['no_kk'] : null);
+            $dobForNisn = $this->parseIndonesianDate($extraction['tanggal_lahir'] ?? null);
+            $nisnCheck = $this->screeningService->validateNisnStructure(
+                is_string($extraction['nisn'] ?? null) ? $extraction['nisn'] : null,
+                $dobForNisn ? (int) $dobForNisn->year : null
+            );
 
             $primaryNikCheck = ($nikOfficerCheck['provided'] ?? false) ? $nikOfficerCheck : $nikOcrCheck;
             $primaryNikCheck['source'] = ($nikOfficerCheck['provided'] ?? false)
@@ -143,6 +148,7 @@ class DocumentAuditPipelineService
                 'nik_ocr' => $nikOcrCheck,
                 'nik_mismatch' => $nikMismatch,
                 'no_kk_validation' => $noKkCheck,
+                'nisn_validation' => $nisnCheck,
                 'qr_verification' => $forensicDb['qr'] ?? [],
             ];
 
@@ -302,7 +308,8 @@ Catatan: watermark aplikasi pemindai HP (CamScanner/TapScanner) atau kompresi Wh
 
 Pemeriksaan khusus edit teks:
 - Pada KTP-el / dokumen cetak: periksa kontinuitas pola latar belakang (garis biru/guilloche) tepat di belakang teks Nama, Tanggal Lahir, dan Alamat (editan sering memutus pola latar atau menyisakan bercak polos).
-- Pada dokumen tulisan tangan (Surat Keterangan Lahir/SKL bidan, Buku Nikah, surat tulis tangan): periksa penimpaan tinta/angka menebal (mis. 1->4, 3->8, 0->6), bekas tip-ex/kerokan/garis formulir terputus, perbedaan warna/ketebalan pulpen, perbedaan gaya tulisan antar kolom, serta ada/tidaknya paraf & stempel koreksi.
+- Pada dokumen tulisan tangan (Surat Keterangan Lahir/SKL bidan, Buku Nikah, Ijazah lama, surat tulis tangan): periksa penimpaan tinta/angka menebal (mis. 1->4, 3->8, 0->6), bekas tip-ex/kerokan/garis formulir terputus, perbedaan warna/ketebalan pulpen, perbedaan gaya tulisan antar kolom, serta ada/tidaknya paraf & stempel koreksi.
+- Pada Ijazah (SD/SMP/SMA/SMK/MA/Perguruan Tinggi): ekstrak nisn (10 digit) dan no_ijazah; periksa apakah pasfoto tertimpa sebagian oleh cap tiga jari/stempel instansi (bila pasfoto tampak bersih menempel di atas stempel yang terpotong, set pasfoto_tidak_tertimpa_stempel = true).
 
 Ringkasan teknis awal: {$compactJson}{$extraBlock}{$noteLine}
 
@@ -325,13 +332,16 @@ Keluarkan HANYA JSON valid:
     "bekas_tipex_kerokan": false,
     "beda_tinta_atau_gaya": false,
     "pola_latar_terputus": false,
+    "pasfoto_tidak_tertimpa_stempel": false,
     "ada_paraf_koreksi": false,
     "area_terindikasi": []
   },
   "data_ekstraksi": {
-    "jenis_dokumen": "KTP-el | Kartu Keluarga | Akta Kelahiran | Akta Kematian | Buku Nikah | Surat Keterangan Lahir | Surat Pindah | Surat Domisili | Lainnya",
+    "jenis_dokumen": "KTP-el | Kartu Keluarga | Akta Kelahiran | Akta Kematian | Buku Nikah | Surat Keterangan Lahir | Ijazah | Surat Pindah | Surat Domisili | Lainnya",
     "nik": null,
     "no_kk": null,
+    "nisn": null,
+    "no_ijazah": null,
     "nama_lengkap": null,
     "tempat_lahir": null,
     "tanggal_lahir": null,
@@ -490,8 +500,10 @@ PROMPT;
         $dataReasons = [];
         $dataChecksPassed = [];
 
+        $isIjazah = str_contains($jenisDokumen, 'ijazah');
         $noKkCheck = $layer0['no_kk_validation'] ?? [];
         $hasValidNoKk = ($noKkCheck['provided'] ?? false) && ($noKkCheck['valid'] ?? false) === true;
+        $nisnCheck = $layer0['nisn_validation'] ?? [];
 
         if (($noKkCheck['provided'] ?? false) && ($noKkCheck['valid'] ?? null) === false) {
             $scoreData -= 12;
@@ -501,8 +513,27 @@ PROMPT;
             $dataChecksPassed[] = 'Struktur 16 digit Nomor KK valid';
         }
 
+        if ($nisnCheck['provided'] ?? false) {
+            if (($nisnCheck['valid'] ?? null) === false) {
+                $scoreData -= 10;
+                $dataReasons[] = 'Format NISN tidak 10 digit valid (-10)';
+                $temuan[] = $nisnCheck['message'] ?? 'Format NISN tidak valid.';
+            } elseif (($nisnCheck['birth_year_match'] ?? null) === false) {
+                $scoreData -= 20;
+                $dataReasons[] = '3 digit awal NISN tidak cocok dengan tahun lahir pada Ijazah (-20)';
+                $temuan[] = $nisnCheck['message'] ?? 'Prefiks tahun lahir NISN tidak cocok dengan tanggal lahir tercetak.';
+            } elseif (($nisnCheck['birth_year_match'] ?? null) === true) {
+                $dataChecksPassed[] = 'NISN 10 digit cocok dengan tahun lahir';
+            } else {
+                $dataChecksPassed[] = 'Format 10 digit NISN valid';
+            }
+        }
+
         if (! ($nikOfficer['provided'] ?? false) && ! ($nikOcr['provided'] ?? false)) {
-            if (! ($hasValidNoKk && str_contains($jenisDokumen, 'keluarga'))) {
+            $skipNikPenalty = ($hasValidNoKk && str_contains($jenisDokumen, 'keluarga'))
+                || $isIjazah
+                || str_contains($jenisDokumen, 'keterangan lahir');
+            if (! $skipNikPenalty) {
                 $scoreData -= 8;
                 $dataReasons[] = 'NIK tidak ditemukan pada dokumen maupun input petugas (-8)';
             }
@@ -636,6 +667,7 @@ PROMPT;
         $hasTipex = (bool) ($editTeks['bekas_tipex_kerokan'] ?? false);
         $hasInkOrStyleDiff = (bool) ($editTeks['beda_tinta_atau_gaya'] ?? false);
         $hasBrokenBg = (bool) ($editTeks['pola_latar_terputus'] ?? false);
+        $hasUnstampedPhoto = (bool) ($editTeks['pasfoto_tidak_tertimpa_stempel'] ?? false);
         $hasParafKoreksi = (bool) ($editTeks['ada_paraf_koreksi'] ?? false);
         $affectedAreas = array_values(array_filter(array_map(
             static fn ($a) => trim((string) $a),
@@ -682,6 +714,17 @@ PROMPT;
             $temuan[] = $msg.'.';
         }
 
+        if ($hasUnstampedPhoto) {
+            $scoreVisual = max(0, $scoreVisual - 15);
+            $textEditPenalty += 10;
+            $msg = 'Pasfoto pada Ijazah tampak tidak tertimpa stempel/cap tiga jari (indikasi pasfoto diganti)';
+            $visualReasons[] = $msg;
+            $temuan[] = $msg.'.';
+            if (! $handwritingWarning) {
+                $handwritingWarning = 'Pasfoto pada Ijazah tampak tidak tertimpa cap tiga jari/stempel sekolah/kampus. Periksa fisik asli (stempel, emboss, hologram) dan konfirmasi ke instansi penerbit.';
+            }
+        }
+
         if ($kualitasGambar === 'buram_tidak_terbaca') {
             $scoreVisual = min($scoreVisual, 5);
             $visualReasons[] = 'Gambar terlalu buram/terpotong';
@@ -697,7 +740,10 @@ PROMPT;
         $completenessReasons = [];
         $qr = $layer0['qr_verification'] ?? [];
         $qrStatus = $qr['qr_status'] ?? 'not_detected';
-        $expectsQr = ! str_contains($jenisDokumen, 'ktp') && ! str_contains($jenisDokumen, 'buku nikah');
+        $expectsQr = ! str_contains($jenisDokumen, 'ktp')
+            && ! str_contains($jenisDokumen, 'buku nikah')
+            && ! $isIjazah
+            && ! str_contains($jenisDokumen, 'keterangan lahir');
         $extraPenalty = 0;
 
         if (! $forensicAvailable) {
@@ -749,8 +795,8 @@ PROMPT;
         if (! $forensicAvailable) {
             $totalScore = min($totalScore, 74);
         }
-        if (($hasInkOverwrite || $hasTipex || $hasBrokenBg) && ! $hasParafKoreksi) {
-            $totalScore = min($totalScore, 65);
+        if (($hasInkOverwrite || $hasTipex || $hasBrokenBg || $hasUnstampedPhoto) && ! $hasParafKoreksi) {
+            $totalScore = min($totalScore, $hasUnstampedPhoto ? 60 : 65);
         }
 
         $totalScore = max(0, min(100, $totalScore));
@@ -787,6 +833,30 @@ PROMPT;
                     $officialQrUrl = $rawUrl;
                     break;
                 }
+            }
+        }
+
+        // Build 1-click official external verification links (e.g. SIVIL / Cek NISN for Ijazah)
+        $externalVerifyLinks = [];
+        if ($isIjazah) {
+            $instLower = strtolower((string) ($extraction['instansi_penerbit'] ?? '').' '.$jenisDokumen);
+            $isHigherEd = str_contains($instLower, 'universitas')
+                || str_contains($instLower, 'institut')
+                || str_contains($instLower, 'politeknik')
+                || str_contains($instLower, 'sekolah tinggi')
+                || str_contains($instLower, 'akademi')
+                || str_contains($instLower, 'sarjana')
+                || str_contains($instLower, 'diploma');
+            if ($isHigherEd) {
+                $externalVerifyLinks[] = [
+                    'label' => 'Cek Nomor Ijazah di SIVIL (Kemdikbud)',
+                    'url' => 'https://ijazah.kemdikbud.go.id/',
+                ];
+            } else {
+                $externalVerifyLinks[] = [
+                    'label' => 'Cek NISN di Portal Kemdikbud',
+                    'url' => 'https://nisn.data.kemdikbud.go.id/',
+                ];
             }
         }
 
@@ -904,8 +974,19 @@ PROMPT;
             ];
         }
 
-        if ($isHandwritten || $hasInkOverwrite || $hasTipex || $hasInkOrStyleDiff || $hasBrokenBg) {
-            $hasAnyEditFlag = ($hasInkOverwrite || $hasTipex || $hasInkOrStyleDiff || $hasBrokenBg) && ! $hasParafKoreksi;
+        if ($isIjazah || ($nisnCheck['provided'] ?? false)) {
+            $kelengkapan[] = [
+                'key' => 'nisn',
+                'label' => 'Validasi NISN & Ijazah',
+                'status' => ($nisnCheck['provided'] ?? false)
+                    ? ((($nisnCheck['valid'] ?? false) && ($nisnCheck['birth_year_match'] ?? true) !== false) ? 'ok' : 'indikasi')
+                    : 'dilewati',
+                'detail' => (string) ($nisnCheck['message'] ?? 'NISN tidak tercantum (umum pada Ijazah PT/lama)'),
+            ];
+        }
+
+        if ($isHandwritten || $hasInkOverwrite || $hasTipex || $hasInkOrStyleDiff || $hasBrokenBg || $hasUnstampedPhoto) {
+            $hasAnyEditFlag = ($hasInkOverwrite || $hasTipex || $hasInkOrStyleDiff || $hasBrokenBg || $hasUnstampedPhoto) && ! $hasParafKoreksi;
             $kelengkapan[] = [
                 'key' => 'text_edit',
                 'label' => $isHandwritten ? 'Cek Penimpaan Tulisan Tangan' : 'Cek Pola Latar & Edit Teks',
@@ -926,12 +1007,14 @@ PROMPT;
             'tipe_dokumen_fisik' => $modeFisik,
             'kualitas_gambar' => $kualitasGambar,
             'official_qr_url' => $officialQrUrl,
+            'external_verify_links' => $externalVerifyLinks,
             'indikasi_edit_teks' => [
                 'dokumen_tulisan_tangan' => $isHandwritten,
                 'timpaan_tinta' => $hasInkOverwrite,
                 'bekas_tipex_kerokan' => $hasTipex,
                 'beda_tinta_atau_gaya' => $hasInkOrStyleDiff,
                 'pola_latar_terputus' => $hasBrokenBg,
+                'pasfoto_tidak_tertimpa_stempel' => $hasUnstampedPhoto,
                 'ada_paraf_koreksi' => $hasParafKoreksi,
                 'area_terindikasi' => $affectedAreas,
                 'peringatan_khusus' => $handwritingWarning,
