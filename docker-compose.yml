@@ -77,6 +77,7 @@ services:
       - ./app/routes:/var/www/routes:ro
       - ./app/resources/views:/var/www/resources/views:ro
       - ./app/database/migrations:/var/www/database/migrations:ro
+      - ./app/public/build:/var/www/public/build:ro
       - ./app/storage:/var/www/storage:rw
       - ./app/.env:/var/www/.env:ro
     networks:
@@ -231,6 +232,7 @@ services:
       - ./app/routes:/var/www/routes:ro
       - ./app/resources/views:/var/www/resources/views:ro
       - ./app/database/migrations:/var/www/database/migrations:ro
+      - ./app/public/build:/var/www/public/build:ro
       - ./app/storage:/var/www/storage:rw
       - ./app/.env:/var/www/.env:ro
     networks:
@@ -296,6 +298,11 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
     ports:
       - "127.0.0.1:3099:3000"
     environment:
