@@ -526,17 +526,17 @@ class IntentHandler
     protected function renderMenu(array $mapping, string $title, ?string $phone = null): string
     {
         $greeting = $this->getUserGreeting($phone);
-        $menu = ($greeting ? $greeting."\n\n" : '').'🏛️ *LAYANAN DIGITAL '.strtoupper($title)."*\n\n";
-        $menu .= "Silakan pilih layanan (Ketik angka):\n\n";
+        $menu = ($greeting ? $greeting."\n\n" : '').'*LAYANAN DIGITAL '.strtoupper($title)."*\n\n";
+        $menu .= "Silakan pilih layanan dengan mengetik angkanya:\n\n";
 
         foreach ($mapping as $num => $item) {
             $label = $item['label'] ?? 'Pilihan';
             $desc = $item['description'] ?? '';
-            $menu .= "{$num}. *{$label}*".($desc ? "\n   _{$desc}_" : '')."\n\n";
+            $menu .= "{$num}. *{$label}*".($desc ? "\n   {$desc}" : '')."\n\n";
         }
 
-        $menu .= "Atau ketik langsung apa yang ingin Anda tanyakan. 😊\n\n";
-        $menu .= 'Ketik *MENU* untuk kembali.';
+        $menu .= "Atau tulis langsung pertanyaan Anda.\n";
+        $menu .= 'Ketik *MENU* untuk kembali ke daftar ini.';
 
         return $menu;
     }

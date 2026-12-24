@@ -166,3 +166,53 @@ html[data-a11y-theme="dark"] .text-slate-400 {
 html[data-a11y-theme="high-contrast"] .text-slate-400 {
     color: #ffffff !important;
 }
+
+/* 11. Civic Icon System (Lucide regular 1.75 stroke, soft-tint rounded-xl container) */
+.civic-icon-box {
+    width: 48px;
+    height: 48px;
+    border-radius: 0.75rem; /* rounded-xl */
+    background-color: rgba(4, 120, 87, 0.08);
+    border: 1px solid rgba(4, 120, 87, 0.22);
+    color: #047857;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.civic-icon-box svg,
+.civic-icon-box i {
+    width: 20px;
+    height: 20px;
+    font-size: 19px;
+    stroke-width: 1.75;
+    line-height: 1;
+}
+
+.group:hover .civic-icon-box,
+.civic-icon-box:hover {
+    background-color: #047857;
+    border-color: #047857;
+    color: #ffffff;
+}
+
+html[data-a11y-theme="dark"] .civic-icon-box {
+    background-color: rgba(52, 211, 153, 0.14);
+    border-color: rgba(52, 211, 153, 0.3);
+    color: #34d399;
+}
+
+html[data-a11y-theme="high-contrast"] .civic-icon-box {
+    background-color: #000000;
+    border-color: #ffe600;
+    color: #ffe600;
+}
+
+.civic-icon {
+    width: 20px;
+    height: 20px;
+    stroke-width: 1.75;
+    flex-shrink: 0;
+}

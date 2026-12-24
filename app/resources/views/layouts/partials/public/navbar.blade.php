@@ -97,8 +97,9 @@
 
         @if(appProfile()->is_menu_pengaduan_active)
         <button onclick="document.getElementById('complaintModal').showModal()"
-            class="btn btn-sm bg-rose-100/50 hover:bg-rose-500 text-rose-600 hover:text-white border-0 hidden lg:flex rounded-lg px-5 font-bold shadow-sm transition-colors">
-            <i class="fas fa-exclamation-circle mr-1"></i> Lapor!
+            class="btn btn-sm bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white border border-rose-200 hidden lg:flex rounded-lg px-4 font-bold transition-colors gap-1.5">
+            <svg class="civic-icon" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <span>Lapor!</span>
         </button>
         @endif
         <div class="hidden lg:block w-px h-6 bg-slate-200 mx-1"></div>
@@ -107,8 +108,8 @@
         <a href="{{ route('login') }}"
             aria-label="Masuk ke Portal Admin"
             title="Portal Admin"
-            class="lg:hidden btn btn-ghost btn-circle text-teal-700 transition-all active:scale-90 min-w-[44px] min-h-[44px]">
-            <i class="fas fa-fingerprint text-xl" aria-hidden="true"></i>
+            class="lg:hidden btn btn-ghost btn-circle text-emerald-800 transition-colors min-w-[44px] min-h-[44px]">
+            <svg class="civic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>
         </a>
 
         <!-- Desktop Portal Admin Button -->

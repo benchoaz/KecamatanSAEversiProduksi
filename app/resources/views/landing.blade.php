@@ -481,13 +481,12 @@
                             data-name="{{ $svc->nama_layanan }}"
                             data-desc="{{ $svc->deskripsi_syarat }}"
                             data-reqs="{{ json_encode($svc->attachment_requirements ?? []) }}"
-                            class="bg-white/90 backdrop-blur-xl p-5 md:p-6 rounded-[2rem] md:rounded-[2.5rem] shadow-lg border border-white hover:scale-105 transition-all cursor-pointer group flex flex-col items-center text-center">
-                            <div
-                                class="w-12 h-12 md:w-14 md:h-14 {{ $svc->warna_bg ?? 'bg-emerald-50' }} {{ $svc->warna_text ?? 'text-emerald-600' }} rounded-2xl flex items-center justify-center mb-3 md:mb-4 group-hover:{{ str_replace('text-', 'bg-', $svc->warna_text ?? 'text-emerald-600') }} group-hover:text-white transition-all duration-500 shadow-sm">
-                                <i class="fas {{ $svc->ikon ?? 'fa-star' }} text-xl md:text-2xl"></i>
+                            class="bg-white p-5 rounded-2xl border border-slate-200 hover:border-emerald-700 transition-colors cursor-pointer group flex flex-col items-center text-center">
+                            <div class="civic-icon-box mb-3">
+                                <i class="fas {{ $svc->ikon ?? 'fa-file-lines' }}" aria-hidden="true"></i>
                             </div>
-                            <h3 class="font-black text-slate-800 text-[11px] md:text-sm mb-1 line-clamp-1 group-hover:text-teal-600 transition-colors">{{ $svc->nama_layanan }}</h3>
-                            <p class="text-[9px] text-slate-400 font-bold uppercase tracking-tight line-clamp-1">{{ $svc->estimasi_waktu ?? 'Akses Cepat' }}</p>
+                            <h3 class="font-bold text-slate-900 text-xs md:text-sm mb-1 line-clamp-1 group-hover:text-emerald-800 transition-colors">{{ $svc->nama_layanan }}</h3>
+                            <p class="text-[11px] text-slate-600 font-semibold line-clamp-1">{{ $svc->estimasi_waktu ?? 'Akses Cepat' }}</p>
                         </div>
                     @empty
                         <div class="col-span-full text-center py-12 bg-white/40 backdrop-blur-md rounded-[3rem] border border-white/50 border-dashed">

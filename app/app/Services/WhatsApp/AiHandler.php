@@ -541,7 +541,7 @@ class AiHandler
 
             // 1. CORE (ringkas, selalu disertakan)
             $core = app(TrustedMemoryService::class)->getActiveKnowledgeBlock(TrustedMemoryService::MAX_ACTIVE_IN_PROMPT);
-            $core .= "🏢 DAFTAR LAYANAN UTAMA KECAMATAN BESUK:\n";
+            $core .= "DAFTAR LAYANAN UTAMA KECAMATAN BESUK:\n";
             $masters = \App\Models\MasterLayanan::where('is_active', true)->orderBy('urutan')->get();
             foreach ($masters as $master) {
                 $serviceUrl = $pubUrl.'/layanan/'.$master->slug;
