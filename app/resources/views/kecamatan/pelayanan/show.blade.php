@@ -738,11 +738,14 @@
                 <section class="da-panel" aria-labelledby="daPanelTitle">
                     <div class="da-panel-head">
                         <div>
-                            <h2 id="daPanelTitle" class="da-panel-title">Pemeriksa Awal Keaslian Dokumen</h2>
-                            <p class="da-panel-sub">Menilai kejelasan fisik, logika NIK, konsistensi antar dokumen, dan pola modus M1–M6.</p>
-                            <span class="da-disclaimer-tag">Penyaring awal &mdash; keputusan akhir ada pada petugas berwenang</span>
+                            <h2 id="daPanelTitle" class="da-panel-title">Pemeriksa Awal Dokumen</h2>
+                            <p class="da-panel-sub">Klik <strong>Periksa</strong> di tiap lampiran untuk forensik QR TTE, NIK/No. KK/NISN &amp; tulisan tangan; atau <strong>Periksa Seluruh Berkas</strong> untuk cocok silang antar lampiran.</p>
+                            <span class="da-disclaimer-tag">Alat bantu penyaringan awal &mdash; keputusan akhir ada pada petugas pelayanan</span>
                         </div>
                         <div class="d-flex flex-wrap gap-2 align-items-center">
+                            <a href="{{ route('kecamatan.pelayanan.audit-dokumen.index') }}" class="da-btn-secondary text-decoration-none">
+                                <i class="fas fa-file-shield"></i> Audit Mandiri
+                            </a>
                             <button type="button" class="da-btn-secondary" data-bs-toggle="collapse" data-bs-target="#daUploadCollapse" aria-expanded="false" aria-controls="daUploadCollapse">
                                 <i class="fas fa-paperclip"></i> Tambah Berkas
                             </button>
@@ -1404,6 +1407,107 @@
 
             const rawJsonPretty = escapeHtml(JSON.stringify(r, null, 2));
 
+            // Unified Forensic Pipeline result (has skor_kewajaran & skor_breakdown)
+            if (typeof r.skor_kewajaran === 'number') {
+                const kw = Number(r.skor_kewajaran);
+                const advLabel = r.status_label || (kw >= 80 ? 'Cenderung Wajar (Layak Dilanjutkan)' : (kw >= 50 ? 'Perlu Verifikasi Tambahan' : 'Indikasi Kuat Anomali'));
+                const advCls = kw >= 80 ? 'is-rendah' : (kw >= 50 ? 'is-sedang' : 'is-tinggi');
+                const kwBar = kw >= 80 ? '#16a34a' : (kw >= 50 ? '#d97706' : '#dc2626');
+                const breakdown = Array.isArray(r.skor_breakdown) ? r.skor_breakdown : [];
+                const proofs = Array.isArray(r.kelengkapan_bukti) ? r.kelengkapan_bukti : [];
+                const findings = Array.isArray(r.temuan_auditor) ? r.temuan_auditor : [];
+                const qrUrl = (r.official_qr_url && String(r.official_qr_url).startsWith('https://')) ? String(r.official_qr_url) : null;
+                const extLinks = Array.isArray(r.external_verify_links) ? r.external_verify_links : [];
+                const actionLinks = [
+                    ...(qrUrl ? [{ label: 'Buka Portal Verifikasi QR Resmi', url: qrUrl }] : []),
+                    ...extLinks.filter(l => l && l.url && String(l.url).startsWith('https://')),
+                ];
+                const actionLinksHtml = actionLinks.length ? `<div class="mt-2 d-flex flex-wrap gap-2">${actionLinks.map(l => `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer" class="da-btn-secondary text-decoration-none"><i class="fas fa-arrow-up-right-from-square"></i> ${escapeHtml(l.label)}</a>`).join('')}</div>` : '';
+
+                const bGrid = breakdown.map(b => `
+                    <div class="col-6 col-md-3">
+                        <div class="da-sub-box h-100">
+                            <div class="small" style="color:#475569;">${escapeHtml(b.label)}</div>
+                            <div class="da-mono fw-bold" style="font-size:1rem;color:#0f172a;">${Number(b.score ?? 0)}/${Number(b.max ?? 0)}</div>
+                            <div class="small text-truncate" title="${escapeHtml(b.note || '')}" style="color:#64748b;font-size:0.74rem;">${escapeHtml(b.note || '')}</div>
+                        </div>
+                    </div>`).join('');
+
+                const proofRows = proofs.map(p => {
+                    const stCls = p.status === 'ok' ? 'is-sesuai' : (p.status === 'indikasi' ? 'is-tidak_sesuai' : 'is-neutral');
+                    const stLbl = p.status === 'ok' ? 'Diperiksa' : (p.status === 'indikasi' ? 'Ada Indikasi' : (p.status === 'offline' ? 'Offline' : 'Dilewati'));
+                    return `<div class="py-2" style="border-bottom:1px solid #e2e8f0;"><div class="d-flex justify-content-between align-items-center gap-2 mb-1"><span class="small fw-semibold" style="color:#0f172a;">${escapeHtml(p.label)}</span><span class="da-pill ${stCls}">${stLbl}</span></div><div class="small" style="color:#475569;">${escapeHtml(p.detail || '-')}</div></div>`;
+                }).join('');
+
+                const obsHtml = findings.length
+                    ? `<ul class="da-list-clean mb-0">${findings.map(f => `<li>${escapeHtml(f)}</li>`).join('')}</ul>`
+                    : '<p class="small mb-0" style="color:#475569;">Tidak ditemukan catatan anomali utama.</p>';
+
+                container.innerHTML = `
+                    <div class="da-ledger-grid">
+                        <div class="da-ledger-cell">
+                            <div class="da-ledger-k">Saran Pemeriksaan</div>
+                            <div class="da-ledger-v"><span class="da-pill ${advCls}">${escapeHtml(advLabel)}</span></div>
+                        </div>
+                        <div class="da-ledger-cell">
+                            <div class="da-ledger-k">Skor Kewajaran Awal</div>
+                            <div class="da-ledger-v da-mono">${kw}<span style="font-size:0.78rem;color:#475569;font-weight:500;">/100</span></div>
+                            <div class="da-bar"><div class="da-bar-fill" style="width:${kw}%;background:${kwBar};"></div></div>
+                        </div>
+                        <div class="da-ledger-cell">
+                            <div class="da-ledger-k">Dokumen &amp; Fisik</div>
+                            <div class="small fw-bold text-truncate" style="color:#0f172a;">${escapeHtml(r.data_ekstraksi?.jenis_dokumen || s.jenis_dokumen || '-')}</div>
+                            <div class="mt-1"><span class="da-pill is-neutral da-mono">${escapeHtml(String(r.tipe_dokumen_fisik || '-').replace(/_/g, ' '))}</span></div>
+                        </div>
+                        <div class="da-ledger-cell">
+                            <div class="da-ledger-k">Efisiensi AI</div>
+                            <div class="da-ledger-v da-mono" style="font-size:0.95rem;">${r.token_usage?.total_tokens ? Number(r.token_usage.total_tokens).toLocaleString('id-ID') + ' token' : '1-Pass'}</div>
+                        </div>
+                    </div>
+
+                    ${bGrid ? `<div class="row g-2 mb-3">${bGrid}</div>` : ''}
+
+                    <div class="da-summary-box ${advCls} mb-3">
+                        <div class="da-section-label mb-1">Saran Langkah Pelayanan</div>
+                        <div>${escapeHtml(r.rekomendasi_petugas || 'Cocokkan berkas fisik sesuai SOP.')}</div>
+                        ${actionLinksHtml}
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <div class="da-sub-box h-100">
+                                <p class="da-section-label">Kelengkapan Bukti Forensik</p>
+                                ${proofRows || '<p class="small mb-0" style="color:#475569;">-</p>'}
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="da-sub-box h-100">
+                                <p class="da-section-label">Observasi &amp; Catatan</p>
+                                ${obsHtml}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="da-audit-bar">
+                        <span>
+                            Diperiksa oleh <strong style="color:#0f172a;">${escapeHtml(s.screened_by_name || 'Petugas')}</strong>
+                            &bull; <span class="da-mono">${escapeHtml(s.created_at_formatted || '')}</span>
+                            &bull; <span class="da-mono">${escapeHtml(s.model_used || 'gemini')}</span>
+                        </span>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="da-btn-secondary" onclick="copyScreeningToInternalNotes()">
+                                <i class="fas fa-copy"></i> Salin ke Catatan Internal
+                            </button>
+                            <button type="button" class="da-btn-secondary" onclick="toggleRawJson()">
+                                <i class="fas fa-code"></i> JSON Mentah
+                            </button>
+                        </div>
+                    </div>
+                    <pre id="daRawJsonBlock" class="da-json-pre da-mono d-none">${rawJsonPretty}</pre>
+                `;
+                return;
+            }
+
             container.innerHTML = `
                 <div class="da-ledger-grid">
                     <div class="da-ledger-cell">
@@ -1687,15 +1791,12 @@
                         daHistory.unshift({ screening: data.screening, result: data.result });
                         renderScreeningResult({ screening: data.screening, result: data.result });
                         renderHistoryList();
+                        document.getElementById('daResultContainer')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                     }
-                    Swal.fire({
-                        icon: data.suspicion_level === 'RENDAH' ? 'success' : 'warning',
-                        title: `Hasil: ${data.suspicion_level} (${data.score}/100)`,
-                        toast: true,
-                        position: 'top-end',
-                        showConfirmButton: false,
-                        timer: 3500
-                    });
+                    const pillLabel = data.result?.status_label || data.suspicion_level || 'Selesai';
+                    if (resultDiv) {
+                        resultDiv.innerHTML = `<span class="da-att-pill ${cls}">${escapeHtml(pillLabel)} &middot; ${Number(data.score || 0)}/100</span>`;
+                    }
                 } else {
                     setDaError(data.message || 'Pemeriksaan lampiran gagal.');
                 }

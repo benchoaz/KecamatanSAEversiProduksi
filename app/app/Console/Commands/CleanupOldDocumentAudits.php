@@ -76,7 +76,34 @@ class CleanupOldDocumentAudits extends Command
             $purgedResults++;
         }
 
-        $this->info("Auto-purge privasi selesai: {$purgedAudits} audit dokumen (file+PII) & {$purgedResults} PDF hasil Dukcapil dibersihkan.");
+        // 3. Purge citizen requirement attachments on completed tickets older than 30 days (keep ticket & anonymous audit history)
+        $completedCutoff = $now->copy()->subDays(30);
+        $oldAttachments = \App\Models\PublicServiceAttachment::whereHas('publicService', function ($q) use ($completedCutoff) {
+            $q->where('status', PublicService::STATUS_SELESAI)
+                ->where('updated_at', '<=', $completedCutoff);
+        })->whereNotNull('file_path')->where('file_path', '!=', '')->get();
+
+        $purgedAttachments = 0;
+        foreach ($oldAttachments as $att) {
+            $p = (string) $att->file_path;
+            if ($p !== '' && ! str_contains($p, '..')) {
+                $removed = false;
+                if (Storage::disk('local')->exists($p)) {
+                    Storage::disk('local')->delete($p);
+                    $removed = true;
+                }
+                if (Storage::disk('public')->exists($p)) {
+                    Storage::disk('public')->delete($p);
+                    $removed = true;
+                }
+                if ($removed) {
+                    $purgedAttachments++;
+                }
+            }
+            $att->update(['file_path' => '']);
+        }
+
+        $this->info("Auto-purge privasi selesai: {$purgedAudits} audit dokumen (file+PII), {$purgedResults} PDF hasil Dukcapil, & {$purgedAttachments} lampiran tiket selesai (>30 hari) dibersihkan.");
 
         return self::SUCCESS;
     }

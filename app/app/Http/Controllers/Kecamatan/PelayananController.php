@@ -957,9 +957,13 @@ class PelayananController extends Controller
     /**
      * Validate a single attachment using the isolated Document Screening AI.
      */
-    public function validateAttachment(\Illuminate\Http\Request $request, $attachmentId, \App\Services\DocumentScreeningService $screeningService)
-    {
-        $attachment = \App\Models\PublicServiceAttachment::findOrFail($attachmentId);
+    public function validateAttachment(
+        \Illuminate\Http\Request $request,
+        $attachmentId,
+        \App\Services\DocumentScreeningService $screeningService,
+        \App\Services\DocumentForensics\DocumentAuditPipelineService $pipeline
+    ) {
+        $attachment = \App\Models\PublicServiceAttachment::with('publicService')->findOrFail($attachmentId);
 
         $lock = \Illuminate\Support\Facades\Cache::lock("doc_screen_att_{$attachment->id}", 60);
         if (! $lock->get()) {
@@ -970,7 +974,12 @@ class PelayananController extends Controller
         }
 
         try {
-            $screening = $screeningService->screenAttachment($attachment, [], auth()->id());
+            $cfg = $screeningService->ensureConfigured();
+            if (($cfg['provider'] ?? '') === 'gemini') {
+                $screening = $pipeline->auditPublicServiceAttachment($attachment, auth()->id());
+            } else {
+                $screening = $screeningService->screenAttachment($attachment, [], auth()->id());
+            }
             $attachment->refresh();
 
             return response()->json([

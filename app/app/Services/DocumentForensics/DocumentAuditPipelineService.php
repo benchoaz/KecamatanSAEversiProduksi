@@ -4,10 +4,12 @@ namespace App\Services\DocumentForensics;
 
 use App\Models\AppProfile;
 use App\Models\DocumentScreening;
+use App\Models\PublicServiceAttachment;
 use App\Services\DocumentScreeningService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
 class DocumentAuditPipelineService
@@ -65,7 +67,9 @@ class DocumentAuditPipelineService
         string $originalFilename,
         string $mime,
         array $context = [],
-        ?int $userId = null
+        ?int $userId = null,
+        ?int $publicServiceId = null,
+        ?int $attachmentId = null
     ): DocumentScreening {
         $config = $this->screeningService->ensureConfigured();
         if ($config['provider'] !== 'gemini') {
@@ -242,8 +246,8 @@ class DocumentAuditPipelineService
             $fileSha256 = is_file($absolutePath) ? (@hash_file('sha256', $absolutePath) ?: null) : null;
 
             $screening = DocumentScreening::create([
-                'public_service_id' => null,
-                'attachment_id' => null,
+                'public_service_id' => $publicServiceId,
+                'attachment_id' => $attachmentId,
                 'uploaded_file_path' => $storedRelativePath,
                 'original_filename' => mb_substr($originalFilename, 0, 255),
                 'file_mime' => $mime,
@@ -279,6 +283,63 @@ class DocumentAuditPipelineService
         } finally {
             $this->preprocessor->cleanupTempFiles($prep['temp_files']);
         }
+    }
+
+    /**
+     * Run the unified forensic + advisory pipeline directly on a PublicServiceAttachment
+     * so operators in /kecamatan/pelayanan/{id} get identical OpenCV/QR/pdfsig/NIK/No.KK/NISN checks without re-uploading.
+     */
+    public function auditPublicServiceAttachment(PublicServiceAttachment $attachment, ?int $userId = null): DocumentScreening
+    {
+        $rel = (string) $attachment->file_path;
+        if ($rel === '' || str_contains($rel, '..')) {
+            throw new RuntimeException('Path file lampiran tidak valid.');
+        }
+
+        $disk = Storage::disk('local')->exists($rel)
+            ? 'local'
+            : (Storage::disk('public')->exists($rel) ? 'public' : null);
+
+        if (! $disk) {
+            throw new RuntimeException('File fisik lampiran tidak ditemukan di server.');
+        }
+
+        $absPath = Storage::disk($disk)->path($rel);
+        $mime = mime_content_type($absPath) ?: 'application/octet-stream';
+        if ($mime === 'image/jpg') {
+            $mime = 'image/jpeg';
+        }
+
+        $service = $attachment->publicService;
+        $screening = $this->auditUploadedFile(
+            $rel,
+            $absPath,
+            $attachment->original_name ?: $attachment->label ?: basename($rel),
+            $mime,
+            [
+                'jenis_layanan' => $service?->jenis_layanan,
+                'nik' => $service?->nik,
+                'catatan_petugas' => $attachment->label ? 'Lampiran tiket: '.$attachment->label : null,
+            ],
+            $userId,
+            $attachment->public_service_id,
+            $attachment->id
+        );
+
+        $aiStatus = match ($screening->status_final) {
+            DocumentScreening::STATUS_NO_INDICATION => 'valid',
+            DocumentScreening::STATUS_STRONG_INDICATION => 'invalid',
+            default => 'suspicious',
+        };
+
+        $attachment->update([
+            'ai_status' => $aiStatus,
+            'ai_suspicion_level' => $screening->tingkat_kecurigaan,
+            'ai_score' => $screening->skor,
+            'ai_analysis_result' => mb_substr((string) ($screening->ringkasan ?: DocumentScreening::advisoryLabel($screening->status_final)), 0, 500),
+        ]);
+
+        return $screening;
     }
 
     /**
