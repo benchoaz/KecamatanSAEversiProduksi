@@ -308,6 +308,8 @@ class UmkmBlastingController extends Controller
             'umkm_ai_key' => 'nullable|string|max:255',
             'umkm_blast_cooldown_days' => 'required|integer|min:1|max:60',
             'umkm_blast_admin_wa' => 'nullable|string|max:25',
+            'social_default_hashtags' => 'nullable|string|max:500',
+            'social_default_mentions' => 'nullable|string|max:500',
         ]);
 
         $profile = AppProfile::first();
@@ -328,6 +330,8 @@ class UmkmBlastingController extends Controller
             'is_umkm_ai_active' => $request->has('is_umkm_ai_active'),
             'umkm_blast_cooldown_days' => $validated['umkm_blast_cooldown_days'],
             'umkm_blast_admin_wa' => $validated['umkm_blast_admin_wa'] ?: null,
+            'social_default_hashtags' => trim((string) ($validated['social_default_hashtags'] ?? '')) ?: null,
+            'social_default_mentions' => trim((string) ($validated['social_default_mentions'] ?? '')) ?: null,
         ];
         if ($request->filled('umkm_ai_key')) {
             $data['umkm_ai_key'] = trim((string) $request->input('umkm_ai_key'));

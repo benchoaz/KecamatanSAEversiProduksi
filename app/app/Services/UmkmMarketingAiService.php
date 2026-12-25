@@ -128,12 +128,18 @@ class UmkmMarketingAiService
             ."- Harga: {$ctx['harga']}\n"
             ."- WA Penjual: {$ctx['wa']}\n"
             ."- Deskripsi: {$ctx['deskripsi']}\n"
-            ."- Tautan Pesan: {$ctx['link']}\n\n"
-            ."FORMAT TIAP PLATFORM:\n"
-            ."- facebook: 2-3 paragraf informatif + harga + lokasi desa + WA + link.\n"
-            ."- instagram: 1 hook baris pertama + poin singkat + CTA link di bio/WA + 8 hashtag lokal (#UMKMBesuk #KecamatanBesuk #ProbolinggoSAE dst).\n"
-            ."- tiktok: caption singkat maks 150 karakter + 5 hashtag lokal.\n"
-            ."- whatsapp: pesan ringkas siap kirim ke grup Pasar Besuk.\n"
+            ."- Tautan Pesan: {$ctx['link']}\n\n";
+        $profile = AppProfile::first();
+            $regionClean = preg_replace('/[^a-zA-Z0-9]/', '', $profile?->region_name ?? 'Besuk') ?: 'Besuk';
+            $defaultTags = trim((string) ($profile?->social_default_hashtags ?? '')) ?: "#UMKM{$regionClean} #Kecamatan{$regionClean} #ProbolinggoSAE #BeliProdukLokal";
+            $defaultMentions = trim((string) ($profile?->social_default_mentions ?? ''));
+            $mentionRule = $defaultMentions !== '' ? " + sertakan mention {$defaultMentions}" : '';
+
+            $prompt .= "FORMAT TIAP PLATFORM:\n"
+            ."- facebook: 2-3 paragraf informatif + harga + lokasi desa + WA + link + 3-5 tagar ({$defaultTags}). Jangan spam @mention di Facebook.\n"
+            ."- instagram: 1 hook baris pertama + poin singkat + CTA link di bio/WA + tagar ({$defaultTags}){$mentionRule}.\n"
+            ."- tiktok: caption singkat maks 150 karakter + 3-5 tagar ({$defaultTags}){$mentionRule}.\n"
+            ."- whatsapp: pesan ringkas siap kirim ke grup Pasar {$regionClean}.\n"
             .'- tiktok_video_script: panduan 3 shot video 15 detik sederhana untuk HP penjual.';
 
         $text = null;
@@ -209,8 +215,18 @@ class UmkmMarketingAiService
         string $desc,
         string $smartUrl
     ): array {
-        $tagKec = preg_replace('/[^a-zA-Z0-9]/', '', $region);
+        $profile = AppProfile::first();
+        $tagKec = preg_replace('/[^a-zA-Z0-9]/', '', $region) ?: 'Kecamatan';
         $tagDesa = preg_replace('/[^a-zA-Z0-9]/', '', $desa);
+        $portalHost = parse_url($profile?->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id'), PHP_URL_HOST) ?: 'kecamatanbesuk.web.id';
+        $customTags = trim((string) ($profile?->social_default_hashtags ?? ''));
+        $customMentions = trim((string) ($profile?->social_default_mentions ?? ''));
+
+        $fbTags = $customTags !== '' ? "{$customTags} #Desa{$tagDesa}" : "#UMKM{$tagKec} #Desa{$tagDesa} #ProbolinggoSAE #BeliProdukLokal";
+        $igTags = $customTags !== '' ? "{$customTags} #Desa{$tagDesa} #ProdukLokal" : "#UMKM{$tagKec} #Kecamatan{$tagKec} #Desa{$tagDesa} #ProbolinggoSAE #KulinerProbolinggo #ProdukLokal #EkonomiWarga #{$tagKec}SAE";
+        $ttTags = $customTags !== '' ? $customTags : "#UMKM{$tagKec} #ProbolinggoSAE #ProdukLokal #Desa{$tagDesa}";
+        $igMentionLine = $customMentions !== '' ? "\n{$customMentions}" : '';
+        $ttMentionSuffix = $customMentions !== '' ? " {$customMentions}" : '';
 
         $fbUrl = preg_replace('/([?&])src=[^&]+/', '$1src=facebook', $smartUrl);
         $igUrl = preg_replace('/([?&])src=[^&]+/', '$1src=instagram', $smartUrl);
@@ -223,7 +239,7 @@ class UmkmMarketingAiService
         $igContactLine = $hasWa
             ? "• Order langsung WA: {$wa}"
             : "• Info & pemesanan via Portal UMKM Kecamatan {$region}";
-        $ttContactLine = $hasWa ? "Order WA: {$wa}" : "Info: kecamatanbesuk.web.id";
+        $ttContactLine = $hasWa ? "Order WA: {$wa}" : "Info: {$portalHost}";
 
         $facebook = "Dukung Produk Lokal Kecamatan {$region}!\n\n"
             ."Kenalkan {$namaUsaha} dari Desa {$desa}, menyediakan {$namaProduk}.\n"
@@ -231,7 +247,7 @@ class UmkmMarketingAiService
             ."Harga: {$hargaStr}\n"
             ."{$fbContactLine}\n"
             ."Info lengkap & foto produk: {$fbUrl}\n\n"
-            ."#UMKM{$tagKec} #Desa{$tagDesa} #ProbolinggoSAE #BeliProdukLokal";
+            .$fbTags;
 
         $instagram = "Cari {$namaProduk} asli warga Desa {$desa}? Ini rekomendasinya.\n\n"
             ."• Usaha: {$namaUsaha}\n"
@@ -239,9 +255,9 @@ class UmkmMarketingAiService
             ."• Lokasi: Desa {$desa}, Kec. {$region}\n"
             ."{$igContactLine}\n\n"
             ."Klik tautan di bio atau buka: {$igUrl}\n\n"
-            ."#UMKM{$tagKec} #Kecamatan{$tagKec} #Desa{$tagDesa} #ProbolinggoSAE #KulinerProbolinggo #ProdukLokal #EkonomiWarga #BesukSAE";
+            ."{$igTags}{$igMentionLine}";
 
-        $tiktok = "{$namaProduk} dari {$namaUsaha}, Desa {$desa}! {$ttContactLine} #UMKM{$tagKec} #ProbolinggoSAE #ProdukLokal #Desa{$tagDesa} #JualanLokal";
+        $tiktok = "{$namaProduk} dari {$namaUsaha}, Desa {$desa}! {$ttContactLine} {$ttTags}{$ttMentionSuffix}";
 
         $whatsapp = "🛍️ *PROMO UMKM PILIHAN — KEC. {$region}*\n"
             ."*{$namaUsaha}* (Desa {$desa})\n"

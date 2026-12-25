@@ -84,6 +84,8 @@ class AppProfile extends Model
         'is_umkm_ai_active',
         'umkm_blast_cooldown_days',
         'umkm_blast_admin_wa',
+        'social_default_hashtags',
+        'social_default_mentions',
     ];
 
     protected $casts = [

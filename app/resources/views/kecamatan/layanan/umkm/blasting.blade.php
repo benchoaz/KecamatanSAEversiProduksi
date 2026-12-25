@@ -326,8 +326,18 @@
                                 <input type="text" name="umkm_blast_admin_wa" value="{{ $profile?->umkm_blast_admin_wa }}" class="form-control form-control-sm" placeholder="0812xxxx">
                             </div>
                         </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Tagar Wajib Wilayah (<code>#</code>)</label>
+                            <input type="text" name="social_default_hashtags" value="{{ $profile?->social_default_hashtags }}" class="form-control form-control-sm" placeholder="#UMKM{{ preg_replace('/[^a-zA-Z0-9]/', '', $profile?->region_name ?? 'Besuk') }} #ProbolinggoSAE #BeliProdukLokal">
+                            <div class="text-slate-500 mt-1" style="font-size:0.7rem;">Otomatis dipasang di FB, IG, &amp; TikTok (Berita &amp; UMKM).</div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold">Mention Akun Mitra (<code>@</code> — IG &amp; TikTok)</label>
+                            <input type="text" name="social_default_mentions" value="{{ $profile?->social_default_mentions }}" class="form-control form-control-sm" placeholder="@pemkabprobolinggo @kecamatanbesukofficial">
+                            <div class="text-slate-500 mt-1" style="font-size:0.7rem;">Dipasang otomatis di IG &amp; TikTok (tidak menumpuk di FB).</div>
+                        </div>
                         <button type="submit" class="btn btn-outline-primary btn-sm w-100 fw-semibold rounded-3">
-                            <i class="fas fa-save me-1"></i> Simpan Pengaturan AI &amp; Rotasi
+                            <i class="fas fa-save me-1"></i> Simpan Pengaturan AI, Tagar &amp; Rotasi
                         </button>
                     </form>
                 </div>
