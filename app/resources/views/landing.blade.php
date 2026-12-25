@@ -399,7 +399,7 @@
                             </h1>
                             
                             <p class="text-reveal delay-300 text-lg md:text-xl text-[#475569] mb-10 leading-relaxed font-medium max-w-xl">
-                                Pantau perkembangan wilayah melalui data kependudukan, kesehatan, dan ekonomi yang akurat dan transparan dari 17 desa.
+                                Pantau perkembangan wilayah melalui data kependudukan, kesehatan, dan ekonomi yang akurat dan transparan dari {{ $stats['desa_count'] ?? \App\Models\Desa::count() }} desa.
                             </p>
                             <div class="text-reveal delay-400 flex flex-wrap gap-4">
                                 <a href="{{ route('landing.statistik.index') }}" 
@@ -1259,13 +1259,16 @@
         }
     </style>
 
+    @php
+        $botDisplayName = trim((string) (appProfile()->ai_bot_name ?? ''), " \t\n\r\0\x0B*") ?: 'Asisten Digital';
+    @endphp
     <div id="sapaFabContainer" class="fixed bottom-20 right-3 lg:bottom-5 lg:right-5 z-[60] flex flex-col items-end sm:flex-row sm:items-center gap-2 sm:gap-2.5 sapa-fab-waving">
         <!-- Gelembung Sapaan Ramah (di atas tombol pada mobile agar tidak menabrak ikon aksesibilitas kiri, di samping kiri pada desktop) -->
         <div id="sapaGreetingBubble"
             class="hidden items-center gap-1.5 sm:gap-2 bg-white/95 backdrop-blur-sm border border-teal-200 text-teal-900 text-xs font-semibold pl-3 pr-1.5 py-1.5 sm:pl-3.5 sm:pr-2 sm:py-2 rounded-2xl rounded-br-sm shadow-lg max-w-[195px] sm:max-w-none transition-all duration-300">
             <button type="button" onclick="openSapaBesukModal()" class="text-left leading-tight hover:text-teal-700">
                 <span class="block text-[11px] font-bold text-teal-800 whitespace-nowrap">Halo! Ada yang bisa dibantu?</span>
-                <span class="block text-[10px] font-medium text-slate-500">Tanya AI SAPA BESUK</span>
+                <span class="block text-[10px] font-medium text-slate-500">Tanya AI {{ $botDisplayName }}</span>
             </button>
             <button type="button" onclick="dismissSapaGreeting(event)" aria-label="Tutup sapaan"
                 class="w-5 h-5 shrink-0 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center text-[10px]">
@@ -1276,8 +1279,8 @@
         <!-- Tombol Maskot Robot Ramah -->
         <button type="button"
             id="sapaFabButton"
-            aria-label="Buka Asisten Digital AI SAPA BESUK"
-            title="Tanya AI SAPA BESUK"
+            aria-label="Buka Asisten Digital AI {{ $botDisplayName }}"
+            title="Tanya AI {{ $botDisplayName }}"
             onclick="openSapaBesukModal()"
             class="sapa-bot-btn relative w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-teal-600 to-teal-800 hover:from-teal-500 hover:to-teal-700 border-2 border-white/80 shadow-xl flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 focus:outline-none focus:ring-4 focus:ring-teal-300">
             <!-- Status Online Dot -->
@@ -1536,7 +1539,7 @@
                         </svg>
                     </div>
                     <div>
-                        <h3 class="font-bold text-base leading-tight">SAPA BESUK — Asisten AI</h3>
+                        <h3 class="font-bold text-base leading-tight">{{ $botDisplayName ?? (trim((string) (appProfile()->ai_bot_name ?? ''), " \t\n\r\0\x0B*") ?: 'Asisten Digital') }} — Asisten AI</h3>
                         <div class="flex items-center gap-1.5 mt-0.5">
                             <span class="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></span>
                             <p class="text-[10px] text-teal-100 font-medium">AI Aktif • Portal Website Resmi</p>
@@ -1605,7 +1608,7 @@
                     </button>
                 </form>
                 <div class="flex justify-between items-center mt-3 px-1">
-                    <p class="text-[9px] text-slate-400 italic">Didukung AI SAPA BESUK & Database Resmi.</p>
+                    <p class="text-[9px] text-slate-400 italic">Didukung AI {{ $botDisplayName ?? (trim((string) (appProfile()->ai_bot_name ?? ''), " \t\n\r\0\x0B*") ?: 'Asisten Digital') }} & Database Resmi.</p>
                     <button type="button" id="btnToggleClarification" onclick="toggleClarificationMode()"
                         class="text-[9px] font-bold text-teal-600 hover:underline">Butuh Tindak Lanjut
                         Petugas?</button>
@@ -2009,7 +2012,7 @@
             el.innerHTML = `
                 <div class="w-8 h-8 rounded-full bg-teal-50 flex items-center justify-center shrink-0 shadow-sm border border-teal-200">${miniBotAvatarSvg}</div>
                 <div class="bg-white border border-slate-200 text-slate-500 px-3.5 py-2.5 rounded-2xl rounded-tl-none text-[11px] shadow-sm flex items-center gap-2">
-                    <span>SAPA BESUK sedang mengetik</span>
+                    <span>{{ $botDisplayName ?? (trim((string) (appProfile()->ai_bot_name ?? ''), " \t\n\r\0\x0B*") ?: 'Asisten Digital') }} sedang mengetik</span>
                     <span class="inline-flex gap-1">
                         <span class="w-1.5 h-1.5 rounded-full bg-teal-500 sapa-typing-dot"></span>
                         <span class="w-1.5 h-1.5 rounded-full bg-teal-500 sapa-typing-dot"></span>
@@ -2076,7 +2079,7 @@
             botInput.type = 'text';
             updateClarificationButton();
             if (!silent) {
-                appendMessage('bot', '✅ Pengisian data *Tindak Lanjut Petugas* dibatalkan.\n\nSilakan ketik pertanyaan lain yang ingin Bapak/Ibu tanyakan kepada *SAPA BESUK*.');
+                appendMessage('bot', '✅ Pengisian data *Tindak Lanjut Petugas* dibatalkan.\n\nSilakan ketik pertanyaan lain yang ingin Bapak/Ibu tanyakan kepada *' + @js($botDisplayName ?? 'Asisten Digital') + '*.');
             }
             botInput.focus();
         }

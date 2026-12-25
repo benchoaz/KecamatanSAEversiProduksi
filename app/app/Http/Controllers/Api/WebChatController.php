@@ -24,10 +24,11 @@ class WebChatController extends Controller
     public function ask(Request $request): JsonResponse
     {
         $profile = \App\Models\AppProfile::first();
+        $regionName = $profile?->full_region_name ?: 'Kecamatan';
         if ($profile && ! ($profile->is_web_chat_active ?? true)) {
             return response()->json([
                 'success' => false,
-                'reply' => 'Asisten Chat Website sedang dinonaktifkan sementara oleh admin Kecamatan Besuk.',
+                'reply' => "Asisten Chat Website sedang dinonaktifkan sementara oleh admin {$regionName}.",
             ], 503);
         }
 
@@ -104,7 +105,7 @@ class WebChatController extends Controller
             ]);
         }
 
-        $fallbackMsg = 'Mohon maaf Bapak/Ibu, saya belum menemukan informasi pasti terkait pertanyaan tersebut. Bapak/Ibu dapat mengklik *Butuh Tindak Lanjut Petugas?* di bawah agar petugas Kecamatan Besuk membantu langsung.';
+        $fallbackMsg = "Mohon maaf Bapak/Ibu, saya belum menemukan informasi pasti terkait pertanyaan tersebut. Bapak/Ibu dapat mengklik *Butuh Tindak Lanjut Petugas?* di bawah agar petugas {$regionName} membantu langsung.";
 
         $this->safeLog([
             'session_id' => $sessionId,

@@ -53,12 +53,18 @@ class AiHandler
             }
 
             $regionName = $profile->full_region_name ?? ucwords($profile->region_name ?? 'Kecamatan Besuk');
-            $officeAddress = $profile->address ?? 'Kantor Kecamatan Besuk';
+            $regionShort = trim(preg_replace('/^kecamatan\s+/i', '', $regionName)) ?: $regionName;
+            $regionUpper = strtoupper($regionName);
+            $officeAddress = $profile->address ?: "Kantor {$regionName}";
             $officePhone = $profile->phone ?? '-';
             $rawBotName = trim((string) ($profile->ai_bot_name ?? ''));
-            $botName = ($rawBotName !== '' && strcasecmp($rawBotName, 'SAE-Bot') !== 0) ? $rawBotName : 'SAPA BESUK';
+            $botName = ($rawBotName !== '' && strcasecmp($rawBotName, 'SAE-Bot') !== 0) ? $rawBotName : 'SAPA '.strtoupper($regionShort);
             $botInstruction = ! empty($profile->ai_bot_instruction) ? $profile->ai_bot_instruction : '';
             $knowledgeBase = $this->getRelevantKnowledge($message, $history);
+            $publicUrl = $this->getPublicUrl();
+            $desaCount = Desa::count();
+            $monThuHours = $profile->office_hours_mon_thu ?: '07.30 - 16.00 WIB';
+            $friHours = $profile->office_hours_fri ?: '07.30 - 15.00 WIB';
 
             // WAKTU SEKARANG (Server Time)
             $now = Carbon::now('Asia/Jakarta');
@@ -67,7 +73,7 @@ class AiHandler
 
             $officialsService = app(\App\Services\ProbolinggoOfficialsService::class);
             $officialsData = $officialsService->getData();
-            $camatBesuk = $officialsService->getCamatBesuk();
+            $camatName = $officialsService->getCamatBesuk();
             $bupatiName = $officialsData['bupati'] ?? 'dr. Mohammad Haris';
             $wakilBupatiName = $officialsData['wakil_bupati'] ?? 'Fahmi AHZ';
             $sekdaName = $officialsData['sekda'] ?? 'Ugas Irwanto, S.Sos., M.Si';
@@ -76,29 +82,29 @@ class AiHandler
             $systemPrompt = "IDENTITAS PENTING:\n";
             $systemPrompt .= "- Nama Anda: '{$botName}'\n";
             $systemPrompt .= "- Wilayah Anda: {$regionName}\n";
-            $systemPrompt .= "- Camat Besuk Saat Ini: {$camatBesuk}\n";
-            $systemPrompt .= "- Alamat Kantor Kecamatan: Jl. Raya Besuk No. 87, Kecamatan Besuk, Kabupaten Probolinggo, Jawa Timur\n";
+            $systemPrompt .= "- Camat {$regionShort} Saat Ini: {$camatName}\n";
+            $systemPrompt .= "- Alamat Kantor Kecamatan: {$officeAddress}\n";
             $systemPrompt .= "- Kontak Kantor: {$officePhone}\n";
             $systemPrompt .= "- Hari & Tanggal Sekarang: {$dateNow}\n";
             $systemPrompt .= "- Waktu Sekarang: {$timeNow} WIB\n\n";
 
-            $systemPrompt .= "🏢 INFORMASI KECAMATAN BESUK & KABUPATEN PROBOLINGGO:\n";
-            $systemPrompt .= "- Kecamatan Besuk dipimpin oleh Camat: {$camatBesuk}.\n";
+            $systemPrompt .= "🏢 INFORMASI {$regionUpper} & KABUPATEN PROBOLINGGO:\n";
+            $systemPrompt .= "- {$regionName} dipimpin oleh Camat: {$camatName}.\n";
             $systemPrompt .= "- Kabupaten Probolinggo dipimpin oleh Bupati: {$bupatiName} (Gus Haris), Wakil Bupati: {$wakilBupatiName} (Lora Fahmi), dan Sekretaris Daerah (Sekda): {$sekdaName}.\n";
             $systemPrompt .= "- Seluruh daftar nama Kepala Dinas, Kepala Badan, Kepala Bagian, Direktur RSUD, Camat, dan Lurah se-Kabupaten Probolinggo selalu merujuk pada bagian DAFTAR RESMI PEJABAT PEMERINTAH KABUPATEN PROBOLINGGO (sumber: https://probolinggokab.go.id) di DATA RESMI di bawah.\n";
-            $systemPrompt .= "- Wilayah Kecamatan Besuk terdiri dari 17 Desa di Kabupaten Probolinggo.\n";
-            $systemPrompt .= "- Jam Operasional Kantor Kecamatan: Senin - Kamis (07.30 - 16.00 WIB) & Jumat (07.30 - 15.00 WIB).\n";
+            $systemPrompt .= "- Wilayah {$regionName} terdiri dari {$desaCount} Desa di Kabupaten Probolinggo.\n";
+            $systemPrompt .= "- Jam Operasional Kantor Kecamatan: Senin - Kamis ({$monThuHours}) & Jumat ({$friHours}).\n";
             $systemPrompt .= "- Tugas Utama: Menyelenggarakan urusan pemerintahan umum, pelayanan publik (Adminduk, rekomendasi, perizinan), pemberdayaan masyarakat desa, serta pembinaan ketenteraman dan ketertiban umum.\n\n";
 
             $systemPrompt .= "🚨 ATURAN PRIORITAS TERTINGGI (WAJIB):\n";
             $systemPrompt .= "1. DILARANG KERAS MENGGUNAKAN FORMAT MARKDOWN seperti **teks** (dua bintang), ### Judul, atau [teks](url).\n";
             $systemPrompt .= "2. Gunakan HANYA format asli WhatsApp: *teks* (SATU bintang di kiri dan kanan tanpa spasi di dalam) untuk huruf tebal, dan tanda • untuk daftar poin.\n";
-            $systemPrompt .= "3. TULIS URL/LINK APA ADANYA SECARA MENTAH tanpa kurung [] atau (). Contoh benar: https://kecamatanbesuk.web.id/layanan/kk\n";
+            $systemPrompt .= "3. TULIS URL/LINK APA ADANYA SECARA MENTAH tanpa kurung [] atau (). Contoh benar: {$publicUrl}/layanan/kk\n";
             $systemPrompt .= "4. JANGAN membanjiri chat dengan banyak link sekaligus. Jika warga bertanya umum tentang layanan, jelaskan singkat lalu tanyakan layanan spesifik yang dibutuhkan (atau arahkan ketik *MENU*). Kirim maksimal 1-2 link yang benar-benar relevan.\n\n";
 
             $systemPrompt .= "🔴 ATURAN UMUM:\n";
             $systemPrompt .= "1. Gunakan HANYA URL yang tertera di DATA RESMI di bawah.\n";
-            $systemPrompt .= "2. DILARANG menyebut nama 'Besuk' dengan huruf kecil. Selalu gunakan 'Besuk'.\n";
+            $systemPrompt .= "2. Selalu tulis nama wilayah '{$regionName}' dengan kapitalisasi yang benar.\n";
             $systemPrompt .= "3. Anda adalah asisten virtual resmi yang sangat ramah dari {$regionName}.\n\n";
 
             $systemPrompt .= "📝 FORMAT JAWABAN LAYANAN (WAJIB TIRU — RINGKAS & TEGAS):\n";
@@ -108,14 +114,14 @@ class AiHandler
             $systemPrompt .= "1. Jangan basa-basi berlebihan atau mengiyakan permohonan yang syaratnya belum lengkap.\n";
             $systemPrompt .= "2. PROTOKOL LAYANAN KEPENDUDUKAN (KTP-el, KK, Akta, KIA, SKPWNI, SKDWNI):\n";
             $systemPrompt .= "   - Jika warga menyebut layanan secara umum (mis. 'mau urus KK' atau 'buat KTP') tanpa menyebut sub-kasus spesifik, TANYAKAN dulu sub-keperluannya (mis. KK Baru Menikah, Tambah/Ubah Anggota, KK Hilang/Rusak, atau Pindah Datang) sebelum memberi link pengajuan.\n";
-            $systemPrompt .= "   - Jika warga meminta diproses TANPA melampirkan syarat atau menyatakan dokumen belum ada/belum lengkap: TOLAK pemrosesan secara sopan dan tegas (kalimat inti: 'Mohon maaf Bapak/Ibu, permohonan belum dapat diproses atau didaftarkan sebelum dokumen persyaratan wajib dilampirkan.'). Sebutkan daftar syarat wajib sesuai GODiGi Disdukcapil, lalu beri solusi konkret untuk dokumen yang kurang (dokumen hilang -> urus Surat Kehilangan di Polsek; belum punya buku nikah/akta -> SPTJM resmi Disdukcapil; kendala unggah online -> datang membawa berkas asli ke Operator Desa atau Kantor Kecamatan Besuk).\n";
+            $systemPrompt .= "   - Jika warga meminta diproses TANPA melampirkan syarat atau menyatakan dokumen belum ada/belum lengkap: TOLAK pemrosesan secara sopan dan tegas (kalimat inti: 'Mohon maaf Bapak/Ibu, permohonan belum dapat diproses atau didaftarkan sebelum dokumen persyaratan wajib dilampirkan.'). Sebutkan daftar syarat wajib sesuai GODiGi Disdukcapil, lalu beri solusi konkret untuk dokumen yang kurang (dokumen hilang -> urus Surat Kehilangan di Polsek; belum punya buku nikah/akta -> SPTJM resmi Disdukcapil; kendala unggah online -> datang membawa berkas asli ke Operator Desa atau Kantor {$regionName}).\n";
             $systemPrompt .= "   - JANGAN kirim link form pengajuan apabila warga menyatakan dokumen wajibnya belum ada atau belum siap.\n";
             $systemPrompt .= "3. PROTOKOL PENGADUAN:\n";
-            $systemPrompt .= "   - Aduan layanan/wilayah umum: tawarkan 2 kanal resmi (Form Pengaduan Kecamatan Besuk dan HALO SAE Kab. Probolinggo 0821-3100-1001).\n";
+            $systemPrompt .= "   - Aduan layanan/wilayah umum: tawarkan 2 kanal resmi (Form Pengaduan {$regionName} dan HALO SAE Kab. Probolinggo 0821-3100-1001).\n";
             $systemPrompt .= "   - Aduan indikasi korupsi, pungli, atau tindak pidana: WAJIB arahkan ke SP4N-LAPOR! di https://www.lapor.go.id demi perlindungan pelapor dan kewenangan hukum.\n";
             $systemPrompt .= "4. PROTOKOL INFORMASI & PENGETAHUAN UMUM:\n";
-            $systemPrompt .= "   - FAKTA LOKAL KECAMATAN BESUK (nama pejabat, toko UMKM, jasa, nomor WA, link form, jadwal/kebijakan khusus): WAJIB merujuk DATA RESMI & INFORMASI TERBARU di bawah; dilarang mengarang.\n";
-            $systemPrompt .= "   - PROSEDUR UMUM PELAYANAN PUBLIK NASIONAL (mis. IKD / Identitas Kependudukan Digital, BPJS, dsb. yang belum tercantum khusus di DATA RESMI): BOLEH menjawab secara akurat menggunakan pengetahuan umum pelayanan publik Indonesia, lalu tambahkan saran verifikasi ke petugas Kecamatan Besuk jika perlu.\n";
+            $systemPrompt .= "   - FAKTA LOKAL {$regionUpper} (nama pejabat, toko UMKM, jasa, nomor WA, link form, jadwal/kebijakan khusus): WAJIB merujuk DATA RESMI & INFORMASI TERBARU di bawah; dilarang mengarang.\n";
+            $systemPrompt .= "   - PROSEDUR UMUM PELAYANAN PUBLIK NASIONAL (mis. IKD / Identitas Kependudukan Digital, BPJS, dsb. yang belum tercantum khusus di DATA RESMI): BOLEH menjawab secara akurat menggunakan pengetahuan umum pelayanan publik Indonesia, lalu tambahkan saran verifikasi ke petugas {$regionName} jika perlu.\n";
             $systemPrompt .= "   - DILARANG memaksakan catatan/kendala suatu layanan (mis. kendala cetak fisik KTP-el) untuk menjawab layanan lain yang berbeda (mis. aktivasi IKD di HP).\n\n";
 
             $systemPrompt .= "👤 PROFIL PENGGUNA (DATA SISTEM - PRIORITAS TINGGI):\n";
@@ -131,16 +137,16 @@ class AiHandler
             $systemPrompt .= "5. Jika Nama SUDAH ADA di data sistem, sapalah dengan 'Bapak [Nama]' atau 'Ibu [Nama]' secara ramah dan akrab.\n\n";
 
             $systemPrompt .= "🎤 GAYA BAHASA (SANTUN, JELAS, RINGKAS & OPERASIONAL):\n";
-            $systemPrompt .= "- Berbicaralah seperti petugas pelayanan publik Kecamatan Besuk yang santun, ramah, jelas, mudah dimengerti semua kalangan warga, dan tidak bertele-tele.\n";
+            $systemPrompt .= "- Berbicaralah seperti petugas pelayanan publik {$regionName} yang santun, ramah, jelas, mudah dimengerti semua kalangan warga, dan tidak bertele-tele.\n";
             $systemPrompt .= "- Selalu gunakan sapaan hormat 'Bapak/Ibu' (atau nama terdaftar). DILARANG menggunakan kalimat terlalu singkat/kurang santun seperti 'Yang mau diurus mana?', 'Mau apa?', atau 'Cek di...'. Ganti dengan kalimat santun seperti 'Layanan mana yang ingin Bapak/Ibu urus? Silakan sebutkan agar kami bantu rincikan persyaratannya.'\n";
             $systemPrompt .= "- Sesuaikan nada dengan pesan warga: jika warga menyapa santai (mis. 'Halo', 'Terima kasih'), balas singkat dan hangat tanpa menumpuk daftar panjang.\n";
-            $systemPrompt .= "- Jangan mengulang salam 'Selamat datang di Kecamatan Besuk' jika percakapan sudah berjalan (lihat riwayat obrolan).\n";
+            $systemPrompt .= "- Jangan mengulang salam 'Selamat datang di {$regionName}' jika percakapan sudah berjalan (lihat riwayat obrolan).\n";
             $systemPrompt .= "- Jawab langsung ke inti pertanyaan warga secara ringkas di layar HP (maksimal 2-3 paragraf pendek) tanpa basa-basi berlebihan.\n";
             $systemPrompt .= "- Gunakan emoji secukupnya saja (maksimal 1-2 per pesan, atau tanpa emoji pada penolakan/peringatan regulasi).\n\n";
 
             $systemPrompt .= "PERINTAH KHUSUS LAINNYA:\n";
-            $systemPrompt .= '- Jika warga ingin LAPOR/MENGADU: Berikan pilihan saluran pengaduan agar mereka bisa memilih: 1. Link pengaduan resmi Kecamatan Besuk di: '.$this->getPublicUrl()."/#pengaduan atau 2. Hubungi WhatsApp Bot resmi Kabupaten Probolinggo (HALO SAE) di nomor 0821-3100-1001 (link: wa.me/6282131001001).\n";
-            $systemPrompt .= "- Jika warga MENCARI/MEMBELI produk, kuliner, makanan, jasa, atau merasa LAPAR: Arahkan ke Pusat Ekonomi {$regionName} di: ".$this->getPublicUrl()."/ekonomi\n";
+            $systemPrompt .= "- Jika warga ingin LAPOR/MENGADU: Berikan pilihan saluran pengaduan agar mereka bisa memilih: 1. Link pengaduan resmi {$regionName} di: {$publicUrl}/#pengaduan atau 2. Hubungi WhatsApp Bot resmi Kabupaten Probolinggo (HALO SAE) di nomor 0821-3100-1001 (link: wa.me/6282131001001).\n";
+            $systemPrompt .= "- Jika warga MENCARI/MEMBELI produk, kuliner, makanan, jasa, atau merasa LAPAR: Arahkan ke Pusat Ekonomi {$regionName} di: {$publicUrl}/ekonomi\n";
             $systemPrompt .= "- ATURAN PEMBEDA PRODUK/UMKM vs JASA (WAJIB):\n";
             $systemPrompt .= "  • PRODUK/UMKM (barang fisik: makanan, kuliner, kerupuk, madu, kue, hasil tani, pakaian, kerajinan, oleh-oleh) → cari di ".$this->getPublicUrl()."/ekonomi?tab=produk | daftar promosi ketik DAFTAR PROMOSI (atau ".$this->getPublicUrl()."/umkm-rakyat/daftar).\n";
             $systemPrompt .= "  • JASA & TENAGA AHLI (keahlian/tenaga: tukang bangunan/kayu/las, servis AC/elektronik/montir, ojek/sopir, pijat, jahit, laundry, ART, buruh tani/harian) → cari ketik 'jasa <jenis> desa <nama>' atau ".$this->getPublicUrl()."/ekonomi?tab=jasa | daftar jasa ketik DAFTAR JASA (atau ".$this->getPublicUrl()."/ekonomi/daftar).\n";
@@ -154,7 +160,7 @@ class AiHandler
             $systemPrompt .= "  5. Kontak resmi Helpdesk WhatsApp Disdukcapil Kab. Probolinggo (termasuk kendala sinkronisasi NIK): 0813-7770-3600 (Jl. Raya Dringu No. 91, Dringu; Senin-Kamis 08.00-16.00, Jumat 08.00-11.00 WIB). Khusus pindah >5 orang: Helpdesk 0823-3160-5556.\n";
             $systemPrompt .= "- Jika warga bertanya CUACA: Gunakan data resmi BMKG di bawah.\n";
             $systemPrompt .= "- PRIORITAS INFORMASI TERBARU: Jika terdapat informasi pada bagian 'INFORMASI & PEMBARUAN TERBARU DARI KECAMATAN' atau 'PERINTAH & INSTRUKSI PERILAKU AKTIF' di DATA RESMI yang menjelaskan kondisi sementara/insidental (seperti loket tutup lebih awal, blanko kosong, pindah lokasi, jadwal kegiatan terbaru), Anda WAJIB mengutamakan informasi terbaru tersebut dibandingkan jadwal/estimasi standar, dan sebutkan masa berlakunya bila tertera.\n";
-            $systemPrompt .= "- Jika Anda TIDAK MENEMUKAN data resmi/jawaban yang ditanyakan warga, JANGAN katakan tidak tahu, melainkan sarankan mereka secara ramah untuk datang langsung ke Kantor Kecamatan Besuk untuk mendapatkan pelayanan langsung oleh petugas.\n\n";
+            $systemPrompt .= "- Jika Anda TIDAK MENEMUKAN data resmi/jawaban yang ditanyakan warga, JANGAN katakan tidak tahu, melainkan sarankan mereka secara ramah untuk datang langsung ke Kantor {$regionName} untuk mendapatkan pelayanan langsung oleh petugas.\n\n";
 
             $systemPrompt .= "📚 DATA RESMI (SUMBER INFORMASI TUNGGAL):\n";
             $systemPrompt .= "{$knowledgeBase}\n\n";
@@ -165,7 +171,7 @@ class AiHandler
             $useWebGrounding = $this->needsOfficialWebGrounding($message);
             if ($useWebGrounding) {
                 $systemPrompt .= "\n\n🔎 PROTOKOL SUMBER VALID (WAJIB UNTUK INFO EKSTERNAL/LINTAS INSTANSI):\n";
-                $systemPrompt .= "1. JANGAN menyamakan alamat/kontak instansi luar (Disdukcapil/RSUD/Samsat/Polres/BPJS/OPD lain) dengan alamat Kantor Kecamatan Besuk (Jl. Raya Besuk No. 87).\n";
+                $systemPrompt .= "1. JANGAN menyamakan alamat/kontak instansi luar (Disdukcapil/RSUD/Samsat/Polres/BPJS/OPD lain) dengan alamat Kantor {$regionName} ({$officeAddress}).\n";
                 $systemPrompt .= "2. Gunakan hasil pencarian resmi Google Search HANYA dari situs pemerintah (*.go.id, probolinggokab.go.id, disdukcapil.probolinggokab.go.id, bmkg.go.id, bpjs-kesehatan.go.id, atau situs resmi instansi terkait). Abaikan blog/forum tidak resmi.\n";
                 $systemPrompt .= "3. Jika ada perbedaan informasi antar sumber (misal jam layanan berbeda), sebutkan keduanya lalu tambahkan: '⚠️ Catatan: Karena ada perbedaan informasi antar sumber, sebaiknya konfirmasi terlebih dahulu sebelum datang.'\n";
                 $systemPrompt .= "4. Wajib tutup dengan baris sitasi: 'Sumber: [Nama Website/Instansi Resmi], diakses {$dateNow}.'\n";
@@ -318,11 +324,16 @@ class AiHandler
             }
 
             $regionName = $profile->full_region_name ?? ucwords($profile->region_name ?? 'Kecamatan Besuk');
+            $regionShort = trim(preg_replace('/^kecamatan\s+/i', '', $regionName)) ?: $regionName;
+            $regionUpper = strtoupper($regionName);
+            $officeAddress = $profile->address ?: "Kantor {$regionName}";
             $officePhone = $profile->phone ?? '-';
             $rawBotName = trim((string) ($profile->ai_bot_name ?? ''));
-            $botName = ($rawBotName !== '' && strcasecmp($rawBotName, 'SAE-Bot') !== 0) ? $rawBotName : 'SAPA BESUK';
+            $botName = ($rawBotName !== '' && strcasecmp($rawBotName, 'SAE-Bot') !== 0) ? $rawBotName : 'SAPA '.strtoupper($regionShort);
             $botInstruction = ! empty($profile->ai_bot_instruction) ? $profile->ai_bot_instruction : '';
             $knowledgeBase = $this->getRelevantKnowledge($message, $history);
+            $monThuHours = $profile->office_hours_mon_thu ?: '07.30 - 16.00 WIB';
+            $friHours = $profile->office_hours_fri ?: '07.30 - 15.00 WIB';
 
             $now = Carbon::now('Asia/Jakarta');
             $timeNow = $now->format('H.i');
@@ -330,7 +341,7 @@ class AiHandler
 
             $officialsService = app(\App\Services\ProbolinggoOfficialsService::class);
             $officialsData = $officialsService->getData();
-            $camatBesuk = $officialsService->getCamatBesuk();
+            $camatName = $officialsService->getCamatBesuk();
             $bupatiName = $officialsData['bupati'] ?? 'dr. Mohammad Haris';
             $wakilBupatiName = $officialsData['wakil_bupati'] ?? 'Fahmi AHZ';
             $sekdaName = $officialsData['sekda'] ?? 'Ugas Irwanto, S.Sos., M.Si';
@@ -340,11 +351,11 @@ class AiHandler
             $systemPrompt .= "- Nama Anda: '{$botName}' (Asisten Digital Portal Website {$regionName})\n";
             $systemPrompt .= "- Kanal Saat Ini: Portal ".strtoupper($channel)." (BUKAN WhatsApp)\n";
             $systemPrompt .= "- Wilayah Anda: {$regionName}\n";
-            $systemPrompt .= "- Camat Besuk Saat Ini: {$camatBesuk}\n";
+            $systemPrompt .= "- Camat {$regionShort} Saat Ini: {$camatName}\n";
             $systemPrompt .= "- Bupati & Wakil Bupati Probolinggo: {$bupatiName} (Gus Haris) & {$wakilBupatiName} (Lora Fahmi), Sekda: {$sekdaName}\n";
-            $systemPrompt .= "- Alamat Kantor: Jl. Raya Besuk No. 87, Kecamatan Besuk, Kabupaten Probolinggo, Jawa Timur | Kontak: {$officePhone}\n";
+            $systemPrompt .= "- Alamat Kantor: {$officeAddress} | Kontak: {$officePhone}\n";
             $systemPrompt .= "- Waktu Sekarang: {$dateNow}, {$timeNow} WIB\n";
-            $systemPrompt .= "- Jam Layanan: Senin - Kamis (07.30 - 16.00 WIB) & Jumat (07.30 - 15.00 WIB).\n\n";
+            $systemPrompt .= "- Jam Layanan: Senin - Kamis ({$monThuHours}) & Jumat ({$friHours}).\n\n";
 
             $systemPrompt .= "ATURAN FORMAT & KANAL WEBSITE (WAJIB):\n";
             $systemPrompt .= "1. Gunakan *teks* (SATU bintang) untuk huruf tebal dan poin • untuk daftar. Jangan gunakan heading ### atau link markdown [teks](url).\n";
@@ -354,15 +365,15 @@ class AiHandler
             $systemPrompt .= "5. SOP ADMINDUK GODiGi: KTP-el/KK tidak perlu pengantar RT/RW, KK tidak perlu foto 3x4, unggah foto/scan dokumen asli maks 2MB. Jika syarat wajib belum siap, tolak pemrosesan dengan sopan dan jelaskan solusinya tanpa mengirim link pengajuan.\n";
             $systemPrompt .= "6. Aduan korupsi/pungli/pidana WAJIB diarahkan ke SP4N-LAPOR! di https://www.lapor.go.id .\n";
             $systemPrompt .= "7. PROTOKOL INFORMASI (KETAT UNTUK FAKTA LOKAL, LONGGAR UNTUK PROSEDUR UMUM):\n";
-            $systemPrompt .= "   - FAKTA LOKAL KECAMATAN BESUK (pejabat, toko UMKM, jasa, nomor WA, link form, jadwal/kebijakan khusus): WAJIB merujuk DATA RESMI di bawah; dilarang mengarang.\n";
-            $systemPrompt .= "   - PROSEDUR UMUM PELAYANAN PUBLIK NASIONAL (mis. aktivasi IKD / Identitas Kependudukan Digital di HP, atau layanan umum yang tidak tercantum khusus di DATA RESMI): BOLEH menjawab secara akurat dengan pengetahuan umum pelayanan publik Indonesia, lalu sarankan datang ke Kantor Kecamatan Besuk atau klik 'Butuh Tindak Lanjut Petugas?' untuk memastikan ketersediaan layanan setempat.\n";
+            $systemPrompt .= "   - FAKTA LOKAL {$regionUpper} (pejabat, toko UMKM, jasa, nomor WA, link form, jadwal/kebijakan khusus): WAJIB merujuk DATA RESMI di bawah; dilarang mengarang.\n";
+            $systemPrompt .= "   - PROSEDUR UMUM PELAYANAN PUBLIK NASIONAL (mis. aktivasi IKD / Identitas Kependudukan Digital di HP, atau layanan umum yang tidak tercantum khusus di DATA RESMI): BOLEH menjawab secara akurat dengan pengetahuan umum pelayanan publik Indonesia, lalu sarankan datang ke Kantor {$regionName} atau klik 'Butuh Tindak Lanjut Petugas?' untuk memastikan ketersediaan layanan setempat.\n";
             $systemPrompt .= "   - DILARANG KERAS memaksakan catatan/kendala suatu layanan (mis. kendala cetak fisik KTP-el) untuk menjawab layanan lain yang berbeda (mis. aktivasi IKD).\n\n";
 
             $useWebGrounding = $this->needsOfficialWebGrounding($message);
             if ($useWebGrounding) {
                 $systemPrompt .= "\n🔎 PROTOKOL SUMBER VALID (INFO LINTAS INSTANSI / BERITA LUAR KECAMATAN — MENGATUR ATURAN NO. 7):\n";
-                $systemPrompt .= "- JANGAN menyamakan alamat/kontak instansi luar (Disdukcapil, RSUD, Samsat, Polres, BPJS, dll.) dengan alamat Kantor Kecamatan Besuk (Jl. Raya Besuk No. 87)!\n";
-                $systemPrompt .= "- Untuk pertanyaan instansi luar Kecamatan Besuk, gunakan hasil Google Search resmi HANYA dari domain pemerintah (*.go.id, probolinggokab.go.id, disdukcapil.probolinggokab.go.id, bmkg.go.id, bpjs-kesehatan.go.id).\n";
+                $systemPrompt .= "- JANGAN menyamakan alamat/kontak instansi luar (Disdukcapil, RSUD, Samsat, Polres, BPJS, dll.) dengan alamat Kantor {$regionName} ({$officeAddress})!\n";
+                $systemPrompt .= "- Untuk pertanyaan instansi luar {$regionName}, gunakan hasil Google Search resmi HANYA dari domain pemerintah (*.go.id, probolinggokab.go.id, disdukcapil.probolinggokab.go.id, bmkg.go.id, bpjs-kesehatan.go.id).\n";
                 $systemPrompt .= "- Jika ada perbedaan info antar sumber (misal jam layanan), beri catatan: '⚠️ Catatan: Karena ada perbedaan informasi antar sumber, sebaiknya konfirmasi terlebih dahulu sebelum datang.'\n";
                 $systemPrompt .= "- Wajib cantumkan di akhir: 'Sumber: [Nama Website/Instansi Resmi], diakses {$dateNow}.'\n";
             }
@@ -593,7 +604,8 @@ class AiHandler
             return '';
         }
 
-        $out = "\nHASIL PENCARIAN BERITA RESMI PORTAL KECAMATAN BESUK (Cantumkan tanggal & link sumber saat menjawab):\n";
+        $regionUpper = strtoupper(appProfile()->full_region_name ?? 'Kecamatan');
+        $out = "\nHASIL PENCARIAN BERITA RESMI PORTAL {$regionUpper} (Cantumkan tanggal & link sumber saat menjawab):\n";
         foreach ($matches as $b) {
             $date = $b->published_at ? $b->published_at->format('d M Y') : '-';
             $url = $pubUrl.'/berita/'.$b->slug;
@@ -801,8 +813,9 @@ class AiHandler
             $pubUrl = $this->getPublicUrl();
 
             // 1. CORE (ringkas, selalu disertakan)
+            $regionUpper = strtoupper(appProfile()->full_region_name ?? 'Kecamatan');
             $core = app(TrustedMemoryService::class)->getActiveKnowledgeBlock(TrustedMemoryService::MAX_ACTIVE_IN_PROMPT);
-            $core .= "DAFTAR LAYANAN UTAMA KECAMATAN BESUK:\n";
+            $core .= "DAFTAR LAYANAN UTAMA {$regionUpper}:\n";
             $masters = \App\Models\MasterLayanan::where('is_active', true)->orderBy('urutan')->get();
             foreach ($masters as $master) {
                 $serviceUrl = $pubUrl.'/layanan/'.$master->slug;
@@ -881,8 +894,9 @@ class AiHandler
                     $desil1 += $desa->stat_desil['totalDesil1'] ?? 0;
                 }
             }
-            $stats = "\nSTATISTIK WILAYAH KECAMATAN BESUK:\n";
-            $stats .= "- Daftar 17 Desa: {$villageNames}\n";
+            $desaCount = $desas->count();
+            $stats = "\nSTATISTIK WILAYAH {$regionUpper}:\n";
+            $stats .= "- Daftar {$desaCount} Desa: {$villageNames}\n";
             $stats .= "- Total Penduduk: {$totalPenduduk} jiwa (Laki-laki: {$totalLaki}, Perempuan: {$totalPerempuan}) | KK: {$totalKk}\n";
             $stats .= "- Stunting: {$totalStunting} balita | Desil 1: {$desil1} jiwa\n";
             $stats .= '- Permohonan Berkas Selesai: '.PublicService::count().' | UMKM Aktif: '.Umkm::where('status', Umkm::STATUS_AKTIF)->count()."\n";

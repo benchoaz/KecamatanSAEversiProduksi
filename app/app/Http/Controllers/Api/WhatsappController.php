@@ -508,7 +508,8 @@ class WhatsappController extends Controller
                 // If citizen sent a document/photo without text (and NOT uploading UMKM/Jasa photo), guide them clearly for BOTH UMKM & Pelayanan
                 if ($hasMedia && $text === '' && ! $isWaitingWaPhoto) {
                     $profile = appProfile();
-                    $baseUrl = rtrim($profile->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id'), '/');
+                    $regionName = $profile->full_region_name ?: 'Kecamatan';
+                    $baseUrl = rtrim($profile->public_url ?: config('app.url'), '/');
                     $reply = "Kami menerima foto/lampiran Anda. Agar tidak salah proses, mohon pilih tujuannya:\n\n".
                         "1️⃣ *Promosi Produk UMKM* (FB, IG & TikTok Kecamatan)\n".
                         "👉 Ketik *daftar umkm* lalu kirim foto produk saat diminta di Langkah 3.\n\n".
@@ -517,7 +518,7 @@ class WhatsappController extends Controller
                         "{$baseUrl}/#layanan\n\n".
                         "Khusus cetak KTP-el Baru/Hilang:\n".
                         "https://godigital-disdukcapil.probolinggokab.go.id/daftar_ktp\n\n".
-                        "Ketik *MENU* untuk melihat seluruh layanan Kecamatan Besuk.";
+                        "Ketik *MENU* untuk melihat seluruh layanan {$regionName}.";
 
                     \App\Services\WhatsApp\WhatsAppManager::send($replyTarget, $reply);
                     WhatsappLog::logInteraction($phone, '[MEDIA_WITHOUT_CAPTION]', 'media_guidance', $reply, true);
@@ -540,7 +541,7 @@ class WhatsappController extends Controller
                 $intent = (string) ($data['intent'] ?? '');
                 if ($hasMedia && $finalReply !== '' && ! str_starts_with($intent, 'umkm_promo_') && ! str_starts_with($intent, 'jasa_reg_') && ! str_starts_with($intent, 'news_')) {
                     $profile = appProfile();
-                    $baseUrl = rtrim($profile->public_url ?: config('app.url', 'https://kecamatanbesuk.my.id'), '/');
+                    $baseUrl = rtrim($profile->public_url ?: config('app.url'), '/');
                     $finalReply .= "\n\nCatatan: Lampiran foto/dokumen di chat WA belum otomatis tersimpan sebagai berkas permohonan resmi. Pastikan dokumen asli diunggah melalui formulir di {$baseUrl}/#layanan agar dapat diverifikasi petugas.";
                 }
 
@@ -559,10 +560,11 @@ class WhatsappController extends Controller
                 }
 
                 try {
+                    $regionName = appProfile()->full_region_name ?: 'Kecamatan';
                     \App\Services\WhatsApp\WhatsAppManager::send(
                         $replyTarget,
                         "🙏 *Mohon maaf Bapak/Ibu*, saat ini asisten otomatis kami sedang mengalami kendala sementara.\n\n".
-                        'Silakan ketik *MENU* untuk melihat daftar layanan utama Kecamatan Besuk. Terima kasih! 😊'
+                        "Silakan ketik *MENU* untuk melihat daftar layanan utama {$regionName}. Terima kasih! 😊"
                     );
                 } catch (\Throwable) {
                 }
