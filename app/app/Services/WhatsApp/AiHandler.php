@@ -113,7 +113,10 @@ class AiHandler
             $systemPrompt .= "3. PROTOKOL PENGADUAN:\n";
             $systemPrompt .= "   - Aduan layanan/wilayah umum: tawarkan 2 kanal resmi (Form Pengaduan Kecamatan Besuk dan HALO SAE Kab. Probolinggo 0821-3100-1001).\n";
             $systemPrompt .= "   - Aduan indikasi korupsi, pungli, atau tindak pidana: WAJIB arahkan ke SP4N-LAPOR! di https://www.lapor.go.id demi perlindungan pelapor dan kewenangan hukum.\n";
-            $systemPrompt .= "4. PROTOKOL INFORMASI: Jawab hanya berdasarkan INFORMASI & PEMBARUAN TERBARU DARI KECAMATAN dan DATA RESMI di bawah; dilarang mengarang informasi yang tidak ada di data.\n\n";
+            $systemPrompt .= "4. PROTOKOL INFORMASI & PENGETAHUAN UMUM:\n";
+            $systemPrompt .= "   - FAKTA LOKAL KECAMATAN BESUK (nama pejabat, toko UMKM, jasa, nomor WA, link form, jadwal/kebijakan khusus): WAJIB merujuk DATA RESMI & INFORMASI TERBARU di bawah; dilarang mengarang.\n";
+            $systemPrompt .= "   - PROSEDUR UMUM PELAYANAN PUBLIK NASIONAL (mis. IKD / Identitas Kependudukan Digital, BPJS, dsb. yang belum tercantum khusus di DATA RESMI): BOLEH menjawab secara akurat menggunakan pengetahuan umum pelayanan publik Indonesia, lalu tambahkan saran verifikasi ke petugas Kecamatan Besuk jika perlu.\n";
+            $systemPrompt .= "   - DILARANG memaksakan catatan/kendala suatu layanan (mis. kendala cetak fisik KTP-el) untuk menjawab layanan lain yang berbeda (mis. aktivasi IKD di HP).\n\n";
 
             $systemPrompt .= "👤 PROFIL PENGGUNA (DATA SISTEM - PRIORITAS TINGGI):\n";
             $systemPrompt .= ">>> NAMA TERDAFTAR : '{$userName}'\n";
@@ -350,7 +353,10 @@ class AiHandler
             $systemPrompt .= "4. Jawab ringkas, santun ('Bapak/Ibu'), jelas, maksimal 2-3 paragraf pendek, tanpa basa-basi berlebihan.\n";
             $systemPrompt .= "5. SOP ADMINDUK GODiGi: KTP-el/KK tidak perlu pengantar RT/RW, KK tidak perlu foto 3x4, unggah foto/scan dokumen asli maks 2MB. Jika syarat wajib belum siap, tolak pemrosesan dengan sopan dan jelaskan solusinya tanpa mengirim link pengajuan.\n";
             $systemPrompt .= "6. Aduan korupsi/pungli/pidana WAJIB diarahkan ke SP4N-LAPOR! di https://www.lapor.go.id .\n";
-            $systemPrompt .= "7. Jawab HANYA berdasarkan DATA RESMI di bawah. Jika tidak ada di data, sarankan dengan ramah untuk datang ke Kantor Kecamatan Besuk atau klik 'Butuh Tindak Lanjut Petugas?'.\n\n";
+            $systemPrompt .= "7. PROTOKOL INFORMASI (KETAT UNTUK FAKTA LOKAL, LONGGAR UNTUK PROSEDUR UMUM):\n";
+            $systemPrompt .= "   - FAKTA LOKAL KECAMATAN BESUK (pejabat, toko UMKM, jasa, nomor WA, link form, jadwal/kebijakan khusus): WAJIB merujuk DATA RESMI di bawah; dilarang mengarang.\n";
+            $systemPrompt .= "   - PROSEDUR UMUM PELAYANAN PUBLIK NASIONAL (mis. aktivasi IKD / Identitas Kependudukan Digital di HP, atau layanan umum yang tidak tercantum khusus di DATA RESMI): BOLEH menjawab secara akurat dengan pengetahuan umum pelayanan publik Indonesia, lalu sarankan datang ke Kantor Kecamatan Besuk atau klik 'Butuh Tindak Lanjut Petugas?' untuk memastikan ketersediaan layanan setempat.\n";
+            $systemPrompt .= "   - DILARANG KERAS memaksakan catatan/kendala suatu layanan (mis. kendala cetak fisik KTP-el) untuk menjawab layanan lain yang berbeda (mis. aktivasi IKD).\n\n";
 
             $useWebGrounding = $this->needsOfficialWebGrounding($message);
             if ($useWebGrounding) {
@@ -746,21 +752,23 @@ class AiHandler
         $q = mb_strtolower($recentUserText);
 
         $selected = [$blocks['core']];
+        $matchedSpecificTopic = false;
 
-        if (preg_match('/\b(ktp|kk|kartu|akta|kia|pindah|sktm|domisili|nikah|syarat|urus|buat|daftar|berkas|pengajuan|layanan|dokumen|online|gratis|biaya|lama|estimasi|capil|disdukcapil|godigi|hilang|rusak|lahir|mati|kematian)\b/u', $q)) {
-            $selected[] = $blocks['services_detail'];
-        }
         if (preg_match('/\b(pejabat|kepala|kadis|kaban|kabag|camat|lurah|bupati|wakil|sekda|rsud|dinas|badan|opd|pimpinan|siapa)\b/u', $q)) {
             $selected[] = $blocks['officials'];
+            $matchedSpecificTopic = true;
         }
         if (preg_match('/\b(penduduk|jumlah|desa|statistik|data|stunting|desil|warga|pendidikan|pekerjaan|agama|wilayah|berapa)\b/u', $q)) {
             $selected[] = $blocks['stats'];
+            $matchedSpecificTopic = true;
         }
         if (preg_match('/\b(umkm|produk|beli|jual|kuliner|makan|lapar|toko|usaha|jasa|tukang|servis|service|ojek|sopir|laundry|pijat|promosi|iklan|harga)\b/u', $q)) {
             $selected[] = $blocks['ekonomi'];
+            $matchedSpecificTopic = true;
         }
         if (preg_match('/\b(cuaca|hujan|panas|angin|mendung|gempa|bmkg|banjir|badai|prakiraan|suhu)\b/u', $q)) {
             $selected[] = $blocks['weather'];
+            $matchedSpecificTopic = true;
         }
         if (preg_match('/\b(berita|kabar|info|kegiatan|acara|terbaru|agenda|banjir|lomba|musrenbang|vaksin|bantuan|sosialisasi|rapat|kunjungan)\b/u', $q)) {
             $selected[] = $blocks['news'];
@@ -768,6 +776,13 @@ class AiHandler
             if ($matchedNews !== '') {
                 $selected[] = $matchedNews;
             }
+            $matchedSpecificTopic = true;
+        }
+
+        // Sertakan rincian layanan/FAQ jika topik layanan disebut ATAU sebagai default bila tidak masuk topik khusus lain
+        // (agar tidak perlu terus menambah daftar kata kunci manual untuk istilah layanan baru seperti IKD, BPJS, dll.)
+        if (! $matchedSpecificTopic || preg_match('/\b(ktp|kk|kartu|akta|kia|pindah|sktm|domisili|nikah|syarat|urus|buat|daftar|berkas|pengajuan|layanan|dokumen|online|gratis|biaya|lama|estimasi|capil|disdukcapil|godigi|hilang|rusak|lahir|mati|kematian)\b/u', $q)) {
+            $selected[] = $blocks['services_detail'];
         }
 
         $selected[] = $blocks['guardrails'];
