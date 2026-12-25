@@ -547,12 +547,11 @@ class AiHandler
         $apiKey = trim((string) $apiKey);
 
         $lastError = '';
-        // Firm timeout budget for Gemini (slightly wider when live official grounding is active)
+        // Firm timeout budget for Gemini (prioritize active fast models)
         $models = $enableWebGrounding
             ? [
-                ['name' => 'gemini-2.5-flash', 'timeout' => 9],
-                ['name' => 'gemini-3.1-flash-lite', 'timeout' => 6],
-                ['name' => 'gemini-flash-lite-latest', 'timeout' => 4],
+                ['name' => 'gemini-3.1-flash-lite', 'timeout' => 7],
+                ['name' => 'gemini-flash-lite-latest', 'timeout' => 5],
             ]
             : [
                 ['name' => 'gemini-3.1-flash-lite', 'timeout' => 5],
@@ -570,8 +569,9 @@ class AiHandler
                     ->withHeaders(['x-goog-api-key' => $apiKey])
                     ->post($url, $modelPayload);
 
-                // Jika model tertentu tidak mendukung google_search tool (HTTP 400), ulangi sekali tanpa tools
-                if ($enableWebGrounding && $response->status() === 400 && isset($modelPayload['tools'])) {
+                // Jika google_search tool tidak didukung (400) atau kuota grounding free-tier habis (429),
+                // langsung ulangi di model Gemini yang sama TANPA tools (data OSM & feed Pemkab sudah ada di prompt!)
+                if ($enableWebGrounding && in_array($response->status(), [400, 429], true) && isset($modelPayload['tools'])) {
                     unset($modelPayload['tools']);
                     $response = Http::timeout($cfg['timeout'])
                         ->connectTimeout(2)
