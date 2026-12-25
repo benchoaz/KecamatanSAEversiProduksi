@@ -6,6 +6,7 @@ use App\Models\SocialMediaAccount;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 class TikTokPostingService
 {
@@ -260,7 +261,9 @@ class TikTokPostingService
     }
 
     /**
-     * Send 9:16 vertical video draft into the TikTok App Inbox (scope: video.upload, PULL_FROM_URL).
+     * Send 9:16 vertical video draft into the TikTok App Inbox (scope: video.upload).
+     * Prefers direct FILE_UPLOAD when the video exists on local public storage (no URL ownership verification needed),
+     * and falls back to PULL_FROM_URL for external HTTPS video URLs.
      */
     public function uploadVideoToInbox(SocialMediaAccount $account, string $publicVideoUrl, string $title = ''): array
     {
@@ -269,6 +272,16 @@ class TikTokPostingService
             return ['success' => false, 'message' => 'Token OAuth TikTok belum terhubung.'];
         }
 
+        // 1. Prefer direct FILE_UPLOAD if the video resides in our local public storage disk
+        $localPath = $this->resolveLocalPublicVideoPath($publicVideoUrl);
+        if ($localPath !== null && is_file($localPath) && is_readable($localPath)) {
+            $fileSize = (int) filesize($localPath);
+            if ($fileSize > 0 && $fileSize <= 64 * 1024 * 1024) {
+                return $this->uploadVideoViaFileUpload($token, $localPath, $fileSize);
+            }
+        }
+
+        // 2. Fallback: PULL_FROM_URL (requires domain/URL prefix verification in TikTok Developer Portal)
         if (trim($publicVideoUrl) === '' || ! str_starts_with(strtolower($publicVideoUrl), 'https://')) {
             return ['success' => false, 'message' => 'URL video publik HTTPS yang terverifikasi wajib disediakan untuk TikTok PULL_FROM_URL.'];
         }
@@ -301,6 +314,95 @@ class TikTokPostingService
 
             return ['success' => false, 'message' => 'Error TikTok Video API: '.$e->getMessage()];
         }
+    }
+
+    /**
+     * Upload a local MP4 directly to TikTok Inbox via FILE_UPLOAD (single chunk, <= 64 MB).
+     */
+    protected function uploadVideoViaFileUpload(string $token, string $localPath, int $fileSize): array
+    {
+        try {
+            $initResp = Http::timeout(30)
+                ->withOptions(['force_ip_resolve' => 'v4'])
+                ->withToken($token)
+                ->acceptJson()
+                ->post("{$this->apiBase}/post/publish/inbox/video/init/", [
+                    'source_info' => [
+                        'source' => 'FILE_UPLOAD',
+                        'video_size' => $fileSize,
+                        'chunk_size' => $fileSize,
+                        'total_chunk_count' => 1,
+                    ],
+                ]);
+
+            $initJson = $initResp->json() ?? [];
+            $errCode = (string) ($initJson['error']['code'] ?? '');
+            if (! $initResp->successful() || ($errCode !== '' && $errCode !== 'ok')) {
+                $err = $initJson['error']['message'] ?? ('HTTP '.$initResp->status());
+
+                return ['success' => false, 'message' => "TikTok Video Init (FILE_UPLOAD) gagal: {$err}"];
+            }
+
+            $uploadUrl = (string) ($initJson['data']['upload_url'] ?? '');
+            $publishId = (string) ($initJson['data']['publish_id'] ?? '');
+            if ($uploadUrl === '') {
+                return ['success' => false, 'message' => 'TikTok tidak mengembalikan upload_url untuk FILE_UPLOAD.'];
+            }
+
+            $binary = file_get_contents($localPath);
+            if ($binary === false) {
+                return ['success' => false, 'message' => 'Gagal membaca file video lokal untuk diunggah ke TikTok.'];
+            }
+
+            $lastByte = $fileSize - 1;
+            $putResp = Http::timeout(120)
+                ->withOptions(['force_ip_resolve' => 'v4'])
+                ->withHeaders([
+                    'Content-Type' => 'video/mp4',
+                    'Content-Range' => "bytes 0-{$lastByte}/{$fileSize}",
+                ])
+                ->withBody($binary, 'video/mp4')
+                ->put($uploadUrl);
+
+            if (! $putResp->successful()) {
+                return ['success' => false, 'message' => 'TikTok Video Upload (PUT) gagal: HTTP '.$putResp->status()];
+            }
+
+            return [
+                'success' => true,
+                'external_post_id' => $publishId,
+                'message' => 'Draf video berhasil diunggah langsung (FILE_UPLOAD) ke Kotak Masuk TikTok! Buka aplikasi TikTok untuk meninjau dan mempublikasikan.',
+            ];
+        } catch (\Throwable $e) {
+            Log::error('[TikTokPosting] uploadVideoViaFileUpload exception', ['error' => $e->getMessage()]);
+
+            return ['success' => false, 'message' => 'Error TikTok FILE_UPLOAD: '.$e->getMessage()];
+        }
+    }
+
+    /**
+     * Resolve a local public storage path from either a relative path or a /storage/... URL.
+     */
+    protected function resolveLocalPublicVideoPath(string $urlOrPath): ?string
+    {
+        $trimmed = trim($urlOrPath);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        if (! str_starts_with(strtolower($trimmed), 'http://') && ! str_starts_with(strtolower($trimmed), 'https://')) {
+            return Storage::disk('public')->exists($trimmed) ? Storage::disk('public')->path($trimmed) : null;
+        }
+
+        $path = (string) parse_url($trimmed, PHP_URL_PATH);
+        if (str_starts_with($path, '/storage/')) {
+            $rel = ltrim(substr($path, strlen('/storage/')), '/');
+            if ($rel !== '' && ! str_contains($rel, '..') && Storage::disk('public')->exists($rel)) {
+                return Storage::disk('public')->path($rel);
+            }
+        }
+
+        return null;
     }
 
     /**

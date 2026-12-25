@@ -420,6 +420,8 @@ class UmkmPromoRegistrationHandler
                     'notes' => "Produk baru \"{$temp['nama_produk']}\" ditambahkan via Bot WhatsApp.",
                 ]);
 
+                $this->notifyAdminOfNewSubmission($umkm, $product, false, $baseUrl);
+
                 $session->clear();
 
                 return [
@@ -494,6 +496,8 @@ class UmkmPromoRegistrationHandler
             'notes' => 'Pendaftaran promosi UMKM via Bot WhatsApp.',
         ]);
 
+        $this->notifyAdminOfNewSubmission($umkm, $product, true, $baseUrl);
+
         $session->clear();
 
         return [
@@ -506,6 +510,34 @@ class UmkmPromoRegistrationHandler
                 'Ketik *MENU* untuk layanan lainnya.',
             'state_update' => null,
         ];
+    }
+
+    /**
+     * Kirim notifikasi singkat ke WA Admin Humas saat warga mengajukan promosi UMKM lewat bot WA.
+     */
+    protected function notifyAdminOfNewSubmission(Umkm $umkm, UmkmProduct $product, bool $isNewUmkm, string $baseUrl): void
+    {
+        try {
+            $profile = \App\Models\AppProfile::first();
+            $adminPhone = trim((string) ($profile?->umkm_blast_admin_wa ?: WahaN8nSetting::getSettings()?->operator_number));
+            if ($adminPhone === '') {
+                return;
+            }
+
+            $label = $isNewUmkm ? 'PENDAFTARAN UMKM BARU (WA)' : 'PRODUK PROMOSI BARU (WA)';
+            $harga = $product->harga > 0 ? 'Rp '.number_format((float) $product->harga, 0, ',', '.') : 'Menyesuaikan';
+            $msg = "*{$label}*\n\n"
+                ."Usaha: *{$umkm->nama_usaha}*\n"
+                ."Desa: {$umkm->desa}\n"
+                ."Produk: *{$product->nama_produk}* ({$harga})\n"
+                ."WA Pelaku Usaha: {$umkm->no_wa}\n\n"
+                ."Draf poster & caption AI sudah disiapkan.\n"
+                ."Tinjau & publikasikan di:\n{$baseUrl}/kecamatan/umkm/blasting";
+
+            WhatsAppManager::send($adminPhone, $msg);
+        } catch (\Throwable $e) {
+            Log::warning('[UmkmPromoWA] Gagal kirim notifikasi WA ke admin: '.$e->getMessage());
+        }
     }
 
     /**

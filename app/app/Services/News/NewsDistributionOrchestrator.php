@@ -217,15 +217,18 @@ class NewsDistributionOrchestrator
             ];
         }
 
-        if ($account->token_expires_at && $account->token_expires_at->isPast()) {
-            return [
-                'success' => false,
-                'status' => NewsDistributionLog::STATUS_FAILED,
-                'error_message' => 'Token akses akun media sosial sudah kadaluarsa. Silakan perbarui token.',
-            ];
-        }
-
         $platform = strtolower((string) $account->platform);
+
+        if ($account->token_expires_at && $account->token_expires_at->isPast()) {
+            // Khusus TikTok: biarkan TikTokPostingService::ensureFreshToken() me-refresh token otomatis bila refresh_token tersedia
+            if (! ($platform === 'tiktok' && ! empty($account->refresh_token))) {
+                return [
+                    'success' => false,
+                    'status' => NewsDistributionLog::STATUS_FAILED,
+                    'error_message' => 'Token akses akun media sosial sudah kadaluarsa. Silakan perbarui token.',
+                ];
+            }
+        }
         $captions = is_array($berita->social_captions) ? $berita->social_captions : [];
         $publicUrl = route('public.berita.show', $berita->slug);
         $fallbackCaption = $berita->judul."\n\n".($berita->ringkasan ?: strip_tags(mb_substr((string) $berita->konten, 0, 200)))."\n\nSelengkapnya: {$publicUrl}";
