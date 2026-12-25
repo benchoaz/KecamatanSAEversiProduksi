@@ -162,9 +162,10 @@ class AiHandler
             $useWebGrounding = $this->needsOfficialWebGrounding($message);
             if ($useWebGrounding) {
                 $systemPrompt .= "\n\n🔎 PROTOKOL SUMBER VALID (WAJIB UNTUK INFO EKSTERNAL/LINTAS INSTANSI):\n";
-                $systemPrompt .= "1. Gunakan HANYA sumber resmi pemerintah (*.go.id, probolinggokab.go.id, disdukcapil.probolinggokab.go.id, bmkg.go.id, bpjs-kesehatan.go.id, atau situs resmi instansi terkait). Abaikan blog/forum tidak resmi.\n";
-                $systemPrompt .= "2. Jika ada perbedaan informasi antar sumber (misal jam layanan berbeda), sebutkan keduanya lalu tambahkan: '⚠️ Catatan: Karena ada perbedaan informasi antar sumber, sebaiknya konfirmasi terlebih dahulu sebelum datang.'\n";
-                $systemPrompt .= "3. Wajib tutup dengan baris sitasi: 'Sumber: [Nama Website/Instansi Resmi], diakses {$dateNow}.'\n";
+                $systemPrompt .= "1. JANGAN menyamakan alamat/kontak instansi luar (Disdukcapil/RSUD/Samsat/Polres/BPJS/OPD lain) dengan alamat Kantor Kecamatan Besuk (Jl. Raya Besuk No. 87).\n";
+                $systemPrompt .= "2. Gunakan hasil pencarian resmi Google Search HANYA dari situs pemerintah (*.go.id, probolinggokab.go.id, disdukcapil.probolinggokab.go.id, bmkg.go.id, bpjs-kesehatan.go.id, atau situs resmi instansi terkait). Abaikan blog/forum tidak resmi.\n";
+                $systemPrompt .= "3. Jika ada perbedaan informasi antar sumber (misal jam layanan berbeda), sebutkan keduanya lalu tambahkan: '⚠️ Catatan: Karena ada perbedaan informasi antar sumber, sebaiknya konfirmasi terlebih dahulu sebelum datang.'\n";
+                $systemPrompt .= "4. Wajib tutup dengan baris sitasi: 'Sumber: [Nama Website/Instansi Resmi], diakses {$dateNow}.'\n";
             }
 
             if (! empty($botInstruction)) {
@@ -353,8 +354,9 @@ class AiHandler
 
             $useWebGrounding = $this->needsOfficialWebGrounding($message);
             if ($useWebGrounding) {
-                $systemPrompt .= "\n🔎 PROTOKOL SUMBER VALID (INFO LINTAS INSTANSI / BERITA LUAR KECAMATAN):\n";
-                $systemPrompt .= "- Prioritaskan HANYA situs resmi pemerintah (*.go.id, probolinggokab.go.id, bmkg.go.id, bpjs-kesehatan.go.id, instansi resmi). Abaikan sumber tidak resmi.\n";
+                $systemPrompt .= "\n🔎 PROTOKOL SUMBER VALID (INFO LINTAS INSTANSI / BERITA LUAR KECAMATAN — MENGATUR ATURAN NO. 7):\n";
+                $systemPrompt .= "- JANGAN menyamakan alamat/kontak instansi luar (Disdukcapil, RSUD, Samsat, Polres, BPJS, dll.) dengan alamat Kantor Kecamatan Besuk (Jl. Raya Besuk No. 87)!\n";
+                $systemPrompt .= "- Untuk pertanyaan instansi luar Kecamatan Besuk, gunakan hasil Google Search resmi HANYA dari domain pemerintah (*.go.id, probolinggokab.go.id, disdukcapil.probolinggokab.go.id, bmkg.go.id, bpjs-kesehatan.go.id).\n";
                 $systemPrompt .= "- Jika ada perbedaan info antar sumber (misal jam layanan), beri catatan: '⚠️ Catatan: Karena ada perbedaan informasi antar sumber, sebaiknya konfirmasi terlebih dahulu sebelum datang.'\n";
                 $systemPrompt .= "- Wajib cantumkan di akhir: 'Sumber: [Nama Website/Instansi Resmi], diakses {$dateNow}.'\n";
             }
