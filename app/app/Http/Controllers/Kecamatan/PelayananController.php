@@ -400,6 +400,7 @@ class PelayananController extends Controller
         $validated['last_updated_by'] = auth()->id();
 
         PelayananFaq::create($validated);
+        \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2');
 
         return redirect()->route('kecamatan.pelayanan.faq.index')
             ->with('success', 'FAQ berhasil ditambahkan.');
@@ -412,6 +413,7 @@ class PelayananController extends Controller
     {
         try {
             \Illuminate\Support\Facades\Artisan::call('faq:sync-services');
+            \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2');
 
             return response()->json([
                 'status' => 'success',
@@ -440,6 +442,7 @@ class PelayananController extends Controller
         $validated['last_updated_by'] = auth()->id();
 
         $faq->update($validated);
+        \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2');
 
         return redirect()->route('kecamatan.pelayanan.faq.index')
             ->with('success', 'FAQ berhasil diperbarui.');

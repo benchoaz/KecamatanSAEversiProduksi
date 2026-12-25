@@ -1198,7 +1198,7 @@
         </button>
     </div>
 
-    @if(appProfile()->is_ai_active)
+    @if(appProfile()->is_web_chat_active ?? true)
     <!-- Floating Action Button (SAPA BESUK AI Mascot — Waving Salam Before Click) -->
     <style>
         @keyframes sapaFloat {
@@ -1515,7 +1515,7 @@
     @endif
 
 
-    @if(appProfile()->is_ai_active)
+    @if(appProfile()->is_web_chat_active ?? true)
     <!-- Administrative Bot Portal -->
     <dialog id="publicServiceModal" class="modal">
         <div

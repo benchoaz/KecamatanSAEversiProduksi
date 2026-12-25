@@ -277,8 +277,10 @@ class BotSettingsController extends Controller
                 }
             }
             $profileData['is_ai_active'] = $request->has('is_ai_active');
+            $profileData['is_web_chat_active'] = $request->has('is_web_chat_active');
             $profileData['ai_bot_name'] = $request->input('ai_bot_name');
             $profileData['ai_bot_instruction'] = $request->input('ai_bot_instruction');
+            \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2');
         }
 
         if ($request->has('whatsapp_bot_menu')) {

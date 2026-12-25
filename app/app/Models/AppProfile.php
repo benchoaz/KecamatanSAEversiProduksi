@@ -36,6 +36,7 @@ class AppProfile extends Model
         'whatsapp_service',
         'whatsapp_bot_number',
         'is_ai_active',
+        'is_web_chat_active',
         'facebook_url',
         'instagram_url',
         'youtube_url',
@@ -87,6 +88,8 @@ class AppProfile extends Model
 
     protected $casts = [
         'whatsapp_bot_menu' => 'array',
+        'is_ai_active' => 'boolean',
+        'is_web_chat_active' => 'boolean',
         'is_backup_active' => 'boolean',
         'google_drive_json' => 'encrypted',
         'openai_api_key' => 'encrypted',

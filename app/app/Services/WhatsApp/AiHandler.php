@@ -695,7 +695,7 @@ class AiHandler
                 $reqLabels = $node->requirements->pluck('label')->join(', ');
                 $servicesDetail .= 'NODE: '.strtoupper($node->name).' | KETENTUAN: '.($node->requirement_text ?: '-').' | BERKAS UPLOAD: '.($reqLabels ?: '-')." | URL: {$serviceUrl}\n";
             }
-            $faqs = PelayananFaq::all();
+            $faqs = PelayananFaq::where('is_active', true)->get();
             if ($faqs->count() > 0) {
                 $servicesDetail .= "\nPERTANYAAN UMUM (FAQ):\n";
                 foreach ($faqs as $faq) {

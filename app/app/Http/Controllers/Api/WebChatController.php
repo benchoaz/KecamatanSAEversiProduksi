@@ -23,6 +23,14 @@ class WebChatController extends Controller
      */
     public function ask(Request $request): JsonResponse
     {
+        $profile = \App\Models\AppProfile::first();
+        if ($profile && ! ($profile->is_web_chat_active ?? true)) {
+            return response()->json([
+                'success' => false,
+                'reply' => 'Asisten Chat Website sedang dinonaktifkan sementara oleh admin Kecamatan Besuk.',
+            ], 503);
+        }
+
         $validated = $request->validate([
             'message' => 'required|string|min:2|max:400',
             'session_id' => 'nullable|string|max:64|regex:/^[a-zA-Z0-9_-]+$/',

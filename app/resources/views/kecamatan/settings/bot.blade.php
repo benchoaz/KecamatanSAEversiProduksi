@@ -115,9 +115,15 @@
                                         <i class="fas fa-brain text-indigo-600 fs-5"></i>
                                         <h6 class="mb-0 fw-bold text-indigo-900">Otak Asisten AI (Otomatis Menjawab Pesan)</h6>
                                     </div>
-                                    <div class="form-check form-switch mb-0">
-                                        <label class="form-check-label small fw-bold me-2" for="is_ai_active">Aktifkan AI</label>
-                                        <input class="form-check-input" type="checkbox" name="is_ai_active" id="is_ai_active" value="1" {{ ($profile->is_ai_active ?? true) ? 'checked' : '' }} style="width: 2.5em; height: 1.25em;">
+                                    <div class="d-flex flex-wrap align-items-center gap-4">
+                                        <div class="form-check form-switch mb-0">
+                                            <label class="form-check-label small fw-bold me-2" for="is_ai_active">Aktifkan AI (WA & Otak)</label>
+                                            <input class="form-check-input" type="checkbox" name="is_ai_active" id="is_ai_active" value="1" {{ ($profile->is_ai_active ?? true) ? 'checked' : '' }} style="width: 2.5em; height: 1.25em;">
+                                        </div>
+                                        <div class="form-check form-switch mb-0">
+                                            <label class="form-check-label small fw-bold me-2 text-teal-700" for="is_web_chat_active">Chat AI Website</label>
+                                            <input class="form-check-input" type="checkbox" name="is_web_chat_active" id="is_web_chat_active" value="1" {{ ($profile->is_web_chat_active ?? true) ? 'checked' : '' }} style="width: 2.5em; height: 1.25em;">
+                                        </div>
                                     </div>
                                 </div>
 
