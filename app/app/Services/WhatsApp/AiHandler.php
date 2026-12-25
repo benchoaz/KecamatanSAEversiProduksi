@@ -159,6 +159,14 @@ class AiHandler
             $systemPrompt .= "ATURAN PENUTUP:\n";
             $systemPrompt .= "- Tutup dengan kalimat bantuan singkat yang natural (misal menanyakan apakah ada hal lain yang bisa dibantu, atau menawarkan ketik MENU bila relevan — tidak perlu dipaksakan di setiap balasan singkat).\n\n";
 
+            $useWebGrounding = $this->needsOfficialWebGrounding($message);
+            if ($useWebGrounding) {
+                $systemPrompt .= "\n\n🔎 PROTOKOL SUMBER VALID (WAJIB UNTUK INFO EKSTERNAL/LINTAS INSTANSI):\n";
+                $systemPrompt .= "1. Gunakan HANYA sumber resmi pemerintah (*.go.id, probolinggokab.go.id, disdukcapil.probolinggokab.go.id, bmkg.go.id, bpjs-kesehatan.go.id, atau situs resmi instansi terkait). Abaikan blog/forum tidak resmi.\n";
+                $systemPrompt .= "2. Jika ada perbedaan informasi antar sumber (misal jam layanan berbeda), sebutkan keduanya lalu tambahkan: '⚠️ Catatan: Karena ada perbedaan informasi antar sumber, sebaiknya konfirmasi terlebih dahulu sebelum datang.'\n";
+                $systemPrompt .= "3. Wajib tutup dengan baris sitasi: 'Sumber: [Nama Website/Instansi Resmi], diakses {$dateNow}.'\n";
+            }
+
             if (! empty($botInstruction)) {
                 $systemPrompt .= "\n\nINSTRUKSI TAMBAHAN ADMIN:\n".$botInstruction;
             }
@@ -167,6 +175,7 @@ class AiHandler
             Log::info('WA_AI_PROMPT_SENT', [
                 'phone' => $phone,
                 'message' => $message,
+                'web_grounding' => $useWebGrounding,
                 'system_prompt_length' => strlen($systemPrompt),
                 'knowledge_base_preview' => substr($knowledgeBase, 0, 100),
             ]);
@@ -182,9 +191,10 @@ class AiHandler
                         $systemPrompt,
                         $message,
                         $history,
-                        $profile->getGeminiBaseUrl()
+                        $profile->getGeminiBaseUrl(),
+                        $useWebGrounding
                     );
-                    $aiModelUsed = 'gemini';
+                    $aiModelUsed = $useWebGrounding ? 'gemini_grounded' : 'gemini';
                 } catch (\Throwable $geminiError) {
                     $zaiKey = trim((string) ($profile->zhipu_api_key ?? ''));
                     if ($zaiKey !== '') {
@@ -341,6 +351,14 @@ class AiHandler
             $systemPrompt .= "6. Aduan korupsi/pungli/pidana WAJIB diarahkan ke SP4N-LAPOR! di https://www.lapor.go.id .\n";
             $systemPrompt .= "7. Jawab HANYA berdasarkan DATA RESMI di bawah. Jika tidak ada di data, sarankan dengan ramah untuk datang ke Kantor Kecamatan Besuk atau klik 'Butuh Tindak Lanjut Petugas?'.\n\n";
 
+            $useWebGrounding = $this->needsOfficialWebGrounding($message);
+            if ($useWebGrounding) {
+                $systemPrompt .= "\n🔎 PROTOKOL SUMBER VALID (INFO LINTAS INSTANSI / BERITA LUAR KECAMATAN):\n";
+                $systemPrompt .= "- Prioritaskan HANYA situs resmi pemerintah (*.go.id, probolinggokab.go.id, bmkg.go.id, bpjs-kesehatan.go.id, instansi resmi). Abaikan sumber tidak resmi.\n";
+                $systemPrompt .= "- Jika ada perbedaan info antar sumber (misal jam layanan), beri catatan: '⚠️ Catatan: Karena ada perbedaan informasi antar sumber, sebaiknya konfirmasi terlebih dahulu sebelum datang.'\n";
+                $systemPrompt .= "- Wajib cantumkan di akhir: 'Sumber: [Nama Website/Instansi Resmi], diakses {$dateNow}.'\n";
+            }
+
             $systemPrompt .= "DATA RESMI (SUMBER INFORMASI TUNGGAL):\n{$knowledgeBase}\n";
             if (! empty($botInstruction)) {
                 $systemPrompt .= "\nINSTRUKSI TAMBAHAN ADMIN:\n{$botInstruction}";
@@ -357,9 +375,10 @@ class AiHandler
                         $systemPrompt,
                         $message,
                         $history,
-                        $profile->getGeminiBaseUrl()
+                        $profile->getGeminiBaseUrl(),
+                        $useWebGrounding
                     );
-                    $aiModelUsed = 'gemini';
+                    $aiModelUsed = $useWebGrounding ? 'gemini_grounded' : 'gemini';
                 } catch (\Throwable $geminiError) {
                     $zaiKey = trim((string) ($profile->zhipu_api_key ?? ''));
                     if ($zaiKey !== '') {
@@ -416,7 +435,7 @@ class AiHandler
         }
     }
 
-    private function askGemini($apiKey, $systemPrompt, $message, $history = [], ?string $baseUrl = null)
+    private function askGemini($apiKey, $systemPrompt, $message, $history = [], ?string $baseUrl = null, bool $enableWebGrounding = false)
     {
         if (empty($apiKey)) {
             throw new \Exception('Google API Key belum diisi.');
@@ -440,19 +459,31 @@ class AiHandler
             'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
             'contents' => $contents,
             'generationConfig' => [
-                'temperature' => 0.7,
+                'temperature' => $enableWebGrounding ? 0.3 : 0.7,
                 'maxOutputTokens' => 1536,
             ],
         ];
 
+        if ($enableWebGrounding) {
+            $payload['tools'] = [
+                ['google_search' => new \stdClass()],
+            ];
+        }
+
         $apiKey = trim((string) $apiKey);
 
         $lastError = '';
-        // Firm ~8s total timeout budget for Gemini before falling back to Z.AI
-        $models = [
-            ['name' => 'gemini-3.1-flash-lite', 'timeout' => 5],
-            ['name' => 'gemini-flash-lite-latest', 'timeout' => 3],
-        ];
+        // Firm timeout budget for Gemini (slightly wider when live official grounding is active)
+        $models = $enableWebGrounding
+            ? [
+                ['name' => 'gemini-2.5-flash', 'timeout' => 9],
+                ['name' => 'gemini-3.1-flash-lite', 'timeout' => 6],
+                ['name' => 'gemini-flash-lite-latest', 'timeout' => 4],
+            ]
+            : [
+                ['name' => 'gemini-3.1-flash-lite', 'timeout' => 5],
+                ['name' => 'gemini-flash-lite-latest', 'timeout' => 3],
+            ];
 
         foreach ($models as $cfg) {
             $model = $cfg['name'];
@@ -465,6 +496,16 @@ class AiHandler
                     ->withHeaders(['x-goog-api-key' => $apiKey])
                     ->post($url, $modelPayload);
 
+                // Jika model tertentu tidak mendukung google_search tool (HTTP 400), ulangi sekali tanpa tools
+                if ($enableWebGrounding && $response->status() === 400 && isset($modelPayload['tools'])) {
+                    unset($modelPayload['tools']);
+                    $response = Http::timeout($cfg['timeout'])
+                        ->connectTimeout(2)
+                        ->withOptions(['force_ip_resolve' => 'v4'])
+                        ->withHeaders(['x-goog-api-key' => $apiKey])
+                        ->post($url, $modelPayload);
+                }
+
                 if ($response->successful()) {
                     $data = $response->json();
                     $finishReason = $data['candidates'][0]['finishReason'] ?? null;
@@ -472,7 +513,17 @@ class AiHandler
                         Log::warning('Gemini MAX_TOKENS hit', ['model' => $model]);
                     }
 
-                    return $data['candidates'][0]['content']['parts'][0]['text'] ?? 'Mohon maaf Bapak/Ibu, bisa diulangi kembali pertanyaannya? 😊';
+                    $parts = $data['candidates'][0]['content']['parts'] ?? [];
+                    $combinedText = '';
+                    foreach ($parts as $part) {
+                        if (isset($part['text']) && is_string($part['text'])) {
+                            $combinedText .= $part['text'];
+                        }
+                    }
+
+                    return trim($combinedText) !== ''
+                        ? trim($combinedText)
+                        : 'Mohon maaf Bapak/Ibu, bisa diulangi kembali pertanyaannya? 😊';
                 }
                 $lastError = $response->body();
                 if (! in_array($response->status(), [404, 429, 503], true)) {
@@ -486,6 +537,62 @@ class AiHandler
             }
         }
         throw new \Exception('Gemini Error: '.$lastError);
+    }
+
+    /**
+     * Tentukan apakah pertanyaan membutuhkan grounding pencarian resmi (lintas-OPD / luar Kecamatan Besuk).
+     */
+    private function needsOfficialWebGrounding(string $message): bool
+    {
+        $q = mb_strtolower($message);
+
+        return (bool) preg_match(
+            '/\b(disdukcapil|capil|rsud|puskesmas|samsat|polres|polsek|bpjs|kemenag|kua|pdam|pln|imigrasi|paspor|stnk|sim\b|pbb|bansos|pkh|bpnt|dinsos|dinkes|dispendik|pemkab|berita\s+probolinggo|alamat\s+dinas|alamat\s+kantor\s+(?!kecamatan\s+besuk))\b/u',
+            $q
+        );
+    }
+
+    /**
+     * Cari maksimal 5 berita lokal yang paling relevan berdasarkan kata kunci warga (beserta tanggal & URL sumber).
+     */
+    private function searchRelevantLocalNews(string $message): string
+    {
+        $pubUrl = $this->getPublicUrl();
+        $clean = preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', mb_strtolower($message));
+        $stopwords = ['yang', 'dan', 'atau', 'dari', 'untuk', 'pada', 'dengan', 'ada', 'apa', 'apakah', 'bagaimana', 'kapan', 'dimana', 'berita', 'info', 'kabar', 'terbaru', 'hari', 'ini', 'tentang', 'desa', 'kecamatan', 'besuk', 'tolong', 'cari', 'carikan', 'minta'];
+        $words = array_values(array_filter(
+            preg_split('/\s+/', trim((string) $clean)) ?: [],
+            fn ($w) => mb_strlen($w) >= 3 && ! in_array($w, $stopwords, true)
+        ));
+
+        if (empty($words)) {
+            return '';
+        }
+
+        $keywords = array_slice(array_unique($words), 0, 4);
+        $matches = Berita::published()
+            ->where(function ($q) use ($keywords) {
+                foreach ($keywords as $kw) {
+                    $q->orWhere('judul', 'like', "%{$kw}%")
+                        ->orWhere('ringkasan', 'like', "%{$kw}%");
+                }
+            })
+            ->orderByDesc('published_at')
+            ->limit(5)
+            ->get();
+
+        if ($matches->isEmpty()) {
+            return '';
+        }
+
+        $out = "\nHASIL PENCARIAN BERITA RESMI PORTAL KECAMATAN BESUK (Cantumkan tanggal & link sumber saat menjawab):\n";
+        foreach ($matches as $b) {
+            $date = $b->published_at ? $b->published_at->format('d M Y') : '-';
+            $url = $pubUrl.'/berita/'.$b->slug;
+            $out .= "- [{$date}] {$b->judul}: {$b->ringkasan} | Sumber: {$url}\n";
+        }
+
+        return $out;
     }
 
     /**
@@ -653,8 +760,12 @@ class AiHandler
         if (preg_match('/\b(cuaca|hujan|panas|angin|mendung|gempa|bmkg|banjir|badai|prakiraan|suhu)\b/u', $q)) {
             $selected[] = $blocks['weather'];
         }
-        if (preg_match('/\b(berita|kabar|info|kegiatan|acara|terbaru|agenda)\b/u', $q)) {
+        if (preg_match('/\b(berita|kabar|info|kegiatan|acara|terbaru|agenda|banjir|lomba|musrenbang|vaksin|bantuan|sosialisasi|rapat|kunjungan)\b/u', $q)) {
             $selected[] = $blocks['news'];
+            $matchedNews = $this->searchRelevantLocalNews($message);
+            if ($matchedNews !== '') {
+                $selected[] = $matchedNews;
+            }
         }
 
         $selected[] = $blocks['guardrails'];
