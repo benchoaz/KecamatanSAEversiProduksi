@@ -1259,16 +1259,16 @@
         }
     </style>
 
-    <div id="sapaFabContainer" class="fixed bottom-20 right-3 lg:bottom-5 lg:right-5 z-[60] flex items-center gap-2.5 sapa-fab-waving">
-        <!-- Gelembung Sapaan Ramah (otomatis hilang setelah diklik) -->
+    <div id="sapaFabContainer" class="fixed bottom-20 right-3 lg:bottom-5 lg:right-5 z-[60] flex flex-col items-end sm:flex-row sm:items-center gap-2 sm:gap-2.5 sapa-fab-waving">
+        <!-- Gelembung Sapaan Ramah (di atas tombol pada mobile agar tidak menabrak ikon aksesibilitas kiri, di samping kiri pada desktop) -->
         <div id="sapaGreetingBubble"
-            class="hidden items-center gap-2 bg-white border border-teal-200 text-teal-900 text-xs font-semibold pl-3.5 pr-2 py-2 rounded-2xl rounded-br-sm shadow-lg transition-all duration-300">
+            class="hidden items-center gap-1.5 sm:gap-2 bg-white/95 backdrop-blur-sm border border-teal-200 text-teal-900 text-xs font-semibold pl-3 pr-1.5 py-1.5 sm:pl-3.5 sm:pr-2 sm:py-2 rounded-2xl rounded-br-sm shadow-lg max-w-[195px] sm:max-w-none transition-all duration-300">
             <button type="button" onclick="openSapaBesukModal()" class="text-left leading-tight hover:text-teal-700">
-                <span class="block text-[11px] font-bold text-teal-800">Halo! Ada yang bisa dibantu?</span>
+                <span class="block text-[11px] font-bold text-teal-800 whitespace-nowrap">Halo! Ada yang bisa dibantu?</span>
                 <span class="block text-[10px] font-medium text-slate-500">Tanya AI SAPA BESUK</span>
             </button>
             <button type="button" onclick="dismissSapaGreeting(event)" aria-label="Tutup sapaan"
-                class="w-5 h-5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center text-[10px]">
+                class="w-5 h-5 shrink-0 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center text-[10px]">
                 <i class="fas fa-times"></i>
             </button>
         </div>
@@ -1279,14 +1279,14 @@
             aria-label="Buka Asisten Digital AI SAPA BESUK"
             title="Tanya AI SAPA BESUK"
             onclick="openSapaBesukModal()"
-            class="sapa-bot-btn relative w-16 h-16 rounded-full bg-gradient-to-br from-teal-600 to-teal-800 hover:from-teal-500 hover:to-teal-700 border-2 border-white/80 shadow-xl flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 focus:outline-none focus:ring-4 focus:ring-teal-300">
+            class="sapa-bot-btn relative w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-teal-600 to-teal-800 hover:from-teal-500 hover:to-teal-700 border-2 border-white/80 shadow-xl flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 focus:outline-none focus:ring-4 focus:ring-teal-300">
             <!-- Status Online Dot -->
-            <span class="absolute top-0.5 right-0.5 flex h-3.5 w-3.5">
+            <span class="absolute top-0.5 right-0.5 flex h-3 w-3 sm:h-3.5 sm:w-3.5">
                 <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-75"></span>
-                <span class="relative inline-flex rounded-full h-3.5 w-3.5 bg-emerald-400 border-2 border-white"></span>
+                <span class="relative inline-flex rounded-full h-3 w-3 sm:h-3.5 sm:w-3.5 bg-emerald-400 border-2 border-white"></span>
             </span>
             <!-- Custom SVG Friendly Waving Robot Mascot -->
-            <svg viewBox="0 0 64 64" class="w-12 h-12 overflow-visible" aria-hidden="true">
+            <svg viewBox="0 0 64 64" class="w-10 h-10 sm:w-12 sm:h-12 overflow-visible" aria-hidden="true">
                 <!-- Badan bawah -->
                 <rect x="20" y="42" width="24" height="14" rx="7" fill="#ffffff" />
                 <rect x="26" y="46" width="12" height="5" rx="2.5" fill="#0f766e" opacity="0.2" />
