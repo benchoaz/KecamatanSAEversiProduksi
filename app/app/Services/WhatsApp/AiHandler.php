@@ -73,7 +73,7 @@ class AiHandler
 
             $officialsService = app(\App\Services\ProbolinggoOfficialsService::class);
             $officialsData = $officialsService->getData();
-            $camatName = $officialsService->getCamatBesuk();
+            $camatName = $officialsService->getCamatByRegion($regionShort);
             $bupatiName = $officialsData['bupati'] ?? 'dr. Mohammad Haris';
             $wakilBupatiName = $officialsData['wakil_bupati'] ?? 'Fahmi AHZ';
             $sekdaName = $officialsData['sekda'] ?? 'Ugas Irwanto, S.Sos., M.Si';
@@ -341,7 +341,7 @@ class AiHandler
 
             $officialsService = app(\App\Services\ProbolinggoOfficialsService::class);
             $officialsData = $officialsService->getData();
-            $camatName = $officialsService->getCamatBesuk();
+            $camatName = $officialsService->getCamatByRegion($regionShort);
             $bupatiName = $officialsData['bupati'] ?? 'dr. Mohammad Haris';
             $wakilBupatiName = $officialsData['wakil_bupati'] ?? 'Fahmi AHZ';
             $sekdaName = $officialsData['sekda'] ?? 'Ugas Irwanto, S.Sos., M.Si';

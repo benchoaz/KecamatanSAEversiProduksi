@@ -218,6 +218,29 @@ class ProbolinggoOfficialsService
     }
 
     /**
+     * Cari nama Camat secara dinamis untuk kecamatan mana pun di Kab. Probolinggo.
+     */
+    public function getCamatByRegion(string $regionName): string
+    {
+        $short = trim(preg_replace('/^kecamatan\s+/i', '', $regionName));
+        if ($short === '' || strcasecmp($short, 'Besuk') === 0) {
+            return $this->getCamatBesuk();
+        }
+
+        $data = $this->getData();
+        $needle = 'camat '.mb_strtolower($short);
+        foreach (($data['officials'] ?? []) as $item) {
+            $jab = mb_strtolower((string) ($item['jabatan'] ?? ''));
+            $nama = trim((string) ($item['nama'] ?? ''));
+            if (str_contains($jab, $needle) && $nama !== '' && $nama !== '-') {
+                return $nama;
+            }
+        }
+
+        return 'Camat '.$short.' (lihat daftar resmi probolinggokab.go.id)';
+    }
+
+    /**
      * Extract text safely via Symfony Process (argument array, zero shell injection).
      */
     protected function extractTextViaPoppler(string $pdfBytes): ?string

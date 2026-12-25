@@ -1,9 +1,18 @@
+@php
+    $profile = appProfile();
+    $regionFull = $profile->full_region_name ?: 'Kecamatan';
+    $regionShort = trim(preg_replace('/^kecamatan\s+/i', '', $regionFull)) ?: 'Wilayah';
+    $appHubName = $regionShort.' Media Hub';
+    $portalUrl = rtrim($profile->public_url ?: config('app.url', url('/')), '/');
+    $portalHost = parse_url($portalUrl, PHP_URL_HOST) ?: request()->getHost();
+    $desaCount = \App\Models\Desa::count();
+@endphp
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ketentuan Layanan — Besuk Media Hub &amp; Portal Kecamatan Besuk</title>
+    <title>Ketentuan Layanan — {{ $appHubName }} &amp; Portal {{ $regionFull }}</title>
     <style>
         :root { --bg: #f8fafc; --surface: #ffffff; --ink: #0f172a; --muted: #475569; --border: #e2e8f0; --accent: #0f5c4d; }
         * { box-sizing: border-box; }
@@ -24,14 +33,14 @@
 <body>
 <div class="wrap">
     <article class="card">
-        <div class="eyebrow">Pemerintah Kecamatan Besuk &middot; Kabupaten Probolinggo</div>
+        <div class="eyebrow">Pemerintah {{ $regionFull }} &middot; Kabupaten Probolinggo</div>
         <h1>Ketentuan Layanan (Terms of Service)</h1>
-        <div class="meta">Berlaku untuk portal <strong>kecamatanbesuk.web.id</strong> dan integrasi <strong>Besuk Media Hub</strong> &middot; Pembaruan terakhir: 24 Desember 2026</div>
+        <div class="meta">Berlaku untuk portal <strong>{{ $portalHost }}</strong> dan integrasi <strong>{{ $appHubName }}</strong> &middot; Pembaruan terakhir: 25 Desember 2026</div>
 
-        <p>Dengan menggunakan portal <strong>kecamatanbesuk.web.id</strong> dan fitur <strong>Besuk Media Hub</strong> (promosi UMKM lokal &amp; publikasi media sosial resmi), Anda menyetujui ketentuan berikut:</p>
+        <p>Dengan menggunakan portal <strong>{{ $portalHost }}</strong> dan fitur <strong>{{ $appHubName }}</strong> (promosi UMKM lokal &amp; publikasi media sosial resmi), Anda menyetujui ketentuan berikut:</p>
 
         <h2>1. Ruang Lingkup Layanan</h2>
-        <p>Besuk Media Hub adalah sistem bantu resmi Pemerintah Kecamatan Besuk untuk mempublikasikan informasi pelayanan publik dan mempromosikan produk UMKM warga dari 17 desa di Kecamatan Besuk ke saluran media sosial terhubung (Facebook, Instagram, TikTok, dan WhatsApp).</p>
+        <p>{{ $appHubName }} adalah sistem bantu resmi Pemerintah {{ $regionFull }} untuk mempublikasikan informasi pelayanan publik dan mempromosikan produk UMKM warga dari {{ $desaCount }} desa di {{ $regionFull }} ke saluran media sosial terhubung (Facebook, Instagram, TikTok, dan WhatsApp).</p>
 
         <h2>2. Tanggung Jawab Konten</h2>
         <ul>
@@ -49,10 +58,10 @@
         <p>Layanan disediakan untuk kepentingan pelayanan masyarakat dan pemberdayaan ekonomi lokal. Ketersediaan fitur publikasi media sosial bergantung pada kebijakan dan ketersediaan API platform pihak ketiga (TikTok/Meta).</p>
 
         <h2>5. Perubahan Ketentuan</h2>
-        <p>Pemerintah Kecamatan Besuk dapat memperbarui ketentuan ini sewaktu-waktu dan menampilkan tanggal pembaruan terbaru pada halaman ini.</p>
+        <p>Pemerintah {{ $regionFull }} dapat memperbarui ketentuan ini sewaktu-waktu dan menampilkan tanggal pembaruan terbaru pada halaman ini.</p>
 
         <div class="footer">
-            <span>&copy; {{ date('Y') }} Pemerintah Kecamatan Besuk</span>
+            <span>&copy; {{ date('Y') }} Pemerintah {{ $regionFull }}</span>
             <span><a href="{{ route('legal.privacy') }}">Kebijakan Privasi (Privacy Policy)</a> &middot; <a href="{{ url('/') }}">Kembali ke Beranda</a></span>
         </div>
     </article>

@@ -1,9 +1,18 @@
+@php
+    $profile = appProfile();
+    $regionFull = $profile->full_region_name ?: 'Kecamatan';
+    $regionShort = trim(preg_replace('/^kecamatan\s+/i', '', $regionFull)) ?: 'Wilayah';
+    $appHubName = $regionShort.' Media Hub';
+    $portalUrl = rtrim($profile->public_url ?: config('app.url', url('/')), '/');
+    $portalHost = parse_url($portalUrl, PHP_URL_HOST) ?: request()->getHost();
+    $officeAddress = $profile->address ?: "Kantor {$regionFull}, Kabupaten Probolinggo, Jawa Timur";
+@endphp
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kebijakan Privasi — Besuk Media Hub &amp; Portal Kecamatan Besuk</title>
+    <title>Kebijakan Privasi — {{ $appHubName }} &amp; Portal {{ $regionFull }}</title>
     <style>
         :root { --bg: #f8fafc; --surface: #ffffff; --ink: #0f172a; --muted: #475569; --border: #e2e8f0; --accent: #0f5c4d; }
         * { box-sizing: border-box; }
@@ -24,11 +33,11 @@
 <body>
 <div class="wrap">
     <article class="card">
-        <div class="eyebrow">Pemerintah Kecamatan Besuk &middot; Kabupaten Probolinggo</div>
+        <div class="eyebrow">Pemerintah {{ $regionFull }} &middot; Kabupaten Probolinggo</div>
         <h1>Kebijakan Privasi (Privacy Policy)</h1>
-        <div class="meta">Berlaku untuk portal <strong>kecamatanbesuk.web.id</strong> dan integrasi <strong>Besuk Media Hub</strong> &middot; Pembaruan terakhir: 24 Desember 2026</div>
+        <div class="meta">Berlaku untuk portal <strong>{{ $portalHost }}</strong> dan integrasi <strong>{{ $appHubName }}</strong> &middot; Pembaruan terakhir: 25 Desember 2026</div>
 
-        <p>Pemerintah Kecamatan Besuk berkomitmen melindungi privasi warga, pelaku UMKM, serta petugas yang menggunakan layanan digital kami sesuai Undang-Undang Perlindungan Data Pribadi (UU PDP).</p>
+        <p>Pemerintah {{ $regionFull }} berkomitmen melindungi privasi warga, pelaku UMKM, serta petugas yang menggunakan layanan digital kami sesuai Undang-Undang Perlindungan Data Pribadi (UU PDP).</p>
 
         <h2>1. Data yang Kami Kumpulkan</h2>
         <ul>
@@ -38,7 +47,7 @@
 
         <h2>2. Penggunaan Data &amp; Integrasi TikTok / Meta</h2>
         <ul>
-            <li>Token akses OAuth dari TikTok (<code>user.info.basic</code>, <code>video.upload</code>) maupun Meta Graph API digunakan <strong>semata-mata</strong> untuk menyiapkan draf atau memublikasikan materi promosi UMKM lokal dan informasi resmi Kecamatan Besuk atas perintah petugas/pemilik akun.</li>
+            <li>Token akses OAuth dari TikTok (<code>user.info.basic</code>, <code>video.upload</code>) maupun Meta Graph API digunakan <strong>semata-mata</strong> untuk menyiapkan draf atau memublikasikan materi promosi UMKM lokal dan informasi resmi {{ $regionFull }} atas perintah petugas/pemilik akun.</li>
             <li>Kami <strong>tidak pernah</strong> menjual, menyewakan, atau membagikan token maupun data pribadi pengguna kepada pihak ketiga di luar kebutuhan teknis publikasi yang disetujui.</li>
         </ul>
 
@@ -49,14 +58,14 @@
         </ul>
 
         <h2>4. Pencabutan Akses &amp; Penghapusan Data</h2>
-        <p>Pemilik akun media sosial atau pelaku UMKM dapat mencabut koneksi OAuth kapan saja melalui halaman pengaturan akun TikTok/Meta masing-masing atau dengan menghubungi admin Kecamatan Besuk. Permintaan penghapusan data promosi UMKM diproses maksimal 3 hari kerja melalui kontak resmi di bawah ini.</p>
+        <p>Pemilik akun media sosial atau pelaku UMKM dapat mencabut koneksi OAuth kapan saja melalui halaman pengaturan akun TikTok/Meta masing-masing atau dengan menghubungi admin {{ $regionFull }}. Permintaan penghapusan data promosi UMKM diproses maksimal 3 hari kerja melalui kontak resmi di bawah ini.</p>
 
         <h2>5. Kontak Resmi</h2>
-        <p>Kantor Kecamatan Besuk, Kabupaten Probolinggo, Jawa Timur.<br>
-        Portal: <a href="https://kecamatanbesuk.web.id">https://kecamatanbesuk.web.id</a></p>
+        <p>{{ $officeAddress }}<br>
+        Portal: <a href="{{ $portalUrl }}">{{ $portalUrl }}</a></p>
 
         <div class="footer">
-            <span>&copy; {{ date('Y') }} Pemerintah Kecamatan Besuk</span>
+            <span>&copy; {{ date('Y') }} Pemerintah {{ $regionFull }}</span>
             <span><a href="{{ route('legal.terms') }}">Ketentuan Layanan (Terms of Service)</a> &middot; <a href="{{ url('/') }}">Kembali ke Beranda</a></span>
         </div>
     </article>
