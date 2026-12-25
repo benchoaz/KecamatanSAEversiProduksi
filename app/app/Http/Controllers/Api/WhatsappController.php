@@ -387,17 +387,21 @@ class WhatsappController extends Controller
         $mediaType = strtolower((string) ($request->input('media_type') ?? $request->input('message.type') ?? $request->input('payload.type') ?? ''));
         $hasMedia = (bool) (
             $request->input('image')
+            || $request->input('video')
             || $request->input('document')
             || $request->input('message.image')
+            || $request->input('message.video')
             || $request->input('message.document')
             || $request->input('message.imageMessage')
+            || $request->input('message.videoMessage')
             || $request->input('message.documentMessage')
             || $request->input('payload.image')
+            || $request->input('payload.video')
             || $request->input('payload.document')
             || $request->input('payload.media')
             || $request->input('attachment')
             || filter_var($request->input('payload.hasMedia') ?? false, FILTER_VALIDATE_BOOLEAN)
-            || in_array($mediaType, ['image', 'document', 'pdf'], true)
+            || in_array($mediaType, ['image', 'video', 'document', 'pdf'], true)
         );
 
         $textCandidates = [
@@ -405,10 +409,12 @@ class WhatsappController extends Controller
             $request->input('message.conversation'),
             $request->input('message.caption'),
             $request->input('message.image.caption'),
+            $request->input('message.video.caption'),
             $request->input('message.document.caption'),
             $request->input('payload.body'),
             $request->input('payload.text'),
             $request->input('payload.caption'),
+            $request->input('payload.video.caption'),
             $request->input('payload.message.text'),
             $request->input('payload.message.conversation'),
             $request->input('payload.message.extendedTextMessage.text'),
@@ -430,14 +436,24 @@ class WhatsappController extends Controller
             $request->input('image'),
             $request->input('image.media_path'),
             $request->input('image.url'),
+            $request->input('video'),
+            $request->input('video.media_path'),
+            $request->input('video.url'),
             $request->input('message.image'),
             $request->input('message.image.media_path'),
             $request->input('message.image.url'),
+            $request->input('message.video'),
+            $request->input('message.video.media_path'),
+            $request->input('message.video.url'),
             $request->input('payload.image.media_path'),
             $request->input('payload.image.url'),
             $request->input('payload.image'),
+            $request->input('payload.video.media_path'),
+            $request->input('payload.video.url'),
+            $request->input('payload.video'),
             $request->input('payload.media.url'),
             $request->input('data.message.image'),
+            $request->input('data.message.video'),
             $request->input('payload.mediaUrl'),
         ];
         $mediaPath = null;

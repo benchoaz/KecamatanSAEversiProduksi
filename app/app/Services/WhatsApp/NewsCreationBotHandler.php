@@ -124,6 +124,15 @@ class NewsCreationBotHandler
             'expires_at' => now()->addHours(2),
         ]);
 
+        // Deteksi otomatis link YouTube jika pengirim menyertakannya di tengah sesi berita
+        if ($trimmed !== '' && \App\Helpers\YoutubeHelper::extractId($trimmed)) {
+            $colData = is_array($activeSession->collected_data) ? $activeSession->collected_data : [];
+            if (preg_match('#https?://(?:www\.|m\.)?(?:youtube\.com|youtu\.be)/\S+#i', $trimmed, $ym)) {
+                $colData['youtube_url'] = rtrim($ym[0], '.,;)');
+                $activeSession->update(['collected_data' => $colData]);
+            }
+        }
+
         // 5. Perintah batal sesi aktif
         if (in_array($upper, ['BATAL', '/BATAL', 'CANCEL', 'STOP'], true)) {
             $activeSession->update(['state' => WaNewsSession::STATE_CANCELLED]);
@@ -269,7 +278,12 @@ class NewsCreationBotHandler
             $value = trim((string) ($data[$key] ?? ''));
             $lines[] = "• *{$label}:* ".($value !== '' ? $value : '_(kosong)_');
         }
-        $photoCount = count(is_array($session->media_paths) ? $session->media_paths : []);
+        $allMedia = is_array($session->media_paths) ? $session->media_paths : [];
+        $photoCount = count(array_filter($allMedia, fn ($p) => is_string($p) && ! str_starts_with($p, 'social_videos/')));
+        $hasVideo = count(array_filter($allMedia, fn ($p) => is_string($p) && str_starts_with($p, 'social_videos/'))) > 0;
+        $colData = is_array($session->collected_data) ? $session->collected_data : [];
+        $ytLine = ! empty($colData['youtube_url']) ? "\n*Video YouTube:* {$colData['youtube_url']}" : '';
+        $vidLine = $hasVideo ? "\n*Video Medsos:* 1 video MP4 (otomatis hapus 30m pasca-terbit)" : '';
 
         return "📋 *Rekap Data Berita*\n\n".implode("\n", $lines)."\n• *Foto:* {$photoCount} gambar\n\n"
             ."Apakah data ini sudah benar?\n"
@@ -545,9 +559,16 @@ class NewsCreationBotHandler
             return $this->reply('news_empty_draft', '⚠️ Draf berita kosong. Silakan ulangi dengan mengetik */berita*.');
         }
 
-        $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
-        $thumbnail = $mediaPaths[0] ?? null;
-        $gallery = count($mediaPaths) > 1 ? array_slice($mediaPaths, 1) : null;
+        $allMedia = is_array($session->media_paths) ? $session->media_paths : [];
+        $photoPaths = array_values(array_filter($allMedia, fn ($p) => is_string($p) && ! str_starts_with($p, 'social_videos/')));
+        $videoPaths = array_values(array_filter($allMedia, fn ($p) => is_string($p) && str_starts_with($p, 'social_videos/')));
+        $thumbnail = $photoPaths[0] ?? null;
+        $gallery = count($photoPaths) > 1 ? array_slice($photoPaths, 1) : null;
+        $socialVideoPath = $videoPaths[0] ?? null;
+        $colData = is_array($session->collected_data) ? $session->collected_data : [];
+        $youtubeUrl = ! empty($colData['youtube_url']) && \App\Helpers\YoutubeHelper::extractId($colData['youtube_url'])
+            ? $colData['youtube_url']
+            : null;
 
         $canAutoPublish = $trusted->canAutoPublishNews();
         $status = $canAutoPublish ? 'published' : 'draft';
@@ -559,6 +580,8 @@ class NewsCreationBotHandler
             'konten' => $draft['konten_html'],
             'kategori' => $draft['kategori_saran'] ?? 'Pemerintahan',
             'thumbnail' => $thumbnail,
+            'youtube_url' => $youtubeUrl,
+            'social_video_path' => $socialVideoPath,
             'gallery_images' => $gallery,
             'five_w_one_h' => $draft['five_w_one_h'] ?? null,
             'social_captions' => $draft['social_captions'] ?? null,
@@ -721,7 +744,12 @@ class NewsCreationBotHandler
     protected function formatPreviewMessage(AiTrustedNumber $trusted, WaNewsSession $session): string
     {
         $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
-        $photoCount = count(is_array($session->media_paths) ? $session->media_paths : []);
+        $allMedia = is_array($session->media_paths) ? $session->media_paths : [];
+        $photoCount = count(array_filter($allMedia, fn ($p) => is_string($p) && ! str_starts_with($p, 'social_videos/')));
+        $hasVideo = count(array_filter($allMedia, fn ($p) => is_string($p) && str_starts_with($p, 'social_videos/'))) > 0;
+        $colData = is_array($session->collected_data) ? $session->collected_data : [];
+        $ytLine = ! empty($colData['youtube_url']) ? "\n*Video YouTube:* {$colData['youtube_url']}" : '';
+        $vidLine = $hasVideo ? "\n*Video Medsos:* 1 video MP4 (otomatis hapus 30m pasca-terbit)" : '';
 
         $targetNames = ['KecamatanSAE'];
         $wIds = is_array($session->selected_website_ids) ? $session->selected_website_ids : [];
@@ -751,7 +779,7 @@ class NewsCreationBotHandler
         return "📋 *DRAF BERITA — MOHON DIPERIKSA*\n\n"
             ."*Judul:* ".($draft['judul'] ?? '-')."\n"
             ."*Kategori:* ".($draft['kategori_saran'] ?? 'Pemerintahan')."\n"
-            ."*Foto terlampir:* {$photoCount} gambar\n"
+            ."*Foto terlampir:* {$photoCount} gambar{$vidLine}{$ytLine}\n"
             ."*Target:* ".implode(', ', $targetNames)."\n\n"
             ."*Isi Berita:*\n{$plain}\n\n"
             ."*Konfirmasi:*\n"
@@ -775,12 +803,19 @@ class NewsCreationBotHandler
                     return $clean;
                 }
 
-                // Path relatif dari GOWA (mis. statics/media/xxx.jpg): unduh dari server GOWA dengan Basic Auth.
+                // Path relatif dari GOWA (mis. statics/media/xxx.jpg atau xxx.mp4): unduh dari server GOWA dengan Basic Auth.
                 $bytes = $this->downloadGowaMedia($clean);
                 if ($bytes === null) {
                     Log::warning('[NewsCreationBot] Media GOWA gagal diunduh', ['path' => mb_substr($clean, 0, 120)]);
 
                     return null;
+                }
+
+                if ($this->isValidMp4VideoBytes($bytes)) {
+                    $relPath = 'social_videos/berita/'.Str::uuid().'.mp4';
+                    Storage::disk('public')->put($relPath, $bytes);
+
+                    return $relPath;
                 }
 
                 return $this->persistImageBytes($bytes);
@@ -888,7 +923,8 @@ class NewsCreationBotHandler
 
                 $resp = $req->get($base.'/'.$relativePath);
                 $body = $resp->body();
-                if ($resp->successful() && $body !== '' && strlen($body) <= 25 * 1024 * 1024 && @getimagesizefromstring($body) !== false) {
+                if ($resp->successful() && $body !== '' && strlen($body) <= 20 * 1024 * 1024
+                    && (@getimagesizefromstring($body) !== false || $this->isValidMp4VideoBytes($body))) {
                     return $body;
                 }
             } catch (\Throwable $e) {
@@ -897,6 +933,16 @@ class NewsCreationBotHandler
         }
 
         return null;
+    }
+
+    /**
+     * Validasi magic bytes ISO Base Media (MP4 / MOV: 'ftyp' pada offset byte ke-4) dan batas <= 20 MB.
+     */
+    protected function isValidMp4VideoBytes(string $bytes): bool
+    {
+        return strlen($bytes) >= 12
+            && strlen($bytes) <= 20 * 1024 * 1024
+            && substr($bytes, 4, 4) === 'ftyp';
     }
 
     /** Validasi, kompres (maks 1600 px & < 1 MB), lalu simpan gambar ke storage publik. */
