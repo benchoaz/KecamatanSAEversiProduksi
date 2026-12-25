@@ -194,8 +194,6 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         Route::get('/settings/profile', [ApplicationProfileController::class, 'index'])->name('settings.profile');
         Route::put('/settings/profile', [ApplicationProfileController::class, 'update'])->name('settings.profile.update');
         Route::post('/settings/ai/test', [ApplicationProfileController::class, 'testApiKey'])->name('settings.ai.test');
-        Route::get('/settings/features', [ApplicationProfileController::class, 'features'])->name('settings.features');
-        Route::post('/settings/features/toggle', [ApplicationProfileController::class, 'toggleFeature'])->name('settings.profile.toggle-feature');
 
         Route::get('/settings/geospasial', [\App\Http\Controllers\Kecamatan\GeospasialWilayahController::class, 'index'])->name('settings.geospasial');
         Route::post('/settings/geospasial/upload', [\App\Http\Controllers\Kecamatan\GeospasialWilayahController::class, 'upload'])->name('settings.geospasial.upload');
@@ -319,7 +317,7 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         Route::resource('announcements', AnnouncementController::class);
 
         // Ekbang (Monitoring Side) (Akses: Seksi Ekbang & Pembangunan)
-        Route::middleware(['menu.toggle:ekbang', 'permission:view_seksi_ekbang'])->prefix('ekbang')->name('ekbang.')->group(function () {
+        Route::middleware(['permission:view_seksi_ekbang'])->prefix('ekbang')->name('ekbang.')->group(function () {
             Route::get('/', [EkbangController::class, 'index'])->name('index');
             Route::get('/export-audit', [EkbangController::class, 'exportAudit'])->name('export');
             Route::get('/dana-desa', [EkbangController::class, 'danaDesa'])->name('dana-desa.index');
@@ -330,7 +328,7 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         });
 
         // Pembangunan & BLT (Monitoring Side) (Akses: Seksi Ekbang & Pembangunan)
-        Route::middleware(['menu.toggle:ekbang', 'permission:view_seksi_ekbang'])->prefix('pembangunan')->name('pembangunan.')->group(function () {
+        Route::middleware(['permission:view_seksi_ekbang'])->prefix('pembangunan')->name('pembangunan.')->group(function () {
             Route::get('/', [PembangunanController::class, 'index'])->name('index');
             Route::get('/{id}/detail', [PembangunanController::class, 'show'])->name('show');
             Route::get('/blt', [PembangunanController::class, 'bltIndex'])->name('blt.index');

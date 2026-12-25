@@ -109,7 +109,7 @@ Route::middleware(['auth', 'role:Operator Desa,Super Admin'])->prefix('desa')->n
     });
 
     // Modul Pembangunan (Simplified & Faktual)
-    Route::middleware(['menu.toggle:ekbang'])->prefix('pembangunan')->name('pembangunan.')->group(function () {
+    Route::prefix('pembangunan')->name('pembangunan.')->group(function () {
         Route::get('/', [PembangunanController::class, 'modernIndex'])->name('index');
         Route::get('/create', [PembangunanController::class, 'modernCreate'])->name('create_new');
 
@@ -139,7 +139,7 @@ Route::middleware(['auth', 'role:Operator Desa,Super Admin'])->prefix('desa')->n
     });
 
     // Modul BLT Desa
-    Route::middleware(['menu.toggle:ekbang'])->prefix('blt')->name('blt.')->group(function () {
+    Route::prefix('blt')->name('blt.')->group(function () {
         Route::get('/', [BltController::class, 'index'])->name('index');
         Route::get('/create', [BltController::class, 'create'])->name('create');
         Route::post('/', [BltController::class, 'store'])->name('store');
@@ -213,7 +213,7 @@ Route::middleware(['auth', 'role:Operator Desa,Super Admin'])->prefix('desa')->n
     });
 
     // Modul Pembangunan Logbooks
-    Route::middleware(['menu.toggle:ekbang'])->prefix('pembangunan-logbook')->name('pembangunan.logbook.')->group(function () {
+    Route::prefix('pembangunan-logbook')->name('pembangunan.logbook.')->group(function () {
         Route::get('/', [App\Http\Controllers\Desa\PembangunanLogbookController::class, 'index'])->name('index');
         Route::post('/', [App\Http\Controllers\Desa\PembangunanLogbookController::class, 'store'])->name('store');
         Route::delete('/{id}', [App\Http\Controllers\Desa\PembangunanLogbookController::class, 'destroy'])->name('destroy');

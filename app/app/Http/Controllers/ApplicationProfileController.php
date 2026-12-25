@@ -177,30 +177,6 @@ class ApplicationProfileController extends Controller
         return redirect()->back()->with('success', 'Identitas aplikasi berhasil diperbarui.');
     }
 
-    public function features()
-    {
-        $menus = \App\Models\Menu::orderBy('urutan')->get();
-
-        return view('kecamatan.settings.features', compact('menus'));
-    }
-
-    public function toggleFeature(Request $request)
-    {
-        $request->validate([
-            'kode_menu' => 'required|string|exists:menu,kode_menu',
-            'is_active' => 'required|boolean',
-        ]);
-
-        $menu = \App\Models\Menu::where('kode_menu', $request->kode_menu)->first();
-        $menu->is_active = $request->is_active;
-        $menu->save();
-
-        return response()->json([
-            'status' => 'success',
-            'message' => 'Status fitur '.$menu->nama_menu.' berhasil diperbarui.',
-        ]);
-    }
-
     public function testApiKey(Request $request)
     {
         $provider = $request->input('provider');

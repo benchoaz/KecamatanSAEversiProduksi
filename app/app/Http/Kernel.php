@@ -67,7 +67,6 @@ class Kernel extends HttpKernel
         'throttle' => \Illuminate\Routing\Middleware\ThrottleRequests::class,
         'verified' => \Illuminate\Auth\Middleware\EnsureEmailIsVerified::class,
         'role' => \App\Http\Middleware\CheckRole::class,
-        'menu.toggle' => \App\Http\Middleware\CheckMenuToggle::class,
         'api.token' => \App\Http\Middleware\ApiTokenMiddleware::class,
         'module.role' => \App\Http\Middleware\ModuleRoleMiddleware::class,
         'https' => \App\Http\Middleware\ForceHttps::class,

@@ -374,15 +374,6 @@
                 </li>
                 @endif
 
-                @if($can('view_settings_features'))
-                <li class="nav-item">
-                    <a href="{{ route('kecamatan.settings.features') }}"
-                        class="nav-link {{ request()->is('kecamatan/settings/features*') ? 'active' : '' }}">
-                        <span class="nav-icon"><i class="fas fa-toggle-on"></i></span>
-                        <span class="nav-text">Manajemen Fitur</span>
-                    </a>
-                </li>
-                @endif
 
                 @if($can('view_settings_backup'))
                 <li class="nav-item">
