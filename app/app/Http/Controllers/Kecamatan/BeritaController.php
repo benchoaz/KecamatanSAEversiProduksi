@@ -121,6 +121,8 @@ class BeritaController extends Controller
             'konten' => 'required|string',
             'kategori' => 'required|string',
             'thumbnail' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:15360', // foto HP; dikompres otomatis saat disimpan
+            'youtube_url' => 'nullable|url|max:255',
+            'social_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
             'status' => 'required|in:draft,published',
             'published_at' => 'nullable|date',
             'five_w_one_h' => 'nullable|array',
@@ -132,9 +134,22 @@ class BeritaController extends Controller
             'target_categories' => 'nullable|array',
         ]);
 
+        if (! empty($validated['youtube_url']) && ! \App\Helpers\YoutubeHelper::extractId($validated['youtube_url'])) {
+            return back()->withInput()->withErrors(['youtube_url' => 'Tautan YouTube tidak valid. Gunakan link youtube.com/watch?v=..., youtu.be/..., atau youtube.com/shorts/...']);
+        }
+
         if ($request->hasFile('thumbnail')) {
             $path = $this->optimizeAndStore($request->file('thumbnail'), 'berita/thumbnails');
             $validated['thumbnail'] = $path;
+        }
+
+        if ($request->hasFile('social_video')) {
+            $vFile = $request->file('social_video');
+            $vExt = strtolower($vFile->extension() ?: 'mp4');
+            if (! in_array($vExt, ['mp4', 'mov'], true)) {
+                $vExt = 'mp4';
+            }
+            $validated['social_video_path'] = $vFile->storeAs('social_videos/berita', Str::uuid().'.'.$vExt, 'public');
         }
 
         $validated['author_id'] = auth()->id();
@@ -145,7 +160,7 @@ class BeritaController extends Controller
             $validated['published_at'] = now();
         }
 
-        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories']);
+        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories', 'social_video']);
         $berita = Berita::create($beritaData);
 
         $this->logAudit('create', $berita);
@@ -205,6 +220,8 @@ class BeritaController extends Controller
             'konten' => 'required|string',
             'kategori' => 'required|string',
             'thumbnail' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:15360', // foto HP; dikompres otomatis saat disimpan
+            'youtube_url' => 'nullable|url|max:255',
+            'social_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
             'status' => 'required|in:draft,published',
             'published_at' => 'nullable|date',
             'five_w_one_h' => 'nullable|array',
@@ -216,6 +233,10 @@ class BeritaController extends Controller
             'target_categories' => 'nullable|array',
         ]);
 
+        if (! empty($validated['youtube_url']) && ! \App\Helpers\YoutubeHelper::extractId($validated['youtube_url'])) {
+            return back()->withInput()->withErrors(['youtube_url' => 'Tautan YouTube tidak valid. Gunakan link youtube.com/watch?v=..., youtu.be/..., atau youtube.com/shorts/...']);
+        }
+
         if ($request->hasFile('thumbnail')) {
             // Hapus thumbnail lama jika ada
             if ($berita->thumbnail) {
@@ -225,12 +246,25 @@ class BeritaController extends Controller
             $validated['thumbnail'] = $path;
         }
 
+        if ($request->hasFile('social_video')) {
+            if ($berita->social_video_path && str_starts_with($berita->social_video_path, 'social_videos/')) {
+                Storage::disk('public')->delete($berita->social_video_path);
+            }
+            $vFile = $request->file('social_video');
+            $vExt = strtolower($vFile->extension() ?: 'mp4');
+            if (! in_array($vExt, ['mp4', 'mov'], true)) {
+                $vExt = 'mp4';
+            }
+            $validated['social_video_path'] = $vFile->storeAs('social_videos/berita', Str::uuid().'.'.$vExt, 'public');
+            $validated['social_video_delete_at'] = null;
+        }
+
         if ($validated['status'] === 'published' && ! $berita->published_at && empty($validated['published_at'])) {
             $validated['published_at'] = now();
         }
 
         $oldValues = $berita->getOriginal();
-        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories']);
+        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories', 'social_video']);
         $berita->update($beritaData);
 
         $this->logAudit('update', $berita, $oldValues);

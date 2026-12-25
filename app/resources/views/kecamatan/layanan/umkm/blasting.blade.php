@@ -248,7 +248,7 @@
                     <h6 class="fw-bold text-slate-800 mb-0"><i class="fas fa-plus-circle me-2" style="color:#0f5c4d;"></i>Buat Draf Kampanye</h6>
                 </div>
                 <div class="card-body p-4">
-                    <form action="{{ route('kecamatan.umkm.blasting.generate') }}" method="POST">
+                    <form action="{{ route('kecamatan.umkm.blasting.generate') }}" method="POST" enctype="multipart/form-data">
                         @csrf
                         <div class="mb-3">
                             <label class="form-label small fw-semibold text-slate-700">Pilih UMKM</label>
@@ -269,6 +269,18 @@
                             <div class="text-slate-500 mt-1" style="font-size:0.71rem;">
                                 Pilih <strong>Gambar Asli Polos</strong> jika foto/desain sudah diedit oleh warga. Mode AI memakai studio gratis (fallback lokal otomatis bila sibuk).
                             </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold text-slate-700">Video Pendek Medsos (Opsional, MP4 ≤ 20 MB)</label>
+                            <input type="file" name="social_video" accept="video/mp4,video/quicktime" class="form-control form-control-sm"
+                                onchange="if(this.files[0] && this.files[0].size > 20*1024*1024){ alert('Ukuran video maksimal 20 MB agar cepat & hemat server.'); this.value=''; }">
+                            <div class="text-slate-500 mt-1" style="font-size:0.71rem;">
+                                Jika diisi, otomatis dikirim sebagai <strong>FB Video, IG Reels, &amp; Draf TikTok</strong> lalu <strong>terhapus otomatis</strong> dari server 30 menit setelah terbit.
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold text-slate-700">Link Video YouTube (Opsional — untuk Web)</label>
+                            <input type="url" name="youtube_url" class="form-control form-control-sm" placeholder="https://youtu.be/... atau https://youtube.com/shorts/...">
                         </div>
                         <div class="mb-3">
                             <label class="form-label small fw-semibold text-slate-700 d-block">Target Platform</label>

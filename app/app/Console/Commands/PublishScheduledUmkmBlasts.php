@@ -55,6 +55,9 @@ class PublishScheduledUmkmBlasts extends Command
                 $caps = $campaign->captions ?? [];
                 $sqUrl = $campaign->poster_square_path ? "{$baseUrl}/storage/{$campaign->poster_square_path}" : null;
                 $vtUrl = $campaign->poster_vertical_path ? "{$baseUrl}/storage/{$campaign->poster_vertical_path}" : null;
+                $videoUrl = (! empty($campaign->social_video_path) && \Illuminate\Support\Facades\Storage::disk('public')->exists($campaign->social_video_path))
+                    ? "{$baseUrl}/storage/{$campaign->social_video_path}"
+                    : null;
                 $anyPublished = false;
                 $anyFailed = false;
 
@@ -81,23 +84,39 @@ class PublishScheduledUmkmBlasts extends Command
 
                     $res = ['success' => false, 'message' => 'Platform tidak didukung'];
 
-                    if ($platform === 'facebook' && $sqUrl && ! empty($account->external_account_id)) {
-                        $res = $meta->publishFacebookPhoto(
-                            $account->external_account_id,
-                            (string) $account->access_token,
-                            $sqUrl,
-                            (string) ($caps['facebook'] ?? $campaign->title)
-                        );
-                    } elseif ($platform === 'instagram' && $sqUrl && ! empty($account->external_account_id)) {
-                        $res = $meta->publishInstagramPhoto(
-                            $account->external_account_id,
-                            (string) $account->access_token,
-                            $sqUrl,
-                            (string) ($caps['instagram'] ?? $campaign->title),
-                            false
-                        );
-                    } elseif ($platform === 'tiktok' && $vtUrl && ($account->audit_status === 'inbox_draft' || $account->audit_status === 'approved')) {
-                        $res = $tiktok->uploadPhotoToInbox($account, [$vtUrl], $campaign->title);
+                    if ($platform === 'facebook' && ! empty($account->external_account_id) && ($videoUrl || $sqUrl)) {
+                        $res = $videoUrl
+                            ? $meta->publishFacebookVideo(
+                                $account->external_account_id,
+                                (string) $account->access_token,
+                                $videoUrl,
+                                (string) ($caps['facebook'] ?? $campaign->title)
+                            )
+                            : $meta->publishFacebookPhoto(
+                                $account->external_account_id,
+                                (string) $account->access_token,
+                                $sqUrl,
+                                (string) ($caps['facebook'] ?? $campaign->title)
+                            );
+                    } elseif ($platform === 'instagram' && ! empty($account->external_account_id) && ($videoUrl || $sqUrl)) {
+                        $res = $videoUrl
+                            ? $meta->publishInstagramReel(
+                                $account->external_account_id,
+                                (string) $account->access_token,
+                                $videoUrl,
+                                (string) ($caps['instagram'] ?? $campaign->title)
+                            )
+                            : $meta->publishInstagramPhoto(
+                                $account->external_account_id,
+                                (string) $account->access_token,
+                                $sqUrl,
+                                (string) ($caps['instagram'] ?? $campaign->title),
+                                false
+                            );
+                    } elseif ($platform === 'tiktok' && ($videoUrl || $vtUrl) && ($account->audit_status === 'inbox_draft' || $account->audit_status === 'approved')) {
+                        $res = $videoUrl
+                            ? $tiktok->uploadVideoToInbox($account, $videoUrl, $campaign->title)
+                            : $tiktok->uploadPhotoToInbox($account, [$vtUrl], $campaign->title);
                     }
 
                     if ($res['success'] ?? false) {
@@ -123,6 +142,9 @@ class PublishScheduledUmkmBlasts extends Command
                 if (! $dryRun) {
                     if ($anyPublished && ! $anyFailed) {
                         $blasting->markPublished($campaign);
+                        if (! empty($campaign->social_video_path)) {
+                            $campaign->update(['social_video_delete_at' => now()->addMinutes(30)]);
+                        }
                     } elseif ($anyFailed && ! $anyPublished) {
                         $campaign->update(['status' => 'failed']);
                     } elseif (! $anyPublished && ! $anyFailed) {

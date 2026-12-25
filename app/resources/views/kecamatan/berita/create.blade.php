@@ -270,6 +270,29 @@
                         </div>
                     </div>
 
+                    <!-- Video YouTube (Web/Kominfo) & Ephemeral Social Video (Medsos) -->
+                    <div class="card border-0 shadow-premium rounded-4 overflow-hidden mb-4">
+                        <div class="card-header bg-white py-3 px-4 border-bottom border-light">
+                            <h5 class="mb-0 fw-bold fs-6"><i class="fab fa-youtube me-2 text-danger"></i>Video Berita (Opsional)</h5>
+                        </div>
+                        <div class="card-body p-4">
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold text-slate-700">Link Video YouTube (Website / Kominfo)</label>
+                                <input type="url" name="youtube_url" value="{{ old('youtube_url') }}"
+                                    class="form-control form-control-sm bg-slate-50 border-slate-200"
+                                    placeholder="https://youtu.be/... atau youtube.com/shorts/...">
+                                <div class="text-[11px] text-slate-400 mt-1">Tampil permanen di halaman berita website (0 MB beban server).</div>
+                            </div>
+                            <div class="mb-0">
+                                <label class="form-label small fw-bold text-slate-700">Video Pendek Medsos (MP4 ≤ 20 MB)</label>
+                                <input type="file" name="social_video" accept="video/mp4,video/quicktime"
+                                    class="form-control form-control-sm bg-slate-50 border-slate-200"
+                                    onchange="if(this.files[0] && this.files[0].size > 20*1024*1024){ alert('Ukuran video maksimal 20 MB.'); this.value=''; }">
+                                <div class="text-[11px] text-slate-400 mt-1">Khusus push FB Video, IG Reels, &amp; Draf TikTok — <strong>otomatis terhapus</strong> dari server 30 menit setelah terbit.</div>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Omnichannel Distribution Targets -->
                     <div class="card border-0 shadow-premium rounded-4 overflow-hidden mb-4">
                         <div class="card-header bg-white py-3 px-4 border-bottom border-light d-flex justify-content-between align-items-center">

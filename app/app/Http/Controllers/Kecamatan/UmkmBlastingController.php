@@ -67,7 +67,13 @@ class UmkmBlastingController extends Controller
             'platforms' => 'nullable|array',
             'platforms.*' => 'in:facebook,instagram,tiktok,whatsapp_group',
             'poster_style' => "nullable|in:{$presetKeys}",
+            'youtube_url' => 'nullable|url|max:255',
+            'social_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
         ]);
+
+        if (! empty($validated['youtube_url']) && ! \App\Helpers\YoutubeHelper::extractId($validated['youtube_url'])) {
+            return redirect()->back()->withErrors(['youtube_url' => 'Tautan YouTube tidak valid.']);
+        }
 
         if (! empty($validated['umkm_id'])) {
             $umkm = Umkm::findOrFail($validated['umkm_id']);
@@ -83,6 +89,21 @@ class UmkmBlastingController extends Controller
         $platforms = ! empty($validated['platforms']) ? $validated['platforms'] : ['facebook', 'instagram', 'tiktok'];
         $posterStyle = (string) ($validated['poster_style'] ?? UmkmPhotoStudioService::PRESET_AUTO);
         $campaign = $blastingService->createDraftCampaign($umkm, null, $platforms, $posterStyle);
+        $extraVideo = [];
+        if (! empty($validated['youtube_url'])) {
+            $extraVideo['youtube_url'] = $validated['youtube_url'];
+        }
+        if ($request->hasFile('social_video')) {
+            $vFile = $request->file('social_video');
+            $vExt = strtolower($vFile->extension() ?: 'mp4');
+            if (! in_array($vExt, ['mp4', 'mov'], true)) {
+                $vExt = 'mp4';
+            }
+            $extraVideo['social_video_path'] = $vFile->storeAs('social_videos/umkm', \Illuminate\Support\Str::uuid().'.'.$vExt, 'public');
+        }
+        if (! empty($extraVideo)) {
+            $campaign->update($extraVideo);
+        }
         $engine = (string) (($campaign->captions ?? [])['_image_engine'] ?? 'local_enhanced');
         $engineLabel = match ($engine) {
             'ai_pollinations_kontext' => 'AI Studio (Pollinations FLUX Kontext)',
@@ -135,7 +156,13 @@ class UmkmBlastingController extends Controller
         $presetKeys = implode(',', array_keys(UmkmPhotoStudioService::presetOptions()));
         $validated = $request->validate([
             'poster_style' => "nullable|in:{$presetKeys}",
+            'youtube_url' => 'nullable|url|max:255',
+            'social_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
         ]);
+
+        if (! empty($validated['youtube_url']) && ! \App\Helpers\YoutubeHelper::extractId($validated['youtube_url'])) {
+            return redirect()->back()->withErrors(['youtube_url' => 'Tautan YouTube tidak valid.']);
+        }
 
         $campaign = UmkmBlastCampaign::findOrFail($id);
         $updated = $blastingService->regenerateCampaign($campaign, $validated['poster_style'] ?? null);

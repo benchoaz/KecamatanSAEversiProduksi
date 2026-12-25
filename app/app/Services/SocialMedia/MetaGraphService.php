@@ -184,4 +184,110 @@ class MetaGraphService
             return ['success' => false, 'message' => 'Exception IG: '.$e->getMessage()];
         }
     }
+
+    /**
+     * Publish a short video (MP4 <= 20MB) to a Facebook Page via public HTTPS file_url.
+     */
+    public function publishFacebookVideo(string $pageId, string $token, string $videoUrl, string $description): array
+    {
+        try {
+            $pageToken = $this->resolvePageAccessToken($pageId, $token);
+            $resp = $this->client(60)->post("https://graph.facebook.com/{$this->graphVersion}/{$pageId}/videos", [
+                'file_url' => $videoUrl,
+                'description' => $description,
+                'published' => true,
+                'access_token' => $pageToken,
+            ]);
+
+            if (! $resp->successful()) {
+                $errMsg = $resp->json('error.message') ?? ('HTTP '.$resp->status());
+
+                return ['success' => false, 'message' => "FB video publish gagal: {$errMsg}"];
+            }
+
+            $videoId = (string) ($resp->json('id') ?? '');
+
+            return [
+                'success' => true,
+                'external_post_id' => $videoId,
+                'permalink_url' => $videoId !== '' ? "https://www.facebook.com/{$pageId}/videos/{$videoId}" : null,
+            ];
+        } catch (\Throwable $e) {
+            Log::error('[MetaGraph] FB video publish exception', ['error' => $e->getMessage()]);
+
+            return ['success' => false, 'message' => 'Exception FB Video: '.$e->getMessage()];
+        }
+    }
+
+    /**
+     * Publish a short vertical video as Instagram Reel (Container -> Poll FINISHED -> Publish).
+     */
+    public function publishInstagramReel(string $igId, string $token, string $videoUrl, string $caption): array
+    {
+        try {
+            $createResp = $this->client(45)->post("https://graph.facebook.com/{$this->graphVersion}/{$igId}/media", [
+                'media_type' => 'REELS',
+                'video_url' => $videoUrl,
+                'caption' => $caption,
+                'share_to_feed' => true,
+                'access_token' => $token,
+            ]);
+
+            if (! $createResp->successful()) {
+                $errMsg = $createResp->json('error.message') ?? ('HTTP '.$createResp->status());
+
+                return ['success' => false, 'message' => "IG Reel container gagal: {$errMsg}"];
+            }
+
+            $creationId = (string) ($createResp->json('id') ?? '');
+            if ($creationId === '') {
+                return ['success' => false, 'message' => 'IG Reel container ID kosong.'];
+            }
+
+            // Poll container processing status (max ~32s)
+            $ready = false;
+            for ($i = 0; $i < 8; $i++) {
+                sleep(4);
+                $statusResp = $this->client(15)->get("https://graph.facebook.com/{$this->graphVersion}/{$creationId}", [
+                    'fields' => 'status_code',
+                    'access_token' => $token,
+                ]);
+                $code = strtoupper((string) ($statusResp->json('status_code') ?? ''));
+                if ($code === 'FINISHED') {
+                    $ready = true;
+                    break;
+                }
+                if (in_array($code, ['ERROR', 'EXPIRED'], true)) {
+                    return ['success' => false, 'message' => "IG Reel processing gagal ({$code})."];
+                }
+            }
+
+            if (! $ready) {
+                return ['success' => false, 'message' => 'IG Reel container timeout menunggu status FINISHED.'];
+            }
+
+            $pubResp = $this->client(30)->post("https://graph.facebook.com/{$this->graphVersion}/{$igId}/media_publish", [
+                'creation_id' => $creationId,
+                'access_token' => $token,
+            ]);
+
+            if (! $pubResp->successful()) {
+                $errMsg = $pubResp->json('error.message') ?? ('HTTP '.$pubResp->status());
+
+                return ['success' => false, 'message' => "IG Reel publish gagal: {$errMsg}"];
+            }
+
+            $mediaId = (string) ($pubResp->json('id') ?? '');
+
+            return [
+                'success' => true,
+                'external_post_id' => $mediaId,
+                'permalink_url' => null,
+            ];
+        } catch (\Throwable $e) {
+            Log::error('[MetaGraph] IG Reel publish exception', ['error' => $e->getMessage()]);
+
+            return ['success' => false, 'message' => 'Exception IG Reel: '.$e->getMessage()];
+        }
+    }
 }

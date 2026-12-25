@@ -19,6 +19,9 @@ class UmkmBlastCampaign extends Model
         'scheduled_at',
         'poster_square_path',
         'poster_vertical_path',
+        'youtube_url',
+        'social_video_path',
+        'social_video_delete_at',
         'captions',
         'tiktok_video_script',
         'ai_source',
@@ -30,6 +33,7 @@ class UmkmBlastCampaign extends Model
         'captions' => 'array',
         'scheduled_at' => 'datetime',
         'approved_at' => 'datetime',
+        'social_video_delete_at' => 'datetime',
     ];
 
     public function umkm(): BelongsTo

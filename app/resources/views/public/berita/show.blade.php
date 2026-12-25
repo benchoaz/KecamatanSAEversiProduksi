@@ -148,6 +148,24 @@
                     </figure>
                     @endif
 
+                    @php
+                        $ytEmbed = \App\Helpers\YoutubeHelper::embedUrl($berita->youtube_url);
+                        $ytShorts = \App\Helpers\YoutubeHelper::isShorts($berita->youtube_url);
+                    @endphp
+                    @if($ytEmbed)
+                    <div class="px-6 sm:px-8 lg:px-10 pt-6">
+                        <div class="{{ $ytShorts ? 'max-w-xs mx-auto aspect-[9/16]' : 'w-full aspect-video' }} rounded-xl overflow-hidden shadow-sm border border-slate-200 bg-slate-900">
+                            <iframe src="{{ $ytEmbed }}"
+                                title="Video {{ $berita->judul }}"
+                                class="w-full h-full"
+                                loading="lazy"
+                                referrerpolicy="strict-origin-when-cross-origin"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowfullscreen></iframe>
+                        </div>
+                    </div>
+                    @endif
+
                     <div class="p-6 sm:p-8 lg:p-10 article-content">
                         {!! $safeHtml !!}
                     </div>

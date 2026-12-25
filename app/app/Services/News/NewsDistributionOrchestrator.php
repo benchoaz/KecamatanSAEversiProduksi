@@ -159,6 +159,17 @@ class NewsDistributionOrchestrator
             'published_at' => $isSuccess ? now() : null,
         ]);
 
+        // Jika seluruh target medsos berita ini sudah selesai sukses, jadwalkan hapus video staging 30 menit lagi
+        if ($isSuccess && $log->channel_type === NewsDistributionLog::CHANNEL_SOCIAL && ! empty($berita->social_video_path)) {
+            $stillPendingOrFailed = NewsDistributionLog::where('berita_id', $berita->id)
+                ->where('channel_type', NewsDistributionLog::CHANNEL_SOCIAL)
+                ->where('status', '!=', NewsDistributionLog::STATUS_PUBLISHED)
+                ->exists();
+            if (! $stillPendingOrFailed && empty($berita->social_video_delete_at)) {
+                $berita->update(['social_video_delete_at' => now()->addMinutes(30)]);
+            }
+        }
+
         return $log->fresh();
     }
 
@@ -225,6 +236,10 @@ class NewsDistributionOrchestrator
         }
 
         $imageUrl = $berita->thumbnail_url;
+        $baseUrl = rtrim((string) (\App\Models\AppProfile::first()?->public_url ?: config('app.url')), '/');
+        $videoUrl = (! empty($berita->social_video_path) && \Illuminate\Support\Facades\Storage::disk('public')->exists($berita->social_video_path))
+            ? "{$baseUrl}/storage/{$berita->social_video_path}"
+            : null;
 
         try {
             if ($platform === 'facebook' || $platform === 'instagram') {
@@ -240,9 +255,15 @@ class NewsDistributionOrchestrator
                     ];
                 }
 
-                $res = $platform === 'facebook'
-                    ? $meta->publishFacebookPhoto($extId, $token, $imageUrl, $caption)
-                    : $meta->publishInstagramPhoto($extId, $token, $imageUrl, $caption);
+                if ($videoUrl) {
+                    $res = $platform === 'facebook'
+                        ? $meta->publishFacebookVideo($extId, $token, $videoUrl, $caption)
+                        : $meta->publishInstagramReel($extId, $token, $videoUrl, $caption);
+                } else {
+                    $res = $platform === 'facebook'
+                        ? $meta->publishFacebookPhoto($extId, $token, $imageUrl, $caption)
+                        : $meta->publishInstagramPhoto($extId, $token, $imageUrl, $caption);
+                }
 
                 $ok = (bool) ($res['success'] ?? false);
 
@@ -258,7 +279,9 @@ class NewsDistributionOrchestrator
 
             if ($platform === 'tiktok') {
                 $tiktok = app(TikTokPostingService::class);
-                $res = $tiktok->uploadPhotoToInbox($account, [$imageUrl], $berita->judul);
+                $res = $videoUrl
+                    ? $tiktok->uploadVideoToInbox($account, $videoUrl, $berita->judul)
+                    : $tiktok->uploadPhotoToInbox($account, [$imageUrl], $berita->judul);
                 $ok = (bool) ($res['success'] ?? false);
 
                 return [

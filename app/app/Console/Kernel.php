@@ -40,6 +40,9 @@ class Kernel extends ConsoleKernel
         // Hourly auto-purge of expired audit files+PII (24h after approved / 7d fallback) & Dukcapil result PDFs
         $schedule->command('app:cleanup-document-audits --days=7')->hourly()->withoutOverlapping();
 
+        // Auto-delete ephemeral social media videos 30m after publish (+7d orphan sweep) to keep SSD clean
+        $schedule->command('app:cleanup-social-videos --orphan-days=7')->everyFifteenMinutes()->withoutOverlapping();
+
         // Process queued background jobs (omnichannel news distribution to external CMS & social media)
         $schedule->command('queue:work --stop-when-empty --max-time=50 --tries=3')
             ->everyMinute()
