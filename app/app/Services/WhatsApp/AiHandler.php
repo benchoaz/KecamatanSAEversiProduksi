@@ -168,8 +168,18 @@ class AiHandler
             $systemPrompt .= "ATURAN PENUTUP:\n";
             $systemPrompt .= "- Tutup dengan kalimat bantuan singkat yang natural (misal menanyakan apakah ada hal lain yang bisa dibantu, atau menawarkan ketik MENU bila relevan — tidak perlu dipaksakan di setiap balasan singkat).\n\n";
 
-            $useWebGrounding = $this->needsOfficialWebGrounding($message);
-            if ($useWebGrounding) {
+            $groundingMode = $this->detectExternalGroundingMode($message);
+            $useWebGrounding = $groundingMode !== 'none';
+
+            if ($groundingMode === 'spatial') {
+                $spatial = app(\App\Services\SpatialPoiService::class)->searchNearby($message);
+                $systemPrompt .= $spatial['prompt_block'];
+                $systemPrompt .= "\n\n📍 PROTOKOL LOKASI & FASILITAS UMUM (ZONA KUNING — WAJIB):\n";
+                $systemPrompt .= "1. JANGAN menolak pertanyaan lokasi/fasilitas umum sekitar ({$regionName} & Kabupaten Probolinggo) seperti bank, ATM, SPBU, apotek, RSUD, puskesmas, sekolah, atau wisata.\n";
+                $systemPrompt .= "2. Jawab daftar lokasi terdekat di sekitar {$regionName} dan Kabupaten Probolinggo berdasarkan data OpenStreetMap di atas dan/atau hasil pencarian Google Search.\n";
+                $systemPrompt .= "3. Selalu sertakan tautan Google Maps langsung: {$spatial['google_maps_search_url']}\n";
+                $systemPrompt .= "4. Wajib tambahkan catatan singkat: '⚠️ Catatan: Jam operasional & ketersediaan lokasi dapat berubah sewaktu-waktu, silakan cek Google Maps sebelum berangkat.'\n";
+            } elseif ($groundingMode === 'official_web') {
                 $systemPrompt .= "\n\n🔎 PROTOKOL SUMBER VALID (WAJIB UNTUK INFO EKSTERNAL/LINTAS INSTANSI):\n";
                 $systemPrompt .= "1. JANGAN menyamakan alamat/kontak instansi luar (Disdukcapil/RSUD/Samsat/Polres/BPJS/OPD lain) dengan alamat Kantor {$regionName} ({$officeAddress}).\n";
                 $systemPrompt .= "2. Gunakan hasil pencarian resmi Google Search HANYA dari situs pemerintah (*.go.id, probolinggokab.go.id, disdukcapil.probolinggokab.go.id, bmkg.go.id, bpjs-kesehatan.go.id, atau situs resmi instansi terkait). Abaikan blog/forum tidak resmi.\n";
@@ -179,6 +189,20 @@ class AiHandler
 
             if (! empty($botInstruction)) {
                 $systemPrompt .= "\n\nINSTRUKSI TAMBAHAN ADMIN:\n".$botInstruction;
+            }
+
+            // 24-Hour Redis Cache for grounded external/spatial queries (saves quota & <50ms repeat)
+            $groundedCacheKey = $useWebGrounding
+                ? 'ai_grounded_v1:wa:'.md5(mb_strtolower($regionShort.'|'.trim($message)))
+                : null;
+            if ($groundedCacheKey && ($cachedReply = Cache::get($groundedCacheKey))) {
+                return [
+                    'success' => true,
+                    'intent' => 'ai_external_grounding',
+                    'ai_model' => 'cache_24h',
+                    'reply' => (string) $cachedReply,
+                    'state_update' => null,
+                ];
             }
 
             // DEBUG LOG: See what is sent to AI
@@ -275,6 +299,10 @@ class AiHandler
             // Normalize Markdown (**bold**, ###, [label](url)) to clean native WhatsApp format
             $reply = WhatsAppManager::formatForWhatsApp($reply);
 
+            if ($groundedCacheKey && trim($reply) !== '') {
+                Cache::put($groundedCacheKey, trim($reply), 86400);
+            }
+
             // Update Memory
             if ($memory) {
                 $history[] = ['role' => 'user', 'content' => $message];
@@ -369,8 +397,18 @@ class AiHandler
             $systemPrompt .= "   - PROSEDUR UMUM PELAYANAN PUBLIK NASIONAL (mis. aktivasi IKD / Identitas Kependudukan Digital di HP, atau layanan umum yang tidak tercantum khusus di DATA RESMI): BOLEH menjawab secara akurat dengan pengetahuan umum pelayanan publik Indonesia, lalu sarankan datang ke Kantor {$regionName} atau klik 'Butuh Tindak Lanjut Petugas?' untuk memastikan ketersediaan layanan setempat.\n";
             $systemPrompt .= "   - DILARANG KERAS memaksakan catatan/kendala suatu layanan (mis. kendala cetak fisik KTP-el) untuk menjawab layanan lain yang berbeda (mis. aktivasi IKD).\n\n";
 
-            $useWebGrounding = $this->needsOfficialWebGrounding($message);
-            if ($useWebGrounding) {
+            $groundingMode = $this->detectExternalGroundingMode($message);
+            $useWebGrounding = $groundingMode !== 'none';
+
+            if ($groundingMode === 'spatial') {
+                $spatial = app(\App\Services\SpatialPoiService::class)->searchNearby($message);
+                $systemPrompt .= $spatial['prompt_block'];
+                $systemPrompt .= "\n📍 PROTOKOL LOKASI & FASILITAS UMUM (ZONA KUNING — WAJIB):\n";
+                $systemPrompt .= "- JANGAN menolak pertanyaan lokasi/fasilitas umum sekitar ({$regionName} & Kabupaten Probolinggo) seperti bank, ATM, SPBU, apotek, RSUD, puskesmas, sekolah, atau wisata.\n";
+                $systemPrompt .= "- Jawab daftar lokasi terdekat di sekitar {$regionName} dan Kabupaten Probolinggo berdasarkan data OpenStreetMap di atas dan/atau hasil pencarian Google Search.\n";
+                $systemPrompt .= "- Sertakan tautan Google Maps langsung: {$spatial['google_maps_search_url']}\n";
+                $systemPrompt .= "- Tambahkan catatan: '⚠️ Catatan: Jam operasional & ketersediaan lokasi dapat berubah sewaktu-waktu, silakan cek Google Maps sebelum berangkat.'\n";
+            } elseif ($groundingMode === 'official_web') {
                 $systemPrompt .= "\n🔎 PROTOKOL SUMBER VALID (INFO LINTAS INSTANSI / BERITA LUAR KECAMATAN — MENGATUR ATURAN NO. 7):\n";
                 $systemPrompt .= "- JANGAN menyamakan alamat/kontak instansi luar (Disdukcapil, RSUD, Samsat, Polres, BPJS, dll.) dengan alamat Kantor {$regionName} ({$officeAddress})!\n";
                 $systemPrompt .= "- Untuk pertanyaan instansi luar {$regionName}, gunakan hasil Google Search resmi HANYA dari domain pemerintah (*.go.id, probolinggokab.go.id, disdukcapil.probolinggokab.go.id, bmkg.go.id, bpjs-kesehatan.go.id).\n";
@@ -381,6 +419,19 @@ class AiHandler
             $systemPrompt .= "DATA RESMI (SUMBER INFORMASI TUNGGAL):\n{$knowledgeBase}\n";
             if (! empty($botInstruction)) {
                 $systemPrompt .= "\nINSTRUKSI TAMBAHAN ADMIN:\n{$botInstruction}";
+            }
+
+            // 24-Hour Redis Cache for grounded external/spatial queries
+            $groundedCacheKey = $useWebGrounding
+                ? 'ai_grounded_v1:web:'.md5(mb_strtolower($regionShort.'|'.trim($message)))
+                : null;
+            if ($groundedCacheKey && ($cachedReply = Cache::get($groundedCacheKey))) {
+                return [
+                    'success' => true,
+                    'intent' => 'web_external_grounding',
+                    'ai_model' => 'cache_24h',
+                    'reply' => (string) $cachedReply,
+                ];
             }
 
             $provider = $profile->ai_provider ?? 'gemini';
@@ -432,6 +483,10 @@ class AiHandler
             }
 
             $reply = trim(WhatsAppManager::formatForWhatsApp($reply));
+
+            if ($groundedCacheKey && $reply !== '') {
+                Cache::put($groundedCacheKey, $reply, 86400);
+            }
 
             // Save 6-turn history in Redis only (isolated from WhatsApp AiMemory)
             $history[] = ['role' => 'user', 'content' => $message];
@@ -540,8 +595,27 @@ class AiHandler
                         }
                     }
 
-                    return trim($combinedText) !== ''
-                        ? trim($combinedText)
+                    $finalText = trim($combinedText);
+                    if ($enableWebGrounding && $finalText !== '' && ! str_contains(mb_strtolower($finalText), 'sumber:')) {
+                        $chunks = $data['candidates'][0]['groundingMetadata']['groundingChunks'] ?? [];
+                        $titles = [];
+                        foreach ($chunks as $ch) {
+                            $t = trim((string) ($ch['web']['title'] ?? ''));
+                            if ($t !== '' && ! in_array($t, $titles, true)) {
+                                $titles[] = $t;
+                            }
+                            if (count($titles) >= 2) {
+                                break;
+                            }
+                        }
+                        if (! empty($titles)) {
+                            $todayLabel = Carbon::now('Asia/Jakarta')->translatedFormat('d F Y');
+                            $finalText .= "\n\nSumber: ".implode(', ', $titles).", diakses {$todayLabel}.";
+                        }
+                    }
+
+                    return $finalText !== ''
+                        ? $finalText
                         : 'Mohon maaf Bapak/Ibu, bisa diulangi kembali pertanyaannya? 😊';
                 }
                 $lastError = $response->body();
@@ -559,16 +633,30 @@ class AiHandler
     }
 
     /**
-     * Tentukan apakah pertanyaan membutuhkan grounding pencarian resmi (lintas-OPD / luar Kecamatan Besuk).
+     * Deteksi mode grounding eksternal (Zona Kuning):
+     * - 'spatial'      : pencarian lokasi/fasilitas umum sekitar (bank, ATM, SPBU, apotek, RS, sekolah, wisata, "terdekat")
+     * - 'official_web' : info lintas-OPD / layanan pemerintah luar kecamatan
+     * - 'none'         : pertanyaan lokal murni (cepat, tanpa overhead pencarian)
      */
-    private function needsOfficialWebGrounding(string $message): bool
+    private function detectExternalGroundingMode(string $message): string
     {
         $q = mb_strtolower($message);
 
-        return (bool) preg_match(
-            '/\b(disdukcapil|capil|rsud|puskesmas|samsat|polres|polsek|bpjs|kemenag|kua|pdam|pln|imigrasi|paspor|stnk|sim\b|pbb|bansos|pkh|bpnt|dinsos|dinkes|dispendik|pemkab|berita\s+probolinggo|alamat\s+dinas|alamat\s+kantor\s+(?!kecamatan\s+besuk))\b/u',
+        if (preg_match(
+            '/\b(terdekat|dekat\s+sini|bank\b|atm\b|mandiri|bri\b|bni\b|bca\b|bsi\b|bank\s+jatim|spbu|pom\s+bensin|pertamina|apotek|apotik|klinik|rumah\s+sakit|rsud|puskesmas|alfamart|indomaret|pasar\b|hotel|penginapan|wisata|stasiun|terminal|kantor\s+pos|masjid|gereja|sekolah|sma\b|smk\b|smp\b|pesantren|bengkel)\b/u',
             $q
-        );
+        )) {
+            return 'spatial';
+        }
+
+        if (preg_match(
+            '/\b(disdukcapil|capil|samsat|sim\s+keliling|samsat\s+keliling|perpanjang\s+sim|pajak\s+motor|pajak\s+kendaraan|polres|polsek|bpjs|kemenag|kua|pdam|pln|imigrasi|paspor|stnk|sim\b|pbb|bansos|pkh|bpnt|dinsos|dinkes|dispendik|pemkab|berita\s+probolinggo|harga\s+beras|harga\s+cabai|harga\s+cabe|harga\s+telur|harga\s+minyak|harga\s+gula|harga\s+daging|harga\s+bawang|harga\s+pangan|harga\s+sembako|sembako|siskaperbapo|bapanas|alamat\s+dinas|alamat\s+kantor)\b/u',
+            $q
+        )) {
+            return 'official_web';
+        }
+
+        return 'none';
     }
 
     /**
@@ -782,12 +870,20 @@ class AiHandler
             $selected[] = $blocks['weather'];
             $matchedSpecificTopic = true;
         }
-        if (preg_match('/\b(berita|kabar|info|kegiatan|acara|terbaru|agenda|banjir|lomba|musrenbang|vaksin|bantuan|sosialisasi|rapat|kunjungan)\b/u', $q)) {
+        if (preg_match('/\b(berita|kabar|info|kegiatan|acara|terbaru|agenda|banjir|lomba|musrenbang|vaksin|bantuan|sosialisasi|rapat|kunjungan|pemkab|probolinggo)\b/u', $q)) {
             $selected[] = $blocks['news'];
+            $pemkabNews = app(\App\Services\PublicFeedsService::class)->getPemkabNewsBlock();
+            if ($pemkabNews !== '') {
+                $selected[] = $pemkabNews;
+            }
             $matchedNews = $this->searchRelevantLocalNews($message);
             if ($matchedNews !== '') {
                 $selected[] = $matchedNews;
             }
+            $matchedSpecificTopic = true;
+        }
+        if (preg_match('/\b(sembako|pangan|siskaperbapo|bapanas|harga\s+beras|harga\s+cabai|harga\s+cabe|harga\s+telur|harga\s+minyak|harga\s+gula|harga\s+daging|harga\s+bawang)\b/u', $q)) {
+            $selected[] = app(\App\Services\PublicFeedsService::class)->getFoodPriceReferenceBlock();
             $matchedSpecificTopic = true;
         }
 
