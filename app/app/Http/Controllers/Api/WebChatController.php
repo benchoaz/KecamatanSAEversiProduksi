@@ -44,7 +44,7 @@ class WebChatController extends Controller
         $ipHash = hash('sha256', (string) $request->ip().'|'.config('app.key'));
         $startedAt = microtime(true);
 
-        // 1. Prioritas utama: AI SAPA BESUK (memori terisolasi di Redis)
+        // 1. Prioritas utama: AI Asisten Digital (memori terisolasi di Redis)
         $aiResult = $this->aiHandler->handleWebChat($sessionId, $message, $channel);
 
         if ($aiResult && ! empty($aiResult['reply'])) {
@@ -56,7 +56,7 @@ class WebChatController extends Controller
                 'ip_hash' => $ipHash,
                 'message' => $message,
                 'response' => $aiResult['reply'],
-                'source_engine' => 'ai_sapa_besuk',
+                'source_engine' => 'ai_assistant',
                 'ai_model' => $aiResult['ai_model'] ?? null,
                 'intent' => $aiResult['intent'] ?? 'web_ai_assistant',
                 'latency_ms' => $latencyMs,
@@ -67,7 +67,7 @@ class WebChatController extends Controller
                 'success' => true,
                 'session_id' => $sessionId,
                 'channel' => $channel,
-                'source_engine' => 'ai_sapa_besuk',
+                'source_engine' => 'ai_assistant',
                 'reply' => $aiResult['reply'],
             ]);
         }

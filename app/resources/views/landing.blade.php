@@ -1199,7 +1199,7 @@
     </div>
 
     @if(appProfile()->is_web_chat_active ?? true)
-    <!-- Floating Action Button (SAPA BESUK AI Mascot — Waving Salam Before Click) -->
+    <!-- Floating Action Button (Dynamic Civic AI Mascot — Waving Salam Before Click) -->
     <style>
         @keyframes sapaFloat {
             0%, 100% { transform: translateY(0px); }
@@ -1266,7 +1266,7 @@
         <!-- Gelembung Sapaan Ramah (di atas tombol pada mobile agar tidak menabrak ikon aksesibilitas kiri, di samping kiri pada desktop) -->
         <div id="sapaGreetingBubble"
             class="hidden items-center gap-1.5 sm:gap-2 bg-white/95 backdrop-blur-sm border border-teal-200 text-teal-900 text-xs font-semibold pl-3 pr-1.5 py-1.5 sm:pl-3.5 sm:pr-2 sm:py-2 rounded-2xl rounded-br-sm shadow-lg max-w-[195px] sm:max-w-none transition-all duration-300">
-            <button type="button" onclick="openSapaBesukModal()" class="text-left leading-tight hover:text-teal-700">
+            <button type="button" onclick="openWebChatModal()" class="text-left leading-tight hover:text-teal-700">
                 <span class="block text-[11px] font-bold text-teal-800 whitespace-nowrap">Halo! Ada yang bisa dibantu?</span>
                 <span class="block text-[10px] font-medium text-slate-500">Tanya AI {{ $botDisplayName }}</span>
             </button>
@@ -1281,7 +1281,7 @@
             id="sapaFabButton"
             aria-label="Buka Asisten Digital AI {{ $botDisplayName }}"
             title="Tanya AI {{ $botDisplayName }}"
-            onclick="openSapaBesukModal()"
+            onclick="openWebChatModal()"
             class="sapa-bot-btn relative w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-teal-600 to-teal-800 hover:from-teal-500 hover:to-teal-700 border-2 border-white/80 shadow-xl flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 focus:outline-none focus:ring-4 focus:ring-teal-300">
             <!-- Status Online Dot -->
             <span class="absolute top-0.5 right-0.5 flex h-3 w-3 sm:h-3.5 sm:w-3.5">
@@ -1904,7 +1904,7 @@
             }
         };
 
-        // --- SAPA BESUK FAB ANIMATION STATE (berhenti setelah diklik) ---
+        // --- AI CHAT FAB ANIMATION STATE (berhenti setelah diklik) ---
         const sapaFabContainer = document.getElementById('sapaFabContainer');
         const sapaGreetingBubble = document.getElementById('sapaGreetingBubble');
 
@@ -1916,7 +1916,7 @@
                 sapaGreetingBubble.classList.add('hidden');
                 sapaGreetingBubble.classList.remove('flex');
             }
-            try { sessionStorage.setItem('sapa_besuk_opened', '1'); } catch (e) {}
+            try { sessionStorage.setItem('web_chat_opened', '1'); } catch (e) {}
         }
 
         function dismissSapaGreeting(e) {
@@ -1928,7 +1928,7 @@
             try { sessionStorage.setItem('sapa_greeting_dismissed', '1'); } catch (e) {}
         }
 
-        function openSapaBesukModal() {
+        function openWebChatModal() {
             stopSapaWaving();
             const modal = document.getElementById('publicServiceModal');
             if (modal) modal.showModal();
@@ -1938,7 +1938,7 @@
             let alreadyOpened = false;
             let greetingDismissed = false;
             try {
-                alreadyOpened = sessionStorage.getItem('sapa_besuk_opened') === '1';
+                alreadyOpened = sessionStorage.getItem('web_chat_opened') === '1';
                 greetingDismissed = sessionStorage.getItem('sapa_greeting_dismissed') === '1';
             } catch (e) {}
 
@@ -1954,7 +1954,7 @@
             }
         })();
 
-        // --- WEB CHAT AI (SAPA BESUK) LOGIC ---
+        // --- WEB CHAT AI LOGIC ---
         const chatMessages = document.getElementById('chatMessages');
         const botForm = document.getElementById('publicFaqForm');
         const botInput = document.getElementById('botQuery');
@@ -2102,7 +2102,7 @@
         }
 
         function openBotWithQuery(text) {
-            openSapaBesukModal();
+            openWebChatModal();
             sendQuickChip(text);
         }
 

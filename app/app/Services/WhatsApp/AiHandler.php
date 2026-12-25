@@ -332,7 +332,7 @@ class AiHandler
     }
 
     /**
-     * Handle chat from Website / App portal using the same SAPA BESUK knowledge base,
+     * Handle chat from Website / App portal using the same dynamic regional knowledge base,
      * while keeping conversation memory isolated in Redis (NEVER writing to WhatsApp ai_memories).
      */
     public function handleWebChat(string $sessionId, string $message, string $channel = 'website'): ?array

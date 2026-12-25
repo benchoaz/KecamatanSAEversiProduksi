@@ -289,13 +289,14 @@ class WeatherBroadcastService
             ? ($forecast['current'] ?? 'Berawan').' ('.($forecast['current_temp'] ?? '-').'°C, Lembab '.($forecast['current_humidity'] ?? '-').'%)'
             : 'Data prakiraan sementara tidak tersedia';
 
+        $botName = $this->resolveBotName($region['kecamatan'] ?? 'Kecamatan');
         $message = "🔔 *[UJI COBA SISTEM — BROADCAST CUACA BMKG]*\n\n"
             ."Ini adalah pesan uji coba dari layanan peringatan dini satu arah *Pemerintah Kecamatan {$region['kecamatan']}*.\n\n"
             ."📍 *Wilayah Pantau:* {$desaLabel}Kec. {$region['kecamatan']}, Kab. {$region['kabupaten']}\n"
             ."🌤️ *Prakiraan Saat Ini:* {$cuacaLine}\n"
             ."🛡️ *Status Peringatan Ekstrem:* {$alertSummaryClean}\n\n"
             .'_Sumber Resmi: '.WeatherService::SOURCE_ATTRIBUTION."_\n"
-            .'_Dikirim oleh SAPA BESUK AI — KEC. '.$kecUpper.'_';
+            ."_Dikirim oleh {$botName} AI — KEC. {$kecUpper}_";
 
         $groupModel = WaBroadcastGroup::where('group_jid', $groupJid)->first();
 
@@ -380,7 +381,7 @@ class WeatherBroadcastService
             ."📌 *Imbauan Kewaspadaan:*\n{$instruction}\n"
             .$linkLine
             ."\n_Sumber Resmi: ".WeatherService::SOURCE_ATTRIBUTION."_\n"
-            .'_Disampaikan satu arah oleh SAPA BESUK AI — Pemerintah Kecamatan '.$region['kecamatan'].'_';
+            .'_Disampaikan satu arah oleh '.$this->resolveBotName($region['kecamatan'] ?? 'Kecamatan').' AI — Pemerintah Kecamatan '.$region['kecamatan'].'_';
     }
 
     /**
@@ -543,7 +544,20 @@ class WeatherBroadcastService
             ."📢 *Dirasakan:* {$eq['dirasakan']}\n"
             .$mapLine
             ."\n_Sumber Resmi: ".WeatherService::SOURCE_ATTRIBUTION."_\n"
-            .'_Disampaikan satu arah oleh SAPA BESUK AI — Pemerintah Kecamatan '.$region['kecamatan'].'_';
+            .'_Disampaikan satu arah oleh '.$this->resolveBotName($region['kecamatan'] ?? 'Kecamatan').' AI — Pemerintah Kecamatan '.$region['kecamatan'].'_';
+    }
+
+    /**
+     * Resolve dynamic bot display name from AppProfile (white-label ready).
+     */
+    protected function resolveBotName(string $kecamatan): string
+    {
+        $raw = trim((string) (\App\Models\AppProfile::first()?->ai_bot_name ?? ''), " \t\n\r\0\x0B*");
+        if ($raw !== '' && strcasecmp($raw, 'SAE-Bot') !== 0) {
+            return $raw;
+        }
+
+        return 'SAPA '.mb_strtoupper(trim($kecamatan) ?: 'KECAMATAN');
     }
 
     /**
