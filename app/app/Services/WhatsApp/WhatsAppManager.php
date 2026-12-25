@@ -177,20 +177,42 @@ class WhatsAppManager
         // 5. Convert __underline/italic__ -> native WhatsApp _italic_
         $text = preg_replace('/__([^_\n]+?)__/u', '_$1_', $text) ?? $text;
 
-        // 6. Clean inner spaces inside * bold * which break WhatsApp bold rendering
-        $text = preg_replace('/\*[ \t]+([^*\n]+?)[ \t]+\*/u', '*$1*', $text) ?? $text;
-
-        // 7. Collapse any remaining consecutive asterisks (**, ***) to single or remove stray unbalanced *
+        // 6. Collapse consecutive asterisks (**, ***) and fix unbalanced * safely per line
+        //    (NEVER use a cross-span regex that eats spaces between two separate *bold* words!)
         $text = preg_replace('/\*{2,}/u', '*', $text) ?? $text;
         $lines = explode("\n", $text);
         foreach ($lines as &$line) {
+            // Strip decorative AI-slop emojis for clean, authoritative civic/enterprise typography
+            $line = preg_replace('/[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}\x{FE0F}\x{200D}]+/u', '', $line) ?? $line;
+            $line = preg_replace('/^[ \t]+/', '', $line) ?? $line;
+            $line = preg_replace('/[ \t]{2,}/', ' ', $line) ?? $line;
+
             // Remove stray single * if count of * in a line is odd (prevents raw literal * showing in WA)
-            if (substr_count($line, '*') % 2 !== 0) {
+            $starCount = substr_count($line, '*');
+            if ($starCount % 2 !== 0) {
                 $line = str_replace('*', '', $line);
+            } elseif ($starCount >= 2) {
+                // Safely trim accidental inner spaces inside each paired *...* span from left to right
+                $parts = explode('*', $line);
+                $rebuilt = '';
+                $total = count($parts);
+                for ($i = 0; $i < $total; $i++) {
+                    if ($i % 2 === 1) {
+                        $inner = trim($parts[$i]);
+                        $rebuilt .= $inner !== '' ? "*{$inner}*" : '';
+                    } else {
+                        $rebuilt .= $parts[$i];
+                    }
+                }
+                $line = $rebuilt;
             }
         }
         unset($line);
 
-        return trim(implode("\n", $lines));
+        // Collapse excessive blank lines (max 2 consecutive newlines)
+        $clean = implode("\n", $lines);
+        $clean = preg_replace("/\n{3,}/", "\n\n", $clean) ?? $clean;
+
+        return trim($clean);
     }
 }

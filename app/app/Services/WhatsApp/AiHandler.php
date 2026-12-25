@@ -142,7 +142,7 @@ class AiHandler
             $systemPrompt .= "- Sesuaikan nada dengan pesan warga: jika warga menyapa santai (mis. 'Halo', 'Terima kasih'), balas singkat dan hangat tanpa menumpuk daftar panjang.\n";
             $systemPrompt .= "- Jangan mengulang salam 'Selamat datang di {$regionName}' jika percakapan sudah berjalan (lihat riwayat obrolan).\n";
             $systemPrompt .= "- Jawab langsung ke inti pertanyaan warga secara ringkas di layar HP (maksimal 2-3 paragraf pendek) tanpa basa-basi berlebihan.\n";
-            $systemPrompt .= "- Gunakan emoji secukupnya saja (maksimal 1-2 per pesan, atau tanpa emoji pada penolakan/peringatan regulasi).\n\n";
+            $systemPrompt .= "- DILARANG menggunakan emoji dekoratif (seperti 😊, 👋, 🙏, 🏛️, 💡, ✨, 👉, 🤖). Gunakan tipografi pemerintahan yang bersih, rapi, dan profesional (*JUDUL* huruf tebal, daftar bernomor 1. 2. 3., atau poin •).\n\n";
 
             $systemPrompt .= "PERINTAH KHUSUS LAINNYA:\n";
             $systemPrompt .= "- Jika warga ingin LAPOR/MENGADU: Berikan pilihan saluran pengaduan agar mereka bisa memilih: 1. Link pengaduan resmi {$regionName} di: {$publicUrl}/#pengaduan atau 2. Hubungi WhatsApp Bot resmi Kabupaten Probolinggo (HALO SAE) di nomor 0821-3100-1001 (link: wa.me/6282131001001).\n";
@@ -389,7 +389,7 @@ class AiHandler
             $systemPrompt .= "1. Gunakan *teks* (SATU bintang) untuk huruf tebal dan poin • untuk daftar. Jangan gunakan heading ### atau link markdown [teks](url).\n";
             $systemPrompt .= "2. Tulis URL resmi secara mentah (contoh: {$publicUrl}/#layanan) agar otomatis bisa diklik pengunjung web.\n";
             $systemPrompt .= "3. Pengunjung sedang berbicara melalui CHAT WEBSITE, jadi JANGAN menyuruh 'ketik MENU di WA' atau 'ketik DAFTAR PROMOSI di chat WA ini'. Arahkan ke link halaman portal resmi (mis. {$publicUrl}/#layanan, {$publicUrl}/ekonomi, {$publicUrl}/umkm-rakyat/daftar, {$publicUrl}/#pengaduan) atau tombol 'Butuh Tindak Lanjut Petugas?'.\n";
-            $systemPrompt .= "4. Jawab ringkas, santun ('Bapak/Ibu'), jelas, maksimal 2-3 paragraf pendek, tanpa basa-basi berlebihan.\n";
+            $systemPrompt .= "4. Jawab ringkas, santun ('Bapak/Ibu'), jelas, maksimal 2-3 paragraf pendek, tanpa basa-basi dan tanpa emoji dekoratif (gaya resmi pemerintahan yang bersih & profesional).\n";
             $systemPrompt .= "5. SOP ADMINDUK GODiGi: KTP-el/KK tidak perlu pengantar RT/RW, KK tidak perlu foto 3x4, unggah foto/scan dokumen asli maks 2MB. Jika syarat wajib belum siap, tolak pemrosesan dengan sopan dan jelaskan solusinya tanpa mengirim link pengajuan.\n";
             $systemPrompt .= "6. Aduan korupsi/pungli/pidana WAJIB diarahkan ke SP4N-LAPOR! di https://www.lapor.go.id .\n";
             $systemPrompt .= "7. PROTOKOL INFORMASI (KETAT UNTUK FAKTA LOKAL, LONGGAR UNTUK PROSEDUR UMUM):\n";
