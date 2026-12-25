@@ -354,7 +354,7 @@ class StateHandler
                 'reply' => "🔧 *Direktori Jasa & Tenaga Ahli*\n\n".
                     "Temukan tukang, tenaga harian, dan penyedia jasa:\n".
                     "{$baseUrl}/ekonomi?tab=jasa\n\n".
-                    'Ketik *MENU* untuk kembali.',
+                    'Ketik *MENU* atau *0* untuk kembali.',
                 'state_update' => null,
             ];
         }

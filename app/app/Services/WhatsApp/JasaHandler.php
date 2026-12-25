@@ -36,7 +36,7 @@ class JasaHandler
                 "• *service ac*\n\n".
                 "🌐 Direktori web: {$baseUrl}/ekonomi?tab=jasa\n".
                 "➕ _Punya keahlian/jasa? Ketik *DAFTAR JASA* langsung di WA ini._\n".
-                '_Ketik MENU untuk kembali._',
+                '_Ketik MENU atau 0 untuk kembali._',
             'state_update' => 'MENU_JASA',
         ];
     }
@@ -158,7 +158,7 @@ class JasaHandler
                     "• Coba kata kunci lain (contoh: *tukang*, *ojek desa bago*, *service ac*)\n".
                     "• Direktori web: {$baseUrl}/ekonomi?tab=jasa\n".
                     "• Mau mendaftarkan jasa Anda? Ketik *DAFTAR JASA*\n\n".
-                    'Ketik *MENU* untuk kembali.',
+                    'Ketik *MENU* atau *0* untuk kembali.',
                 'state_update' => 'MENU_JASA',
             ];
         }

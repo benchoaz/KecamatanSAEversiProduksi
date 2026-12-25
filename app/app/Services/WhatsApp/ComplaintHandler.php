@@ -78,7 +78,7 @@ class ComplaintHandler
                 'success' => true,
                 'intent' => 'complaint_cancelled',
                 'reply' => "Pengaduan dibatalkan.\n".
-                    'Ketik *MENU* untuk kembali ke menu utama.',
+                    'Ketik *MENU* atau *0* untuk kembali ke Menu Utama.',
                 'state_update' => null,
             ];
         }
@@ -102,7 +102,7 @@ class ComplaintHandler
                 'reply' => "📢 *Aduan Resmi Tingkat Kabupaten (HALO SAE)*\n\n".
                     "Silakan hubungi WhatsApp Bot resmi Kabupaten Probolinggo:\n".
                     "👉 https://wa.me/6282131001001 (0821-3100-1001)\n\n".
-                    'Ketik *MENU* untuk kembali ke layanan Kecamatan.',
+                    'Ketik *MENU* atau *0* untuk kembali ke layanan Kecamatan.',
                 'state_update' => null,
             ];
         }
@@ -214,7 +214,7 @@ class ComplaintHandler
             "5. Jangan mudah percaya dengan informasi yang belum terverifikasi.\n\n" .
             "━━━━━━━━━━━━━━━━━━━━\n\n" .
             "Terima kasih atas partisipasi Anda membangun {@region}.\n" .
-            "Ketik *MENU* untuk kembali.";
+            "Ketik *MENU* atau *0* untuk kembali.";
 
         // Replace placeholder with region name
         $profile = appProfile();

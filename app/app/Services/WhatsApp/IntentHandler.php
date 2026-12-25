@@ -77,7 +77,7 @@ class IntentHandler
                 return [
                     'success' => true,
                     'intent' => 'cancel',
-                    'reply' => "👋 *Siaaap!* Permintaan Anda telah dibatalkan.\n\nKetik *MENU* untuk layanan lainnya. 😊",
+                    'reply' => "Baik, permintaan Anda telah dibatalkan.\n\nKetik *MENU* atau *0* untuk kembali ke Menu Utama.",
                     'state_update' => null,
                 ];
             }
@@ -299,7 +299,7 @@ class IntentHandler
                 'reply' => "🔧 *Direktori Jasa & Tenaga Ahli*\n\n".
                     "Temukan tukang, tenaga harian, dan penyedia jasa lokal:\n".
                     "{$baseUrl}/ekonomi?tab=jasa\n\n".
-                    'Ketik *MENU* untuk kembali.',
+                    'Ketik *MENU* atau *0* untuk kembali.',
                 'state_update' => null,
             ];
         }
@@ -315,7 +315,7 @@ class IntentHandler
                     "📎 *Dokumen Persyaratan (Maksimal 2MB):*\n".
                     "1. Foto Bukti Perekaman / Surat Keterangan / Surat Kehilangan dari Kepolisian / KTP Rusak\n".
                     "2. Foto Kartu Keluarga (KK) Asli\n\n".
-                    "Ketik *MENU* untuk kembali.",
+                    "Ketik *MENU* atau *0* untuk kembali.",
                 'state_update' => null,
             ];
         }
@@ -499,7 +499,7 @@ class IntentHandler
                     return [
                         'success' => true,
                         'intent' => 'external_link',
-                        'reply' => "👉 *{$item['label']}*\n\nSilakan akses tautan berikut:\n{$item['url']}\n\nKetik *MENU* untuk kembali.",
+                        'reply' => "*{$item['label']}*\n\nSilakan akses tautan berikut:\n{$item['url']}\n\nKetik *MENU* atau *0* untuk kembali.",
                         'state_update' => null,
                     ];
                 }
@@ -604,7 +604,7 @@ class IntentHandler
         $reply .= "1. *Pecah KK* (Membentuk KK baru / pindah / menikah)\n";
         $reply .= "2. *Menambahkan anak* (Kelahiran baru)\n";
         $reply .= "3. *KK Hilang / Rusak*\n\n";
-        $reply .= "Balas angka *1*, *2*, atau *3* (atau ketik *MENU* untuk kembali).";
+        $reply .= "Balas angka *1*, *2*, atau *3* (atau ketik *MENU* / *0* untuk kembali).";
 
         return [
             'success' => true,
@@ -676,7 +676,7 @@ class IntentHandler
         return [
             'success' => true,
             'intent' => 'kk_submenu_retry',
-            'reply' => "Balas angka *1* (Pecah KK), *2* (Menambahkan anak kelahiran baru), atau *3* (KK Hilang/Rusak).\n\nKetik *MENU* untuk kembali ke menu utama.",
+            'reply' => "Balas angka *1* (Pecah KK), *2* (Menambahkan anak kelahiran baru), atau *3* (KK Hilang/Rusak).\n\nKetik *MENU* atau *0* untuk kembali ke Menu Utama.",
             'state_update' => 'KK_SUBMENU',
         ];
     }
@@ -729,7 +729,7 @@ class IntentHandler
                 "• *syarat sktm*\n".
                 "• *syarat domisili*\n".
                 "• *syarat akta*\n\n".
-                'Ketik *MENU* untuk kembali.',
+                'Ketik *MENU* atau *0* untuk kembali.',
             'state_update' => 'ADM_SUBMENU',
         ];
     }
@@ -750,7 +750,7 @@ class IntentHandler
         $reply .= "2. *SYARAT* - Syarat & Ajukan Online\n";
         $reply .= "3. *MENU* - Kembali ke Menu Utama\n\n";
         $reply .= "Ketik angka *1*, *2*, atau *3*.\n";
-        $reply .= 'Atau ketik *MENU* kapan saja.';
+        $reply .= 'Atau ketik *MENU* atau *0* untuk kembali.';
 
         return [
             'success' => true,

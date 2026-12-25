@@ -57,7 +57,7 @@ class UmkmHandler
         $msg .= "🔎 *Cari usaha atau desa lain:*\nKetik nama produk/usaha (contoh: *madu*, *bakso*, *kerupuk*) atau nama desa (contoh: *desa bago*).\n\n";
         $msg .= "🌐 Direktori Promosi: {$baseUrl}/ekonomi?tab=produk\n";
         $msg .= "➕ _Punya usaha/produk lokal? Ketik *DAFTAR PROMOSI* untuk dibantu promosi gratis di FB, IG & TikTok resmi Kecamatan Besuk._\n";
-        $msg .= '_Ketik MENU untuk kembali._';
+        $msg .= '_Ketik MENU atau 0 untuk kembali._';
 
         return [
             'success' => true,
@@ -130,7 +130,7 @@ class UmkmHandler
                 'not_found' => true,
                 'reply' => "😔 *Maaf*, belum ditemukan UMKM/produk dengan kata kunci \"*{$cleanQuery}*\".\n\n".
                     "Silakan coba kata kunci lain (contoh: *madu*, *bakso*, *kerupuk*, atau *desa bago*).\n".
-                    'Ketik *MENU* untuk kembali.',
+                    'Ketik *MENU* atau *0* untuk kembali.',
                 'state_update' => 'WAITING_UMKM_SEARCH',
             ];
         }
@@ -149,7 +149,7 @@ class UmkmHandler
 
         $message .= "━━━━━━━━━━━━━━━━━\n";
         $message .= "💡 Klik tautan *Profil & Info Usaha* di atas untuk mengenal lebih dekat dan menghubungi pemilik usaha secara langsung.\n";
-        $message .= '_Ketik kata kunci lain untuk mencari lagi, atau ketik MENU untuk kembali._';
+        $message .= '_Ketik kata kunci lain untuk mencari lagi, atau ketik MENU / 0 untuk kembali._';
 
         return [
             'success' => true,

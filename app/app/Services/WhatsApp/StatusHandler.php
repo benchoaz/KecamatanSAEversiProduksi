@@ -276,7 +276,7 @@ class StatusHandler
         }
 
         $msg .= "\n🔗 *Cek Detail Lengkap:*\n{$trackingUrl}\n\n";
-        $msg .= '_Ketik MENU untuk kembali._';
+        $msg .= '_Ketik MENU atau 0 untuk kembali._';
 
         return $msg;
     }
@@ -304,7 +304,7 @@ class StatusHandler
         $msg .= "━━━━━━━━━━━━━━━━━\n\n";
         $msg .= "💡 *Tips:* Ketik langsung **Kode Lacak** (8 karakter atau PIN 6 angka lama) untuk melihat detail lengkap, atau kunjungi portal kami:\n";
         $msg .= rtrim($baseUrl, '/')."/layanan\n\n";
-        $msg .= '_Ketik MENU untuk kembali._';
+        $msg .= '_Ketik MENU atau 0 untuk kembali._';
 
         return $msg;
     }
@@ -364,7 +364,7 @@ class StatusHandler
             "- Silakan ajukan layanan baru di website.\n".
             "- Atau hubungi petugas jika ini adalah kesalahan.\n\n".
             "━━━━━━━━━━━━━━━━━\n".
-            'Ketik *MENU* untuk kembali';
+            'Ketik *MENU* atau *0* untuk kembali';
     }
 
     /**

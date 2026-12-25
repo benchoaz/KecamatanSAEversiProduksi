@@ -25,7 +25,7 @@ class OwnerHandler
                 "• Form Web UMKM: {$baseUrl}/umkm-rakyat/daftar\n".
                 "• Form Web Jasa: {$baseUrl}/ekonomi/daftar\n\n".
                 "💡 _Pintasan pemilik terdaftar: ketik *LIBUR* / *BUKA* saat libur panjang, atau *HAPUS JASA* untuk menarik data jasa._\n".
-                'Ketik *MENU* kapan saja untuk kembali. 😊',
+                'Ketik *MENU* atau *0* untuk kembali.',
             'state_update' => null,
         ];
     }
@@ -43,7 +43,7 @@ class OwnerHandler
             'reply' => "📱 *Dashboard Manajemen Mandiri*\n\n".
                 "Kelola profil toko atau jasa Anda kapan saja langsung dari HP melalui tautan di bawah ini:\n\n".
                 "🌐 {$baseUrl}/portal-warga/masuk\n\n".
-                'Klik tautan tersebut untuk akses tanpa repot. Ketik *MENU* untuk kembali.',
+                'Klik tautan tersebut untuk akses tanpa repot. Ketik *MENU* atau *0* untuk kembali.',
             'state_update' => null,
         ];
     }
@@ -95,7 +95,7 @@ class OwnerHandler
                     "Silakan daftar terlebih dahulu:\n".
                     "• Daftar UMKM: {$baseUrl}/umkm-rakyat/daftar\n".
                     "• Daftar Jasa: {$baseUrl}/ekonomi/daftar\n\n".
-                    'Ketik *MENU* untuk kembali.',
+                    'Ketik *MENU* atau *0* untuk kembali.',
                 'state_update' => null,
             ];
         }
@@ -109,7 +109,7 @@ class OwnerHandler
             $reply .= "\nStatus [Lagi Buka] akan tampil kembali di hasil pencarian warga.";
         }
 
-        $reply .= "\n\nKetik *MENU* untuk kembali.";
+        $reply .= "\n\nKetik *MENU* atau *0* untuk kembali.";
 
         return [
             'success' => true,

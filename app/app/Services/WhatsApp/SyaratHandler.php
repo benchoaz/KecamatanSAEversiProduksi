@@ -75,7 +75,7 @@ class SyaratHandler
             $reply .= "{$num}. SYARAT ".strtoupper($res['question'])."\n";
         }
         $reply .= "\nSilakan ketik kata kunci yang lebih spesifik dari pilihan di atas.\n";
-        $reply .= 'Ketik *MENU* untuk kembali.';
+        $reply .= 'Ketik *MENU* atau *0* untuk kembali.';
 
         return $reply;
     }
@@ -99,7 +99,7 @@ class SyaratHandler
             $reply .= "{$baseUrl}/{$link}";
         }
 
-        $reply .= "\n\nKetik *SYARAT* untuk layanan lain atau *MENU* untuk kembali.";
+        $reply .= "\n\nKetik *SYARAT* untuk layanan lain, atau *MENU* / *0* untuk kembali.";
 
         return $reply;
     }
@@ -121,7 +121,7 @@ class SyaratHandler
             $reply .= "{$baseUrl}/{$serviceLink}";
         }
 
-        $reply .= "\n\nKetik *SYARAT* untuk layanan lain atau *MENU* untuk kembali.";
+        $reply .= "\n\nKetik *SYARAT* untuk layanan lain, atau *MENU* / *0* untuk kembali.";
 
         return $reply;
     }
