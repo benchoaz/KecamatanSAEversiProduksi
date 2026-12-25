@@ -64,7 +64,7 @@ class StateHandler
         $messageLower = strtolower(trim($message));
 
         // 1. GLOBAL COMMANDS (always reset state & return cleanly)
-        if (in_array($messageLower, ['menu', 'daftar menu', 'lihat menu', 'tampilkan menu', 'kembali', '0', 'batal', 'stop', 'berhenti', 'cancel', 'halo', 'hai', 'assalamualaikum'], true)) {
+        if (in_array($messageLower, ['menu', 'daftar menu', 'lihat menu', 'tampilkan menu', 'kembali', '0', 'batal', 'batalkan', 'stop', 'berhenti', 'cancel', 'gak jadi', 'ga jadi', 'tidak jadi', 'nggak jadi', 'urung', 'halo', 'hai', 'assalamualaikum'], true)) {
             \Log::info('StateHandler Global Command Triggered', ['state' => $session->state, 'message' => $messageLower]);
 
             if ($messageLower === '0' || $messageLower === 'kembali') {

@@ -1606,7 +1606,7 @@
                 </form>
                 <div class="flex justify-between items-center mt-3 px-1">
                     <p class="text-[9px] text-slate-400 italic">Didukung AI SAPA BESUK & Database Resmi.</p>
-                    <button onclick="startClarification()"
+                    <button type="button" id="btnToggleClarification" onclick="toggleClarificationMode()"
                         class="text-[9px] font-bold text-teal-600 hover:underline">Butuh Tindak Lanjut
                         Petugas?</button>
                 </div>
@@ -2047,7 +2047,52 @@
             }, 3000);
         }
 
+        const CANCEL_KEYWORDS = ['batal', 'batalkan', 'cancel', 'stop', 'keluar', 'kembali', 'gak jadi', 'ga jadi', 'tidak jadi', 'nggak jadi', 'urung', '0'];
+
+        function isCancelInput(text) {
+            const norm = String(text ?? '').trim().toLowerCase().replace(/[!.,?]+$/g, '');
+            return CANCEL_KEYWORDS.includes(norm);
+        }
+
+        function updateClarificationButton() {
+            const btn = document.getElementById('btnToggleClarification');
+            if (!btn) return;
+            if (chatState !== 'FAQ') {
+                btn.textContent = '✕ Batalkan Form Petugas';
+                btn.classList.remove('text-teal-600');
+                btn.classList.add('text-rose-600');
+            } else {
+                btn.textContent = 'Butuh Tindak Lanjut Petugas?';
+                btn.classList.remove('text-rose-600');
+                btn.classList.add('text-teal-600');
+            }
+        }
+
+        function cancelClarification(silent = false) {
+            chatState = 'FAQ';
+            capturedNama = '';
+            capturedWa = '';
+            botInput.placeholder = 'Ketik atau bicara...';
+            botInput.type = 'text';
+            updateClarificationButton();
+            if (!silent) {
+                appendMessage('bot', '✅ Pengisian data *Tindak Lanjut Petugas* dibatalkan.\n\nSilakan ketik pertanyaan lain yang ingin Bapak/Ibu tanyakan kepada *SAPA BESUK*.');
+            }
+            botInput.focus();
+        }
+
+        function toggleClarificationMode() {
+            if (chatState !== 'FAQ') {
+                cancelClarification(false);
+            } else {
+                startClarification();
+            }
+        }
+
         function sendQuickChip(text) {
+            if (chatState !== 'FAQ') {
+                cancelClarification(true);
+            }
             botInput.value = text;
             isVoiceInteraction = false;
             botForm.dispatchEvent(new Event('submit'));
@@ -2060,9 +2105,10 @@
 
         function startClarification() {
             chatState = 'CAPTURE_NAMA';
-            appendMessage('bot', '📋 *Tindak Lanjut Petugas*\n\nUntuk mencatat permintaan Anda secara resmi, kami memerlukan beberapa data.\n\nSilakan masukkan **Nama Lengkap** Anda.');
-            botInput.placeholder = "Nama lengkap Anda...";
-            botInput.type = "text";
+            updateClarificationButton();
+            appendMessage('bot', '📋 *Tindak Lanjut Petugas*\n\nUntuk mencatat permintaan Anda secara resmi, kami memerlukan beberapa data.\n\nSilakan masukkan **Nama Lengkap** Anda.\n\n_(Ketik *BATAL* kapan saja untuk membatalkan)_');
+            botInput.placeholder = 'Nama lengkap Anda... (atau ketik BATAL)';
+            botInput.type = 'text';
             botInput.focus();
         }
 
@@ -2147,6 +2193,13 @@
             const inputVal = botInput.value.trim();
             if (!inputVal) return;
 
+            if (chatState !== 'FAQ' && isCancelInput(inputVal)) {
+                appendMessage('user', inputVal);
+                botInput.value = '';
+                cancelClarification(false);
+                return;
+            }
+
             if (chatState === 'CAPTURE_NAMA') {
                 handleNamaStep(inputVal);
                 return;
@@ -2225,8 +2278,9 @@
 
             capturedNama = nama.trim();
             chatState = 'CAPTURE_WA';
-            appendMessage('bot', `Terima kasih, *${capturedNama}*.\n\nSekarang masukkan **Nomor WhatsApp** yang dapat dihubungi oleh petugas.`);
-            botInput.placeholder = "Nomor WA: 08xxxxxxxxx";
+            updateClarificationButton();
+            appendMessage('bot', `Terima kasih, *${capturedNama}*.\n\nSekarang masukkan **Nomor WhatsApp** yang dapat dihubungi oleh petugas.\n\n_(Ketik *BATAL* untuk membatalkan)_`);
+            botInput.placeholder = "Nomor WA: 08xxxxxxxxx (atau ketik BATAL)";
             botInput.type = "tel";
             botInput.focus();
         }
@@ -2248,8 +2302,9 @@
 
             capturedWa = cleanWa;
             chatState = 'CAPTURE_KEPERLUAN';
-            appendMessage('bot', `✅ Nomor *${wa}* tercatat.\n\nSekarang, tolong ceritakan secara singkat **keperluan atau pertanyaan** Anda untuk petugas.`);
-            botInput.placeholder = "Contoh: Ingin bertanya syarat pindah domisili...";
+            updateClarificationButton();
+            appendMessage('bot', `✅ Nomor *${wa}* tercatat.\n\nSekarang, tolong ceritakan secara singkat **keperluan atau pertanyaan** Anda untuk petugas.\n\n_(Ketik *BATAL* untuk membatalkan)_`);
+            botInput.placeholder = "Ceritakan keperluan Anda... (atau ketik BATAL)";
             botInput.type = "text";
             botInput.focus();
         }
@@ -2310,8 +2365,9 @@
                 chatState = 'FAQ';
                 capturedNama = '';
                 capturedWa = '';
-                botInput.placeholder = "Ketik pertanyaan Anda...";
+                botInput.placeholder = "Ketik atau bicara...";
                 botInput.type = "text";
+                updateClarificationButton();
             }
         }
 
