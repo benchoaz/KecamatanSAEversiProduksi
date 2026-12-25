@@ -362,26 +362,63 @@ class WeatherBroadcastService
 
         $area = $alert['area_matched'] ?: "Kec. {$region['kecamatan']}, Kab. {$region['kabupaten']}";
         $desc = trim((string) ($alert['description'] ?? $alert['title'] ?? ''));
-        if (mb_strlen($desc) > 700) {
-            $desc = mb_substr($desc, 0, 697).'...';
+        // Ringkas daftar panjang kecamatan se-Jatim agar pesan fokus pada wilayah sendiri & tidak terpotong "Read more"
+        if (mb_strlen($desc) > 220 && preg_match('/^(.*?\b(?:di\s+sebagian\s+wilayah\s+[^,.]+|berpotensi\s+[^,.]+))/iu', $desc, $dm)) {
+            $desc = rtrim($dm[1], ' ,.').", termasuk wilayah Kecamatan {$region['kecamatan']} dan sekitarnya (Kabupaten {$region['kabupaten']}).";
+        } elseif (mb_strlen($desc) > 320) {
+            $desc = mb_substr($desc, 0, 317).'...';
         }
         $instruction = trim((string) ($alert['instruction'] ?? ''));
         if ($instruction === '') {
             $instruction = 'Waspadai potensi genangan air, pohon tumbang, dan jarak pandang terbatas. Unsur Trantibum/Linmas dan perangkat desa dimohon memantau titik rawan di wilayah masing-masing.';
         }
 
-        $linkLine = ! empty($alert['link']) ? "\n🔗 *Detail CAP BMKG:* {$alert['link']}\n" : '';
+        $customDirectives = $this->getActiveWeatherDirectives();
+        $directiveBlock = $customDirectives !== ''
+            ? "\n\n*Arahan Khusus Wilayah:*\n{$customDirectives}"
+            : '';
 
-        return "⚠️ *PERINGATAN DINI CUACA EKSTREM — KECAMATAN {$kecUpper}*\n\n"
-            ."📍 *Wilayah Terdampak:* {$area} ({$region['provinsi']})\n"
-            ."🌩️ *Kondisi:* {$alert['title']}\n"
-            ."📊 *Tingkat Peringatan:* {$severityLabel}\n"
-            ."🕒 *Berlaku:* {$waktuLine}\n\n"
-            ."📝 *Ringkasan:*\n{$desc}\n\n"
-            ."📌 *Imbauan Kewaspadaan:*\n{$instruction}\n"
+        $linkLine = ! empty($alert['link']) ? "\n*Detail CAP BMKG:* {$alert['link']}\n" : '';
+
+        return "*PERINGATAN DINI CUACA EKSTREM — KECAMATAN {$kecUpper}*\n\n"
+            ."*Wilayah Terdampak:* {$area} ({$region['provinsi']})\n"
+            ."*Kondisi:* {$alert['title']}\n"
+            ."*Tingkat Peringatan:* {$severityLabel}\n"
+            ."*Berlaku:* {$waktuLine}\n\n"
+            ."*Ringkasan:*\n{$desc}\n\n"
+            ."*Imbauan Kewaspadaan:*\n{$instruction}"
+            .$directiveBlock."\n"
             .$linkLine
             ."\n_Sumber Resmi: ".WeatherService::SOURCE_ATTRIBUTION."_\n"
-            .'_Disampaikan satu arah oleh '.$this->resolveBotName($region['kecamatan'] ?? 'Kecamatan').' AI — Pemerintah Kecamatan '.$region['kecamatan'].'_';
+            .'_Disampaikan satu arah oleh '.$this->resolveBotName($region['kecamatan'] ?? 'Kecamatan').' — Pemerintah Kecamatan '.$region['kecamatan'].'_';
+    }
+
+    /**
+     * Ambil arahan khusus cuaca/banjir/sungai yang ditanam Admin lewat WA (#perintah) atau Dashboard Trusted Memory.
+     */
+    protected function getActiveWeatherDirectives(): string
+    {
+        try {
+            $memories = \App\Models\AiGlobalMemory::activeNow()
+                ->orderByDesc('updated_at')
+                ->limit(15)
+                ->get(['content', 'topic_key']);
+
+            $lines = [];
+            foreach ($memories as $m) {
+                $haystack = mb_strtolower(($m->topic_key ?? '').' '.($m->content ?? ''));
+                if (preg_match('/\b(hujan|cuaca|banjir|sungai|debit|ketinggian\s+air|pancarglagah|longsor|bmkg|ekstrem)\b/u', $haystack)) {
+                    $clean = trim((string) $m->content);
+                    if ($clean !== '') {
+                        $lines[] = "• {$clean}";
+                    }
+                }
+            }
+
+            return implode("\n", array_slice($lines, 0, 3));
+        } catch (\Throwable) {
+            return '';
+        }
     }
 
     /**
