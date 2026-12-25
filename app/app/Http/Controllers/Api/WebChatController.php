@@ -1,0 +1,133 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\WebChatLog;
+use App\Services\FaqSearchService;
+use App\Services\WhatsApp\AiHandler;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+
+class WebChatController extends Controller
+{
+    public function __construct(
+        private AiHandler $aiHandler,
+        private FaqSearchService $faqSearchService
+    ) {}
+
+    /**
+     * Endpoint AI Chat khusus Website / Aplikasi.
+     * Mencatat seluruh interaksi ke tabel terpisah `web_chat_logs` (TIDAK ke `whatsapp_logs`).
+     */
+    public function ask(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'message' => 'required|string|min:2|max:400',
+            'session_id' => 'nullable|string|max:64|regex:/^[a-zA-Z0-9_-]+$/',
+            'channel' => 'nullable|in:website,web_mobile,app',
+        ]);
+
+        $message = trim($validated['message']);
+        $sessionId = $validated['session_id'] ?? ('web_'.Str::random(12));
+        $channel = $validated['channel'] ?? WebChatLog::CHANNEL_WEBSITE;
+        $ipHash = hash('sha256', (string) $request->ip().'|'.config('app.key'));
+        $startedAt = microtime(true);
+
+        // 1. Prioritas utama: AI SAPA BESUK (memori terisolasi di Redis)
+        $aiResult = $this->aiHandler->handleWebChat($sessionId, $message, $channel);
+
+        if ($aiResult && ! empty($aiResult['reply'])) {
+            $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
+
+            $this->safeLog([
+                'session_id' => $sessionId,
+                'channel' => $channel,
+                'ip_hash' => $ipHash,
+                'message' => $message,
+                'response' => $aiResult['reply'],
+                'source_engine' => 'ai_sapa_besuk',
+                'ai_model' => $aiResult['ai_model'] ?? null,
+                'intent' => $aiResult['intent'] ?? 'web_ai_assistant',
+                'latency_ms' => $latencyMs,
+                'success' => true,
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'session_id' => $sessionId,
+                'channel' => $channel,
+                'source_engine' => 'ai_sapa_besuk',
+                'reply' => $aiResult['reply'],
+            ]);
+        }
+
+        // 2. Fallback otomatis ke pencarian FAQ lokal bila AI sedang tidak aktif / sibuk
+        $faqData = $this->faqSearchService->search($message);
+        $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
+
+        if (! empty($faqData['found'])) {
+            $multiple = ! empty($faqData['multiple']);
+            $replyText = $multiple
+                ? 'Beberapa topik ditemukan di database layanan kami:'
+                : (string) ($faqData['results'][0]['jawaban'] ?? $faqData['results'][0]['answer'] ?? $faqData['answer'] ?? '');
+
+            $this->safeLog([
+                'session_id' => $sessionId,
+                'channel' => $channel,
+                'ip_hash' => $ipHash,
+                'message' => $message,
+                'response' => $replyText,
+                'source_engine' => 'faq_fallback',
+                'intent' => 'faq_search',
+                'latency_ms' => $latencyMs,
+                'success' => true,
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'session_id' => $sessionId,
+                'channel' => $channel,
+                'source_engine' => 'faq_fallback',
+                'multiple' => $multiple,
+                'results' => $faqData['results'] ?? [],
+                'reply' => $replyText,
+            ]);
+        }
+
+        $fallbackMsg = 'Mohon maaf Bapak/Ibu, saya belum menemukan informasi pasti terkait pertanyaan tersebut. Bapak/Ibu dapat mengklik *Butuh Tindak Lanjut Petugas?* di bawah agar petugas Kecamatan Besuk membantu langsung.';
+
+        $this->safeLog([
+            'session_id' => $sessionId,
+            'channel' => $channel,
+            'ip_hash' => $ipHash,
+            'message' => $message,
+            'response' => $fallbackMsg,
+            'source_engine' => 'faq_fallback',
+            'intent' => 'not_found',
+            'latency_ms' => $latencyMs,
+            'success' => false,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'session_id' => $sessionId,
+            'channel' => $channel,
+            'source_engine' => 'faq_fallback',
+            'reply' => $fallbackMsg,
+        ]);
+    }
+
+    private function safeLog(array $data): void
+    {
+        try {
+            WebChatLog::create($data);
+        } catch (\Throwable $e) {
+            try {
+                \Log::warning('[WebChatLog Error] '.$e->getMessage());
+            } catch (\Throwable) {
+            }
+        }
+    }
+}

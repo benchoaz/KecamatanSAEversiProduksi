@@ -1199,18 +1199,125 @@
     </div>
 
     @if(appProfile()->is_ai_active)
-    <!-- Floating Action Button (Chatbot) -->
-    <div class="fixed bottom-20 right-3 lg:bottom-5 lg:right-5 z-[60] group">
-        <div class="absolute bottom-full right-0 mb-3 hidden group-hover:block transition-all animate-bounce">
-            <span
-                class="bg-teal-600 text-white text-xs px-3 py-1 rounded-full shadow-lg whitespace-nowrap italic">Asisten Digital</span>
+    <!-- Floating Action Button (SAPA BESUK AI Mascot — Waving Salam Before Click) -->
+    <style>
+        @keyframes sapaFloat {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-5px); }
+        }
+        @keyframes sapaWaveArm {
+            0%, 42%, 100% { transform: rotate(0deg); }
+            10% { transform: rotate(-22deg); }
+            18% { transform: rotate(18deg); }
+            26% { transform: rotate(-18deg); }
+            34% { transform: rotate(12deg); }
+        }
+        @keyframes sapaHeadTilt {
+            0%, 42%, 100% { transform: rotate(0deg); }
+            15%, 30% { transform: rotate(-4deg); }
+        }
+        @keyframes sapaEyeBlink {
+            0%, 45%, 49%, 100% { transform: scaleY(1); }
+            47% { transform: scaleY(0.12); }
+        }
+        @keyframes sapaHalo {
+            0%, 100% { box-shadow: 0 12px 26px -6px rgba(15, 118, 110, 0.45), 0 0 0 0 rgba(52, 211, 153, 0.45); }
+            50% { box-shadow: 0 16px 30px -6px rgba(15, 118, 110, 0.55), 0 0 0 10px rgba(52, 211, 153, 0); }
+        }
+        @keyframes sapaTypingDot {
+            0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+            40% { transform: scale(1); opacity: 1; }
+        }
+        .sapa-fab-waving .sapa-bot-btn {
+            animation: sapaFloat 3s ease-in-out infinite, sapaHalo 2.8s ease-in-out infinite;
+        }
+        .sapa-fab-waving .sapa-arm-right {
+            transform-origin: 47px 41px;
+            animation: sapaWaveArm 2.8s ease-in-out infinite;
+        }
+        .sapa-fab-waving .sapa-head {
+            transform-origin: 32px 30px;
+            animation: sapaHeadTilt 2.8s ease-in-out infinite;
+        }
+        .sapa-eye {
+            transform-origin: center;
+            transform-box: fill-box;
+            animation: sapaEyeBlink 4.2s ease-in-out infinite;
+        }
+        .sapa-typing-dot {
+            animation: sapaTypingDot 1.2s infinite ease-in-out;
+        }
+        .sapa-typing-dot:nth-child(2) { animation-delay: 0.2s; }
+        .sapa-typing-dot:nth-child(3) { animation-delay: 0.4s; }
+        @media (prefers-reduced-motion: reduce) {
+            .sapa-fab-waving .sapa-bot-btn,
+            .sapa-fab-waving .sapa-arm-right,
+            .sapa-fab-waving .sapa-head,
+            .sapa-eye {
+                animation: none !important;
+            }
+        }
+    </style>
+
+    <div id="sapaFabContainer" class="fixed bottom-20 right-3 lg:bottom-5 lg:right-5 z-[60] flex items-center gap-2.5 sapa-fab-waving">
+        <!-- Gelembung Sapaan Ramah (otomatis hilang setelah diklik) -->
+        <div id="sapaGreetingBubble"
+            class="hidden items-center gap-2 bg-white border border-teal-200 text-teal-900 text-xs font-semibold pl-3.5 pr-2 py-2 rounded-2xl rounded-br-sm shadow-lg transition-all duration-300">
+            <button type="button" onclick="openSapaBesukModal()" class="text-left leading-tight hover:text-teal-700">
+                <span class="block text-[11px] font-bold text-teal-800">Halo! Ada yang bisa dibantu?</span>
+                <span class="block text-[10px] font-medium text-slate-500">Tanya AI SAPA BESUK</span>
+            </button>
+            <button type="button" onclick="dismissSapaGreeting(event)" aria-label="Tutup sapaan"
+                class="w-5 h-5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center text-[10px]">
+                <i class="fas fa-times"></i>
+            </button>
         </div>
+
+        <!-- Tombol Maskot Robot Ramah -->
         <button type="button"
-            aria-label="Buka Asisten Virtual Layanan Publik"
-            title="Asisten Virtual"
-            onclick="document.getElementById('publicServiceModal').showModal()"
-            class="btn btn-circle bg-teal-700 hover:bg-teal-800 border-0 shadow-xl w-16 h-16 transform transition-transform hover:scale-110">
-            <i class="fas fa-robot text-white text-2xl" aria-hidden="true"></i>
+            id="sapaFabButton"
+            aria-label="Buka Asisten Digital AI SAPA BESUK"
+            title="Tanya AI SAPA BESUK"
+            onclick="openSapaBesukModal()"
+            class="sapa-bot-btn relative w-16 h-16 rounded-full bg-gradient-to-br from-teal-600 to-teal-800 hover:from-teal-500 hover:to-teal-700 border-2 border-white/80 shadow-xl flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 focus:outline-none focus:ring-4 focus:ring-teal-300">
+            <!-- Status Online Dot -->
+            <span class="absolute top-0.5 right-0.5 flex h-3.5 w-3.5">
+                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-75"></span>
+                <span class="relative inline-flex rounded-full h-3.5 w-3.5 bg-emerald-400 border-2 border-white"></span>
+            </span>
+            <!-- Custom SVG Friendly Waving Robot Mascot -->
+            <svg viewBox="0 0 64 64" class="w-12 h-12 overflow-visible" aria-hidden="true">
+                <!-- Badan bawah -->
+                <rect x="20" y="42" width="24" height="14" rx="7" fill="#ffffff" />
+                <rect x="26" y="46" width="12" height="5" rx="2.5" fill="#0f766e" opacity="0.2" />
+                <!-- Tangan kiri (diam ramah) -->
+                <path d="M19 45 C14 46, 13 51, 16 53" stroke="#ffffff" stroke-width="4.2" stroke-linecap="round" fill="none" />
+                <!-- Tangan kanan (melambaikan salam!) -->
+                <g class="sapa-arm-right">
+                    <path d="M45 43 C51 40, 55 34, 54 27" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" fill="none" />
+                    <circle cx="54" cy="26" r="3" fill="#5eead4" />
+                </g>
+                <!-- Kepala & Antena -->
+                <g class="sapa-head">
+                    <line x1="32" y1="15" x2="32" y2="9" stroke="#ccfbf1" stroke-width="2.6" stroke-linecap="round" />
+                    <circle cx="32" cy="8" r="3.2" fill="#34d399" />
+                    <!-- Telinga samping -->
+                    <rect x="11" y="24" width="4" height="10" rx="2" fill="#99f6e4" />
+                    <rect x="49" y="24" width="4" height="10" rx="2" fill="#99f6e4" />
+                    <!-- Kepala squircle -->
+                    <rect x="14" y="15" width="36" height="27" rx="11" fill="#ffffff" />
+                    <!-- Visor wajah -->
+                    <rect x="18.5" y="20" width="27" height="17" rx="7" fill="#134e4a" />
+                    <!-- Mata ramah berkedip -->
+                    <ellipse class="sapa-eye" cx="26.5" cy="27.5" rx="2.4" ry="2.8" fill="#5eead4" />
+                    <ellipse class="sapa-eye" cx="37.5" cy="27.5" rx="2.4" ry="2.8" fill="#5eead4" />
+                    <!-- Pipi hangat -->
+                    <circle cx="22.5" cy="31" r="1.4" fill="#34d399" opacity="0.55" />
+                    <circle cx="41.5" cy="31" r="1.4" fill="#34d399" opacity="0.55" />
+                    <!-- Senyum ramah -->
+                    <path d="M27.5 32 Q32 35.8 36.5 32" stroke="#5eead4" stroke-width="2" stroke-linecap="round" fill="none" />
+                </g>
+            </svg>
         </button>
     </div>
     @endif
@@ -1417,14 +1524,22 @@
             <div
                 class="bg-gradient-to-r from-teal-600 to-teal-700 p-5 text-white flex justify-between items-center shrink-0">
                 <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center backdrop-blur-sm">
-                        <i class="fas fa-robot text-lg"></i>
+                    <div class="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center backdrop-blur-sm border border-white/25">
+                        <svg viewBox="0 0 64 64" class="w-7 h-7" aria-hidden="true">
+                            <line x1="32" y1="16" x2="32" y2="10" stroke="#ccfbf1" stroke-width="3" stroke-linecap="round" />
+                            <circle cx="32" cy="9" r="3.5" fill="#34d399" />
+                            <rect x="13" y="16" width="38" height="30" rx="12" fill="#ffffff" />
+                            <rect x="18" y="22" width="28" height="18" rx="7" fill="#134e4a" />
+                            <circle cx="26.5" cy="29.5" r="2.6" fill="#5eead4" />
+                            <circle cx="37.5" cy="29.5" r="2.6" fill="#5eead4" />
+                            <path d="M27.5 34.5 Q32 38 36.5 34.5" stroke="#5eead4" stroke-width="2.2" stroke-linecap="round" fill="none" />
+                        </svg>
                     </div>
                     <div>
-                        <h3 class="font-bold text-base leading-tight">Asisten Digital Administrasi</h3>
+                        <h3 class="font-bold text-base leading-tight">SAPA BESUK — Asisten AI</h3>
                         <div class="flex items-center gap-1.5 mt-0.5">
                             <span class="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></span>
-                            <p class="text-[10px] text-teal-100 font-medium">Online & Siap Membantu</p>
+                            <p class="text-[10px] text-teal-100 font-medium">AI Aktif • Portal Website Resmi</p>
                         </div>
                     </div>
                 </div>
@@ -1490,7 +1605,7 @@
                     </button>
                 </form>
                 <div class="flex justify-between items-center mt-3 px-1">
-                    <p class="text-[9px] text-slate-400 italic">Informasi Resmi Database FAQ.</p>
+                    <p class="text-[9px] text-slate-400 italic">Didukung AI SAPA BESUK & Database Resmi.</p>
                     <button onclick="startClarification()"
                         class="text-[9px] font-bold text-teal-600 hover:underline">Butuh Tindak Lanjut
                         Petugas?</button>
@@ -1786,16 +1901,130 @@
             }
         };
 
-        // --- CHATBOT FAQ LOGIC (Preserved) ---
+        // --- SAPA BESUK FAB ANIMATION STATE (berhenti setelah diklik) ---
+        const sapaFabContainer = document.getElementById('sapaFabContainer');
+        const sapaGreetingBubble = document.getElementById('sapaGreetingBubble');
+
+        function stopSapaWaving() {
+            if (sapaFabContainer) {
+                sapaFabContainer.classList.remove('sapa-fab-waving');
+            }
+            if (sapaGreetingBubble) {
+                sapaGreetingBubble.classList.add('hidden');
+                sapaGreetingBubble.classList.remove('flex');
+            }
+            try { sessionStorage.setItem('sapa_besuk_opened', '1'); } catch (e) {}
+        }
+
+        function dismissSapaGreeting(e) {
+            if (e) e.stopPropagation();
+            if (sapaGreetingBubble) {
+                sapaGreetingBubble.classList.add('hidden');
+                sapaGreetingBubble.classList.remove('flex');
+            }
+            try { sessionStorage.setItem('sapa_greeting_dismissed', '1'); } catch (e) {}
+        }
+
+        function openSapaBesukModal() {
+            stopSapaWaving();
+            const modal = document.getElementById('publicServiceModal');
+            if (modal) modal.showModal();
+        }
+
+        (function initSapaFabState() {
+            let alreadyOpened = false;
+            let greetingDismissed = false;
+            try {
+                alreadyOpened = sessionStorage.getItem('sapa_besuk_opened') === '1';
+                greetingDismissed = sessionStorage.getItem('sapa_greeting_dismissed') === '1';
+            } catch (e) {}
+
+            if (alreadyOpened) {
+                stopSapaWaving();
+            } else if (!greetingDismissed && sapaGreetingBubble) {
+                setTimeout(() => {
+                    if (sapaFabContainer && sapaFabContainer.classList.contains('sapa-fab-waving')) {
+                        sapaGreetingBubble.classList.remove('hidden');
+                        sapaGreetingBubble.classList.add('flex');
+                    }
+                }, 1800);
+            }
+        })();
+
+        // --- WEB CHAT AI (SAPA BESUK) LOGIC ---
         const chatMessages = document.getElementById('chatMessages');
         const botForm = document.getElementById('publicFaqForm');
         const botInput = document.getElementById('botQuery');
+        const btnSendBot = document.getElementById('btnSendBot');
         const btnMic = document.getElementById('btnMic');
         let chatState = 'FAQ'; // States: FAQ | CAPTURE_NAMA | CAPTURE_WA | CAPTURE_KEPERLUAN
         let lastUserQuery = '';
         let capturedNama = '';
         let capturedWa = '';
         let isVoiceInteraction = false;
+
+        function getWebChatSessionId() {
+            try {
+                let sid = sessionStorage.getItem('sapa_web_session_id');
+                if (!sid) {
+                    sid = 'web_' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+                    sessionStorage.setItem('sapa_web_session_id', sid);
+                }
+                return sid;
+            } catch (e) {
+                return 'web_' + Date.now().toString(36);
+            }
+        }
+
+        function escapeChatHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function formatChatText(raw) {
+            let safe = escapeChatHtml(raw);
+            // Bold *text* or **text**
+            safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-bold text-slate-900">$1</strong>');
+            safe = safe.replace(/(^|[\s(>])\*([^*\n]+)\*(?=[\s.,!?)<]|$)/g, '$1<strong class="font-bold text-slate-900">$2</strong>');
+            // Auto-link https:// URLs safely
+            safe = safe.replace(/(https?:\/\/[^\s<]+)/g, (url) => {
+                const cleanUrl = url.replace(/[.,;)]+$/, '');
+                const trailing = url.slice(cleanUrl.length);
+                return `<a href="${cleanUrl}" target="_blank" rel="noopener noreferrer" class="text-teal-700 underline font-semibold break-all hover:text-teal-900">${cleanUrl}</a>${trailing}`;
+            });
+            return safe.replace(/\n/g, '<br>');
+        }
+
+        const miniBotAvatarSvg = `<svg viewBox="0 0 64 64" class="w-5 h-5" aria-hidden="true"><circle cx="32" cy="9" r="4" fill="#10b981"/><rect x="13" y="16" width="38" height="30" rx="12" fill="#0f766e"/><rect x="18" y="22" width="28" height="18" rx="7" fill="#ffffff"/><circle cx="26.5" cy="29.5" r="2.7" fill="#0f766e"/><circle cx="37.5" cy="29.5" r="2.7" fill="#0f766e"/><path d="M27.5 34.5 Q32 38 36.5 34.5" stroke="#0f766e" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>`;
+
+        function showTypingIndicator() {
+            removeTypingIndicator();
+            const el = document.createElement('div');
+            el.id = 'sapaTypingIndicator';
+            el.className = 'flex items-start gap-2.5';
+            el.innerHTML = `
+                <div class="w-8 h-8 rounded-full bg-teal-50 flex items-center justify-center shrink-0 shadow-sm border border-teal-200">${miniBotAvatarSvg}</div>
+                <div class="bg-white border border-slate-200 text-slate-500 px-3.5 py-2.5 rounded-2xl rounded-tl-none text-[11px] shadow-sm flex items-center gap-2">
+                    <span>SAPA BESUK sedang mengetik</span>
+                    <span class="inline-flex gap-1">
+                        <span class="w-1.5 h-1.5 rounded-full bg-teal-500 sapa-typing-dot"></span>
+                        <span class="w-1.5 h-1.5 rounded-full bg-teal-500 sapa-typing-dot"></span>
+                        <span class="w-1.5 h-1.5 rounded-full bg-teal-500 sapa-typing-dot"></span>
+                    </span>
+                </div>
+            `;
+            chatMessages.appendChild(el);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        function removeTypingIndicator() {
+            const el = document.getElementById('sapaTypingIndicator');
+            if (el) el.remove();
+        }
 
         // Visual Feedback Util
         function showToast(message, type = 'info') {
@@ -1825,11 +2054,8 @@
         }
 
         function openBotWithQuery(text) {
-            const modal = document.getElementById('publicServiceModal');
-            if (modal) {
-                modal.showModal();
-                sendQuickChip(text);
-            }
+            openSapaBesukModal();
+            sendQuickChip(text);
         }
 
         function startClarification() {
@@ -1895,11 +2121,11 @@
                     `;
                 } else {
                     messageHtml = `
-                        <div class="w-8 h-8 rounded-full bg-teal-100 flex items-center justify-center shrink-0 shadow-sm border border-teal-200">
-                            <i class="fas fa-robot text-teal-600 text-xs"></i>
+                        <div class="w-8 h-8 rounded-full bg-teal-50 flex items-center justify-center shrink-0 shadow-sm border border-teal-200">
+                            ${miniBotAvatarSvg}
                         </div>
                         <div class="bg-white border border-slate-200 text-slate-700 p-3 rounded-2xl rounded-tl-none text-[11px] leading-relaxed shadow-sm max-w-[85%] font-medium">
-                            ${text.replace(/\n/g, '<br>')}
+                            ${formatChatText(text)}
                         </div>
                     `;
                 }
@@ -1907,7 +2133,7 @@
             } else {
                 container.innerHTML = `
                     <div class="bg-teal-600 text-white p-3 rounded-2xl rounded-tr-none text-[11px] leading-relaxed shadow-md max-w-[85%] font-medium">
-                        ${text}
+                        ${escapeChatHtml(text)}
                     </div>
                 `;
             }
@@ -1939,29 +2165,52 @@
             lastUserQuery = inputVal;
             appendMessage('user', inputVal);
             botInput.value = '';
+            botInput.disabled = true;
+            if (btnSendBot) btnSendBot.disabled = true;
+            showTypingIndicator();
 
             try {
-                const response = await fetch(`{{ route('api.faq.search', [], false) }}?q=${encodeURIComponent(inputVal)}`);
+                const channel = window.innerWidth < 768 ? 'web_mobile' : 'website';
+                const response = await fetch(`{{ route('api.web-chat.ask', [], false) }}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: JSON.stringify({
+                        message: inputVal,
+                        session_id: getWebChatSessionId(),
+                        channel: channel
+                    })
+                });
+
+                removeTypingIndicator();
+
+                if (response.status === 429) {
+                    appendMessage('bot', '⏳ Mohon tunggu sebentar sebelum mengirim pertanyaan berikutnya ya Bapak/Ibu.');
+                    return;
+                }
+
                 const data = await response.json();
 
-                if (data.found) {
-                    if (data.multiple) {
-                        appendMessage('bot', 'Beberapa topik ditemukan.', data.results);
-                    } else {
-                        const top = data.results[0];
-                        const answerText = top.jawaban || top.answer || data.answer;
-                        appendMessage('bot', answerText);
-
-                        // Trigger Voice Guide speak if modular JS is active
-                        if (window.VoiceSpeech && window.VoiceState && window.VoiceState.isActive()) {
-                            window.VoiceSpeech.speak(answerText);
-                        }
+                if (data.multiple && Array.isArray(data.results) && data.results.length > 0) {
+                    appendMessage('bot', data.reply || 'Beberapa topik ditemukan.', data.results);
+                } else if (data.reply) {
+                    appendMessage('bot', data.reply);
+                    if (window.VoiceSpeech && window.VoiceState && window.VoiceState.isActive()) {
+                        window.VoiceSpeech.speak(data.reply);
                     }
                 } else {
-                    appendMessage('bot', data.answer || 'Maaf, saya tidak menemukan jawaban pasti. Ingin bertanya langsung pada petugas?');
+                    appendMessage('bot', 'Mohon maaf Bapak/Ibu, saya belum menemukan jawaban pasti. Silakan klik *Butuh Tindak Lanjut Petugas?* di bawah.');
                 }
             } catch (error) {
-                appendMessage('bot', 'Sepertinya ada gangguan koneksi. Coba lagi nanti ya.');
+                removeTypingIndicator();
+                appendMessage('bot', 'Sepertinya ada gangguan koneksi. Silakan coba beberapa saat lagi ya Bapak/Ibu.');
+            } finally {
+                botInput.disabled = false;
+                if (btnSendBot) btnSendBot.disabled = false;
+                botInput.focus();
             }
         });
 
@@ -2022,11 +2271,11 @@
                     },
                     body: JSON.stringify({
                         nama_pemohon: capturedNama,
-                        jenis_layanan: 'Konsultasi via Chatbot',
+                        jenis_layanan: 'Konsultasi via Chat AI Website',
                         category: 'pelayanan',
                         uraian: uraianLengkap,
                         whatsapp: wa,
-                        source: 'chatbox',
+                        source: 'web_chat_ai',
                         is_agreed: true
                     })
                 });

@@ -36,6 +36,11 @@ Route::post('/inbox/whatsapp', [\App\Http\Controllers\PublicServiceController::c
 Route::get('/faq/search', [\App\Http\Controllers\PublicServiceController::class, 'faqSearch'])
     ->name('api.faq.search');
 
+// Website / App AI Chat API (terpisah dari laporan WhatsApp -> web_chat_logs)
+Route::post('/web-chat/ask', [\App\Http\Controllers\Api\WebChatController::class, 'ask'])
+    ->middleware(['throttle:15,1'])
+    ->name('api.web-chat.ask');
+
 // WhatsApp Status Check API (for bot integration)
 Route::get('/status/check', [\App\Http\Controllers\PublicServiceController::class, 'checkStatus'])
     ->name('api.status.check');

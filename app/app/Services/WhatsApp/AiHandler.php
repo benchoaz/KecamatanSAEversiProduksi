@@ -283,6 +283,139 @@ class AiHandler
         }
     }
 
+    /**
+     * Handle chat from Website / App portal using the same SAPA BESUK knowledge base,
+     * while keeping conversation memory isolated in Redis (NEVER writing to WhatsApp ai_memories).
+     */
+    public function handleWebChat(string $sessionId, string $message, string $channel = 'website'): ?array
+    {
+        try {
+            $profile = AppProfile::first();
+
+            if (! $profile || ! $profile->is_ai_active) {
+                return null;
+            }
+
+            $cleanSession = preg_replace('/[^a-zA-Z0-9_-]/', '', $sessionId) ?: 'anon';
+            $cacheKey = 'web_chat_history:'.$cleanSession;
+            $history = Cache::get($cacheKey, []);
+            if (! is_array($history)) {
+                $history = [];
+            }
+
+            $regionName = $profile->full_region_name ?? ucwords($profile->region_name ?? 'Kecamatan Besuk');
+            $officePhone = $profile->phone ?? '-';
+            $rawBotName = trim((string) ($profile->ai_bot_name ?? ''));
+            $botName = ($rawBotName !== '' && strcasecmp($rawBotName, 'SAE-Bot') !== 0) ? $rawBotName : 'SAPA BESUK';
+            $botInstruction = ! empty($profile->ai_bot_instruction) ? $profile->ai_bot_instruction : '';
+            $knowledgeBase = $this->getRelevantKnowledge($message, $history);
+
+            $now = Carbon::now('Asia/Jakarta');
+            $timeNow = $now->format('H.i');
+            $dateNow = $now->translatedFormat('l, d F Y');
+
+            $officialsService = app(\App\Services\ProbolinggoOfficialsService::class);
+            $officialsData = $officialsService->getData();
+            $camatBesuk = $officialsService->getCamatBesuk();
+            $bupatiName = $officialsData['bupati'] ?? 'dr. Mohammad Haris';
+            $wakilBupatiName = $officialsData['wakil_bupati'] ?? 'Fahmi AHZ';
+            $sekdaName = $officialsData['sekda'] ?? 'Ugas Irwanto, S.Sos., M.Si';
+            $publicUrl = $this->getPublicUrl();
+
+            $systemPrompt = "IDENTITAS PENTING:\n";
+            $systemPrompt .= "- Nama Anda: '{$botName}' (Asisten Digital Portal Website {$regionName})\n";
+            $systemPrompt .= "- Kanal Saat Ini: Portal ".strtoupper($channel)." (BUKAN WhatsApp)\n";
+            $systemPrompt .= "- Wilayah Anda: {$regionName}\n";
+            $systemPrompt .= "- Camat Besuk Saat Ini: {$camatBesuk}\n";
+            $systemPrompt .= "- Bupati & Wakil Bupati Probolinggo: {$bupatiName} (Gus Haris) & {$wakilBupatiName} (Lora Fahmi), Sekda: {$sekdaName}\n";
+            $systemPrompt .= "- Alamat Kantor: Jl. Raya Besuk No. 87, Kecamatan Besuk, Kabupaten Probolinggo, Jawa Timur | Kontak: {$officePhone}\n";
+            $systemPrompt .= "- Waktu Sekarang: {$dateNow}, {$timeNow} WIB\n";
+            $systemPrompt .= "- Jam Layanan: Senin - Kamis (07.30 - 16.00 WIB) & Jumat (07.30 - 15.00 WIB).\n\n";
+
+            $systemPrompt .= "ATURAN FORMAT & KANAL WEBSITE (WAJIB):\n";
+            $systemPrompt .= "1. Gunakan *teks* (SATU bintang) untuk huruf tebal dan poin • untuk daftar. Jangan gunakan heading ### atau link markdown [teks](url).\n";
+            $systemPrompt .= "2. Tulis URL resmi secara mentah (contoh: {$publicUrl}/#layanan) agar otomatis bisa diklik pengunjung web.\n";
+            $systemPrompt .= "3. Pengunjung sedang berbicara melalui CHAT WEBSITE, jadi JANGAN menyuruh 'ketik MENU di WA' atau 'ketik DAFTAR PROMOSI di chat WA ini'. Arahkan ke link halaman portal resmi (mis. {$publicUrl}/#layanan, {$publicUrl}/ekonomi, {$publicUrl}/umkm-rakyat/daftar, {$publicUrl}/#pengaduan) atau tombol 'Butuh Tindak Lanjut Petugas?'.\n";
+            $systemPrompt .= "4. Jawab ringkas, santun ('Bapak/Ibu'), jelas, maksimal 2-3 paragraf pendek, tanpa basa-basi berlebihan.\n";
+            $systemPrompt .= "5. SOP ADMINDUK GODiGi: KTP-el/KK tidak perlu pengantar RT/RW, KK tidak perlu foto 3x4, unggah foto/scan dokumen asli maks 2MB. Jika syarat wajib belum siap, tolak pemrosesan dengan sopan dan jelaskan solusinya tanpa mengirim link pengajuan.\n";
+            $systemPrompt .= "6. Aduan korupsi/pungli/pidana WAJIB diarahkan ke SP4N-LAPOR! di https://www.lapor.go.id .\n";
+            $systemPrompt .= "7. Jawab HANYA berdasarkan DATA RESMI di bawah. Jika tidak ada di data, sarankan dengan ramah untuk datang ke Kantor Kecamatan Besuk atau klik 'Butuh Tindak Lanjut Petugas?'.\n\n";
+
+            $systemPrompt .= "DATA RESMI (SUMBER INFORMASI TUNGGAL):\n{$knowledgeBase}\n";
+            if (! empty($botInstruction)) {
+                $systemPrompt .= "\nINSTRUKSI TAMBAHAN ADMIN:\n{$botInstruction}";
+            }
+
+            $provider = $profile->ai_provider ?? 'gemini';
+            $reply = '';
+            $aiModelUsed = $provider;
+
+            if ($provider === 'gemini') {
+                try {
+                    $reply = $this->askGemini(
+                        $profile->google_api_key,
+                        $systemPrompt,
+                        $message,
+                        $history,
+                        $profile->getGeminiBaseUrl()
+                    );
+                    $aiModelUsed = 'gemini';
+                } catch (\Throwable $geminiError) {
+                    $zaiKey = trim((string) ($profile->zhipu_api_key ?? ''));
+                    if ($zaiKey !== '') {
+                        $reply = $this->askZai($zaiKey, $systemPrompt, $message, $history);
+                        $aiModelUsed = 'zai';
+                    } else {
+                        throw $geminiError;
+                    }
+                }
+            } elseif (in_array($provider, ['zai', 'zhipu'], true)) {
+                $reply = $this->askZai($profile->zhipu_api_key, $systemPrompt, $message, $history);
+                $aiModelUsed = 'zai';
+            } elseif ($provider === 'openai') {
+                $reply = $this->askOpenAI($profile->openai_api_key, $systemPrompt, $message, $history);
+                $aiModelUsed = 'openai';
+            } elseif (in_array($provider, ['deepseek', 'xai', 'openrouter', 'dashscope'], true)) {
+                $reply = $this->askOpenAICompatible($provider, $profile, $systemPrompt, $message, $history);
+                $aiModelUsed = $provider;
+            } else {
+                return null;
+            }
+
+            // Strip any accidental [SET_NAME:...] tag
+            $reply = preg_replace('/\[SET_NAME:.*?\]/', '', $reply);
+
+            // Anti-hallucination shield for KTP estimate
+            if (str_contains($reply, '14')) {
+                $ktpService = \App\Models\MasterLayanan::where('nama_layanan', 'like', '%KTP%')->first();
+                if ($ktpService && $ktpService->estimasi_waktu) {
+                    $reply = str_replace(['14 Hari Kerja', '14 hari kerja', '14 Hari', '14 hari'], $ktpService->estimasi_waktu, $reply);
+                }
+            }
+
+            $reply = trim(WhatsAppManager::formatForWhatsApp($reply));
+
+            // Save 6-turn history in Redis only (isolated from WhatsApp AiMemory)
+            $history[] = ['role' => 'user', 'content' => $message];
+            $history[] = ['role' => 'assistant', 'content' => $reply];
+            Cache::put($cacheKey, array_slice($history, -6), 1800);
+
+            return [
+                'success' => true,
+                'intent' => 'web_ai_assistant',
+                'ai_model' => $aiModelUsed,
+                'reply' => $reply,
+            ];
+        } catch (\Throwable $e) {
+            try {
+                Log::warning('[WebChat AI Error] '.$e->getMessage());
+            } catch (\Throwable) {
+            }
+
+            return null;
+        }
+    }
+
     private function askGemini($apiKey, $systemPrompt, $message, $history = [], ?string $baseUrl = null)
     {
         if (empty($apiKey)) {
