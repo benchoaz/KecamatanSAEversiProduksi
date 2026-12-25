@@ -488,18 +488,21 @@ class WhatsappController extends Controller
         }
 
         // 4. Strict Idempotency / Deduplication Lock (prevents duplicate replies on GOWA webhook retries)
+        // Jika msgId tersedia (unik per pesan WA), gunakan msgId saja agar pilihan menu berulang seperti "1" -> "1"
+        // dalam < 20 detik TIDAK keliru dianggap duplikat! Fallback jendela 3 detik hanya jika msgId kosong.
         $msgId = (string) ($request->input('message.id') ?? $request->input('payload.id') ?? $request->input('id') ?? '');
         if ($msgId !== '') {
             if (! \Illuminate\Support\Facades\Cache::add("gowa_msgid_{$msgId}", 1, 3600)) {
                 return response()->json(['success' => true, 'duplicate' => true]);
             }
-        }
-        $dedupeSignature = $text !== ''
-            ? $text
-            : '__MEDIA__'.$mediaType.'__'.($mediaPath ?: ($msgId ?: uniqid('', true)));
-        $windowKey = 'gowa_win_'.$phone.'_'.md5($dedupeSignature);
-        if (! \Illuminate\Support\Facades\Cache::add($windowKey, 1, 20)) {
-            return response()->json(['success' => true, 'duplicate' => true]);
+        } else {
+            $dedupeSignature = $text !== ''
+                ? $text
+                : '__MEDIA__'.$mediaType.'__'.($mediaPath ?: uniqid('', true));
+            $windowKey = 'gowa_win_'.$phone.'_'.md5($dedupeSignature);
+            if (! \Illuminate\Support\Facades\Cache::add($windowKey, 1, 3)) {
+                return response()->json(['success' => true, 'duplicate' => true]);
+            }
         }
 
         // 5. Return 200 OK to GOWA immediately (<15ms) so GOWA never times out or retries,
