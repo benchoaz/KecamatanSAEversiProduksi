@@ -290,13 +290,19 @@ class WeatherBroadcastService
             : 'Data prakiraan sementara tidak tersedia';
 
         $botName = $this->resolveBotName($region['kecamatan'] ?? 'Kecamatan');
-        $message = "🔔 *[UJI COBA SISTEM — BROADCAST CUACA BMKG]*\n\n"
+        $customDirectives = $this->getActiveWeatherDirectives();
+        $directiveBlock = $customDirectives !== ''
+            ? "\n\n*Arahan Khusus Wilayah:*\n{$customDirectives}"
+            : '';
+
+        $message = "*[UJI COBA SISTEM — BROADCAST CUACA BMKG]*\n\n"
             ."Ini adalah pesan uji coba dari layanan peringatan dini satu arah *Pemerintah Kecamatan {$region['kecamatan']}*.\n\n"
-            ."📍 *Wilayah Pantau:* {$desaLabel}Kec. {$region['kecamatan']}, Kab. {$region['kabupaten']}\n"
-            ."🌤️ *Prakiraan Saat Ini:* {$cuacaLine}\n"
-            ."🛡️ *Status Peringatan Ekstrem:* {$alertSummaryClean}\n\n"
+            ."*Wilayah Pantau:* {$desaLabel}Kec. {$region['kecamatan']}, Kab. {$region['kabupaten']}\n"
+            ."*Prakiraan Saat Ini:* {$cuacaLine}\n"
+            ."*Status Peringatan Ekstrem:* {$alertSummaryClean}"
+            .$directiveBlock."\n\n"
             .'_Sumber Resmi: '.WeatherService::SOURCE_ATTRIBUTION."_\n"
-            ."_Dikirim oleh {$botName} AI — KEC. {$kecUpper}_";
+            ."_Dikirim oleh {$botName} — KEC. {$kecUpper}_";
 
         $groupModel = WaBroadcastGroup::where('group_jid', $groupJid)->first();
 
