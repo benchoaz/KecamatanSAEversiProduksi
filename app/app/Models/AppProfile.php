@@ -116,7 +116,7 @@ class AppProfile extends Model
      */
     public function getGeminiBaseUrl(): string
     {
-        $configured = trim((string) ($this->gemini_api_base_url ?: env('GEMINI_API_BASE_URL', '')));
+        $configured = trim((string) ($this->gemini_api_base_url ?: config('services.gemini.base_url', '')));
         if ($configured !== '' && preg_match('#^https://[a-z0-9.-]+(?::\d+)?(?:/[^\s]*)?$#i', $configured)) {
             return rtrim($configured, '/');
         }

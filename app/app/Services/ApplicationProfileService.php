@@ -14,15 +14,15 @@ class ApplicationProfileService
         return Cache::rememberForever($this->cacheKey, function () {
             try {
                 return AppProfile::first() ?? new AppProfile([
-                    'app_name' => env('APP_NAME', 'Kecamatan SAE'),
-                    'region_name' => env('KECAMATAN_NAME', 'Kecamatan'),
+                    'app_name' => config('app.name', 'Kecamatan SAE'),
+                    'region_name' => config('services.app_defaults.kecamatan_name', 'Kecamatan'),
                     'region_level' => 'kecamatan',
                     'tagline' => 'Solusi Administrasi Terpadu',
                 ]);
             } catch (\Exception $e) {
                 return new AppProfile([
-                    'app_name' => env('APP_NAME', 'Kecamatan SAE'),
-                    'region_name' => env('KECAMATAN_NAME', 'Kecamatan'),
+                    'app_name' => config('app.name', 'Kecamatan SAE'),
+                    'region_name' => config('services.app_defaults.kecamatan_name', 'Kecamatan'),
                     'region_level' => 'kecamatan',
                     'tagline' => 'Solusi Administrasi Terpadu',
                 ]);
@@ -164,9 +164,9 @@ class ApplicationProfileService
             }
         }
 
-        // Absolute fallback: baca dari env agar tidak hardcode nama kecamatan
+        // Absolute fallback: baca dari config agar aman saat config:cache aktif
         if (empty($url) || str_contains($url, 'localhost')) {
-            $url = env('PUBLIC_BASE_URL', config('app.url', ''));
+            $url = (string) (config('services.app_defaults.public_base_url') ?: config('app.url', ''));
         }
 
         return rtrim($url, '/');

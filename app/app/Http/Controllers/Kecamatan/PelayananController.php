@@ -142,6 +142,7 @@ class PelayananController extends Controller
         $complaint = PublicService::findOrFail($id);
 
         // FR-7: Block completing a submission rejected by Operator Layanan Desa without explicit override reason
+        $overrideReason = null;
         if ($complaint->desa_confirmation_status === PublicService::DESA_CONFIRM_DITOLAK && $request->status === PublicService::STATUS_SELESAI) {
             $overrideChecked = $request->boolean('override_desa_rejection');
             $overrideReason = trim((string) $request->input('override_reason', ''));
@@ -150,18 +151,6 @@ class PelayananController extends Controller
                     ->withErrors(['override_reason' => 'Berkas ini ditolak oleh Operator Layanan Desa. Untuk tetap menyelesaikan (override), centang persetujuan override dan isi alasan minimal 10 karakter.'])
                     ->withInput();
             }
-
-            \App\Models\DesaConfirmation::create([
-                'public_service_id' => $complaint->id,
-                'desa_id' => $complaint->desa_id,
-                'operator_id' => null,
-                'decision' => 'override',
-                'reason' => $overrideReason,
-                'responded_from' => auth()->user()->username ?? 'admin',
-                'channel' => 'override',
-                'responded_at' => now(),
-                'meta' => ['user_id' => auth()->id()],
-            ]);
         }
 
         // Custom backend validation for digital completion
@@ -176,85 +165,16 @@ class PelayananController extends Controller
             return redirect()->back()->withErrors(['wa_reply_text' => 'Teks jawaban WhatsApp wajib diisi.'])->withInput();
         }
 
-        $oldStatus = $complaint->status;
-
-        // For WhatsApp completion type, wa_reply_text IS the public_response
-        $publicResponse = $request->completion_type === 'whatsapp'
-            ? $request->wa_reply_text
-            : $request->public_response;
-
-        $updateData = [
-            'status' => $request->status,
-            'internal_notes' => $request->internal_notes,
-            'public_response' => $publicResponse,
-            'handled_by' => auth()->id(),
-            'handled_at' => now(),
-            'completion_type' => $request->completion_type ?? null,
-            'ready_at' => $request->ready_at ?? null,
-            'pickup_person' => $request->pickup_person ?? null,
-            'pickup_notes' => $request->pickup_notes ?? null,
-        ];
-
-        // Handle PDF upload for digital completion (stored on PRIVATE local disk, never public!)
-        $pdfPrecheckWarnings = [];
-        if ($request->hasFile('result_file')) {
-            $path = $request->file('result_file')->store('private/public_services/results', 'local');
-            $updateData['result_file_path'] = $path;
-            $updateData['result_expires_at'] = now()->addDays(7);
-            $updateData['result_downloaded_at'] = null;
-            $updateData['result_download_count'] = 0;
-            $updateData['result_purged_at'] = null;
-
-            // Zero-token pre-check: verify BSrE signature & applicant name/NIK presence to prevent wrong-recipient upload
-            try {
-                $absPdf = \Illuminate\Support\Facades\Storage::disk('local')->path($path);
-                $precheck = app(\App\Services\DocumentForensics\DocumentPreprocessorService::class)
-                    ->verifyDukcapilResultPdf($absPdf, $complaint->nama_pemohon, $complaint->nik ?? null);
-                $pdfPrecheckWarnings = $precheck['warnings'] ?? [];
-            } catch (\Throwable $e) {
-                // Non-blocking pre-check
-            }
-        }
-
-        if (! empty($publicResponse)) {
-            $updateData['responded_at'] = now();
-        }
-
-        $complaint->update($updateData);
-
-        // LOG HISTORY
-        \App\Models\PublicServiceHistory::create([
-            'public_service_id' => $complaint->id,
-            'user_id' => auth()->id(),
-            'status_from' => $oldStatus,
-            'status_to' => $request->status,
-            'comment' => $request->internal_notes,
-            'action_type' => 'status_update',
-            'metadata' => [
-                'public_response' => $publicResponse,
-                'completion_type' => $request->completion_type,
-            ],
-        ]);
-
-        // EXTRA HOOK FOR UMKM & JASA: Activate the WorkDirectory record!
-        if (in_array($complaint->category, [PublicService::CATEGORY_UMKM, PublicService::CATEGORY_PEKERJAAN])) {
-            $workDir = \App\Models\WorkDirectory::where('contact_phone', $complaint->whatsapp)
-                ->where('display_name', $complaint->nama_pemohon)
-                ->latest()
-                ->first();
-
-            if ($workDir && $request->status === PublicService::STATUS_SELESAI) {
-                $workDir->update([
-                    'status' => 'active',
-                    'is_verified' => true,
-                ]);
-            } elseif ($workDir && $request->status === PublicService::STATUS_DITOLAK) {
-                $workDir->update([
-                    'status' => 'inactive',
-                    'is_verified' => false,
-                ]);
-            }
-        }
+        // Jalankan seluruh mutasi DB secara atomik via UpdatePublicServiceStatusAction
+        $actionResult = app(\App\Actions\Pelayanan\UpdatePublicServiceStatusAction::class)->execute(
+            $complaint,
+            $request->all(),
+            $request->file('result_file'),
+            auth()->user(),
+            $overrideReason
+        );
+        $complaint = $actionResult['complaint'];
+        $pdfPrecheckWarnings = $actionResult['pdf_warnings'];
 
         // Send WhatsApp notification
         $shouldNotify = $request->boolean('send_whatsapp_notification', true);

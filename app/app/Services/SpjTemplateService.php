@@ -21,9 +21,9 @@ class SpjTemplateService
         $masterDoc = $spjDoc->masterDokumen;
         $desa = $pembangunan->desa;
 
-        // Data yang akan di-inject ke template
+        // Data yang akan di-inject ke template (null-safe + cached via appProfile)
         $regionName = strtoupper(
-            AppProfile::first(['region_name'])->region_name ?? env('KECAMATAN_NAME', 'KECAMATAN')
+            appProfile()->region_name ?? config('services.app_defaults.kecamatan_name', 'KECAMATAN')
         );
         // Strip prefix 'KECAMATAN' jika sudah ada di region_name
         $regionName = preg_replace('/^KECAMATAN\s+/i', '', $regionName);

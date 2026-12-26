@@ -69,6 +69,16 @@ return [
         'token' => env('FORENSIC_API_TOKEN'),
     ],
 
+    'gemini' => [
+        'api_key' => env('GEMINI_API_KEY'),
+        'base_url' => env('GEMINI_API_BASE_URL'),
+    ],
+
+    'app_defaults' => [
+        'kecamatan_name' => env('KECAMATAN_NAME', 'Kecamatan'),
+        'public_base_url' => env('PUBLIC_BASE_URL'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | API Security Configuration

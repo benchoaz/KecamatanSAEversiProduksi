@@ -170,26 +170,15 @@ class WhatsappController extends Controller
             $msgId = (string) $request->input('msg_id', '');
             $maskedPhone = $this->maskPhone($phone);
 
-            // 0. PRIORITY: Pembuatan & Approval Berita WA untuk Nomor Khusus (AiTrustedNumber)
-            $newsBotResponse = app(\App\Services\WhatsApp\NewsCreationBotHandler::class)->tryHandle(
+            // 0. PRIORITY: Router alur prioritas Nomor Khusus (Berita & Promosi UMKM Dual-Mode)
+            $priorityFlowResponse = app(\App\Services\WhatsApp\WaBotRouter::class)->dispatchPriorityFlows(
                 $phone,
                 $message,
                 is_string($extractedMediaUrl) ? $extractedMediaUrl : null
             );
 
-            // 0b. PRIORITY: Promosi UMKM Admin Nomor Khusus (AiTrustedNumber — Dual-Mode)
-            $umkmPromoAdminResponse = $newsBotResponse === null
-                ? app(\App\Services\WhatsApp\UmkmPromoBotHandler::class)->tryHandle(
-                    $phone,
-                    $message,
-                    is_string($extractedMediaUrl) ? $extractedMediaUrl : null
-                )
-                : null;
-
-            if ($newsBotResponse !== null) {
-                $response = $newsBotResponse;
-            } elseif ($umkmPromoAdminResponse !== null) {
-                $response = $umkmPromoAdminResponse;
+            if ($priorityFlowResponse !== null) {
+                $response = $priorityFlowResponse;
             } elseif ($session->isActive()) {
                 $response = $this->stateHandler->handle(
                     $session,
@@ -516,93 +505,23 @@ class WhatsappController extends Controller
             }
         }
 
-        // 5. Return 200 OK to GOWA immediately (<15ms) so GOWA never times out or retries,
-        //    then serialize per-user execution with Cache::lock so rapid messages NEVER race.
-        dispatch(function () use ($phone, $replyTarget, $text, $hasMedia, $mediaPath, $msgId) {
-            $dispatchStart = microtime(true);
-            $userLock = \Illuminate\Support\Facades\Cache::lock("gowa_user_lock_{$phone}", 35);
-            try {
-                // Wait up to 20s for any previous message from the same phone to finish
-                $userLock->block(20);
+        // 5. Return 200 OK to GOWA immediately (<15ms).
+        //    Jika queue worker aktif (redis/database), dorong ke queue 'whatsapp' agar PHP-FPM tidak pernah terblokir.
+        //    Fallback ke afterResponse() hanya saat local sync mode.
+        $job = new \App\Jobs\ProcessIncomingWhatsappMessage(
+            phone: $phone,
+            replyTarget: $replyTarget,
+            text: $text,
+            hasMedia: (bool) $hasMedia,
+            mediaPath: is_string($mediaPath) ? $mediaPath : null,
+            msgId: (string) $msgId,
+        );
 
-                // Allow photo upload to pass straight through when user is in UMKM Promo, Jasa Registration, or News Creation photo step
-                $activeSession = WhatsappSession::where('phone', $phone)->first();
-                $isWaitingWaPhoto = ($activeSession
-                    && ! $activeSession->isStale()
-                    && in_array($activeSession->state, [
-                        \App\Services\WhatsApp\UmkmPromoRegistrationHandler::STATE_FOTO,
-                        \App\Services\WhatsApp\JasaRegistrationBotHandler::STATE_FOTO,
-                    ], true))
-                    || (\App\Models\WaNewsSession::findActiveForPhone($phone) !== null)
-                    || (\App\Models\WaUmkmPromoSession::findActiveForPhone($phone) !== null);
-
-                // If citizen sent a document/photo without text (and NOT uploading UMKM/Jasa photo), guide them clearly for BOTH UMKM & Pelayanan
-                if ($hasMedia && $text === '' && ! $isWaitingWaPhoto) {
-                    $profile = appProfile();
-                    $regionName = $profile->full_region_name ?: 'Kecamatan';
-                    $baseUrl = rtrim($profile->public_url ?: config('app.url'), '/');
-                    $reply = "Kami menerima foto/lampiran Anda. Agar tidak salah proses, mohon pilih tujuannya:\n\n".
-                        "1️⃣ *Promosi Produk UMKM* (FB, IG & TikTok Kecamatan)\n".
-                        "👉 Ketik *daftar umkm* lalu kirim foto produk saat diminta di Langkah 3.\n\n".
-                        "2️⃣ *Berkas Pelayanan Administrasi (KTP/KK/Akta/Surat)*\n".
-                        "👉 Demi keamanan data pribadi, unggah berkas asli (maks. 2 MB) melalui formulir resmi:\n".
-                        "{$baseUrl}/#layanan\n\n".
-                        "Khusus cetak KTP-el Baru/Hilang:\n".
-                        "https://godigital-disdukcapil.probolinggokab.go.id/daftar_ktp\n\n".
-                        "Ketik *MENU* untuk melihat seluruh layanan {$regionName}.";
-
-                    \App\Services\WhatsApp\WhatsAppManager::send($replyTarget, $reply);
-                    WhatsappLog::logInteraction($phone, '[MEDIA_WITHOUT_CAPTION]', 'media_guidance', $reply, true);
-
-                    return;
-                }
-
-                $ctrl = app(self::class);
-                $internalReq = Request::create('/api/whatsapp/handle', 'POST', [
-                    'phone' => $phone,
-                    'message' => $text !== '' ? $text : '[PHOTO_UPLOAD]',
-                    'media_path' => $mediaPath,
-                    'has_media' => $hasMedia,
-                    'msg_id' => $msgId,
-                ]);
-                $brainResponse = $ctrl->handle($internalReq);
-                $data = $brainResponse->getData(true);
-
-                $finalReply = (string) ($data['reply'] ?? '');
-                $intent = (string) ($data['intent'] ?? '');
-                if ($hasMedia && $finalReply !== '' && ! str_starts_with($intent, 'umkm_promo_') && ! str_starts_with($intent, 'jasa_reg_') && ! str_starts_with($intent, 'news_')) {
-                    $profile = appProfile();
-                    $baseUrl = rtrim($profile->public_url ?: config('app.url'), '/');
-                    $finalReply .= "\n\nCatatan: Lampiran foto/dokumen di chat WA belum otomatis tersimpan sebagai berkas permohonan resmi. Pastikan dokumen asli diunggah melalui formulir di {$baseUrl}/#layanan agar dapat diverifikasi petugas.";
-                }
-
-                if ($finalReply !== '') {
-                    // Realistic human-like pacing (0.6s-1.2s) for instant rule-based replies to stay safe from WA anti-spam
-                    $elapsedMs = (microtime(true) - $dispatchStart) * 1000;
-                    if ($elapsedMs < 500) {
-                        usleep(random_int(600000, 1200000));
-                    }
-                    \App\Services\WhatsApp\WhatsAppManager::send($replyTarget, $finalReply);
-                }
-            } catch (\Throwable $e) {
-                try {
-                    \Log::error('[GOWA Webhook Async Error] '.$e->getMessage());
-                } catch (\Throwable) {
-                }
-
-                try {
-                    $regionName = appProfile()->full_region_name ?: 'Kecamatan';
-                    \App\Services\WhatsApp\WhatsAppManager::send(
-                        $replyTarget,
-                        "🙏 *Mohon maaf Bapak/Ibu*, saat ini asisten otomatis kami sedang mengalami kendala sementara.\n\n".
-                        "Silakan ketik *MENU* untuk melihat daftar layanan utama {$regionName}. Terima kasih! 😊"
-                    );
-                } catch (\Throwable) {
-                }
-            } finally {
-                optional($userLock)->release();
-            }
-        })->afterResponse();
+        if (config('queue.default') !== 'sync') {
+            dispatch($job->onQueue('whatsapp'));
+        } else {
+            dispatch(fn () => $job->handle())->afterResponse();
+        }
 
         return response()->json([
             'success' => true,

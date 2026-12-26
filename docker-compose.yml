@@ -246,6 +246,46 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  queue:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+      target: production
+    container_name: kecamatan-queue
+    user: "www-data:www-data"
+    restart: unless-stopped
+    mem_limit: 128m
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    working_dir: /var/www
+    env_file: ./app/.env
+    environment:
+      - FORENSIC_SERVICE_URL=${FORENSIC_SERVICE_URL:-http://forensic:8001}
+    entrypoint: ["php", "artisan", "queue:work", "--queue=whatsapp,default", "--sleep=1", "--tries=2", "--max-time=3600"]
+    volumes:
+      - ./app/app:/var/www/app:ro
+      - ./app/routes:/var/www/routes:ro
+      - ./app/resources/views:/var/www/resources/views:ro
+      - ./app/database/migrations:/var/www/database/migrations:ro
+      - ./app/public/build:/var/www/public/build:ro
+      - ./app/storage:/var/www/storage:rw
+      - ./app/.env:/var/www/.env:ro
+    networks:
+      - kecamatan-network
+    depends_on:
+      app:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   # ============================================================
   # [FUTURE] SAE Engine - Golang High Performance Service
   # Aktifkan saat notifikasi realtime mulai lambat.

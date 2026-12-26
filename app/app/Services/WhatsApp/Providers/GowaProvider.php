@@ -160,21 +160,28 @@ class GowaProvider implements WhatsAppProviderInterface
         }
     }
 
-    protected function resolveDeviceId(): ?string
+    protected function resolveDeviceId(bool $forceRefresh = false): ?string
     {
-        try {
-            $resp = $this->client(5)->get("{$this->apiUrl}/devices");
-            if ($resp->successful()) {
-                $devices = $resp->json('results.data') ?? $resp->json('results') ?? [];
-                if (is_array($devices) && ! empty($devices[0]['id'])) {
-                    return (string) $devices[0]['id'];
-                }
-            }
-        } catch (\Throwable $e) {
-            // ignore and fall back
+        $cacheKey = 'gowa:active_device_id:'.md5($this->apiUrl);
+        if ($forceRefresh) {
+            \Illuminate\Support\Facades\Cache::forget($cacheKey);
         }
 
-        return null;
+        return \Illuminate\Support\Facades\Cache::remember($cacheKey, now()->addMinutes(10), function () {
+            try {
+                $resp = $this->client(5)->get("{$this->apiUrl}/devices");
+                if ($resp->successful()) {
+                    $devices = $resp->json('results.data') ?? $resp->json('results') ?? [];
+                    if (is_array($devices) && ! empty($devices[0]['id'])) {
+                        return (string) $devices[0]['id'];
+                    }
+                }
+            } catch (\Throwable $e) {
+                // ignore and fall back
+            }
+
+            return null;
+        });
     }
 
     protected function client(int $timeout)

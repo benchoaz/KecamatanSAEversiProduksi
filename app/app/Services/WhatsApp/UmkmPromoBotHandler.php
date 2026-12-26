@@ -2,24 +2,21 @@
 
 namespace App\Services\WhatsApp;
 
+use App\Contracts\WaBotFlowInterface;
 use App\Models\AiCommandLog;
 use App\Models\AiTrustedNumber;
 use App\Models\Umkm;
 use App\Models\UmkmAdminLog;
 use App\Models\UmkmBlastCampaign;
 use App\Models\UmkmProduct;
-use App\Models\WahaN8nSetting;
 use App\Models\WaNewsSession;
 use App\Models\WaUmkmPromoSession;
-use App\Services\Media\NewsImageCompressor;
 use App\Services\UmkmBlastingService;
 use App\Services\UmkmMarketingAiService;
+use App\Support\PhoneNormalizer;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 /**
  * State Machine Pembuatan & Approval Promosi UMKM via WhatsApp Bot
@@ -27,7 +24,7 @@ use Illuminate\Support\Str;
  * 1) Mode Panduan Terstruktur (5 Langkah)
  * 2) Mode Cerita Bebas (AI Auto-Expand Copywriting)
  */
-class UmkmPromoBotHandler
+class UmkmPromoBotHandler implements WaBotFlowInterface
 {
     protected const GUIDED_STEPS = ['usaha_desa', 'produk_harga', 'wa_penjual', 'keunggulan', 'foto'];
 
@@ -813,99 +810,12 @@ class UmkmPromoBotHandler
 
     protected function storeIncomingImage(string $mediaInput): ?string
     {
-        try {
-            $body = null;
-            if (is_file($mediaInput)) {
-                $body = @file_get_contents($mediaInput) ?: null;
-            } elseif (preg_match('#^https?://#i', $mediaInput)) {
-                $resp = Http::timeout(20)->connectTimeout(5)->get($mediaInput);
-                $body = $resp->successful() ? $resp->body() : null;
-            } else {
-                $body = $this->downloadGowaMedia(ltrim($mediaInput, '/'));
-            }
-
-            if (! $body || strlen($body) > 15 * 1024 * 1024) {
-                return null;
-            }
-
-            $imgInfo = @getimagesizefromstring($body);
-            if ($imgInfo === false || empty($imgInfo['mime'])) {
-                return null;
-            }
-
-            $ext = match (strtolower((string) $imgInfo['mime'])) {
-                'image/png' => 'png',
-                'image/webp' => 'webp',
-                'image/jpeg', 'image/jpg' => 'jpg',
-                default => null,
-            };
-            if ($ext === null) {
-                return null;
-            }
-
-            $compressed = app(NewsImageCompressor::class)->compress($body);
-            if ($compressed) {
-                $body = $compressed['content'];
-                $ext = $compressed['extension'];
-            }
-
-            $relPath = 'umkm/products/wa_'.now()->format('YmdHis').'_'.Str::random(6).'.'.$ext;
-            Storage::disk('public')->put($relPath, $body);
-
-            return $relPath;
-        } catch (\Throwable $e) {
-            Log::warning('[UmkmPromoBot] Gagal mengunduh foto WA', ['error' => $e->getMessage()]);
-
-            return null;
-        }
-    }
-
-    protected function downloadGowaMedia(string $relativePath): ?string
-    {
-        $settings = WahaN8nSetting::getSettings();
-        $basicAuth = (string) ($settings?->waha_api_key ?: config('services.gowa.basic_auth', ''));
-
-        $bases = array_values(array_unique(array_filter([
-            rtrim((string) ($settings?->waha_api_url ?: ''), '/'),
-            rtrim((string) config('services.gowa.url', ''), '/'),
-            'http://gowa:3000',
-        ])));
-
-        foreach ($bases as $base) {
-            try {
-                $req = Http::timeout(20)->connectTimeout(5);
-                if ($basicAuth !== '' && str_contains($basicAuth, ':')) {
-                    [$user, $pass] = explode(':', $basicAuth, 2);
-                    $req = $req->withBasicAuth($user, $pass);
-                }
-
-                $resp = $req->get($base.'/'.$relativePath);
-                $body = $resp->body();
-                if ($resp->successful() && $body !== '' && strlen($body) <= 15 * 1024 * 1024 && @getimagesizefromstring($body) !== false) {
-                    return $body;
-                }
-            } catch (\Throwable $e) {
-                Log::info('[UmkmPromoBot] GOWA base gagal', ['base' => $base, 'error' => mb_substr($e->getMessage(), 0, 150)]);
-            }
-        }
-
-        return null;
+        return app(WaMediaDownloader::class)->storeImage($mediaInput, 'umkm/products', 'wa_');
     }
 
     protected function normalizeWa(string $raw): string
     {
-        $digits = preg_replace('/[^0-9]/', '', $raw) ?? '';
-        if ($digits === '') {
-            return '';
-        }
-        if (str_starts_with($digits, '0')) {
-            return '62'.substr($digits, 1);
-        }
-        if (! str_starts_with($digits, '62')) {
-            return '62'.$digits;
-        }
-
-        return $digits;
+        return PhoneNormalizer::toIndonesian($raw);
     }
 
     protected function logCommand(AiTrustedNumber $trusted, string $phone, string $command, string $summary): void

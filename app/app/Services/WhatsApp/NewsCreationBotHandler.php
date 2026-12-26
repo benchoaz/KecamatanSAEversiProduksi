@@ -2,6 +2,7 @@
 
 namespace App\Services\WhatsApp;
 
+use App\Contracts\WaBotFlowInterface;
 use App\Models\AiCommandLog;
 use App\Models\AiTrustedNumber;
 use App\Models\Berita;
@@ -22,7 +23,7 @@ use Illuminate\Support\Str;
 /**
  * State Machine Pembuatan & Approval Berita via WhatsApp Bot untuk Nomor Khusus (AiTrustedNumber).
  */
-class NewsCreationBotHandler
+class NewsCreationBotHandler implements WaBotFlowInterface
 {
     public function __construct(
         protected NewsAiWriterService $aiWriter,
