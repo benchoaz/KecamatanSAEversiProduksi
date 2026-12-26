@@ -59,7 +59,14 @@ return [
     ],
 
     'gowa' => [
+        'url' => env('GOWA_API_URL', 'http://gowa:3000'),
+        'basic_auth' => env('GOWA_BASIC_AUTH'),
         'webhook_secret' => env('GOWA_WEBHOOK_SECRET'),
+    ],
+
+    'forensic' => [
+        'url' => env('FORENSIC_SERVICE_URL', 'http://127.0.0.1:8001'),
+        'token' => env('FORENSIC_API_TOKEN'),
     ],
 
     /*

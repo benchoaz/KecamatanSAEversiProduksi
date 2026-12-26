@@ -320,9 +320,16 @@ class ApplicationProfileController extends Controller
                     return response()->json(['success' => false, 'message' => 'Provider tidak valid.']);
                 }
 
+                $modelMap = [
+                    'deepseek' => 'deepseek-chat',
+                    'xai' => 'grok-beta',
+                    'openrouter' => 'openrouter/free',
+                    'dashscope' => 'qwen-turbo',
+                ];
+
                 $response = \Illuminate\Support\Facades\Http::withHeaders(['Authorization' => "Bearer {$apiKey}"])
                     ->timeout(10)->post($baseUrl, [
-                        'model' => $provider === 'deepseek' ? 'deepseek-chat' : 'grok-beta',
+                        'model' => $modelMap[$provider] ?? 'gpt-3.5-turbo',
                         'messages' => [['role' => 'user', 'content' => 'Test']],
                     ]);
                 if ($response->successful()) {

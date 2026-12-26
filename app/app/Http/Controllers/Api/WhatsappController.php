@@ -177,8 +177,19 @@ class WhatsappController extends Controller
                 is_string($extractedMediaUrl) ? $extractedMediaUrl : null
             );
 
+            // 0b. PRIORITY: Promosi UMKM Admin Nomor Khusus (AiTrustedNumber — Dual-Mode)
+            $umkmPromoAdminResponse = $newsBotResponse === null
+                ? app(\App\Services\WhatsApp\UmkmPromoBotHandler::class)->tryHandle(
+                    $phone,
+                    $message,
+                    is_string($extractedMediaUrl) ? $extractedMediaUrl : null
+                )
+                : null;
+
             if ($newsBotResponse !== null) {
                 $response = $newsBotResponse;
+            } elseif ($umkmPromoAdminResponse !== null) {
+                $response = $umkmPromoAdminResponse;
             } elseif ($session->isActive()) {
                 $response = $this->stateHandler->handle(
                     $session,
@@ -522,7 +533,8 @@ class WhatsappController extends Controller
                         \App\Services\WhatsApp\UmkmPromoRegistrationHandler::STATE_FOTO,
                         \App\Services\WhatsApp\JasaRegistrationBotHandler::STATE_FOTO,
                     ], true))
-                    || (\App\Models\WaNewsSession::findActiveForPhone($phone) !== null);
+                    || (\App\Models\WaNewsSession::findActiveForPhone($phone) !== null)
+                    || (\App\Models\WaUmkmPromoSession::findActiveForPhone($phone) !== null);
 
                 // If citizen sent a document/photo without text (and NOT uploading UMKM/Jasa photo), guide them clearly for BOTH UMKM & Pelayanan
                 if ($hasMedia && $text === '' && ! $isWaitingWaPhoto) {

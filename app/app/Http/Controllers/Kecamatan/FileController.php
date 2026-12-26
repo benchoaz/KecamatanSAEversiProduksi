@@ -12,7 +12,13 @@ class FileController extends Controller
 {
     private function resolvePath($path)
     {
-        if (! $path) {
+        if (! $path || str_contains((string) $path, '..')) {
+            return null;
+        }
+
+        $cleanPath = ltrim((string) $path, '/\\');
+        $allowedRoot = realpath(storage_path('app'));
+        if (! $allowedRoot) {
             return null;
         }
 
@@ -21,21 +27,18 @@ class FileController extends Controller
 
         foreach ($disks as $disk) {
             foreach ($prefixes as $prefix) {
-                $testPath = $prefix.$path;
+                $testPath = $prefix.$cleanPath;
                 if (Storage::disk($disk)->exists($testPath)) {
                     $root = ($disk === 'public') ? storage_path('app/public/') : storage_path('app/');
-
-                    return $root.$testPath;
+                    $candidate = realpath($root.$testPath);
+                    if ($candidate && str_starts_with($candidate, $allowedRoot)) {
+                        return $candidate;
+                    }
                 }
             }
         }
 
-        // Final attempt: check if it's already an absolute path that exists
-        if (file_exists($path)) {
-            return $path;
-        }
-
-        \Illuminate\Support\Facades\Log::warning('File not found in any expected location: '.$path);
+        \Illuminate\Support\Facades\Log::warning('File not found in any expected location: '.$cleanPath);
 
         return null;
     }

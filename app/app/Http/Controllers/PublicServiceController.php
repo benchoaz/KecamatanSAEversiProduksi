@@ -175,8 +175,8 @@ class PublicServiceController extends Controller
             $nik = null;
         }
 
-        // 6. Create record, guest book entry & attachments atomically inside DB transaction
-        $service = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $namaPemohon, $nik, $desaId, $normalizedWa) {
+            // 6. Create record, guest book entry & attachments atomically inside DB transaction
+        $service = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $namaPemohon, $nik, $desaId, $normalizedWa, $privacyType) {
             $created = PublicService::create([
                 'uuid' => (string) Str::uuid(),
                 'nama_pemohon' => $namaPemohon,
@@ -194,20 +194,23 @@ class PublicServiceController extends Controller
             ]);
 
             // 6b. GUEST BOOK INTEGRATION: Create record in pengunjung_kecamatan
-            try {
-                PengunjungKecamatan::create([
-                    'nama' => $request->nama_pemohon ?? 'Warga (Bot)',
-                    'nik' => $request->nik,
-                    'desa_asal_id' => $desaId,
-                    'alamat_luar' => ($request->desa_id == '999') ? 'Luar Wilayah '.appProfile()->full_region_name : null,
-                    'no_hp' => $normalizedWa ?: $request->whatsapp,
-                    'tujuan_bidang' => 'Pelayanan Umum', // Aligned with visitor dropdown
-                    'keperluan' => '['.$request->jenis_layanan.'] '.$request->uraian,
-                    'jam_datang' => now(),
-                    'status' => 'menunggu',
-                ]);
-            } catch (\Exception $e) {
-                \Log::error('Gagal mencatat buku tamu (PublicService): '.$e->getMessage());
+            // Hormati privasi pelapor anonim agar nama & NIK asli tidak bocor ke buku tamu
+            if ($privacyType !== PublicService::PRIVACY_ANONIM) {
+                try {
+                    PengunjungKecamatan::create([
+                        'nama' => $namaPemohon,
+                        'nik' => $nik,
+                        'desa_asal_id' => $desaId,
+                        'alamat_luar' => ($request->desa_id == '999') ? 'Luar Wilayah '.appProfile()->full_region_name : null,
+                        'no_hp' => $normalizedWa ?: $request->whatsapp,
+                        'tujuan_bidang' => 'Pelayanan Umum', // Aligned with visitor dropdown
+                        'keperluan' => '['.$request->jenis_layanan.'] '.$request->uraian,
+                        'jam_datang' => now(),
+                        'status' => 'menunggu',
+                    ]);
+                } catch (\Exception $e) {
+                    \Log::error('Gagal mencatat buku tamu (PublicService): '.$e->getMessage());
+                }
             }
 
             // 7. Handle uploads (Dynamic Multi-File)
@@ -348,36 +351,39 @@ class PublicServiceController extends Controller
                 ], 404);
             }
 
-            // 2. Security Verification
-            // Skip verification if searching directly by full WhatsApp number (normalized 08xx <-> 628xx)
+            // 2. Security Verification (2-factor: wajib cocokkan Kode Lacak/UUID + No. WhatsApp penuh)
             $ownerPhone = preg_replace('/[^0-9]/', '', (string) $service->whatsapp);
             $normOwner = str_starts_with($ownerPhone, '0') ? '62'.substr($ownerPhone, 1) : $ownerPhone;
-            $normCleanInput = str_starts_with($cleanInput, '0') ? '62'.substr($cleanInput, 1) : $cleanInput;
-            $isPhoneSearch = strlen($normCleanInput) >= 10
-                && ($normCleanInput === $normOwner || str_contains($normOwner, $normCleanInput));
+            $isPhoneOnlyIdentifier = strlen($cleanInput) >= 9
+                && ! preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $identifier)
+                && ! preg_match('/^[0-9]{6}$/', $identifier)
+                && ! preg_match('/^[A-Z0-9]{8}$/', $upperIdentifier);
 
-            if (! $isPhoneSearch && ! $inputWa) {
+            if ($isPhoneOnlyIdentifier) {
                 return response()->json([
                     'found' => false,
                     'auth_required' => true,
-                    'message' => 'Untuk keamanan, masukkan Nomor WhatsApp yang digunakan saat mendaftar.',
+                    'message' => 'Demi keamanan data pribadi, pelacakan berkas wajib menggunakan Kode Lacak (8 karakter) atau PIN beserta Nomor WhatsApp pendaftar.',
                 ], 403);
             }
 
-            if ($inputWa) {
-                $normInput = str_starts_with($inputWa, '0') ? '62'.substr($inputWa, 1) : $inputWa;
+            if (! $inputWa) {
+                return response()->json([
+                    'found' => false,
+                    'auth_required' => true,
+                    'message' => 'Untuk keamanan, masukkan Nomor WhatsApp lengkap yang digunakan saat mendaftar.',
+                ], 403);
+            }
 
-                // Match full normalized number (supports 08xx vs 628xx) or last 4+ digits
-                $isMatch = ($normInput === $normOwner)
-                    || (strlen($normInput) >= 4 && str_ends_with($normOwner, $normInput));
+            $normInput = str_starts_with($inputWa, '0') ? '62'.substr($inputWa, 1) : $inputWa;
+            $isMatch = ($normOwner !== '' && $normInput === $normOwner);
 
-                if (! $isMatch) {
-                    return response()->json([
-                        'found' => false,
-                        'auth_required' => true,
-                        'message' => 'Kombinasi data tidak cocok. Pastikan nomor WA sudah benar.',
-                    ], 403);
-                }
+            if (! $isMatch) {
+                return response()->json([
+                    'found' => false,
+                    'auth_required' => true,
+                    'message' => 'Kombinasi Kode Lacak dan Nomor WhatsApp tidak cocok. Pastikan nomor WA lengkap sudah benar.',
+                ], 403);
             }
 
             return response()->json($this->buildStatusResponse($service));

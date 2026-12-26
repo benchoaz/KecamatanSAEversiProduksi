@@ -55,13 +55,15 @@ class NewsAiWriterService
         $dateNow = $now->translatedFormat('l, d F Y');
         $regionName = $profile->full_region_name ?? 'Kecamatan Besuk, Kabupaten Probolinggo';
 
+        $mode = (string) ($input['mode'] ?? 'structured_5w1h');
         $officialsContext = $this->buildOfficialsContext();
-        $systemPrompt = $this->buildSystemPrompt($regionName, $dateNow, $officialsContext);
+        $systemPrompt = $this->buildSystemPrompt($regionName, $dateNow, $officialsContext, $mode);
         $userPrompt = $this->buildUserPrompt($input);
+        $temperature = $mode === 'story_expand' ? 0.35 : 0.25;
 
         if ($apiKey !== '') {
             try {
-                $response = $this->callGeminiJson($apiKey, $systemPrompt, $userPrompt, $geminiBaseUrl);
+                $response = $this->callGeminiJson($apiKey, $systemPrompt, $userPrompt, $geminiBaseUrl, $temperature);
 
                 return $this->normalizeOutput($response['data'], $response['model'], $input);
             } catch (\Throwable $e) {
@@ -72,7 +74,7 @@ class NewsAiWriterService
             }
         }
 
-        $response = $this->callZaiJson($zaiKey, $systemPrompt, $userPrompt);
+        $response = $this->callZaiJson($zaiKey, $systemPrompt, $userPrompt, $temperature);
 
         return $this->normalizeOutput($response['data'], $response['model'], $input);
     }
@@ -92,14 +94,22 @@ class NewsAiWriterService
         }
     }
 
-    protected function buildSystemPrompt(string $regionName, string $dateNow, string $officialsContext): string
+    protected function buildSystemPrompt(string $regionName, string $dateNow, string $officialsContext, string $mode = 'structured_5w1h'): string
     {
         $categories = implode(', ', self::ALLOWED_CATEGORIES);
+        $modeInstruction = $mode === 'story_expand'
+            ? "MODE CERITA BEBAS (AI AUTO-EXPAND):\n"
+                ."- Pelapor mengetik cerita/kronologi bebas dengan bahasa santai.\n"
+                ."- Ekstrak inti fakta (5W+1H) dari cerita tersebut, lalu KEMBANGKAN menjadi artikel berita jurnalistik utuh sepanjang 4 sampai 6 paragraf HTML bersih (<p>, <strong>, <ul><li> bila perlu) yang mengalir, terstruktur, memiliki transisi antar-paragraf yang enak dibaca, dan menjelaskan konteks manfaat kegiatan secara wajar.\n"
+                ."- Jika hari/tanggal tidak disebutkan, gunakan frasa netral sesuai konteks cerita dan tetap kosongkan field yang tidak ada di `five_w_one_h` (JANGAN mengarang tanggal/angka/nama).\n"
+            : "MODE TERPANDU 5W+1H:\n"
+                ."- Susun data 5W+1H pelapor menjadi artikel berita 3 sampai 5 paragraf HTML bersih (<p>, <strong>, <ul><li> bila perlu) yang padat, lugas, dan presisi.\n";
 
         return <<<PROMPT
 Anda adalah redaktur berita resmi {$regionName} yang menulis berita jurnalistik faktual, objektif, ringkas, dan taat EYD V.
 Tanggal server hari ini (WIB): {$dateNow}.
 
+{$modeInstruction}
 REFERENSI EJAAN PEJABAT RESMI (gunakan HANYA jika pejabat terkait disebut dalam input pelapor; JANGAN tambahkan pejabat yang tidak hadir):
 {$officialsContext}
 
@@ -108,8 +118,8 @@ ATURAN KERAS ANTI-HALUSINASI & ANTI-SLOP:
 2. KUTIPAN LANGSUNG: Dilarang membuat kalimat kutipan langsung ("...") kecuali pelapor secara eksplisit menyertakan kutipan di input.
 3. CEK KELENGKAPAN 5W+1H: Ekstrak unsur what, who, when, where, why, how dari input. Jika unsur wajib (what, who, when, where) benar-benar tidak ada di input, masukkan nama unsurnya ke array `missing_fields` dan isi string kosong pada field tersebut — jangan mengarang.
 4. GAYA BAHASA JURNALISTIK OBJEKTIF:
-   - Gunakan struktur piramida terbalik: paragraf pertama (lead) wajib memuat inti What, Who, When, Where.
-   - Kalimat aktif, lugas, informatif, 3 sampai 5 paragraf HTML bersih (<p>, <strong>, <ul><li> bila perlu).
+   - Gunakan struktur piramida terbalik: paragraf pertama (lead) wajib memuat inti What, Who, When, Where yang tersedia.
+   - Kalimat aktif, lugas, informatif.
    - DILARANG menggunakan frasa klise birokrasi/AI: "Dalam rangka mewujudkan", "sinergi yang luar biasa", "antusiasme warga yang membludak", "tidak dapat dipungkiri", "sebagai wujud nyata", "berjalan dengan sangat lancar dan meriah" (kecuali pelapor menyebutkannya secara faktual), atau tanda seru berlebihan.
    - Selalu tulis "Besuk" dengan huruf B kapital.
 5. KATEGORI: Pilih satu yang paling tepat dari daftar: {$categories}.
@@ -157,7 +167,7 @@ PROMPT;
         return implode("\n", $lines);
     }
 
-    protected function callGeminiJson(string $apiKey, string $systemPrompt, string $userPrompt, string $baseUrl = 'https://generativelanguage.googleapis.com'): array
+    protected function callGeminiJson(string $apiKey, string $systemPrompt, string $userPrompt, string $baseUrl = 'https://generativelanguage.googleapis.com', float $temperature = 0.25): array
     {
         $models = [
             'gemini-3.1-flash-lite',
@@ -219,7 +229,7 @@ PROMPT;
                         ['role' => 'user', 'parts' => [['text' => $userPrompt]]],
                     ],
                     'generationConfig' => [
-                        'temperature' => 0.25,
+                        'temperature' => $temperature,
                         'maxOutputTokens' => 2500,
                         'responseMimeType' => 'application/json',
                         'responseSchema' => $schema,
@@ -261,7 +271,7 @@ PROMPT;
         throw new \RuntimeException('Gagal menyusun berita dengan AI: '.$lastError);
     }
 
-    protected function callZaiJson(string $apiKey, string $systemPrompt, string $userPrompt): array
+    protected function callZaiJson(string $apiKey, string $systemPrompt, string $userPrompt, float $temperature = 0.25): array
     {
         $models = ['glm-4.5-flash', 'glm-4.7', 'glm-4.6', 'glm-4.5'];
         $schemaHint = "\n\nKEMBALIKAN HANYA JSON VALID dengan struktur persis: {\"judul\":string,\"ringkasan\":string,\"konten_html\":string,\"kategori_saran\":string,\"missing_fields\":string[],\"five_w_one_h\":{\"what\":string,\"who\":string,\"when\":string,\"where\":string,\"why\":string,\"how\":string},\"social_captions\":{\"facebook\":string,\"instagram\":string,\"tiktok\":string}}.";
@@ -282,7 +292,7 @@ PROMPT;
                             ['role' => 'system', 'content' => $systemPrompt.$schemaHint],
                             ['role' => 'user', 'content' => $userPrompt],
                         ],
-                        'temperature' => 0.25,
+                        'temperature' => $temperature,
                         'max_tokens' => 2500,
                         'response_format' => ['type' => 'json_object'],
                         'stream' => false,

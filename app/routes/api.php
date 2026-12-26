@@ -43,6 +43,7 @@ Route::post('/web-chat/ask', [\App\Http\Controllers\Api\WebChatController::class
 
 // WhatsApp Status Check API (for bot integration)
 Route::get('/status/check', [\App\Http\Controllers\PublicServiceController::class, 'checkStatus'])
+    ->middleware('throttle:10,1')
     ->name('api.status.check');
 
 // WhatsApp Reply API (for dashboard to send replies)
@@ -62,6 +63,7 @@ Route::post('/reply/test', [\App\Http\Controllers\WhatsAppReplyController::class
 
 // WhatsApp Service Status API
 Route::get('/reply/status', [\App\Http\Controllers\WhatsAppReplyController::class, 'getStatus'])
+    ->middleware('api.token')
     ->name('api.reply.status');
 
 // External API for WhatsApp Bot (UMKM & Jasa)
@@ -114,7 +116,7 @@ Route::post('/webhook/ai-chat', [AiAssistantController::class, 'handleChat'])
     ->middleware(['api.token', 'throttle:60,1'])
     ->name('api.webhook.aichat');
 
-// API Key Tester (requires Sanctum auth)
+// API Key Tester (requires Sanctum auth + Super Admin role)
 Route::post('/settings/ai/test', [\App\Http\Controllers\ApplicationProfileController::class, 'testApiKey'])
-    ->middleware(['auth:sanctum', 'throttle:30,1'])
+    ->middleware(['auth:sanctum', 'role:Super Admin', 'throttle:30,1'])
     ->name('api.settings.ai.test');

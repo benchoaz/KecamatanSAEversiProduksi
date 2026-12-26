@@ -170,7 +170,7 @@ trait HasWhatsAppNotifications
             $msg .= "📞 *WhatsApp:* {$model->whatsapp}\n";
             $msg .= '📂 *Kategori:* '.($model->getCategoryLabelAttribute() ?? '-')."\n";
             $msg .= '📑 *Judul:* '.($model->jenis_layanan ?? '-')."\n";
-            $msg .= '📝 *Isi:* '.(str_replace('['.($model->jenis_pengaduan ?? '').']', '', $model->uraian) ?? '-')."\n";
+            $msg .= '📝 *Isi:* '.(trim(str_replace('['.($model->jenis_pengaduan ?? '').']', '', (string) ($model->uraian ?? ''))) ?: '-')."\n";
             $msg .= "──────────────────\n\n";
             $msg .= "🔗 *Klik untuk Proses:*\n";
             $msg .= "{$adminUrl}\n\n";
@@ -277,13 +277,21 @@ trait HasWhatsAppNotifications
                 $msg .= "🌟 *Selamat! {$jenisLapakan} Anda diverifikasi.*\n\n";
 
                 if ($workDir) {
-                    $msg .= "✅ Usaha/Jasa Anda kini sudah **otomatis tampil** dan dapat dicari di halaman Direktori Ekonomi website Kecamatan.\n\n";
+                    $msg .= "✅ Usaha/Jasa Anda kini sudah *otomatis tampil* dan dapat dicari di halaman Direktori Ekonomi website Kecamatan.\n\n";
                     $msg .= "🌐 *Lihat tampilan lapak publik Anda disini:*\n";
                     $msg .= route('economy.show', $workDir->id)."\n\n";
                 }
             } elseif ($model->completion_type === 'digital' && $model->result_file_path) {
-                $msg .= "📎 *Dokumen PDF Anda sudah siap:*\n";
-                $msg .= asset('storage/'.$model->result_file_path)."\n\n";
+                $expiresAt = ($model->result_expires_at && $model->result_expires_at->isFuture())
+                    ? $model->result_expires_at
+                    : now()->addDays(7);
+                $signedDownloadUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute(
+                    'public.service.download-result',
+                    $expiresAt,
+                    ['service' => $model->id]
+                );
+                $msg .= "📎 *Dokumen PDF Anda sudah siap (berlaku s/d ".$expiresAt->timezone('Asia/Jakarta')->format('d M Y, H:i')." WIB):*\n";
+                $msg .= $signedDownloadUrl."\n\n";
             } elseif ($model->completion_type === 'physical') {
                 $msg .= "📍 *Dokumen Siap Diambil di Kantor:*\n";
                 if ($model->ready_at) {

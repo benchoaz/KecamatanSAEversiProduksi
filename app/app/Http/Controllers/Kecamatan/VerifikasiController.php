@@ -80,9 +80,21 @@ class VerifikasiController extends Controller
 
     public function process(Request $request, $id)
     {
+        $user = auth()->user();
+        if (! $user->isSuperAdmin() && ! $user->isOperatorKecamatan()) {
+            abort(403, 'Akses Terbatas: Anda tidak memiliki izin untuk memproses Verifikasi.');
+        }
+
+        $allowedStatuses = implode(',', [
+            Submission::STATUS_RETURNED,
+            Submission::STATUS_REVIEWED,
+            Submission::STATUS_APPROVED,
+            Submission::STATUS_REJECTED,
+        ]);
+
         $request->validate([
-            'status' => 'required',
-            'catatan' => 'nullable|string',
+            'status' => "required|in:{$allowedStatuses}",
+            'catatan' => 'nullable|string|max:2000',
         ]);
 
         try {

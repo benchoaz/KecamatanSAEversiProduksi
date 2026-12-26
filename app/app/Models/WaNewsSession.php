@@ -9,6 +9,10 @@ class WaNewsSession extends Model
 {
     use HasFactory;
 
+    public const STATE_CHOOSE_MODE = 'choose_mode';
+
+    public const STATE_STORY_INPUT = 'story_input';
+
     public const STATE_COLLECTING = 'collecting_input';
 
     public const STATE_CLARIFYING = 'clarifying_5w1h';
@@ -65,6 +69,8 @@ class WaNewsSession extends Model
     public static function activeStates(): array
     {
         return [
+            self::STATE_CHOOSE_MODE,
+            self::STATE_STORY_INPUT,
             self::STATE_INTERVIEW,
             self::STATE_CONFIRM_DATA,
             self::STATE_COLLECTING,

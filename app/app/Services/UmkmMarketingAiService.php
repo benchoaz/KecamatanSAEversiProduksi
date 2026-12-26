@@ -281,4 +281,219 @@ class UmkmMarketingAiService
             'ai_source' => 'template_fallback',
         ];
     }
+
+    /**
+     * Ekstrak data UMKM/Produk & kembangkan copywriting promosi dari input Admin Nomor Khusus
+     * (mendukung Mode 1: guided_promo dan Mode 2: story_expand_promo).
+     *
+     * @param  array{
+     *   raw_notes?: string,
+     *   nama_usaha?: string,
+     *   nama_pemilik?: string,
+     *   desa?: string,
+     *   jenis_usaha?: string,
+     *   nama_produk?: string,
+     *   harga?: string|int|null,
+     *   no_wa_penjual?: string,
+     *   keunggulan?: string,
+     *   revision_note?: ?string
+     * }  $input
+     */
+    public function composeFromAdminInput(array $input, string $mode = 'guided_promo'): array
+    {
+        $profile = AppProfile::first();
+        $rawRegion = trim((string) ($profile?->region_name ?: 'Besuk'));
+        $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
+        $baseUrl = rtrim((string) ($profile?->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+
+        $fallbackExtracted = [
+            'nama_usaha' => trim((string) ($input['nama_usaha'] ?? '')),
+            'nama_pemilik' => trim((string) ($input['nama_pemilik'] ?? '')),
+            'desa' => trim((string) ($input['desa'] ?? $region)),
+            'jenis_usaha' => trim((string) ($input['jenis_usaha'] ?? 'Kuliner & Produk Lokal')),
+            'nama_produk' => trim((string) ($input['nama_produk'] ?? '')),
+            'harga' => $this->parsePriceNumber($input['harga'] ?? null),
+            'no_wa_penjual' => $this->normalizeWaDigits((string) ($input['no_wa_penjual'] ?? '')),
+            'keunggulan' => trim((string) ($input['keunggulan'] ?? ($input['raw_notes'] ?? ''))),
+        ];
+
+        if ($profile && $profile->is_umkm_ai_active && ! empty($profile->umkm_ai_key)) {
+            try {
+                $ai = $this->callAdminPromoAi($profile, $region, $input, $mode);
+                if ($ai !== null) {
+                    $ext = is_array($ai['extracted'] ?? null) ? $ai['extracted'] : [];
+                    $merged = [
+                        'nama_usaha' => trim((string) ($ext['nama_usaha'] ?? '')) ?: $fallbackExtracted['nama_usaha'],
+                        'nama_pemilik' => trim((string) ($ext['nama_pemilik'] ?? '')) ?: $fallbackExtracted['nama_pemilik'],
+                        'desa' => trim((string) ($ext['desa'] ?? '')) ?: $fallbackExtracted['desa'],
+                        'jenis_usaha' => trim((string) ($ext['jenis_usaha'] ?? '')) ?: $fallbackExtracted['jenis_usaha'],
+                        'nama_produk' => trim((string) ($ext['nama_produk'] ?? '')) ?: $fallbackExtracted['nama_produk'],
+                        'harga' => $this->parsePriceNumber($ext['harga'] ?? $fallbackExtracted['harga']),
+                        'no_wa_penjual' => $this->normalizeWaDigits((string) ($ext['no_wa_penjual'] ?? '')) ?: $fallbackExtracted['no_wa_penjual'],
+                        'keunggulan' => trim((string) ($ext['keunggulan'] ?? '')) ?: $fallbackExtracted['keunggulan'],
+                    ];
+
+                    return [
+                        'extracted' => $merged,
+                        'facebook' => str_replace('*', '', (string) ($ai['facebook'] ?? '')),
+                        'instagram' => str_replace('*', '', (string) ($ai['instagram'] ?? ($ai['facebook'] ?? ''))),
+                        'tiktok' => str_replace('*', '', (string) ($ai['tiktok'] ?? '')),
+                        'whatsapp' => (string) ($ai['whatsapp'] ?? ($ai['facebook'] ?? '')),
+                        'tiktok_video_script' => (string) ($ai['tiktok_video_script'] ?? ''),
+                        'ai_source' => (string) ($ai['ai_source'] ?? 'umkm_ai'),
+                    ];
+                }
+            } catch (\Throwable $e) {
+                Log::warning('[UMKM Admin Promo AI] Fallback ke template: '.$e->getMessage());
+            }
+        }
+
+        $namaUsaha = $fallbackExtracted['nama_usaha'] ?: ($fallbackExtracted['nama_produk'] ?: 'UMKM Warga '.$region);
+        $namaProduk = $fallbackExtracted['nama_produk'] ?: $namaUsaha;
+        $hargaStr = $fallbackExtracted['harga']
+            ? 'Rp '.number_format((float) $fallbackExtracted['harga'], 0, ',', '.')
+            : 'Harga langsung via WA penjual';
+        $wa = $fallbackExtracted['no_wa_penjual'] ?: '-';
+        $desc = $fallbackExtracted['keunggulan'] ?: "{$namaProduk} asli produksi warga Desa {$fallbackExtracted['desa']}, Kecamatan {$region}.";
+        $tpl = $this->buildTemplateCopy($region, $namaUsaha, $namaProduk, $fallbackExtracted['desa'], $hargaStr, $wa, $desc, "{$baseUrl}/ekonomi");
+
+        return array_merge(['extracted' => $fallbackExtracted], $tpl);
+    }
+
+    protected function callAdminPromoAi(AppProfile $profile, string $region, array $input, string $mode): ?array
+    {
+        $provider = strtolower((string) ($profile->umkm_ai_provider ?: 'gemini'));
+        $apiKey = trim((string) $profile->umkm_ai_key);
+        $regionClean = preg_replace('/[^a-zA-Z0-9]/', '', $region) ?: 'Besuk';
+        $defaultTags = trim((string) ($profile->social_default_hashtags ?? '')) ?: "#UMKM{$regionClean} #Kecamatan{$regionClean} #ProbolinggoSAE #BeliProdukLokal";
+        $defaultMentions = trim((string) ($profile->social_default_mentions ?? ''));
+        $mentionRule = $defaultMentions !== '' ? " + sertakan mention {$defaultMentions}" : '';
+
+        $modeNote = $mode === 'story_expand_promo'
+            ? "MODE CERITA BEBAS (AUTO-EXPAND): Admin bercerita santai tentang produk UMKM. Ekstrak data usaha/produk/harga/desa/WA penjual dari cerita tersebut, lalu KEMBANGKAN menjadi copywriting promosi yang hangat, menggugah minat beli, dan profesional."
+            : "MODE TERPANDU: Susun copywriting promosi rapi dari data terstruktur UMKM yang diberikan admin.";
+
+        $lines = [];
+        if (! empty($input['raw_notes'])) {
+            $lines[] = "Cerita/Catatan Admin:\n".trim((string) $input['raw_notes']);
+        }
+        foreach (['nama_usaha' => 'Nama Usaha', 'nama_pemilik' => 'Nama Pemilik', 'desa' => 'Desa', 'jenis_usaha' => 'Kategori', 'nama_produk' => 'Produk', 'harga' => 'Harga', 'no_wa_penjual' => 'WA Penjual', 'keunggulan' => 'Keunggulan/Promo'] as $k => $lbl) {
+            if (! empty($input[$k])) {
+                $lines[] = "- {$lbl}: ".trim((string) $input[$k]);
+            }
+        }
+        if (! empty($input['revision_note'])) {
+            $lines[] = "\nCATATAN REVISI ADMIN (terapkan tanpa melanggar aturan anti-halusinasi):\n".trim((string) $input['revision_note']);
+        }
+
+        $prompt = "Anda adalah editor promosi UMKM lokal resmi Pemerintah Kecamatan {$region}, Kabupaten Probolinggo.\n"
+            ."{$modeNote}\n\n"
+            ."ATURAN KERAS ANTI-HALUSINASI:\n"
+            ."- DILARANG mengarang harga, diskon, nomor WhatsApp, alamat, atau klaim sertifikasi (Halal/BPOM/PIRT/organik) jika tidak disebut pada input.\n"
+            ."- Jika suatu field tidak disebut di input, isi string kosong (atau null untuk harga).\n"
+            ."- Bahasa Indonesia hangat, lokal, jujur, tidak klise.\n"
+            ."- Keluarkan HANYA JSON valid tanpa markdown backtick dengan struktur:\n"
+            .'{"extracted":{"nama_usaha":"","nama_pemilik":"","desa":"","jenis_usaha":"","nama_produk":"","harga":null,"no_wa_penjual":"","keunggulan":""},"facebook":"","instagram":"","tiktok":"","whatsapp":"","tiktok_video_script":""}'."\n\n"
+            ."FORMAT CAPTION:\n"
+            ."- facebook: 2-3 paragraf menarik + info harga (jika ada) + desa + WA penjual (jika ada) + 3-5 tagar ({$defaultTags}).\n"
+            ."- instagram: 1 hook tajam + poin keunggulan + CTA WA/link bio + tagar ({$defaultTags}){$mentionRule}.\n"
+            ."- tiktok: singkat maks 160 karakter + 3-5 tagar ({$defaultTags}){$mentionRule}.\n"
+            ."- whatsapp: pesan promosi ringkas siap sebar di grup warga.\n"
+            ."- tiktok_video_script: 3 shot video 15 detik sederhana.\n\n"
+            ."INPUT ADMIN:\n".implode("\n", $lines);
+
+        $text = null;
+        $client = Http::timeout(20)->connectTimeout(5)->withOptions(['force_ip_resolve' => 'v4']);
+
+        if ($provider === 'gemini') {
+            $baseUrl = $profile->getGeminiBaseUrl();
+            foreach (['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash-lite', 'gemini-flash-lite-latest'] as $gModel) {
+                $resp = $client->withHeaders(['x-goog-api-key' => $apiKey])
+                    ->post("{$baseUrl}/v1beta/models/{$gModel}:generateContent", [
+                        'contents' => [['parts' => [['text' => $prompt]]]],
+                        'generationConfig' => ['responseMimeType' => 'application/json', 'temperature' => 0.45],
+                    ]);
+                if ($resp->successful()) {
+                    $text = (string) ($resp->json('candidates.0.content.parts.0.text') ?? '');
+                    if ($text !== '') {
+                        break;
+                    }
+                }
+                if (in_array($resp->status(), [401, 403], true)) {
+                    break;
+                }
+            }
+        } elseif ($provider === 'openai') {
+            $resp = $client->withToken($apiKey)->post('https://api.openai.com/v1/chat/completions', [
+                'model' => 'gpt-4o-mini',
+                'messages' => [['role' => 'user', 'content' => $prompt]],
+                'response_format' => ['type' => 'json_object'],
+                'temperature' => 0.45,
+            ]);
+            if ($resp->successful()) {
+                $text = (string) ($resp->json('choices.0.message.content') ?? '');
+            }
+        } elseif ($provider === 'deepseek') {
+            $resp = $client->withToken($apiKey)->post('https://api.deepseek.com/chat/completions', [
+                'model' => 'deepseek-chat',
+                'messages' => [['role' => 'user', 'content' => $prompt]],
+                'response_format' => ['type' => 'json_object'],
+                'temperature' => 0.45,
+            ]);
+            if ($resp->successful()) {
+                $text = (string) ($resp->json('choices.0.message.content') ?? '');
+            }
+        }
+
+        if (! $text) {
+            return null;
+        }
+
+        $cleanJson = trim((string) preg_replace('/^```json|```$/m', '', $text));
+        $parsed = json_decode($cleanJson, true);
+        if (! is_array($parsed) || empty($parsed['facebook'])) {
+            return null;
+        }
+
+        $parsed['ai_source'] = "umkm_ai:{$provider}";
+
+        return $parsed;
+    }
+
+    protected function parsePriceNumber(mixed $val): ?int
+    {
+        if ($val === null || $val === '') {
+            return null;
+        }
+        if (is_int($val) || is_float($val)) {
+            $n = (int) round($val);
+
+            return $n > 0 ? $n : null;
+        }
+        $str = strtolower(trim((string) $val));
+        if (preg_match('/(\d+(?:[.,]\d+)?)\s*(rb|ribu|k)\b/i', $str, $m)) {
+            $num = (float) str_replace(',', '.', $m[1]);
+
+            return (int) round($num * 1000);
+        }
+        $digits = preg_replace('/[^0-9]/', '', $str) ?? '';
+
+        return $digits !== '' && (int) $digits > 0 ? (int) $digits : null;
+    }
+
+    protected function normalizeWaDigits(string $raw): string
+    {
+        $digits = preg_replace('/[^0-9]/', '', $raw) ?? '';
+        if ($digits === '' || strlen($digits) < 9) {
+            return '';
+        }
+        if (str_starts_with($digits, '0')) {
+            return '62'.substr($digits, 1);
+        }
+        if (! str_starts_with($digits, '62')) {
+            return '62'.$digits;
+        }
+
+        return $digits;
+    }
 }

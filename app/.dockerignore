@@ -1,4 +1,5 @@
 .git
+.composer
 node_modules
 vendor
 storage/app/*
@@ -11,6 +12,7 @@ storage/logs/*
 !.env.example
 .phpunit.result.cache
 docker-compose.yml
+docker-compose.*.yml
 Dockerfile
 .dockerignore
 tests/
@@ -24,3 +26,14 @@ yarn-error.log
 .vscode/
 .idea/
 .antigravityignore
+/*.sql
+/*.tar.gz
+/update_admin*.php
+/fix_passwords*.php
+/fix_json.php
+/test_auth.php
+/dump_roles.php
+/check-master-layanan.php
+/seed-faqs.php
+/HasWhatsAppNotifications.php
+/vps_layout_kecamatan.blade.php

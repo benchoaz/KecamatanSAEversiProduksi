@@ -286,7 +286,7 @@
                     @if($service->nik)
                         <div class="info-row">
                             <div class="info-label">NIK</div>
-                            <div class="info-value">{{ $service->nik }}</div>
+                            <div class="info-value">{{ strlen($service->nik) >= 8 ? substr($service->nik, 0, 4).'********'.substr($service->nik, -4) : '********' }}</div>
                         </div>
                     @endif
                     <div class="info-row">

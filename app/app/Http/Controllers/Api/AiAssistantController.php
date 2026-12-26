@@ -197,11 +197,16 @@ class AiAssistantController extends Controller
         if (empty($apiKey)) {
             throw new \Exception('API Key kosong.');
         }
-        $url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent';
-        $response = Http::post($url, [
-            'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
-            'contents' => [['parts' => [['text' => $message]]]],
-        ]);
+        $profile = \App\Models\AppProfile::first();
+        $baseUrl = $profile ? $profile->getGeminiBaseUrl() : 'https://generativelanguage.googleapis.com';
+        $url = rtrim($baseUrl, '/').'/v1beta/models/gemini-2.5-flash:generateContent';
+        $response = Http::timeout(15)
+            ->connectTimeout(5)
+            ->withHeaders(['x-goog-api-key' => trim((string) $apiKey)])
+            ->post($url, [
+                'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
+                'contents' => [['parts' => [['text' => $message]]]],
+            ]);
         if ($response->successful()) {
             $data = $response->json();
 
@@ -215,7 +220,9 @@ class AiAssistantController extends Controller
         if (empty($apiKey)) {
             throw new \Exception('API Key kosong.');
         }
-        $response = Http::withHeaders(['Authorization' => "Bearer {$apiKey}"])
+        $response = Http::timeout(15)
+            ->connectTimeout(5)
+            ->withHeaders(['Authorization' => "Bearer {$apiKey}"])
             ->post('https://api.openai.com/v1/chat/completions', [
                 'model' => 'gpt-4o-mini',
                 'messages' => [
@@ -257,7 +264,9 @@ class AiAssistantController extends Controller
         if (empty($apiKey)) {
             throw new \Exception('API Key kosong.');
         }
-        $response = Http::withHeaders(['Authorization' => "Bearer {$apiKey}"])
+        $response = Http::timeout(15)
+            ->connectTimeout(5)
+            ->withHeaders(['Authorization' => "Bearer {$apiKey}"])
             ->post($baseUrl, [
                 'model' => $model,
                 'messages' => [

@@ -15,12 +15,11 @@ use Illuminate\Support\Facades\Route;
 
 // Root Landing Page
 Route::get('/', [LandingController::class, 'index'])->name('landing');
-Route::get('/test-ping', function () {
-    return 'pong';
-});
 
 // Public Visitor (Buku Tamu)
-Route::post('/public/visitor', [\App\Http\Controllers\Kecamatan\PelayananController::class, 'visitorStore'])->name('public.visitor.store');
+Route::post('/public/visitor', [\App\Http\Controllers\Kecamatan\PelayananController::class, 'visitorStore'])
+    ->middleware('throttle:10,1')
+    ->name('public.visitor.store');
 // Laporan Demografi & Statistik (Separate Pages)
 Route::prefix('statistik')->group(function () {
     Route::get('/', [LandingController::class, 'statistik'])->name('landing.statistik.index');
@@ -43,7 +42,9 @@ Route::get('/berita/{slug}', [\App\Http\Controllers\PublicBeritaController::clas
 // ============================================================
 Route::prefix('hub')->name('hub.')->group(function () {
     Route::get('/login', [App\Http\Controllers\Hub\DashboardController::class, 'loginForm'])->name('login');
-    Route::post('/login', [App\Http\Controllers\Hub\Auth\LoginController::class, 'login'])->name('login.post');
+    Route::post('/login', [App\Http\Controllers\Hub\Auth\LoginController::class, 'login'])
+        ->middleware('throttle:5,1')
+        ->name('login.post');
     Route::post('/logout', [App\Http\Controllers\Hub\Auth\LoginController::class, 'logout'])->name('logout');
     // Fallback GET logout — cegah 405 jika user akses via URL langsung
     Route::get('/logout', [App\Http\Controllers\Hub\Auth\LoginController::class, 'logout'])->name('logout.get');
@@ -80,8 +81,12 @@ Route::get('/tracking', [PublicServiceController::class, 'trackingPage'])->name(
 Route::get('/lacak-berkas', function () {
     return redirect()->route('public.tracking');
 });
-Route::post('/service/submit', [PublicServiceController::class, 'submit'])->name('public.service.submit');
-Route::post('/service/feedback/{uuid}', [PublicServiceController::class, 'submitFeedback'])->name('public.service.feedback');
+Route::post('/service/submit', [PublicServiceController::class, 'submit'])
+    ->middleware('throttle:5,1')
+    ->name('public.service.submit');
+Route::post('/service/feedback/{uuid}', [PublicServiceController::class, 'submitFeedback'])
+    ->middleware('throttle:10,1')
+    ->name('public.service.feedback');
 Route::get('/service/result/{service}', [PublicServiceController::class, 'downloadResult'])
     ->middleware('signed')
     ->whereNumber('service')
@@ -153,7 +158,9 @@ Route::get('/sitemap.xml', [SitemapController::class, 'index']);
 Route::middleware(['auth'])->prefix('api/layanan')->name('api.layanan.')->group(function () {
     Route::get('/nodes/{nodeId}/requirements', [\App\Http\Controllers\Kecamatan\ServiceNodeController::class, 'getRequirements'])->name('requirements');
     Route::get('/nodes/{nodeId}/children', [\App\Http\Controllers\Kecamatan\ServiceNodeController::class, 'getChildren'])->name('children');
-    Route::delete('/requirements/{id}', [\App\Http\Controllers\Kecamatan\ServiceNodeController::class, 'destroyRequirement'])->name('requirements.destroy');
+    Route::delete('/requirements/{id}', [\App\Http\Controllers\Kecamatan\ServiceNodeController::class, 'destroyRequirement'])
+        ->middleware('permission:view_seksi_pelayanan')
+        ->name('requirements.destroy');
 });
 
 // Public API: Decision Tree untuk warga (tanpa auth)

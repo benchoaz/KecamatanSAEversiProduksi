@@ -29,9 +29,15 @@ class GeospasialWilayahController extends Controller
     public function upload(Request $request)
     {
         $request->validate([
-            'geojson_file' => 'required|file',
+            'geojson_file' => 'required|file|max:10240|mimes:json,geojson,txt',
             'type' => 'required|in:kecamatan,desa,poi',
         ]);
+
+        $rawContent = file_get_contents($request->file('geojson_file')->getRealPath());
+        $decoded = json_decode((string) $rawContent, true);
+        if (json_last_error() !== JSON_ERROR_NONE || ! is_array($decoded)) {
+            return redirect()->back()->withErrors(['geojson_file' => 'File harus berupa format JSON/GeoJSON yang valid.']);
+        }
 
         $geoPath = public_path('data/geo');
         if (! File::exists($geoPath)) {

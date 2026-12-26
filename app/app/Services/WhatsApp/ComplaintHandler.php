@@ -17,10 +17,10 @@ class ComplaintHandler
         $profile = appProfile();
         $baseUrl = ! empty($profile->public_url)
             ? $profile->public_url
-            : env('PUBLIC_BASE_URL', config('app.url', 'https://kecamatanbesuk.my.id'));
-        $url = rtrim((string) $baseUrl, '/').'/#pengaduan';
+            : config('app.url', 'https://kecamatanbesuk.web.id');
+        $baseUrl = rtrim((string) $baseUrl, '/');
 
-        // Add pre-filled parameters if provided (no double urlencode — http_build_query encodes automatically)
+        // Add pre-filled parameters BEFORE #fragment so query params are parsed properly
         $params = [];
         if ($name) {
             $params['nama'] = $name;
@@ -33,10 +33,10 @@ class ComplaintHandler
         }
 
         if (! empty($params)) {
-            $url .= '?'.http_build_query($params);
+            return $baseUrl.'/?'.http_build_query($params).'#pengaduan';
         }
 
-        return $url;
+        return $baseUrl.'/#pengaduan';
     }
 
     /**

@@ -314,25 +314,8 @@ class EconomyController extends Controller
             $message .= "🌐 *Pusat Kendali Warga*: \n".route('portal_warga.login')."\n\n";
             $message .= 'Ketik *MENU* untuk kembali.';
 
-            // Use direct WAHA sendText endpoint
-            $wahaUrl = $wahaSettings->waha_api_url;
-            $wahaKey = $wahaSettings->waha_api_key;
-            $session = $wahaSettings->waha_session_name ?? 'default';
-
-            if ($wahaUrl) {
-                $headers = ['Content-Type' => 'application/json'];
-                if ($wahaKey) {
-                    $headers['X-Api-Key'] = $wahaKey;
-                }
-
-                \Illuminate\Support\Facades\Http::withHeaders($headers)
-                    ->timeout(8)
-                    ->post(rtrim($wahaUrl, '/').'/api/sendText', [
-                        'session' => $session,
-                        'chatId' => $phone.'@c.us',
-                        'text' => $message,
-                    ]);
-            }
+            // Gunakan WhatsAppManager agar kompatibel dengan GOWA & WAHA
+            app(\App\Services\WhatsApp\WhatsAppManager::class)->send($phone, $message);
         } catch (\Exception $e) {
             \Log::warning('WA notification gagal untuk Economia: '.$e->getMessage());
         }

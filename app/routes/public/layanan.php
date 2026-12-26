@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/layanan', [PublicServiceController::class, 'trackingPage'])
     ->name('layanan');
 Route::post('/layanan/check', [PublicServiceController::class, 'checkStatus'])
+    ->middleware('throttle:10,1')
     ->name('public.tracking.check');
 
 // Application Routes - KTP, KK, Akta, dll
@@ -34,10 +35,12 @@ Route::get('/nikah', fn () => redirect('/layanan/nikah', 301))->name('apply.nika
 Route::get('/bpjs', fn () => redirect('/layanan/bpjs', 301))->name('apply.bpjs');
 
 Route::post('/layanan/apply', [App\Http\Controllers\Public\LayananController::class, 'store'])
+    ->middleware('throttle:5,1')
     ->name('apply.store');
 
 // NEW: Dynamic Decision Tree Route (slug-based, backward compatible)
 Route::get('/layanan/{slug}', [App\Http\Controllers\Public\LayananController::class, 'showLayanan'])
     ->name('apply.layanan');
 Route::post('/layanan/node/submit', [App\Http\Controllers\Public\LayananController::class, 'storeNodeBased'])
+    ->middleware('throttle:5,1')
     ->name('apply.node.store');

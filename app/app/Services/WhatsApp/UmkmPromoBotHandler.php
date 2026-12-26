@@ -1,0 +1,937 @@
+<?php
+
+namespace App\Services\WhatsApp;
+
+use App\Models\AiCommandLog;
+use App\Models\AiTrustedNumber;
+use App\Models\Umkm;
+use App\Models\UmkmAdminLog;
+use App\Models\UmkmBlastCampaign;
+use App\Models\UmkmProduct;
+use App\Models\WahaN8nSetting;
+use App\Models\WaNewsSession;
+use App\Models\WaUmkmPromoSession;
+use App\Services\Media\NewsImageCompressor;
+use App\Services\UmkmBlastingService;
+use App\Services\UmkmMarketingAiService;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+/**
+ * State Machine Pembuatan & Approval Promosi UMKM via WhatsApp Bot
+ * khusus Admin Nomor Terpercaya (AiTrustedNumber) dengan 2 Mode:
+ * 1) Mode Panduan Terstruktur (5 Langkah)
+ * 2) Mode Cerita Bebas (AI Auto-Expand Copywriting)
+ */
+class UmkmPromoBotHandler
+{
+    protected const GUIDED_STEPS = ['usaha_desa', 'produk_harga', 'wa_penjual', 'keunggulan', 'foto'];
+
+    protected const FIELD_LABELS = [
+        'nama_usaha' => 'Nama Usaha',
+        'desa' => 'Desa',
+        'nama_produk' => 'Produk/Jasa',
+        'harga' => 'Harga',
+        'no_wa_penjual' => 'WA Penjual',
+        'keunggulan' => 'Keunggulan/Promo',
+    ];
+
+    public function __construct(
+        protected UmkmMarketingAiService $aiService,
+        protected UmkmBlastingService $blastingService
+    ) {}
+
+    /**
+     * Kembalikan array response bot jika pesan ditangani, atau null agar dilanjutkan ke handler lain.
+     */
+    public function tryHandle(string $phone, string $message, ?string $mediaInput = null): ?array
+    {
+        $trusted = AiTrustedNumber::findActiveByPhone($phone);
+        if (! $trusted) {
+            return null;
+        }
+
+        $trimmed = trim($message);
+        $isPromoCommand = (bool) preg_match('/^(\/promo|!promo|buat\s+promo|promosi\s+umkm|setuju\s+promo\s+#?\d+|tolak\s+promo\s+#?\d+)/i', $trimmed);
+        $hasActiveSession = WaUmkmPromoSession::where('phone', $phone)
+            ->whereIn('state', WaUmkmPromoSession::activeStates())
+            ->exists();
+
+        if (! $isPromoCommand && ! $hasActiveSession) {
+            return null;
+        }
+
+        try {
+            return Cache::lock("wa_umkm_promo_phone:{$phone}", 35)->block(15, function () use ($trusted, $phone, $trimmed, $mediaInput) {
+                return $this->processLocked($trusted, $phone, $trimmed, $mediaInput);
+            });
+        } catch (LockTimeoutException $e) {
+            return $this->reply(
+                'umkm_promo_busy',
+                '⏳ Pesan promo Anda sebelumnya masih sedang diproses. Mohon tunggu 5 detik lalu kirim ulang.'
+            );
+        }
+    }
+
+    protected function processLocked(AiTrustedNumber $trusted, string $phone, string $trimmed, ?string $mediaInput): ?array
+    {
+        if ($trimmed === '[PHOTO_UPLOAD]') {
+            $trimmed = '';
+        }
+        $upper = strtoupper($trimmed);
+
+        // 1. Perintah Approval Editor/Admin: SETUJU PROMO #ID atau TOLAK PROMO #ID <alasan>
+        if ($trusted->canAutoPublishUmkmPromo()) {
+            if (preg_match('/^SETUJU\s+PROMO\s+#?(\d+)$/i', $trimmed, $m)) {
+                return $this->handleApprovePromo($trusted, (int) $m[1]);
+            }
+
+            if (preg_match('/^TOLAK\s+PROMO\s+#?(\d+)\s+(.+)$/is', $trimmed, $m)) {
+                return $this->handleRejectPromo($trusted, (int) $m[1], trim($m[2]));
+            }
+        }
+
+        // 2. Cek apakah sudah ada sesi promo aktif
+        $activeSession = WaUmkmPromoSession::findActiveForPhone($phone);
+
+        // 3. Perintah mulai promo baru: /promo, !promo, buat promo, promosi umkm
+        if (preg_match('/^(\/promo|!promo|buat\s+promo|promosi\s+umkm)\b(.*)$/is', $trimmed, $m)) {
+            if (! $trusted->canCreateUmkmPromo()) {
+                return $this->reply(
+                    'umkm_promo_unauthorized',
+                    "Maaf {$trusted->name}, nomor Anda belum diaktifkan izin *Promosi UMKM Admin*. Hubungi Super Admin Kecamatan."
+                );
+            }
+
+            // Batalkan sesi berita atau promo lama agar tidak tumpang tindih
+            if ($activeSession) {
+                $activeSession->update(['state' => WaUmkmPromoSession::STATE_CANCELLED]);
+            }
+            WaNewsSession::where('phone', $phone)
+                ->whereIn('state', WaNewsSession::activeStates())
+                ->update(['state' => WaNewsSession::STATE_CANCELLED]);
+
+            $initialText = trim($m[2]);
+            if ($initialText !== '') {
+                return $this->startStoryMode($trusted, $phone, $initialText, $mediaInput);
+            }
+
+            return $this->startChooseMode($trusted, $phone, $mediaInput);
+        }
+
+        if (! $activeSession) {
+            return null;
+        }
+
+        // Anti-duplikat webhook dalam 10 detik terakhir
+        $msgHash = hash('sha256', $trimmed.'|'.(string) $mediaInput);
+        if ($activeSession->last_message_hash === $msgHash && $activeSession->updated_at?->diffInSeconds(now()) <= 10) {
+            return $this->reply('umkm_promo_duplicate', '⏳ Pesan sebelumnya sedang diproses, mohon tunggu sebentar.');
+        }
+
+        $activeSession->update([
+            'last_message_hash' => $msgHash,
+            'expires_at' => now()->addHours(2),
+        ]);
+
+        // 4. Perintah batal
+        if (in_array($upper, ['BATAL', '/BATAL', 'CANCEL', 'STOP'], true)) {
+            $activeSession->update(['state' => WaUmkmPromoSession::STATE_CANCELLED]);
+
+            return $this->reply('umkm_promo_cancelled', '❌ Sesi pembuatan promosi UMKM telah dibatalkan.');
+        }
+
+        // 5. Routing berdasarkan state
+        return match ($activeSession->state) {
+            WaUmkmPromoSession::STATE_CHOOSE_MODE => $this->handleChooseMode($trusted, $activeSession, $trimmed, $mediaInput),
+            WaUmkmPromoSession::STATE_GUIDED_INPUT => $this->handleGuidedInput($trusted, $activeSession, $trimmed, $mediaInput),
+            WaUmkmPromoSession::STATE_STORY_INPUT => $this->handleStoryInput($trusted, $activeSession, $trimmed, $mediaInput),
+            WaUmkmPromoSession::STATE_CONFIRM_DATA => $this->handleConfirmData($trusted, $activeSession, $trimmed, $mediaInput),
+            WaUmkmPromoSession::STATE_PREVIEW => $this->handlePreviewAction($trusted, $activeSession, $trimmed, $mediaInput),
+            default => null,
+        };
+    }
+
+    protected function startChooseMode(AiTrustedNumber $trusted, string $phone, ?string $mediaInput): array
+    {
+        $mediaPaths = [];
+        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
+            $mediaPaths[] = $stored;
+        }
+
+        WaUmkmPromoSession::create([
+            'trusted_number_id' => $trusted->id,
+            'phone' => $phone,
+            'state' => WaUmkmPromoSession::STATE_CHOOSE_MODE,
+            'mode' => 'guided_promo',
+            'raw_inputs' => [],
+            'media_paths' => $mediaPaths,
+            'extracted_data' => [],
+            'expires_at' => now()->addHours(2),
+        ]);
+
+        $trusted->update(['last_command_at' => now()]);
+        $photoNote = count($mediaPaths) > 0 ? "\n📷 1 foto produk sudah tersimpan otomatis.\n" : '';
+
+        return $this->reply(
+            'umkm_promo_choose_mode',
+            "📣 *PROMOSI UMKM VIA WHATSAPP (MODE ADMIN)*{$photoNote}\n"
+            ."Silakan pilih cara membuat konten promosi UMKM:\n\n"
+            ."*1.* *Mode Panduan Terstruktur (5 Langkah)*\n"
+            ."Bot memandu input satu per satu (Nama Usaha & Desa, Produk & Harga, No. WA Penjual, Keunggulan, Foto) agar data katalog rapi.\n\n"
+            ."*2.* *Mode Cerita Bebas (AI Kembangkan Otomatis)*\n"
+            ."Cukup ketik cerita santai tentang produk UMKM + kirim foto, AI otomatis mengekstrak data & membuat copywriting promosi FB, IG, TikTok & WA.\n\n"
+            .'Balas angka *1* atau *2* untuk mulai _(ketik *BATAL* untuk berhenti)_.'
+        );
+    }
+
+    protected function handleChooseMode(AiTrustedNumber $trusted, WaUmkmPromoSession $session, string $text, ?string $mediaInput): array
+    {
+        $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
+        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
+            $mediaPaths[] = $stored;
+            $session->update(['media_paths' => $mediaPaths]);
+            if ($text === '') {
+                return $this->reply('umkm_promo_media', "📷 Foto produk tersimpan (total ".count($mediaPaths)." foto).\nSilakan balas *1* (Mode Panduan) atau *2* (Mode Cerita Bebas).");
+            }
+        }
+
+        $lower = strtolower(trim($text));
+
+        if (in_array($lower, ['1', 'panduan', 'terstruktur', 'form', 'mode 1'], true)) {
+            $session->update([
+                'state' => WaUmkmPromoSession::STATE_GUIDED_INPUT,
+                'mode' => 'guided_promo',
+                'extracted_data' => ['_step' => 'usaha_desa'],
+            ]);
+
+            return $this->reply(
+                'umkm_promo_guided_start',
+                "📣 *Mode 1 — Panduan Terstruktur UMKM Aktif*\nKetik *BATAL* kapan saja untuk berhenti.\n\n"
+                .$this->guidedQuestion('usaha_desa')
+            );
+        }
+
+        if (in_array($lower, ['2', 'cerita', 'cerita bebas', 'bebas', 'ai', 'auto', 'kembangkan', 'mode 2'], true)) {
+            $session->update([
+                'state' => WaUmkmPromoSession::STATE_STORY_INPUT,
+                'mode' => 'story_expand_promo',
+            ]);
+
+            return $this->reply(
+                'umkm_promo_story_start',
+                "✍️ *Mode 2 — Cerita Bebas Promo UMKM (AI Auto-Expand) Aktif*\n\n"
+                ."Ceritakan tentang usaha/produk UMKM yang ingin dipromosikan (boleh beberapa pesan chat) dan kirim *foto produknya*.\n\n"
+                ."💡 _Tips: Sebutkan nama usaha/produk, desa, harga (jika ada), keunggulan, dan nomor WA penjual agar pembeli bisa langsung order._\n\n"
+                .'Jika cerita & foto sudah lengkap, balas *PROSES* untuk mengembangkan copywriting secara otomatis.'
+            );
+        }
+
+        // Smart fallback: jika admin langsung mengetik deskripsi panjang (>= 45 karakter)
+        if (mb_strlen($text) >= 45) {
+            $session->update([
+                'state' => WaUmkmPromoSession::STATE_STORY_INPUT,
+                'mode' => 'story_expand_promo',
+                'raw_inputs' => [$text],
+            ]);
+
+            return $this->runAiAndBuildPreview($trusted, $session->fresh());
+        }
+
+        return $this->reply(
+            'umkm_promo_choose_retry',
+            "Mohon balas angka *1* (Mode Panduan Terstruktur) atau *2* (Mode Cerita Bebas AI Auto-Expand).\nKetik *BATAL* untuk keluar."
+        );
+    }
+
+    protected function guidedQuestion(string $step): string
+    {
+        return match ($step) {
+            'usaha_desa' => "(1/5) Apa *Nama Usaha & Desa*-nya?\nFormat: `Nama Usaha - Nama Desa`\nContoh: _Kerupuk Bu Siti - Desa Bago_",
+            'produk_harga' => "(2/5) Apa *Nama Produk & Harga*-nya?\nFormat: `Nama Produk - Harga`\nContoh: _Kerupuk Udang 250gr - 15000_ (tulis `-` jika harga tanya WA)",
+            'wa_penjual' => "(3/5) Berapa *Nomor WhatsApp Penjual* untuk tombol order?\nContoh: _081234567890_ (ketik *-* jika belum ada)",
+            'keunggulan' => "(4/5) Apa *keunggulan produk / info promo*-nya?\nContoh: _Gurih tanpa pengawet, beli 3 gratis ongkir area Besuk_ (ketik *-* untuk lewati)",
+            'foto' => '📷 (5/5) Silakan *kirim foto produk* (boleh lebih dari satu). Jika sudah selesai atau belum ada foto, ketik *SELESAI*.',
+            default => 'Silakan lanjutkan.',
+        };
+    }
+
+    protected function handleGuidedInput(AiTrustedNumber $trusted, WaUmkmPromoSession $session, string $text, ?string $mediaInput): array
+    {
+        $data = is_array($session->extracted_data) ? $session->extracted_data : [];
+        $step = (string) ($data['_step'] ?? 'usaha_desa');
+        if (! in_array($step, self::GUIDED_STEPS, true)) {
+            $step = 'usaha_desa';
+        }
+
+        $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
+        $photoAdded = false;
+        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
+            $mediaPaths[] = $stored;
+            $photoAdded = true;
+            $session->update(['media_paths' => $mediaPaths]);
+        }
+
+        if ($step === 'foto') {
+            $finish = in_array(strtoupper($text), ['SELESAI', 'LEWATI', 'SKIP', 'TIDAK', 'TIDAK ADA', 'CUKUP', 'PROSES', 'LANJUT'], true);
+            if ($finish) {
+                $data['_step'] = 'confirm';
+                $session->update([
+                    'state' => WaUmkmPromoSession::STATE_CONFIRM_DATA,
+                    'extracted_data' => $data,
+                ]);
+
+                return $this->reply('umkm_promo_confirm', $this->formatRecap($session->fresh()));
+            }
+
+            if ($photoAdded) {
+                return $this->reply('umkm_promo_media', '📷 Foto produk diterima (total '.count($mediaPaths)." foto).\nKirim foto lagi atau ketik *SELESAI* untuk lanjut.");
+            }
+
+            return $this->reply('umkm_promo_guided_photo', $this->guidedQuestion('foto'));
+        }
+
+        if ($text === '') {
+            $note = $photoAdded ? "📷 Foto tersimpan. Silakan jawab langkah berikut:\n\n" : '';
+
+            return $this->reply('umkm_promo_guided_repeat', $note.$this->guidedQuestion($step));
+        }
+
+        if ($step === 'usaha_desa') {
+            $parts = preg_split('/\s*[-–|]\s*/u', $text, 2);
+            $data['nama_usaha'] = trim((string) ($parts[0] ?? $text));
+            $data['desa'] = trim((string) ($parts[1] ?? 'Besuk'));
+            $data['desa'] = trim((string) preg_replace('/^desa\s+/i', '', $data['desa'])) ?: 'Besuk';
+
+            // Cek apakah usaha sudah terdaftar di DB agar WA penjual otomatis terisi
+            $existing = Umkm::whereRaw('LOWER(nama_usaha) = ?', [strtolower($data['nama_usaha'])])->first();
+            if ($existing) {
+                $session->update(['umkm_id' => $existing->id]);
+                if (! empty($existing->no_wa)) {
+                    $data['no_wa_penjual'] = $existing->no_wa;
+                }
+                if (! empty($existing->desa)) {
+                    $data['desa'] = $existing->desa;
+                }
+            }
+        } elseif ($step === 'produk_harga') {
+            $parts = preg_split('/\s*[-–|]\s*/u', $text, 2);
+            $data['nama_produk'] = trim((string) ($parts[0] ?? $text));
+            $rawHarga = trim((string) ($parts[1] ?? ''));
+            $data['harga'] = ($rawHarga === '' || $rawHarga === '-') ? '' : $rawHarga;
+        } elseif ($step === 'wa_penjual') {
+            $data['no_wa_penjual'] = $text === '-' ? '' : $this->normalizeWa($text);
+        } elseif ($step === 'keunggulan') {
+            $data['keunggulan'] = $text === '-' ? '' : $text;
+        }
+
+        $nextIndex = array_search($step, self::GUIDED_STEPS, true) + 1;
+        $next = self::GUIDED_STEPS[$nextIndex] ?? 'foto';
+
+        // Lewati langkah wa_penjual jika sudah otomatis terisi dari UMKM terdaftar
+        if ($next === 'wa_penjual' && ! empty($data['no_wa_penjual'])) {
+            $next = 'keunggulan';
+        }
+
+        $data['_step'] = $next;
+        $session->update(['extracted_data' => $data]);
+
+        return $this->reply('umkm_promo_guided_next', $this->guidedQuestion($next));
+    }
+
+    protected function startStoryMode(AiTrustedNumber $trusted, string $phone, string $initialText, ?string $mediaInput): array
+    {
+        $mediaPaths = [];
+        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
+            $mediaPaths[] = $stored;
+        }
+
+        $session = WaUmkmPromoSession::create([
+            'trusted_number_id' => $trusted->id,
+            'phone' => $phone,
+            'state' => WaUmkmPromoSession::STATE_STORY_INPUT,
+            'mode' => 'story_expand_promo',
+            'raw_inputs' => $initialText !== '' ? [$initialText] : [],
+            'media_paths' => $mediaPaths,
+            'extracted_data' => [],
+            'expires_at' => now()->addHours(2),
+        ]);
+
+        $trusted->update(['last_command_at' => now()]);
+
+        if (mb_strlen($initialText) >= 25) {
+            return $this->runAiAndBuildPreview($trusted, $session);
+        }
+
+        return $this->reply(
+            'umkm_promo_story_collecting',
+            "✍️ *Mode Cerita Bebas Promo UMKM Aktif*\nCatatan awal diterima. Silakan lanjutkan detail produk & kirim foto, lalu ketik *PROSES*."
+        );
+    }
+
+    protected function handleStoryInput(AiTrustedNumber $trusted, WaUmkmPromoSession $session, string $text, ?string $mediaInput): array
+    {
+        $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
+        $photoAdded = false;
+        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
+            $mediaPaths[] = $stored;
+            $photoAdded = true;
+        }
+
+        $rawInputs = is_array($session->raw_inputs) ? $session->raw_inputs : [];
+        $isTriggerProcess = (bool) preg_match('/^(proses|selesai|lanjut|buat|jadi|ok|oke|ya)[\s.!]*$/i', $text);
+
+        if ($text !== '' && ! $isTriggerProcess) {
+            $rawInputs[] = $text;
+        }
+
+        $session->update([
+            'raw_inputs' => $rawInputs,
+            'media_paths' => $mediaPaths,
+        ]);
+
+        if ($isTriggerProcess) {
+            $combined = trim(implode("\n\n", $rawInputs));
+            if (mb_strlen($combined) < 12) {
+                return $this->reply(
+                    'umkm_promo_story_short',
+                    '⚠️ Cerita produk masih terlalu singkat. Mohon tulis minimal nama usaha/produk dan desanya, lalu ketik *PROSES*.'
+                );
+            }
+
+            return $this->runAiAndBuildPreview($trusted, $session->fresh());
+        }
+
+        $parts = count($rawInputs);
+        $photos = count($mediaPaths);
+        $note = $photoAdded ? '📷 Foto & ' : '📝 ';
+
+        return $this->reply(
+            'umkm_promo_story_chunk',
+            "{$note}Info produk diterima ({$parts} bagian teks, {$photos} foto).\n"
+            .'Lanjut tambah info/foto, atau balas *PROSES* untuk membuat copywriting promosi otomatis.'
+        );
+    }
+
+    protected function formatRecap(WaUmkmPromoSession $session): string
+    {
+        $data = is_array($session->extracted_data) ? $session->extracted_data : [];
+        $lines = [];
+        foreach (self::FIELD_LABELS as $key => $label) {
+            $val = trim((string) ($data[$key] ?? ''));
+            $lines[] = "• *{$label}:* ".($val !== '' ? $val : '_(kosong)_');
+        }
+        $photoCount = count(is_array($session->media_paths) ? $session->media_paths : []);
+
+        return "📋 *Rekap Data Promosi UMKM*\n\n".implode("\n", $lines)."\n• *Foto Produk:* {$photoCount} gambar\n\n"
+            ."Apakah data ini sudah benar?\n"
+            ."• Balas *YA* untuk disusun AI menjadi copywriting FB, IG, TikTok & WA\n"
+            ."• Balas *UBAH <bagian> <isi baru>* (bagian: usaha, desa, produk, harga, wa, keunggulan)\n"
+            .'• Kirim foto untuk menambah gambar • *BATAL* untuk membatalkan';
+    }
+
+    protected function handleConfirmData(AiTrustedNumber $trusted, WaUmkmPromoSession $session, string $text, ?string $mediaInput): array
+    {
+        $data = is_array($session->extracted_data) ? $session->extracted_data : [];
+
+        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
+            $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
+            $mediaPaths[] = $stored;
+            $session->update(['media_paths' => $mediaPaths]);
+            if ($text === '') {
+                return $this->reply('umkm_promo_media', '📷 Foto tambahan tersimpan (total '.count($mediaPaths)." foto).\nBalas *YA* jika data sudah benar.");
+            }
+        }
+
+        if (preg_match('/^(ya|iya|ok|oke|yes|y|benar|lanjut|proses)[\s.!]*$/i', $text)) {
+            return $this->runAiAndBuildPreview($trusted, $session->fresh());
+        }
+
+        if (preg_match('/^ubah\s+(usaha|desa|produk|harga|wa|keunggulan)\s+(.+)$/is', $text, $m)) {
+            $map = [
+                'usaha' => 'nama_usaha',
+                'desa' => 'desa',
+                'produk' => 'nama_produk',
+                'harga' => 'harga',
+                'wa' => 'no_wa_penjual',
+                'keunggulan' => 'keunggulan',
+            ];
+            $key = $map[strtolower($m[1])] ?? null;
+            if ($key) {
+                $val = trim($m[2]);
+                $data[$key] = $key === 'no_wa_penjual' ? $this->normalizeWa($val) : $val;
+                $session->update(['extracted_data' => $data]);
+
+                return $this->reply('umkm_promo_confirm', $this->formatRecap($session->fresh()));
+            }
+        }
+
+        return $this->reply('umkm_promo_confirm_help', "Mohon balas *YA* untuk lanjut ke AI, atau *UBAH <bagian> <isi baru>*.\n\n".$this->formatRecap($session->fresh()));
+    }
+
+    protected function runAiAndBuildPreview(AiTrustedNumber $trusted, WaUmkmPromoSession $session, ?string $revisionNote = null): array
+    {
+        $data = is_array($session->extracted_data) ? $session->extracted_data : [];
+        $combinedNotes = implode("\n\n", is_array($session->raw_inputs) ? $session->raw_inputs : []);
+
+        $input = [
+            'raw_notes' => $combinedNotes,
+            'nama_usaha' => (string) ($data['nama_usaha'] ?? ''),
+            'nama_pemilik' => (string) ($data['nama_pemilik'] ?? ''),
+            'desa' => (string) ($data['desa'] ?? ''),
+            'jenis_usaha' => (string) ($data['jenis_usaha'] ?? ''),
+            'nama_produk' => (string) ($data['nama_produk'] ?? ''),
+            'harga' => $data['harga'] ?? null,
+            'no_wa_penjual' => (string) ($data['no_wa_penjual'] ?? ''),
+            'keunggulan' => (string) ($data['keunggulan'] ?? ''),
+            'revision_note' => $revisionNote,
+        ];
+
+        $result = $this->aiService->composeFromAdminInput($input, $session->mode ?: 'guided_promo');
+        $extracted = is_array($result['extracted'] ?? null) ? $result['extracted'] : $data;
+
+        $session->update([
+            'state' => WaUmkmPromoSession::STATE_PREVIEW,
+            'extracted_data' => $extracted,
+            'ai_draft' => [
+                'facebook' => $result['facebook'] ?? '',
+                'instagram' => $result['instagram'] ?? '',
+                'tiktok' => $result['tiktok'] ?? '',
+                'whatsapp' => $result['whatsapp'] ?? '',
+                'tiktok_video_script' => $result['tiktok_video_script'] ?? '',
+                'ai_source' => $result['ai_source'] ?? 'template_fallback',
+            ],
+        ]);
+
+        return $this->reply('umkm_promo_preview', $this->formatPreview($trusted, $session->fresh()));
+    }
+
+    protected function formatPreview(AiTrustedNumber $trusted, WaUmkmPromoSession $session): string
+    {
+        $ext = is_array($session->extracted_data) ? $session->extracted_data : [];
+        $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
+        $photoCount = count(is_array($session->media_paths) ? $session->media_paths : []);
+
+        $namaUsaha = $ext['nama_usaha'] ?: 'UMKM Warga';
+        $namaProduk = $ext['nama_produk'] ?: $namaUsaha;
+        $desa = $ext['desa'] ?: 'Besuk';
+        $harga = ! empty($ext['harga']) ? 'Rp '.number_format((float) $ext['harga'], 0, ',', '.') : 'Tanya WA';
+        $wa = ! empty($ext['no_wa_penjual']) ? $ext['no_wa_penjual'] : '⚠️ Belum diisi';
+
+        $igPreview = mb_substr((string) ($draft['instagram'] ?? $draft['facebook'] ?? ''), 0, 380);
+        $ttPreview = mb_substr((string) ($draft['tiktok'] ?? ''), 0, 180);
+
+        $waWarning = empty($ext['no_wa_penjual'])
+            ? "\n⚠️ _No. WA penjual belum terdeteksi — balas *UBAH WA 08xxxx* agar tombol Order WA aktif._\n"
+            : '';
+
+        $publishLabel = $trusted->canAutoPublishUmkmPromo()
+            ? 'Terbitkan ke Katalog Web + Paket Siap Posting FB/IG/TikTok'
+            : 'Ajukan ke Editor Kecamatan untuk persetujuan tayang';
+
+        return "✨ *PREVIEW PROMOSI UMKM*\n\n"
+            ."🏪 *Usaha:* {$namaUsaha} (Desa {$desa})\n"
+            ."📦 *Produk:* {$namaProduk}\n"
+            ."💰 *Harga:* {$harga}\n"
+            ."📞 *WA Penjual:* {$wa}\n"
+            ."📷 *Foto:* {$photoCount} gambar{$waWarning}\n\n"
+            ."━━━ *CUPLIKAN CAPTION IG/FB* ━━━\n{$igPreview}\n\n"
+            ."━━━ *CAPTION TIKTOK* ━━━\n{$ttPreview}\n\n"
+            ."*Aksi Selanjutnya:*\n"
+            ."• Balas *YA* / *TERBIT* — {$publishLabel}\n"
+            ."• Balas *REVISI <catatan>* — Minta AI perbaiki copywriting\n"
+            ."• Balas *UBAH HARGA <nominal>* atau *UBAH WA <nomor>*\n"
+            ."• Kirim foto untuk menambah gambar produk\n"
+            .'• Balas *BATAL* untuk membatalkan';
+    }
+
+    protected function handlePreviewAction(AiTrustedNumber $trusted, WaUmkmPromoSession $session, string $text, ?string $mediaInput): array
+    {
+        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
+            $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
+            $mediaPaths[] = $stored;
+            $session->update(['media_paths' => $mediaPaths]);
+            if ($text === '') {
+                return $this->reply('umkm_promo_media', '📷 Foto produk tambahan tersimpan (total '.count($mediaPaths)." foto).\nKetik *YA* untuk menerbitkan atau *REVISI <catatan>*.");
+            }
+        }
+
+        if (preg_match('/^UBAH\s+HARGA\s+(.+)$/is', $text, $m)) {
+            $ext = is_array($session->extracted_data) ? $session->extracted_data : [];
+            $ext['harga'] = preg_replace('/[^0-9]/', '', $m[1]) ?: $ext['harga'] ?? null;
+            $session->update(['extracted_data' => $ext]);
+
+            return $this->runAiAndBuildPreview($trusted, $session->fresh(), 'Sesuaikan harga menjadi '.$m[1]);
+        }
+
+        if (preg_match('/^UBAH\s+WA\s+(.+)$/is', $text, $m)) {
+            $ext = is_array($session->extracted_data) ? $session->extracted_data : [];
+            $ext['no_wa_penjual'] = $this->normalizeWa($m[1]);
+            $session->update(['extracted_data' => $ext]);
+
+            return $this->reply('umkm_promo_preview', "✅ Nomor WA penjual diperbarui.\n\n".$this->formatPreview($trusted, $session->fresh()));
+        }
+
+        if (preg_match('/^REVISI\s+(.+)$/is', $text, $m)) {
+            return $this->runAiAndBuildPreview($trusted, $session, trim($m[1]));
+        }
+
+        if (preg_match('/^(TERBIT|KIRIM|YA|IYA|OK|OKE|SIAP|YES|Y)(?:\s+(\d{4,6}))?[\s.!]*$/i', $text, $m)) {
+            $cmd = strtoupper(trim($m[1]));
+            $pin = $m[2] ?? '';
+
+            if ($trusted->hasPin() && ! $trusted->verifyPin($pin)) {
+                return $this->reply(
+                    'umkm_promo_pin_required',
+                    "🔐 Akun Anda dilindungi PIN.\nSilakan balas: *{$cmd} <PIN_ANDA>* untuk melanjutkan publikasi promo."
+                );
+            }
+
+            return $this->finalizeAndPublish($trusted, $session);
+        }
+
+        return $this->reply(
+            'umkm_promo_preview_help',
+            "Pilihan konfirmasi promosi UMKM:\n"
+            ."• *YA* / *TERBIT* — Terbitkan ke Katalog & Buat Kampanye Medsos\n"
+            ."• *REVISI <catatan>* — Minta AI perbaiki teks promosi\n"
+            ."• *UBAH HARGA <nominal>* / *UBAH WA <nomor>*\n"
+            ."• Kirim foto untuk menambah gambar\n"
+            .'• *BATAL* — Batalkan'
+        );
+    }
+
+    protected function finalizeAndPublish(AiTrustedNumber $trusted, WaUmkmPromoSession $session): array
+    {
+        $ext = is_array($session->extracted_data) ? $session->extracted_data : [];
+        $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
+        $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
+        $primaryPhoto = $mediaPaths[0] ?? null;
+
+        $namaUsaha = trim((string) ($ext['nama_usaha'] ?? '')) ?: 'UMKM Warga Besuk';
+        $namaProduk = trim((string) ($ext['nama_produk'] ?? '')) ?: $namaUsaha;
+        $desa = trim((string) ($ext['desa'] ?? '')) ?: 'Besuk';
+        $jenisUsaha = trim((string) ($ext['jenis_usaha'] ?? '')) ?: 'Kuliner & Produk Lokal';
+        $noWa = trim((string) ($ext['no_wa_penjual'] ?? '')) ?: $session->phone;
+        $harga = ! empty($ext['harga']) && is_numeric($ext['harga']) ? (int) $ext['harga'] : 0;
+        $keunggulan = trim((string) ($ext['keunggulan'] ?? ''));
+
+        $canAutoPublish = $trusted->canAutoPublishUmkmPromo();
+
+        // 1. Cari atau buat record UMKM
+        $umkm = $session->umkm_id ? Umkm::find($session->umkm_id) : null;
+        if (! $umkm && $noWa !== '') {
+            $umkm = Umkm::where('no_wa', $noWa)->first();
+        }
+        if (! $umkm) {
+            $umkm = Umkm::whereRaw('LOWER(nama_usaha) = ?', [strtolower($namaUsaha)])->first();
+        }
+
+        if (! $umkm) {
+            $umkm = Umkm::create([
+                'nama_usaha' => $namaUsaha,
+                'nama_pemilik' => trim((string) ($ext['nama_pemilik'] ?? '')) ?: $namaUsaha,
+                'no_wa' => $noWa,
+                'desa' => $desa,
+                'jenis_usaha' => $jenisUsaha,
+                'deskripsi' => $keunggulan ?: "{$namaProduk} asli warga Desa {$desa}.",
+                'foto_usaha' => $primaryPhoto,
+                'status' => $canAutoPublish ? Umkm::STATUS_AKTIF : Umkm::STATUS_PENDING,
+                'source' => Umkm::SOURCE_WHATSAPP,
+                'is_verified' => $canAutoPublish,
+                'allow_social_promo' => true,
+            ]);
+        } else {
+            $update = ['allow_social_promo' => true];
+            if ($canAutoPublish && $umkm->status !== Umkm::STATUS_AKTIF) {
+                $update['status'] = Umkm::STATUS_AKTIF;
+                $update['is_verified'] = true;
+            }
+            if ($primaryPhoto && empty($umkm->foto_usaha)) {
+                $update['foto_usaha'] = $primaryPhoto;
+            }
+            $umkm->update($update);
+        }
+
+        // 2. Buat / update produk UMKM
+        $product = UmkmProduct::create([
+            'umkm_id' => $umkm->id,
+            'nama_produk' => $namaProduk,
+            'harga' => $harga,
+            'deskripsi' => $keunggulan ?: "{$namaProduk} dari {$namaUsaha} (Desa {$desa}).",
+            'foto_produk' => $primaryPhoto,
+            'is_available' => true,
+        ]);
+
+        // 3. Buat kampanye blasting + poster, lalu simpan copywriting hasil AI/revisi admin
+        $campaign = $this->blastingService->createDraftCampaign($umkm, $product);
+        $captions = is_array($campaign->captions) ? $campaign->captions : [];
+        if (! empty($draft['facebook'])) {
+            $captions['facebook'] = $draft['facebook'];
+        }
+        if (! empty($draft['instagram'])) {
+            $captions['instagram'] = $draft['instagram'];
+        }
+        if (! empty($draft['tiktok'])) {
+            $captions['tiktok'] = $draft['tiktok'];
+        }
+        if (! empty($draft['whatsapp'])) {
+            $captions['whatsapp'] = $draft['whatsapp'];
+        }
+        $campaign->update([
+            'captions' => $captions,
+            'tiktok_video_script' => $draft['tiktok_video_script'] ?: $campaign->tiktok_video_script,
+            'ai_source' => $draft['ai_source'] ?? $campaign->ai_source,
+        ]);
+
+        UmkmAdminLog::create([
+            'umkm_id' => $umkm->id,
+            'action' => 'promo_wa_admin',
+            'actor' => $trusted->name,
+            'notes' => "Promosi UMKM dibuat via WA Admin ({$session->mode}), Campaign #{$campaign->id}.",
+        ]);
+
+        $session->update([
+            'umkm_id' => $umkm->id,
+            'campaign_id' => $campaign->id,
+            'state' => WaUmkmPromoSession::STATE_COMPLETED,
+        ]);
+
+        $this->logCommand($trusted, $session->phone, $canAutoPublish ? 'umkm_promo_publish' : 'umkm_promo_submit', "#{$campaign->id} {$namaUsaha} - {$namaProduk}");
+
+        $smartUrl = $this->blastingService->buildSmartUrl($umkm, $campaign->id, 'whatsapp');
+
+        if ($canAutoPublish) {
+            $packRes = $this->blastingService->sendManualPackToAdminWa($campaign->fresh(), $session->phone);
+            $packNote = ($packRes['success'] ?? false)
+                ? '✅ Paket siap posting (poster + caption FB/IG/TikTok + skrip video) sudah dikirim ke chat ini.'
+                : 'ℹ️ Kampanye tersimpan di dashboard /kecamatan/umkm/blasting.';
+
+            return $this->reply(
+                'umkm_promo_published',
+                "🎉 *PROMOSI UMKM AKTIF (#{$campaign->id})*\n\n"
+                ."🏪 *Usaha:* {$umkm->nama_usaha} (Desa {$umkm->desa})\n"
+                ."📦 *Produk:* {$product->nama_produk}\n"
+                ."🔗 *Smart Link Order:* {$smartUrl}\n\n"
+                ."{$packNote}"
+            );
+        }
+
+        $this->notifyEditorsForApproval($campaign, $umkm, $trusted);
+
+        return $this->reply(
+            'umkm_promo_pending_approval',
+            "📨 *DRAF PROMOSI UMKM TERKIRIM KE EDITOR (#{$campaign->id})*\n\n"
+            ."Usaha: *{$umkm->nama_usaha}* — {$product->nama_produk}\n"
+            .'Menunggu persetujuan Editor Kecamatan. Anda akan dikabari otomatis setelah disetujui.'
+        );
+    }
+
+    protected function handleApprovePromo(AiTrustedNumber $approver, int $campaignId): array
+    {
+        $campaign = UmkmBlastCampaign::with(['umkm', 'product'])->find($campaignId);
+        if (! $campaign) {
+            return $this->reply('umkm_promo_approve_not_found', "⚠️ Kampanye promo #{$campaignId} tidak ditemukan.");
+        }
+
+        if ($campaign->umkm) {
+            $campaign->umkm->update([
+                'status' => Umkm::STATUS_AKTIF,
+                'is_verified' => true,
+                'allow_social_promo' => true,
+            ]);
+        }
+
+        $this->blastingService->sendManualPackToAdminWa($campaign, $approver->phone_number);
+
+        $session = WaUmkmPromoSession::where('campaign_id', $campaign->id)->latest()->first();
+        if ($session && $session->phone && $session->phone !== $approver->phone_number) {
+            $smartUrl = $campaign->umkm ? $this->blastingService->buildSmartUrl($campaign->umkm, $campaign->id, 'whatsapp') : '';
+            WhatsAppManager::send(
+                $session->phone,
+                "✅ Promosi UMKM *#{$campaign->id} ({$campaign->title})* telah *DISETUJUI* oleh {$approver->name} dan siap tayang!\nLink: {$smartUrl}"
+            );
+        }
+
+        $this->logCommand($approver, $approver->phone_number, 'umkm_promo_approve', "#{$campaign->id} {$campaign->title}");
+
+        return $this->reply(
+            'umkm_promo_approved',
+            "✅ *Promosi UMKM #{$campaign->id} Disetujui*\nKampanye: {$campaign->title}\nPaket siap posting telah dikirim ke WhatsApp Anda."
+        );
+    }
+
+    protected function handleRejectPromo(AiTrustedNumber $approver, int $campaignId, string $reason): array
+    {
+        $campaign = UmkmBlastCampaign::find($campaignId);
+        if (! $campaign) {
+            return $this->reply('umkm_promo_reject_not_found', "⚠️ Kampanye promo #{$campaignId} tidak ditemukan.");
+        }
+
+        $campaign->update(['status' => 'cancelled']);
+
+        $session = WaUmkmPromoSession::where('campaign_id', $campaign->id)->latest()->first();
+        if ($session && $session->phone) {
+            WhatsAppManager::send(
+                $session->phone,
+                "❌ Draf Promosi UMKM *#{$campaign->id} ({$campaign->title})* belum dapat ditayangkan oleh {$approver->name}.\nAlasan: {$reason}"
+            );
+        }
+
+        $this->logCommand($approver, $approver->phone_number, 'umkm_promo_reject', "#{$campaign->id}: {$reason}");
+
+        return $this->reply('umkm_promo_rejected', "❌ Promosi UMKM #{$campaign->id} ditolak dan alasan telah dikirim ke pelapor.");
+    }
+
+    protected function notifyEditorsForApproval(UmkmBlastCampaign $campaign, Umkm $umkm, AiTrustedNumber $contributor): void
+    {
+        $editors = AiTrustedNumber::where('is_active', true)
+            ->where(function ($q) {
+                $q->where('role', AiTrustedNumber::ROLE_SUPER_ADMIN)
+                    ->orWhere('role', AiTrustedNumber::ROLE_EDITOR)
+                    ->orWhere('can_auto_publish_umkm_promo', true);
+            })
+            ->where('id', '!=', $contributor->id)
+            ->get();
+
+        $msg = "📣 *PERMINTAAN PERSETUJUAN PROMOSI UMKM #{$campaign->id}*\n"
+            ."Pengirim: {$contributor->name}\n"
+            ."Usaha: *{$umkm->nama_usaha}* (Desa {$umkm->desa})\n"
+            ."Kampanye: {$campaign->title}\n\n"
+            ."Balas cepat:\n"
+            ."• *SETUJU PROMO #{$campaign->id}*\n"
+            ."• *TOLAK PROMO #{$campaign->id} <alasan>*";
+
+        foreach ($editors as $editor) {
+            WhatsAppManager::send($editor->phone_number, $msg);
+        }
+    }
+
+    protected function storeIncomingImage(string $mediaInput): ?string
+    {
+        try {
+            $body = null;
+            if (is_file($mediaInput)) {
+                $body = @file_get_contents($mediaInput) ?: null;
+            } elseif (preg_match('#^https?://#i', $mediaInput)) {
+                $resp = Http::timeout(20)->connectTimeout(5)->get($mediaInput);
+                $body = $resp->successful() ? $resp->body() : null;
+            } else {
+                $body = $this->downloadGowaMedia(ltrim($mediaInput, '/'));
+            }
+
+            if (! $body || strlen($body) > 15 * 1024 * 1024) {
+                return null;
+            }
+
+            $imgInfo = @getimagesizefromstring($body);
+            if ($imgInfo === false || empty($imgInfo['mime'])) {
+                return null;
+            }
+
+            $ext = match (strtolower((string) $imgInfo['mime'])) {
+                'image/png' => 'png',
+                'image/webp' => 'webp',
+                'image/jpeg', 'image/jpg' => 'jpg',
+                default => null,
+            };
+            if ($ext === null) {
+                return null;
+            }
+
+            $compressed = app(NewsImageCompressor::class)->compress($body);
+            if ($compressed) {
+                $body = $compressed['content'];
+                $ext = $compressed['extension'];
+            }
+
+            $relPath = 'umkm/products/wa_'.now()->format('YmdHis').'_'.Str::random(6).'.'.$ext;
+            Storage::disk('public')->put($relPath, $body);
+
+            return $relPath;
+        } catch (\Throwable $e) {
+            Log::warning('[UmkmPromoBot] Gagal mengunduh foto WA', ['error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    protected function downloadGowaMedia(string $relativePath): ?string
+    {
+        $settings = WahaN8nSetting::getSettings();
+        $basicAuth = (string) ($settings?->waha_api_key ?: config('services.gowa.basic_auth', ''));
+
+        $bases = array_values(array_unique(array_filter([
+            rtrim((string) ($settings?->waha_api_url ?: ''), '/'),
+            rtrim((string) config('services.gowa.url', ''), '/'),
+            'http://gowa:3000',
+        ])));
+
+        foreach ($bases as $base) {
+            try {
+                $req = Http::timeout(20)->connectTimeout(5);
+                if ($basicAuth !== '' && str_contains($basicAuth, ':')) {
+                    [$user, $pass] = explode(':', $basicAuth, 2);
+                    $req = $req->withBasicAuth($user, $pass);
+                }
+
+                $resp = $req->get($base.'/'.$relativePath);
+                $body = $resp->body();
+                if ($resp->successful() && $body !== '' && strlen($body) <= 15 * 1024 * 1024 && @getimagesizefromstring($body) !== false) {
+                    return $body;
+                }
+            } catch (\Throwable $e) {
+                Log::info('[UmkmPromoBot] GOWA base gagal', ['base' => $base, 'error' => mb_substr($e->getMessage(), 0, 150)]);
+            }
+        }
+
+        return null;
+    }
+
+    protected function normalizeWa(string $raw): string
+    {
+        $digits = preg_replace('/[^0-9]/', '', $raw) ?? '';
+        if ($digits === '') {
+            return '';
+        }
+        if (str_starts_with($digits, '0')) {
+            return '62'.substr($digits, 1);
+        }
+        if (! str_starts_with($digits, '62')) {
+            return '62'.$digits;
+        }
+
+        return $digits;
+    }
+
+    protected function logCommand(AiTrustedNumber $trusted, string $phone, string $command, string $summary): void
+    {
+        try {
+            AiCommandLog::create([
+                'trusted_number_id' => $trusted->id,
+                'phone_number' => $phone,
+                'raw_message' => mb_substr($summary, 0, 500),
+                'parsed_action' => $command,
+                'execution_status' => 'executed',
+                'response_summary' => mb_substr($summary, 0, 500),
+                'created_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('[UmkmPromoBot] Gagal menulis AiCommandLog', ['error' => $e->getMessage()]);
+        }
+    }
+
+    protected function reply(string $intent, string $message): array
+    {
+        return [
+            'success' => true,
+            'intent' => $intent,
+            'reply' => $message,
+            'state_update' => null,
+        ];
+    }
+}

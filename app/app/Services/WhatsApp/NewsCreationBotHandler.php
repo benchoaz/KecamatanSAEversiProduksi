@@ -42,7 +42,13 @@ class NewsCreationBotHandler
         }
 
         $trimmed = trim($message);
-        $isNewsCommand = (bool) preg_match('/^(\/berita|!berita|buat\s+berita|setuju\s+#?\d+|tolak\s+#?\d+)/i', $trimmed);
+
+        // Jika admin mengetik perintah promo UMKM, serahkan ke UmkmPromoBotHandler
+        if (preg_match('/^(\/promo|!promo|buat\s+promo|promosi\s+umkm|setuju\s+promo\s+#?\d+|tolak\s+promo\s+#?\d+)/i', $trimmed)) {
+            return null;
+        }
+
+        $isNewsCommand = (bool) preg_match('/^(\/berita|!berita|buat\s+berita|kirim\s+berita|setuju\s+#?\d+|tolak\s+#?\d+)/i', $trimmed);
         $hasActiveSession = WaNewsSession::where('phone', $phone)
             ->whereIn('state', WaNewsSession::activeStates())
             ->exists();
@@ -84,8 +90,8 @@ class NewsCreationBotHandler
         // 2. Cek apakah sudah ada sesi berita aktif untuk nomor ini
         $activeSession = WaNewsSession::findActiveForPhone($phone);
 
-        // 3. Perintah mulai berita baru: !berita (wawancara), /berita atau BUAT BERITA
-        if (preg_match('/^(\/berita|!berita|buat\s+berita)\b(.*)$/is', $trimmed, $m)) {
+        // 3. Perintah mulai berita baru: /berita, !berita, atau BUAT BERITA
+        if (preg_match('/^(\/berita|!berita|buat\s+berita|kirim\s+berita)\b(.*)$/is', $trimmed, $m)) {
             if (! $trusted->canCreateNews()) {
                 return $this->reply(
                     'news_unauthorized',
@@ -96,16 +102,19 @@ class NewsCreationBotHandler
             if ($activeSession) {
                 $activeSession->update(['state' => WaNewsSession::STATE_CANCELLED]);
             }
+            \App\Models\WaUmkmPromoSession::where('phone', $phone)
+                ->whereIn('state', \App\Models\WaUmkmPromoSession::activeStates())
+                ->update(['state' => \App\Models\WaUmkmPromoSession::STATE_CANCELLED]);
 
             $initialText = trim($m[2]);
-            $isBang = str_starts_with(strtolower($trimmed), '!berita');
 
-            // !berita atau perintah tanpa isi => mode wawancara bertahap; /berita <kronologi> => jalur cepat.
-            if ($isBang || $initialText === '') {
-                return $this->startInterview($trusted, $phone, $mediaInput);
+            // Shortcut: jika langsung menulis cerita di belakang /berita <cerita> => Mode 2 (Cerita Bebas)
+            if ($initialText !== '') {
+                return $this->startStoryMode($trusted, $phone, $initialText, $mediaInput);
             }
 
-            return $this->startNewSession($trusted, $phone, $initialText, $mediaInput);
+            // Tanpa teks tambahan => tampilkan menu pilihan 2 mode (5W+1H vs Cerita Bebas AI Auto-Expand)
+            return $this->startChooseMode($trusted, $phone, $mediaInput);
         }
 
         // 4. Jika tidak ada sesi berita aktif, biarkan handler lain memproses pesan ini
@@ -142,6 +151,8 @@ class NewsCreationBotHandler
 
         // 6. Routing berdasarkan state sesi
         return match ($activeSession->state) {
+            WaNewsSession::STATE_CHOOSE_MODE => $this->handleChooseMode($trusted, $activeSession, $trimmed, $mediaInput),
+            WaNewsSession::STATE_STORY_INPUT => $this->handleStoryInput($trusted, $activeSession, $trimmed, $mediaInput),
             WaNewsSession::STATE_INTERVIEW => $this->handleInterview($trusted, $activeSession, $trimmed, $mediaInput),
             WaNewsSession::STATE_CONFIRM_DATA => $this->handleConfirmData($trusted, $activeSession, $trimmed, $mediaInput),
             WaNewsSession::STATE_COLLECTING, WaNewsSession::STATE_CLARIFYING => $this->handleCollectingOrClarifying($trusted, $activeSession, $trimmed, $mediaInput),
@@ -176,6 +187,176 @@ class NewsCreationBotHandler
             'foto' => '📷 Silakan *kirim foto* kegiatan (boleh lebih dari satu). Jika sudah selesai atau tidak ada foto, ketik *SELESAI*.',
             default => 'Silakan lanjutkan.',
         };
+    }
+
+    protected function startChooseMode(AiTrustedNumber $trusted, string $phone, ?string $mediaInput): array
+    {
+        $mediaPaths = [];
+        if ($mediaInput && ($stored = $this->storeIncomingMedia($mediaInput))) {
+            $mediaPaths[] = $stored;
+        }
+
+        WaNewsSession::create([
+            'trusted_number_id' => $trusted->id,
+            'phone' => $phone,
+            'state' => WaNewsSession::STATE_CHOOSE_MODE,
+            'raw_inputs' => [],
+            'media_paths' => $mediaPaths,
+            'extracted_5w1h' => [],
+            'clarification_round' => 0,
+            'selected_website_ids' => NewsDistributionTarget::where('is_active', true)->where('is_default_selected', true)->pluck('id')->all(),
+            'selected_social_ids' => SocialMediaAccount::where('is_active', true)->pluck('id')->all(),
+            'expires_at' => now()->addHours(2),
+        ]);
+
+        $trusted->update(['last_command_at' => now()]);
+        $photoNote = count($mediaPaths) > 0 ? "\n📷 1 foto sudah tersimpan otomatis.\n" : '';
+
+        return $this->reply(
+            'news_choose_mode',
+            "📝 *PEMBUATAN BERITA WHATSAPP*{$photoNote}\n"
+            ."Silakan pilih cara menulis berita:\n\n"
+            ."*1.* *Mode 5W+1H (Dipandu)*\n"
+            ."Bot memandu tanya-jawab singkat (Judul, Apa, Siapa, Kapan, Di mana, Mengapa, Bagaimana + Foto) agar data lengkap.\n\n"
+            ."*2.* *Mode Cerita Bebas (AI Kembangkan Otomatis)*\n"
+            ."Cukup ketik cerita kegiatan dengan bahasa santai + kirim foto, AI otomatis mengembangkannya menjadi berita jurnalistik utuh.\n\n"
+            .'Balas angka *1* atau *2* untuk mulai _(ketik *BATAL* untuk berhenti)_.'
+        );
+    }
+
+    protected function handleChooseMode(AiTrustedNumber $trusted, WaNewsSession $session, string $text, ?string $mediaInput): array
+    {
+        $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
+        if ($mediaInput && ($stored = $this->storeIncomingMedia($mediaInput))) {
+            $mediaPaths[] = $stored;
+            $session->update(['media_paths' => $mediaPaths]);
+            if ($text === '') {
+                return $this->reply('news_choose_mode_media', "📷 Foto tersimpan (total ".count($mediaPaths)." foto).\nSilakan balas *1* (Mode 5W+1H) atau *2* (Mode Cerita Bebas).");
+            }
+        }
+
+        $lower = strtolower(trim($text));
+
+        if (in_array($lower, ['1', '5w1h', '5w+1h', 'panduan', 'wawancara', 'mode 1'], true)) {
+            $session->update([
+                'state' => WaNewsSession::STATE_INTERVIEW,
+                'extracted_5w1h' => ['_step' => 'judul', '_mode' => 'structured_5w1h'],
+            ]);
+
+            return $this->reply(
+                'news_interview_start',
+                "📝 *Mode 1 — Panduan 5W+1H Aktif*\nSaya akan menanyakan beberapa hal satu per satu. Ketik *BATAL* kapan saja untuk berhenti.\n\n"
+                .$this->interviewQuestion('judul')
+            );
+        }
+
+        if (in_array($lower, ['2', 'cerita', 'cerita bebas', 'bebas', 'ai', 'auto', 'kembangkan', 'mode 2'], true)) {
+            $session->update([
+                'state' => WaNewsSession::STATE_STORY_INPUT,
+                'extracted_5w1h' => ['_mode' => 'story_expand'],
+            ]);
+
+            return $this->reply(
+                'news_story_start',
+                "✍️ *Mode 2 — Cerita Bebas (AI Auto-Expand) Aktif*\n\n"
+                ."Silakan ceritakan kegiatan atau peristiwanya dengan bahasa santai (boleh 1 pesan panjang atau beberapa pesan terpisah).\n"
+                ."Anda juga bisa langsung mengirim *foto kegiatan* atau *link YouTube*.\n\n"
+                ."💡 _Tips: Sebutkan kegiatan apa, siapa yang hadir, kapan, dan di mana agar hasilnya akurat._\n\n"
+                .'Jika cerita & foto sudah lengkap, balas *PROSES* untuk mengembangkan berita secara otomatis.'
+            );
+        }
+
+        // Smart fallback: jika user langsung mengetik cerita panjang (>= 60 karakter), otomatis masuk Mode 2
+        if (mb_strlen($text) >= 60) {
+            $session->update([
+                'state' => WaNewsSession::STATE_STORY_INPUT,
+                'raw_inputs' => [$text],
+                'extracted_5w1h' => ['_mode' => 'story_expand'],
+            ]);
+
+            return $this->runAiAndBuildResponse($trusted, $session->fresh(), null, true, 'story_expand');
+        }
+
+        return $this->reply(
+            'news_choose_mode_retry',
+            "Mohon balas angka *1* (Mode 5W+1H Dipandu) atau *2* (Mode Cerita Bebas AI Auto-Expand).\nKetik *BATAL* untuk keluar."
+        );
+    }
+
+    protected function startStoryMode(AiTrustedNumber $trusted, string $phone, string $initialText, ?string $mediaInput): array
+    {
+        $mediaPaths = [];
+        if ($mediaInput && ($stored = $this->storeIncomingMedia($mediaInput))) {
+            $mediaPaths[] = $stored;
+        }
+
+        $session = WaNewsSession::create([
+            'trusted_number_id' => $trusted->id,
+            'phone' => $phone,
+            'state' => WaNewsSession::STATE_STORY_INPUT,
+            'raw_inputs' => $initialText !== '' ? [$initialText] : [],
+            'media_paths' => $mediaPaths,
+            'extracted_5w1h' => ['_mode' => 'story_expand'],
+            'clarification_round' => 0,
+            'selected_website_ids' => NewsDistributionTarget::where('is_active', true)->where('is_default_selected', true)->pluck('id')->all(),
+            'selected_social_ids' => SocialMediaAccount::where('is_active', true)->pluck('id')->all(),
+            'expires_at' => now()->addHours(2),
+        ]);
+
+        $trusted->update(['last_command_at' => now()]);
+
+        if (mb_strlen($initialText) >= 30) {
+            return $this->runAiAndBuildResponse($trusted, $session, null, true, 'story_expand');
+        }
+
+        return $this->reply(
+            'news_story_collecting',
+            "✍️ *Mode Cerita Bebas Aktif*\nCerita awal diterima. Silakan lanjutkan detail kegiatan & kirim foto, lalu ketik *PROSES* untuk dikembangkan AI menjadi berita."
+        );
+    }
+
+    protected function handleStoryInput(AiTrustedNumber $trusted, WaNewsSession $session, string $text, ?string $mediaInput): array
+    {
+        $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
+        $photoAdded = false;
+        if ($mediaInput && ($stored = $this->storeIncomingMedia($mediaInput))) {
+            $mediaPaths[] = $stored;
+            $photoAdded = true;
+        }
+
+        $rawInputs = is_array($session->raw_inputs) ? $session->raw_inputs : [];
+        $isTriggerProcess = (bool) preg_match('/^(proses|selesai|lanjut|buat|jadi|ok|oke|ya)[\s.!]*$/i', $text);
+
+        if ($text !== '' && ! $isTriggerProcess) {
+            $rawInputs[] = $text;
+        }
+
+        $session->update([
+            'raw_inputs' => $rawInputs,
+            'media_paths' => $mediaPaths,
+        ]);
+
+        if ($isTriggerProcess) {
+            $combined = trim(implode("\n\n", $rawInputs));
+            if (mb_strlen($combined) < 15) {
+                return $this->reply(
+                    'news_story_too_short',
+                    '⚠️ Cerita masih terlalu singkat. Mohon ketik minimal 1–2 kalimat tentang kegiatannya (apa, siapa, lokasi), lalu ketik *PROSES*.'
+                );
+            }
+
+            return $this->runAiAndBuildResponse($trusted, $session->fresh(), null, true, 'story_expand');
+        }
+
+        $parts = count($rawInputs);
+        $photos = count($mediaPaths);
+        $note = $photoAdded ? '📷 Foto & ' : '📝 ';
+
+        return $this->reply(
+            'news_story_chunk',
+            "{$note}Cerita diterima ({$parts} bagian teks, {$photos} foto).\n"
+            .'Lanjut tambah cerita/foto, atau balas *PROSES* untuk mengembangkan berita secara otomatis.'
+        );
     }
 
     protected function startInterview(AiTrustedNumber $trusted, string $phone, ?string $mediaInput): array
@@ -435,14 +616,18 @@ class NewsCreationBotHandler
         AiTrustedNumber $trusted,
         WaNewsSession $session,
         ?string $revisionNote = null,
-        bool $forcePreview = false
+        bool $forcePreview = false,
+        ?string $modeOverride = null
     ): array {
         $combinedNotes = implode("\n\n", is_array($session->raw_inputs) ? $session->raw_inputs : []);
+        $existingFiveW = is_array($session->extracted_5w1h) ? $session->extracted_5w1h : [];
+        $mode = $modeOverride ?? (string) ($existingFiveW['_mode'] ?? 'structured_5w1h');
 
         try {
             $draft = $this->aiWriter->compose([
                 'raw_notes' => $combinedNotes,
                 'revision_note' => $revisionNote,
+                'mode' => $mode,
             ]);
         } catch (\Throwable $e) {
             Log::error('[NewsCreationBot] AI compose failed', ['error' => $e->getMessage()]);
@@ -491,9 +676,12 @@ class NewsCreationBotHandler
             );
         }
 
+        $fiveWToStore = is_array($draft['five_w_one_h'] ?? null) ? $draft['five_w_one_h'] : [];
+        $fiveWToStore['_mode'] = $mode;
+
         $session->update([
             'state' => WaNewsSession::STATE_PREVIEW,
-            'extracted_5w1h' => $draft['five_w_one_h'] ?? [],
+            'extracted_5w1h' => $fiveWToStore,
             'ai_draft' => $draft,
         ]);
 
@@ -517,6 +705,15 @@ class NewsCreationBotHandler
                     '📷 Foto tambahan tersimpan (Total: '.count($mediaPaths)." foto).\nKetik *TERBIT* untuk menerbitkan atau *REVISI <catatan>* untuk mengubah teks."
                 );
             }
+        }
+
+        // Ubah judul instan tanpa memanggil ulang AI
+        if (preg_match('/^UBAH\s+JUDUL\s+(.+)$/is', $text, $m)) {
+            $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
+            $draft['judul'] = trim(strip_tags($m[1]));
+            $session->update(['ai_draft' => $draft]);
+
+            return $this->reply('news_preview', "✅ Judul diperbarui!\n\n".$this->formatPreviewMessage($trusted, $session->fresh()));
         }
 
         // Revisi draf

@@ -64,9 +64,22 @@ class UmkmRakyatController extends Controller
             'no_wa.unique' => 'Nomor WhatsApp ini sudah terdaftar sebagai UMKM. Satu nomor hanya diperbolehkan mengelola satu toko resmi.',
         ]);
 
-        $umkm = new Umkm($request->except('foto_usaha', 'allow_social_promo'));
+        $umkm = new Umkm($request->only([
+            'nama_usaha',
+            'nama_pemilik',
+            'nik',
+            'no_wa',
+            'desa',
+            'patokan_lokasi',
+            'jenis_usaha',
+            'deskripsi',
+            'lat',
+            'lng',
+            'nib_number',
+        ]));
         $umkm->status = Umkm::STATUS_PENDING;
         $umkm->source = Umkm::SOURCE_SELF;
+        $umkm->is_verified = false;
         $umkm->allow_social_promo = $request->boolean('allow_social_promo', false);
 
         if ($request->hasFile('foto_usaha')) {
@@ -107,12 +120,19 @@ class UmkmRakyatController extends Controller
             'notes' => 'Pendaftaran mandiri via web. Masuk ke Inbox verifikasi.',
         ]);
 
+        session(['pending_umkm_id' => $umkm->id]);
+
         return redirect()->route('umkm_rakyat.verify_step', $umkm->id);
     }
 
     public function verifyStep($id)
     {
         $umkm = Umkm::findOrFail($id);
+
+        if (session('pending_umkm_id') !== $umkm->id && ! auth()->check()) {
+            abort(403, 'Akses halaman verifikasi tidak valid. Silakan daftar ulang atau masuk melalui Portal Warga.');
+        }
+
         $verification = $umkm->verifications()->where('is_verified', false)->latest()->first();
 
         if (! $verification) {
@@ -173,8 +193,11 @@ class UmkmRakyatController extends Controller
     {
         $umkm = Umkm::where('slug', $slug)->firstOrFail();
 
-        if ($umkm->status !== 'aktif' && ! request()->has('preview')) {
-            abort(404);
+        if ($umkm->status !== 'aktif') {
+            $canPreview = request()->has('preview') && (auth()->check() || session('pending_umkm_id') === $umkm->id);
+            if (! $canPreview) {
+                abort(404);
+            }
         }
 
         $products = $umkm->products()->where('is_available', true)->latest()->get();
@@ -225,7 +248,28 @@ class UmkmRakyatController extends Controller
             'tiktok_url' => 'nullable|active_url',
         ]);
 
-        $data = $request->except('foto_usaha');
+        $data = $request->only([
+            'nama_usaha',
+            'nama_pemilik',
+            'nik',
+            'no_wa',
+            'desa',
+            'patokan_lokasi',
+            'jenis_usaha',
+            'deskripsi',
+            'lat',
+            'lng',
+            'tokopedia_url',
+            'shopee_url',
+            'tiktok_url',
+            'operating_hours',
+            'is_on_holiday',
+            'allow_social_promo',
+            'nib_number',
+            'shipping_methods',
+            'payment_methods',
+            'auto_reply_message',
+        ]);
 
         if ($request->hasFile('foto_usaha')) {
             $path = $this->optimizeAndStore($request->file('foto_usaha'), 'umkm/usaha');
@@ -396,31 +440,10 @@ class UmkmRakyatController extends Controller
                        "{$dashboardUrl}\n\n".
                        '_PENTING: Link ini adalah akses sensitif yang mengizinkan pengeditan data produk toko Anda. JANGAN BAGIKAN link ini kepada siapa pun._';
 
-            // Use direct WAHA sendText endpoint
-            $wahaUrl = $wahaSettings->waha_api_url;
-            $wahaKey = $wahaSettings->waha_api_key;
-            $session = $wahaSettings->waha_session_name ?? 'default';
+            // Gunakan WhatsAppManager agar kompatibel dengan GOWA & WAHA
+            $sent = app(\App\Services\WhatsApp\WhatsAppManager::class)->send($phone, $message);
 
-            if ($wahaUrl) {
-                $headers = ['Content-Type' => 'application/json'];
-                if ($wahaKey) {
-                    $headers['X-Api-Key'] = $wahaKey;
-                }
-
-                $response = Http::withHeaders($headers)
-                    ->timeout(8)
-                    ->post(rtrim($wahaUrl, '/').'/api/sendText', [
-                        'session' => $session,
-                        'chatId' => $phone.'@c.us',
-                        'text' => $message,
-                    ]);
-
-                if ($response->successful()) {
-                    return ['success' => true, 'url' => $dashboardUrl];
-                }
-            }
-
-            return ['success' => false, 'url' => $dashboardUrl];
+            return ['success' => (bool) $sent, 'url' => $dashboardUrl];
         } catch (\Exception $e) {
             Log::error('WA Magic Link gagal dikirim untuk UMKM: '.$e->getMessage());
 

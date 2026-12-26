@@ -26,6 +26,8 @@ class AiTrustedNumber extends Model
         'is_active',
         'can_create_news',
         'can_auto_publish_news',
+        'can_create_umkm_promo',
+        'can_auto_publish_umkm_promo',
         'last_command_at',
         'created_by',
     ];
@@ -38,6 +40,8 @@ class AiTrustedNumber extends Model
         'is_active' => 'boolean',
         'can_create_news' => 'boolean',
         'can_auto_publish_news' => 'boolean',
+        'can_create_umkm_promo' => 'boolean',
+        'can_auto_publish_umkm_promo' => 'boolean',
         'last_command_at' => 'datetime',
     ];
 
@@ -110,6 +114,24 @@ class AiTrustedNumber extends Model
     public function canAutoPublishNews(): bool
     {
         return $this->canCreateNews() && ((bool) $this->can_auto_publish_news || $this->role === self::ROLE_SUPER_ADMIN);
+    }
+
+    public function canCreateUmkmPromo(): bool
+    {
+        return (bool) $this->is_active && (
+            (bool) ($this->can_create_umkm_promo ?? true)
+            || (bool) $this->can_create_news
+            || in_array($this->role, [self::ROLE_SUPER_ADMIN, self::ROLE_EDITOR], true)
+        );
+    }
+
+    public function canAutoPublishUmkmPromo(): bool
+    {
+        return $this->canCreateUmkmPromo() && (
+            (bool) ($this->can_auto_publish_umkm_promo ?? false)
+            || (bool) $this->can_auto_publish_news
+            || in_array($this->role, [self::ROLE_SUPER_ADMIN, self::ROLE_EDITOR], true)
+        );
     }
 
     public function getRoleLabelAttribute(): string

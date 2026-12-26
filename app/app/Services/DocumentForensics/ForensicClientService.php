@@ -9,7 +9,7 @@ class ForensicClientService
 {
     public function getBaseUrl(): string
     {
-        return rtrim((string) env('FORENSIC_SERVICE_URL', 'http://127.0.0.1:8001'), '/');
+        return rtrim((string) config('services.forensic.url', 'http://127.0.0.1:8001'), '/');
     }
 
     public function health(): array
@@ -50,10 +50,16 @@ class ForensicClientService
         }
 
         try {
-            $resp = Http::timeout(20)
+            $req = Http::timeout(20)
                 ->connectTimeout(3)
-                ->acceptJson()
-                ->post($this->getBaseUrl().'/analyze', [
+                ->acceptJson();
+
+            $token = trim((string) config('services.forensic.token', ''));
+            if ($token !== '') {
+                $req = $req->withHeaders(['X-Forensic-Token' => $token]);
+            }
+
+            $resp = $req->post($this->getBaseUrl().'/analyze', [
                     'image_base64' => base64_encode($bytes),
                     'return_ela_base64' => $wantElaHeatmap,
                     'source_mime' => $sourceMime,

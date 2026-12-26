@@ -64,8 +64,10 @@ class StatusHandler
                     'state_update' => 'ADM_SUBMENU',
                 ];
 
-                // Update AI Memory with the name from the record
-                $this->updateAiMemory($senderPhone, $service->nama_pemohon);
+                // Update AI Memory hanya jika pelacak adalah pemilik nomor WA terdaftar
+                if ($senderPhone === $recordPhone) {
+                    $this->updateAiMemory($senderPhone, $service->nama_pemohon);
+                }
 
                 // Cache base result without sender-specific warning so owners never see a stale non-owner warning
                 Cache::put($cacheKey, [

@@ -19,7 +19,7 @@ class WhatsAppReplyController extends Controller
         $validator = Validator::make($request->all(), [
             'phone' => 'required|string|regex:/^[0-9+]+$/',
             'message' => 'required|string|max:2000',
-            'type' => 'required|in:status_update,faq_match,auto_reply,manual_reply,help,command',
+            'type' => 'required|in:status_update,faq_match,auto_reply,manual_reply,help,command,announcement,broadcast',
             'service_id' => 'nullable|integer|exists:public_services,id',
             'uuid' => 'nullable|string',
         ]);

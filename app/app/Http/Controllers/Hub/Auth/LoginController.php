@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Hub\Auth;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 
 class LoginController extends Controller
 {
@@ -14,16 +16,29 @@ class LoginController extends Controller
     public function login(Request $request)
     {
         $credentials = $request->validate([
-            'username' => ['required'],
-            'password' => ['required'],
+            'username' => ['required', 'string'],
+            'password' => ['required', 'string'],
         ]);
 
+        $throttleKey = 'hub-login:'.Str::lower((string) $credentials['username']).'|'.$request->ip();
+
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+
+            return back()->withErrors([
+                'username' => "Terlalu banyak percobaan login. Silakan coba lagi dalam {$seconds} detik.",
+            ])->onlyInput('username');
+        }
+
         if (Auth::attempt($credentials)) {
+            RateLimiter::clear($throttleKey);
             $request->session()->regenerate();
 
             // Redirect khusus ke Dashboard Gateway Kabupaten
             return redirect()->route('hub.districts.index');
         }
+
+        RateLimiter::hit($throttleKey, 60);
 
         return back()->withErrors([
             'username' => 'Kredensial yang diberikan tidak cocok dengan data kami.',

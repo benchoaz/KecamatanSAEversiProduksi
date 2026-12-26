@@ -10,13 +10,17 @@ Endpoints:
 from __future__ import annotations
 
 import base64
+import hmac
+import os
 import re
+import threading
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 try:
@@ -27,7 +31,30 @@ try:
 except Exception:
     HAS_ZBAR = False
 
-app = FastAPI(title="BesukSAE Document Forensics", version="1.0.0")
+_ENABLE_DOCS = os.getenv("FORENSIC_ENABLE_DOCS", "false").lower() == "true"
+app = FastAPI(
+    title="BesukSAE Document Forensics",
+    version="1.0.0",
+    docs_url="/docs" if _ENABLE_DOCS else None,
+    redoc_url="/redoc" if _ENABLE_DOCS else None,
+    openapi_url="/openapi.json" if _ENABLE_DOCS else None,
+)
+
+MAX_REQUEST_BODY_BYTES = 18 * 1024 * 1024  # 18 MB raw JSON body cap
+_ANALYZE_SEMAPHORE = threading.BoundedSemaphore(2)
+_FORENSIC_API_TOKEN = os.getenv("FORENSIC_API_TOKEN", "").strip()
+
+
+@app.middleware("http")
+async def limit_request_body_size(request: Request, call_next):
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_REQUEST_BODY_BYTES:
+                return JSONResponse(status_code=413, content={"detail": "Request payload exceeds 18 MB safety limit"})
+        except ValueError:
+            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header"})
+    return await call_next(request)
 
 MAX_DIMENSION = 1800
 MAX_DECODED_BYTES = 12 * 1024 * 1024  # 12 MB cap
@@ -59,8 +86,8 @@ def _load_image(req: AnalyzeRequest) -> np.ndarray:
 
     try:
         raw = base64.b64decode(b64, validate=True)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Invalid base64 image: {exc}")
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 image payload")
 
     if not raw:
         raise HTTPException(status_code=400, detail="Empty image binary")
@@ -136,6 +163,8 @@ def _analyze_color_ela(img: np.ndarray, return_b64: bool) -> Dict[str, Any]:
         return {"ela_score": 0.0, "noise_variance_ratio": 0.0, "suspicious_regions": 0, "ela_heatmap_base64": None}
 
     resaved = cv2.imdecode(enc, cv2.IMREAD_COLOR)
+    if resaved is None:
+        return {"ela_score": 0.0, "noise_variance_ratio": 0.0, "suspicious_regions": 0, "ela_heatmap_base64": None}
     diff = cv2.absdiff(img, resaved).astype(np.float32)
 
     # Measure raw error energy before visual amplification
@@ -425,7 +454,25 @@ def health() -> Dict[str, Any]:
 
 
 @app.post("/analyze")
-def analyze(req: AnalyzeRequest) -> Dict[str, Any]:
+def analyze(
+    req: AnalyzeRequest,
+    x_forensic_token: Optional[str] = Header(default=None, alias="X-Forensic-Token"),
+) -> Dict[str, Any]:
+    if _FORENSIC_API_TOKEN:
+        if not x_forensic_token or not hmac.compare_digest(x_forensic_token, _FORENSIC_API_TOKEN):
+            raise HTTPException(status_code=401, detail="Unauthorized forensic request")
+
+    acquired = _ANALYZE_SEMAPHORE.acquire(timeout=15)
+    if not acquired:
+        raise HTTPException(status_code=503, detail="Forensic worker busy, please retry")
+
+    try:
+        return _run_analyze(req)
+    finally:
+        _ANALYZE_SEMAPHORE.release()
+
+
+def _run_analyze(req: AnalyzeRequest) -> Dict[str, Any]:
     raw_img = _load_image(req)
     img = _resize_cap(raw_img, MAX_DIMENSION)
     h, w = img.shape[:2]

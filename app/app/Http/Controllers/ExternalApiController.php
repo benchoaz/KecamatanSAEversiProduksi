@@ -407,7 +407,18 @@ class ExternalApiController extends Controller
         }
 
         // Verify PIN
-        if ($listing->owner_pin && ! Hash::check($validated['pin'], $listing->owner_pin)) {
+        if (empty($listing->owner_pin)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'PIN pemilik belum diatur untuk listing ini',
+            ], 403);
+        }
+
+        $pinValid = str_starts_with((string) $listing->owner_pin, '$2y$')
+            ? Hash::check($validated['pin'], $listing->owner_pin)
+            : hash_equals((string) $listing->owner_pin, (string) $validated['pin']);
+
+        if (! $pinValid) {
             return response()->json([
                 'success' => false,
                 'message' => 'PIN salah',
