@@ -218,19 +218,35 @@
         
         /* Announcement Ticker */
         .ticker-move-internal {
-            display: inline-block;
+            display: inline-flex;
+            align-items: center;
+            width: max-content;
             white-space: nowrap;
-            padding-right: 100%;
-            animation: ticker 30s linear infinite;
+            animation: announcement-ticker-seamless var(--ticker-duration, 45s) linear infinite;
+            will-change: transform;
         }
         
-        .hover\:pause-animation:hover { 
+        .ticker-move-internal .ticker-group {
+            display: inline-flex;
+            align-items: center;
+            flex-shrink: 0;
+            padding-right: 3rem;
+        }
+        
+        .hover\:pause-animation:hover,
+        .ticker-move-internal:hover { 
             animation-play-state: paused; 
         }
         
-        @keyframes ticker {
-            0% { transform: translateX(0); }
-            100% { transform: translateX(-100%); }
+        @keyframes announcement-ticker-seamless {
+            0% { transform: translate3d(0, 0, 0); }
+            100% { transform: translate3d(-50%, 0, 0); }
+        }
+        
+        @media (prefers-reduced-motion: reduce) {
+            .ticker-move-internal {
+                animation: none;
+            }
         }
         
         /* Sage Announcement Banner */
@@ -307,23 +323,34 @@
                     <div class="mb-4">
                         @foreach($moduleAnnouncements as $ann)
                             @if($ann->display_mode == 'ticker')
+                                @php
+                                    $annSpeed = \App\Models\Announcement::normalizeTickerSpeed($ann->ticker_speed);
+                                    $annDuration = \App\Models\Announcement::estimateTickerDurationSeconds($ann->content . ' ' . $ann->title, $annSpeed, 1);
+                                @endphp
                                 <div class="announcement-banner mb-3">
                                     <div class="d-flex align-items-center">
-                                        <div class="badge-section px-3 py-2">
+                                        <div class="badge-section px-3 py-2 flex-shrink-0">
                                             <i class="fas fa-shield-halved me-1"></i> INFO TRANTIBUM
                                         </div>
                                         <div class="flex-grow-1 overflow-hidden py-2 px-3">
-                                            <div class="ticker-move-internal hover:pause-animation">
-                                                <span class="text-slate-700 small fw-medium">
-                                                    {{ $ann->content }} &nbsp;&bull;&nbsp; {{ $ann->title }}
-                                                </span>
-                                                <span class="text-slate-700 small fw-medium ms-4">
-                                                    {{ $ann->content }} &nbsp;&bull;&nbsp; {{ $ann->title }}
-                                                </span>
+                                            <div class="ticker-move-internal js-announcement-ticker hover:pause-animation"
+                                                data-ticker-speed="{{ $annSpeed }}"
+                                                style="--ticker-duration: {{ $annDuration }}s;">
+                                                <div class="ticker-group">
+                                                    <span class="text-slate-700 small fw-medium">
+                                                        {{ $ann->content }} &nbsp;&bull;&nbsp; {{ $ann->title }}
+                                                    </span>
+                                                </div>
+                                                <div class="ticker-group" aria-hidden="true">
+                                                    <span class="text-slate-700 small fw-medium">
+                                                        {{ $ann->content }} &nbsp;&bull;&nbsp; {{ $ann->title }}
+                                                    </span>
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
                                 </div>
+                                @include('layouts.partials.ticker-speed-script')
                             @else
                                 <div class="alert {{ $ann->priority == 'important' ? 'alert-sage' : 'alert-sage' }} d-flex align-items-center py-3 px-4 rounded-4 mb-3">
                                     <div class="me-3">

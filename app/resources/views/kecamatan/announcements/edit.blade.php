@@ -75,25 +75,38 @@
                                 </div>
 
                                 <div class="col-md-4">
-                                    <label class="form-label small fw-bold text-slate-700">Mode Tampilan</label>
-                                    <select name="display_mode" class="form-select bg-slate-50 border-slate-200" required>
-                                        <option value="ticker" {{ $announcement->display_mode == 'ticker' ? 'selected' : '' }}>Tulisan Berjalan (Ticker)</option>
-                                        <option value="banner" {{ $announcement->display_mode == 'banner' ? 'selected' : '' }}>Banner Statis</option>
-                                        <option value="notification" {{ $announcement->display_mode == 'notification' ? 'selected' : '' }}>Notifikasi Popup</option>
+                                    <label class="form-label small fw-bold text-slate-700" for="display_mode">Mode Tampilan</label>
+                                    <select name="display_mode" id="display_mode" class="form-select bg-slate-50 border-slate-200" required>
+                                        <option value="ticker" {{ old('display_mode', $announcement->display_mode) == 'ticker' ? 'selected' : '' }}>Tulisan Berjalan (Ticker)</option>
+                                        <option value="banner" {{ old('display_mode', $announcement->display_mode) == 'banner' ? 'selected' : '' }}>Banner Statis</option>
+                                        <option value="notification" {{ old('display_mode', $announcement->display_mode) == 'notification' ? 'selected' : '' }}>Notifikasi Popup</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-md-4" id="ticker_speed_container"
+                                    style="{{ old('display_mode', $announcement->display_mode) === 'ticker' ? '' : 'display: none;' }}">
+                                    <label class="form-label small fw-bold text-slate-700" for="ticker_speed">Kecepatan Teks Berjalan</label>
+                                    <select name="ticker_speed" id="ticker_speed" class="form-select bg-slate-50 border-slate-200">
+                                        @php $selectedSpeed = old('ticker_speed', \App\Models\Announcement::normalizeTickerSpeed($announcement->ticker_speed)); @endphp
+                                        @foreach(\App\Models\Announcement::tickerSpeedOptions() as $value => $label)
+                                            <option value="{{ $value }}" {{ $selectedSpeed === $value ? 'selected' : '' }}>
+                                                {{ $label }}
+                                            </option>
+                                        @endforeach
                                     </select>
                                 </div>
 
                                 <div class="col-md-4">
                                     <label class="form-label small fw-bold text-slate-700">Prioritas</label>
                                     <select name="priority" class="form-select bg-slate-50 border-slate-200" required>
-                                        <option value="normal" {{ $announcement->priority == 'normal' ? 'selected' : '' }}>
+                                        <option value="normal" {{ old('priority', $announcement->priority) == 'normal' ? 'selected' : '' }}>
                                             Normal</option>
-                                        <option value="important" {{ $announcement->priority == 'important' ? 'selected' : '' }}>Penting / Urgent</option>
+                                        <option value="important" {{ old('priority', $announcement->priority) == 'important' ? 'selected' : '' }}>Penting / Urgent</option>
                                     </select>
                                 </div>
 
-                                <div class="col-md-4 d-flex align-items-end mb-1">
-                                    <div class="form-check form-switch pt-2">
+                                <div class="col-12">
+                                    <div class="form-check form-switch pt-1">
                                         <input class="form-check-input" type="checkbox" name="is_active" id="is_active" {{ $announcement->is_active ? 'checked' : '' }}>
                                         <label class="form-check-label small fw-bold text-slate-700" for="is_active">Status
                                             Aktif</label>
@@ -124,6 +137,17 @@
                     specificDesaContainer.style.display = 'none';
                 }
             });
+
+            function toggleTickerSpeed() {
+                const displayMode = document.getElementById('display_mode');
+                const tickerSpeedContainer = document.getElementById('ticker_speed_container');
+                if (displayMode && tickerSpeedContainer) {
+                    tickerSpeedContainer.style.display = displayMode.value === 'ticker' ? 'block' : 'none';
+                }
+            }
+
+            document.getElementById('display_mode').addEventListener('change', toggleTickerSpeed);
+            window.addEventListener('load', toggleTickerSpeed);
         </script>
     @endpush
 @endsection

@@ -22,6 +22,11 @@ class PublicServiceAttachment extends Model
         return $this->belongsTo(PublicService::class, 'public_service_id');
     }
 
+    public function publicService()
+    {
+        return $this->service();
+    }
+
     public function screenings()
     {
         return $this->hasMany(DocumentScreening::class, 'attachment_id')->orderByDesc('created_at');

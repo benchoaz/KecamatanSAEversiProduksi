@@ -169,7 +169,7 @@
       ]
     }
     </script>
-    <link rel="stylesheet" href="{{ asset('css/min/common-map.min.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/min/common-map.min.css?v=2.1') }}">
     @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
 </head>
 
@@ -596,7 +596,8 @@
                                 {{ Str::limit($ann->content, 120) }}
                             </p>
                             <hr class="border-slate-100 mb-3">
-                            <button onclick="openBotWithQuery('{{ $ann->content }}')"
+                            <button type="button" data-bot-query="{{ $ann->content }}"
+                                onclick="openBotWithQuery(this.dataset.botQuery)"
                                 class="text-xs font-black text-teal-600 hover:text-teal-700 flex items-center gap-2">
                                 Pelajari Selengkapnya <i class="fas fa-chevron-right text-[8px]"></i>
                             </button>
@@ -713,35 +714,56 @@
             @if($serviceAnnouncements->isNotEmpty() || $publicAnnouncements->isNotEmpty())
                 @php
                     $tickerAnnouncements = $serviceAnnouncements->isNotEmpty() ? $serviceAnnouncements : $publicAnnouncements;
+                    $serviceTickerSpeed = \App\Models\Announcement::resolveCollectionTickerSpeed($tickerAnnouncements);
+                    $serviceTickerSpeedLabel = \App\Models\Announcement::TICKER_SPEED_SHORT_LABELS[$serviceTickerSpeed] ?? 'Lambat';
+                    $serviceTickerDuration = \App\Models\Announcement::estimateTickerDurationSeconds(
+                        $tickerAnnouncements->pluck('content')->implode(' '),
+                        $serviceTickerSpeed,
+                        $tickerAnnouncements->count()
+                    );
                 @endphp
                 <div class="max-w-6xl mx-auto mb-16">
-                    <div class="bg-white border-2 border-teal-50 rounded-2xl p-2 flex items-center gap-4 shadow-sm overflow-hidden group">
+                    <div class="js-ticker-container bg-white border-2 border-teal-50 rounded-2xl p-2 flex items-center gap-4 shadow-sm overflow-hidden group">
                         <div class="bg-teal-600 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest shrink-0 shadow-lg z-10">
                             <i class="fas fa-bullhorn animate-bounce-slow"></i> &nbsp; INFO LAYANAN
                         </div>
-                        <div class="relative flex-grow overflow-hidden h-8">
-                            <div class="absolute whitespace-nowrap animate-ticker flex items-center gap-16 py-1">
-                                @foreach($tickerAnnouncements as $ann)
-                                    <div class="flex items-center gap-3">
-                                        <div class="w-2 h-2 bg-teal-400 rounded-full"></div>
-                                        <span class="text-sm font-bold text-slate-800 tracking-tight">
-                                            {{ $ann->content }}
-                                        </span>
-                                    </div>
-                                @endforeach
+                        <div class="relative flex-grow overflow-hidden h-8 flex items-center">
+                            <div class="animate-ticker js-announcement-ticker"
+                                data-ticker-speed="{{ $serviceTickerSpeed }}"
+                                style="--ticker-duration: {{ $serviceTickerDuration }}s;">
+                                <div class="ticker-group gap-16">
+                                    @foreach($tickerAnnouncements as $ann)
+                                        <div class="flex items-center gap-3">
+                                            <div class="w-2 h-2 bg-teal-400 rounded-full shrink-0"></div>
+                                            <span class="text-sm font-bold text-slate-800 tracking-tight">
+                                                {{ $ann->content }}
+                                            </span>
+                                        </div>
+                                    @endforeach
+                                </div>
                                 {{-- Duplicate for seamless loop --}}
-                                @foreach($tickerAnnouncements as $ann)
-                                    <div class="flex items-center gap-3">
-                                        <div class="w-2 h-2 bg-teal-400 rounded-full"></div>
-                                        <span class="text-sm font-bold text-slate-800 tracking-tight">
-                                            {{ $ann->content }}
-                                        </span>
-                                    </div>
-                                @endforeach
+                                <div class="ticker-group gap-16" aria-hidden="true">
+                                    @foreach($tickerAnnouncements as $ann)
+                                        <div class="flex items-center gap-3">
+                                            <div class="w-2 h-2 bg-teal-400 rounded-full shrink-0"></div>
+                                            <span class="text-sm font-bold text-slate-800 tracking-tight">
+                                                {{ $ann->content }}
+                                            </span>
+                                        </div>
+                                    @endforeach
+                                </div>
                             </div>
                         </div>
+                        <button type="button" onclick="window.besukCycleTickerSpeed(this)"
+                            aria-label="Kecepatan teks berjalan: {{ $serviceTickerSpeedLabel }}. Klik untuk mengganti kecepatan."
+                            title="Ubah kecepatan teks berjalan (Lambat / Normal / Cepat)"
+                            class="hidden sm:inline-flex items-center gap-1.5 text-[10px] font-bold text-teal-700 hover:text-teal-900 border border-teal-200 bg-teal-50 hover:bg-teal-100 rounded-lg px-2.5 py-1.5 transition-colors shrink-0">
+                            <i class="fas fa-gauge-high text-[9px] text-teal-600"></i>
+                            <span class="js-ticker-speed-label">{{ $serviceTickerSpeedLabel }}</span>
+                        </button>
                     </div>
                 </div>
+                @include('layouts.partials.ticker-speed-script')
             @endif
 
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -3557,15 +3579,31 @@
         }
     </script>
     <style>
-        @keyframes ticker {
-            0% { transform: translateX(100%); }
-            100% { transform: translateX(-100%); }
+        @keyframes announcement-ticker-seamless {
+            0% { transform: translate3d(0, 0, 0); }
+            100% { transform: translate3d(-50%, 0, 0); }
         }
         .animate-ticker {
-            animation: ticker 30s linear infinite;
+            display: inline-flex;
+            align-items: center;
+            width: max-content;
+            white-space: nowrap;
+            animation: announcement-ticker-seamless var(--ticker-duration, 45s) linear infinite;
+            will-change: transform;
+        }
+        .animate-ticker .ticker-group {
+            display: inline-flex;
+            align-items: center;
+            flex-shrink: 0;
+            padding-right: 4rem;
         }
         .animate-ticker:hover {
             animation-play-state: paused;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .animate-ticker {
+                animation: none;
+            }
         }
     </style>
 </body>

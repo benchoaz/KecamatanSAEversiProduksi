@@ -216,6 +216,7 @@ services:
       dockerfile: Dockerfile
       target: production
     container_name: kecamatan-scheduler
+    init: true
     user: "www-data:www-data"
     restart: unless-stopped
     mem_limit: 128m
@@ -240,6 +241,11 @@ services:
     depends_on:
       app:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'schedule:work' >/dev/null || ps | grep -q '[s]chedule:work'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     logging:
       driver: "json-file"
       options:
@@ -252,9 +258,10 @@ services:
       dockerfile: Dockerfile
       target: production
     container_name: kecamatan-queue
+    init: true
     user: "www-data:www-data"
     restart: unless-stopped
-    mem_limit: 128m
+    mem_limit: 192m
     pids_limit: 128
     security_opt:
       - no-new-privileges:true
@@ -280,6 +287,11 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'queue:work' >/dev/null || ps | grep -q '[q]ueue:work'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     logging:
       driver: "json-file"
       options:

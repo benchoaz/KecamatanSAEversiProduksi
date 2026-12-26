@@ -28,11 +28,14 @@ class AnnouncementController extends Controller
         $request->validate([
             'title' => 'required|string|max:255',
             'content' => 'required|string|max:500',
-            'target_type' => 'required|string',
+            'target_type' => 'required|in:public,service,all_desa,specific_desa,internal,trantibum,umkm,loker,pelayanan',
+            'target_desa_ids' => 'nullable|array',
+            'target_desa_ids.*' => 'integer|exists:desa,id',
             'start_date' => 'required|date',
             'end_date' => 'required|date|after_or_equal:start_date',
-            'display_mode' => 'required|string',
-            'priority' => 'required|string',
+            'display_mode' => 'required|in:ticker,banner,notification',
+            'ticker_speed' => 'nullable|in:slow,normal,fast',
+            'priority' => 'required|in:normal,important',
         ]);
 
         Announcement::create([
@@ -41,6 +44,7 @@ class AnnouncementController extends Controller
             'target_type' => $request->target_type,
             'target_desa_ids' => $request->target_type == 'specific_desa' ? $request->target_desa_ids : null,
             'display_mode' => $request->display_mode,
+            'ticker_speed' => Announcement::normalizeTickerSpeed($request->input('ticker_speed')),
             'start_date' => $request->start_date,
             'end_date' => $request->end_date,
             'priority' => $request->priority,
@@ -63,11 +67,14 @@ class AnnouncementController extends Controller
         $request->validate([
             'title' => 'required|string|max:255',
             'content' => 'required|string|max:500',
-            'target_type' => 'required|string',
+            'target_type' => 'required|in:public,service,all_desa,specific_desa,internal,trantibum,umkm,loker,pelayanan',
+            'target_desa_ids' => 'nullable|array',
+            'target_desa_ids.*' => 'integer|exists:desa,id',
             'start_date' => 'required|date',
             'end_date' => 'required|date|after_or_equal:start_date',
-            'display_mode' => 'required|string',
-            'priority' => 'required|string',
+            'display_mode' => 'required|in:ticker,banner,notification',
+            'ticker_speed' => 'nullable|in:slow,normal,fast',
+            'priority' => 'required|in:normal,important',
         ]);
 
         $announcement->update([
@@ -76,6 +83,7 @@ class AnnouncementController extends Controller
             'target_type' => $request->target_type,
             'target_desa_ids' => $request->target_type == 'specific_desa' ? $request->target_desa_ids : null,
             'display_mode' => $request->display_mode,
+            'ticker_speed' => Announcement::normalizeTickerSpeed($request->input('ticker_speed')),
             'start_date' => $request->start_date,
             'end_date' => $request->end_date,
             'priority' => $request->priority,

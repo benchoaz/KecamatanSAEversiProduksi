@@ -60,15 +60,27 @@
         }
         
         .ticker-move-internal {
-            display: inline-block;
+            display: inline-flex;
+            align-items: center;
+            width: max-content;
             white-space: nowrap;
-            padding-right: 100%;
-            animation: ticker 30s linear infinite;
+            animation: announcement-ticker-seamless var(--ticker-duration, 45s) linear infinite;
+            will-change: transform;
         }
-        .hover\:pause-animation:hover { animation-play-state: paused; }
-        @keyframes ticker {
-            0% { transform: translateX(0); }
-            100% { transform: translateX(-100%); }
+        .ticker-move-internal .ticker-group {
+            display: inline-flex;
+            align-items: center;
+            flex-shrink: 0;
+            padding-right: 3rem;
+        }
+        .hover\:pause-animation:hover,
+        .ticker-move-internal:hover { animation-play-state: paused; }
+        @keyframes announcement-ticker-seamless {
+            0% { transform: translate3d(0, 0, 0); }
+            100% { transform: translate3d(-50%, 0, 0); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .ticker-move-internal { animation: none; }
         }
         .alert-emerald {
             background-color: var(--success-50);
@@ -134,23 +146,34 @@
                     <div class="px-4 mt-3">
                         @foreach($moduleAnnouncements as $ann)
                             @if($ann->display_mode == 'ticker')
+                                @php
+                                    $annSpeed = \App\Models\Announcement::normalizeTickerSpeed($ann->ticker_speed);
+                                    $annDuration = \App\Models\Announcement::estimateTickerDurationSeconds($ann->content . ' ' . $ann->title, $annSpeed, 1);
+                                @endphp
                                 <div class="bg-blue-50/50 border border-blue-100 rounded-3 overflow-hidden py-1 mb-2">
                                     <div class="d-flex align-items-center">
-                                        <div class="px-3 border-end border-blue-100 text-[10px] fw-bold text-blue-500 uppercase tracking-tighter">
+                                        <div class="px-3 border-end border-blue-100 text-[10px] fw-bold text-blue-500 uppercase tracking-tighter flex-shrink-0">
                                             INFO LOKER
                                         </div>
                                         <div class="flex-grow-1 overflow-hidden whitespace-nowrap">
-                                            <div class="ticker-move-internal hover:pause-animation">
-                                                <span class="text-slate-600 small fw-medium px-3">
-                                                    {{ $ann->content }} &nbsp;&bull;&nbsp; {{ $ann->title }}
-                                                </span>
-                                                <span class="text-slate-600 small fw-medium px-3">
-                                                    {{ $ann->content }} &nbsp;&bull;&nbsp; {{ $ann->title }}
-                                                </span>
+                                            <div class="ticker-move-internal js-announcement-ticker hover:pause-animation"
+                                                data-ticker-speed="{{ $annSpeed }}"
+                                                style="--ticker-duration: {{ $annDuration }}s;">
+                                                <div class="ticker-group">
+                                                    <span class="text-slate-600 small fw-medium px-3">
+                                                        {{ $ann->content }} &nbsp;&bull;&nbsp; {{ $ann->title }}
+                                                    </span>
+                                                </div>
+                                                <div class="ticker-group" aria-hidden="true">
+                                                    <span class="text-slate-600 small fw-medium px-3">
+                                                        {{ $ann->content }} &nbsp;&bull;&nbsp; {{ $ann->title }}
+                                                    </span>
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
                                 </div>
+                                @include('layouts.partials.ticker-speed-script')
                             @else
                                 <div class="alert {{ $ann->priority == 'important' ? 'alert-primary border-0 shadow-sm' : 'alert-info border-0 shadow-sm' }} d-flex align-items-center py-2 px-3 rounded-4 mb-3">
                                     <i class="fas {{ $ann->priority == 'important' ? 'fa-bullhorn' : 'fa-info-circle' }} me-2"></i>

@@ -75,7 +75,9 @@
                                     </td>
                                     <td class="py-3 text-center">
                                         <span class="text-slate-500 text-[10px] fw-medium">
-                                            @if($item->display_mode == 'ticker') <i class="fas fa-stream me-1"></i> Ticker
+                                            @if($item->display_mode == 'ticker')
+                                                <i class="fas fa-stream me-1"></i> Ticker
+                                                <div class="text-[9px] text-slate-400 mt-0.5">{{ $item->ticker_speed_short_label }}</div>
                                             @elseif($item->display_mode == 'banner') <i class="fas fa-image me-1"></i> Banner
                                             @else <i class="fas fa-bell me-1"></i> Notif @endif
                                         </span>

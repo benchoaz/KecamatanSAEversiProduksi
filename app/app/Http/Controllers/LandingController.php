@@ -19,18 +19,14 @@ class LandingController extends Controller
         $profileService = app(ApplicationProfileService::class);
         $appProfile = $profileService->getProfile();
 
-        $publicAnnouncements = Announcement::where('target_type', 'public')
-            ->where('is_active', true)
-            ->where('start_date', '<=', now())
-            ->where('end_date', '>=', now())
+        $publicAnnouncements = Announcement::active()
+            ->where('target_type', 'public')
             ->orderBy('priority', 'desc')
             ->orderBy('created_at', 'desc')
             ->get();
 
-        $serviceAnnouncements = Announcement::where('target_type', 'service')
-            ->where('is_active', true)
-            ->where('start_date', '<=', now())
-            ->where('end_date', '>=', now())
+        $serviceAnnouncements = Announcement::active()
+            ->where('target_type', 'service')
             ->orderBy('priority', 'desc')
             ->orderBy('created_at', 'desc')
             ->get();
@@ -273,10 +269,8 @@ class LandingController extends Controller
         });
 
         $publicAnnouncements = \Illuminate\Support\Facades\Cache::remember('landing_stat_announcements', 300, function () {
-            return Announcement::where('target_type', 'public')
-                ->where('is_active', true)
-                ->where('start_date', '<=', now())
-                ->where('end_date', '>=', now())
+            return Announcement::active()
+                ->where('target_type', 'public')
                 ->orderBy('priority', 'desc')
                 ->orderBy('created_at', 'desc')
                 ->get();

@@ -5,23 +5,39 @@
 }
 
 .ticker-move {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    width: max-content;
     white-space: nowrap;
-    padding-right: 100%;
-    animation: ticker 40s linear infinite;
+    animation: announcement-ticker-seamless var(--ticker-duration, 45s) linear infinite;
+    will-change: transform;
 }
 
-.hover\:pause-animation:hover {
+.ticker-move .ticker-group {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    padding-right: 3rem;
+}
+
+.hover\:pause-animation:hover,
+.ticker-move:hover {
     animation-play-state: paused;
 }
 
-@keyframes ticker {
+@keyframes announcement-ticker-seamless {
     0% {
-        transform: translateX(0);
+        transform: translate3d(0, 0, 0);
     }
 
     100% {
-        transform: translateX(-100%);
+        transform: translate3d(-50%, 0, 0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ticker-move {
+        animation: none;
     }
 }
 

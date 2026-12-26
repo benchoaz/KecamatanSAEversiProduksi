@@ -78,7 +78,7 @@ class CleanupOldDocumentAudits extends Command
 
         // 3. Purge citizen requirement attachments on completed tickets older than 30 days (keep ticket & anonymous audit history)
         $completedCutoff = $now->copy()->subDays(30);
-        $oldAttachments = \App\Models\PublicServiceAttachment::whereHas('publicService', function ($q) use ($completedCutoff) {
+        $oldAttachments = \App\Models\PublicServiceAttachment::whereHas('service', function ($q) use ($completedCutoff) {
             $q->where('status', PublicService::STATUS_SELESAI)
                 ->where('updated_at', '<=', $completedCutoff);
         })->whereNotNull('file_path')->where('file_path', '!=', '')->get();

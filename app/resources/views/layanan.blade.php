@@ -86,8 +86,17 @@
 
     <!-- Info Ticker (Directly Matched with Dashboard Style) -->
     @if(isset($publicAnnouncements) && $publicAnnouncements->count() > 0)
+        @php
+            $tickerSpeed = \App\Models\Announcement::resolveCollectionTickerSpeed($publicAnnouncements);
+            $tickerSpeedLabel = \App\Models\Announcement::TICKER_SPEED_SHORT_LABELS[$tickerSpeed] ?? 'Lambat';
+            $tickerDuration = \App\Models\Announcement::estimateTickerDurationSeconds(
+                $publicAnnouncements->pluck('content')->implode(' '),
+                $tickerSpeed,
+                $publicAnnouncements->count() + 2
+            );
+        @endphp
         <div
-            class="relative bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border-b border-slate-700 overflow-hidden z-40">
+            class="js-ticker-container relative bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border-b border-slate-700 overflow-hidden z-40">
             <div
                 class="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] opacity-10">
             </div>
@@ -105,81 +114,122 @@
                 <!-- Ticker Content -->
                 <div class="flex-1 overflow-hidden relative h-full flex items-center pl-6">
                     <div class="ticker-wrap w-full">
-                        <div class="ticker-move inline-block whitespace-nowrap hover:pause-animation">
-                            <!-- Internal Status (Related to Dashboard) -->
-                            <div class="inline-flex items-center mx-8">
-                                <span class="text-emerald-400 mr-2 text-xs"><i class="fas fa-signal"></i></span>
-                                <span class="text-xs font-bold text-slate-300">Status Koneksi: <span
-                                        class="text-emerald-500">Online</span></span>
-                            </div>
-                            <div class="inline-flex items-center mx-8">
-                                <span class="text-blue-400 mr-2 text-xs"><i class="fas fa-microchip"></i></span>
-                                <span class="text-xs font-bold text-slate-300">Sistem: <span
-                                        class="text-blue-400">Siap</span></span>
-                            </div>
+                        <div class="ticker-move js-announcement-ticker hover:pause-animation"
+                            data-ticker-speed="{{ $tickerSpeed }}"
+                            style="--ticker-duration: {{ $tickerDuration }}s;">
+                            <div class="ticker-group">
+                                <!-- Internal Status (Related to Dashboard) -->
+                                <div class="inline-flex items-center mx-8">
+                                    <span class="text-emerald-400 mr-2 text-xs"><i class="fas fa-signal"></i></span>
+                                    <span class="text-xs font-bold text-slate-300">Status Koneksi: <span
+                                            class="text-emerald-500">Online</span></span>
+                                </div>
+                                <div class="inline-flex items-center mx-8">
+                                    <span class="text-blue-400 mr-2 text-xs"><i class="fas fa-microchip"></i></span>
+                                    <span class="text-xs font-bold text-slate-300">Sistem: <span
+                                            class="text-blue-400">Siap</span></span>
+                                </div>
 
-                            @foreach($publicAnnouncements as $ann)
-                                <div class="inline-flex items-center mx-8 group cursor-pointer"
-                                    onclick="openBotWithQuery('{{ $ann->content }}')">
-                                    <span class="text-rose-400 mr-2 text-xs"><i class="fas fa-chevron-right"></i></span>
-                                    <span class="text-xs font-bold text-slate-300 group-hover:text-white transition-colors">
-                                        {{ $ann->content }}
-                                    </span>
-                                    <span
-                                        class="ml-3 text-[9px] font-bold text-slate-500 border border-slate-700 px-1.5 rounded bg-slate-800/50">
-                                        {{ $ann->created_at->diffForHumans() }}
-                                    </span>
-                                </div>
-                            @endforeach
-                            <!-- Duplicate for infinite scroll -->
-                            <div class="inline-flex items-center mx-8">
-                                <span class="text-emerald-400 mr-2 text-xs"><i class="fas fa-signal"></i></span>
-                                <span class="text-xs font-bold text-slate-300">Status Koneksi: <span
-                                        class="text-emerald-500">Online</span></span>
+                                @foreach($publicAnnouncements as $ann)
+                                    <div class="inline-flex items-center mx-8 group cursor-pointer"
+                                        data-bot-query="{{ $ann->content }}"
+                                        onclick="openBotWithQuery(this.dataset.botQuery)">
+                                        <span class="text-rose-400 mr-2 text-xs"><i class="fas fa-chevron-right"></i></span>
+                                        <span class="text-xs font-bold text-slate-300 group-hover:text-white transition-colors">
+                                            {{ $ann->content }}
+                                        </span>
+                                        <span
+                                            class="ml-3 text-[9px] font-bold text-slate-500 border border-slate-700 px-1.5 rounded bg-slate-800/50">
+                                            {{ $ann->created_at->diffForHumans() }}
+                                        </span>
+                                    </div>
+                                @endforeach
                             </div>
-                            <div class="inline-flex items-center mx-8">
-                                <span class="text-blue-400 mr-2 text-xs"><i class="fas fa-microchip"></i></span>
-                                <span class="text-xs font-bold text-slate-300">Sistem: <span
-                                        class="text-blue-400">Siap</span></span>
-                            </div>
-                            @foreach($publicAnnouncements as $ann)
-                                <div class="inline-flex items-center mx-8 group cursor-pointer"
-                                    onclick="openBotWithQuery('{{ $ann->content }}')">
-                                    <span class="text-rose-400 mr-2 text-xs"><i class="fas fa-chevron-right"></i></span>
-                                    <span class="text-xs font-bold text-slate-300 group-hover:text-white transition-colors">
-                                        {{ $ann->content }}
-                                    </span>
-                                    <span
-                                        class="ml-3 text-[9px] font-bold text-slate-500 border border-slate-700 px-1.5 rounded bg-slate-800/50">
-                                        {{ $ann->created_at->diffForHumans() }}
-                                    </span>
+                            <!-- Duplicate for seamless infinite scroll -->
+                            <div class="ticker-group" aria-hidden="true">
+                                <div class="inline-flex items-center mx-8">
+                                    <span class="text-emerald-400 mr-2 text-xs"><i class="fas fa-signal"></i></span>
+                                    <span class="text-xs font-bold text-slate-300">Status Koneksi: <span
+                                            class="text-emerald-500">Online</span></span>
                                 </div>
-                            @endforeach
+                                <div class="inline-flex items-center mx-8">
+                                    <span class="text-blue-400 mr-2 text-xs"><i class="fas fa-microchip"></i></span>
+                                    <span class="text-xs font-bold text-slate-300">Sistem: <span
+                                            class="text-blue-400">Siap</span></span>
+                                </div>
+                                @foreach($publicAnnouncements as $ann)
+                                    <div class="inline-flex items-center mx-8 group cursor-pointer"
+                                        data-bot-query="{{ $ann->content }}"
+                                        onclick="openBotWithQuery(this.dataset.botQuery)">
+                                        <span class="text-rose-400 mr-2 text-xs"><i class="fas fa-chevron-right"></i></span>
+                                        <span class="text-xs font-bold text-slate-300 group-hover:text-white transition-colors">
+                                            {{ $ann->content }}
+                                        </span>
+                                        <span
+                                            class="ml-3 text-[9px] font-bold text-slate-500 border border-slate-700 px-1.5 rounded bg-slate-800/50">
+                                            {{ $ann->created_at->diffForHumans() }}
+                                        </span>
+                                    </div>
+                                @endforeach
+                            </div>
                         </div>
                     </div>
                 </div>
+
+                <!-- Speed Switcher -->
+                <button type="button" onclick="window.besukCycleTickerSpeed(this)"
+                    aria-label="Kecepatan teks berjalan: {{ $tickerSpeedLabel }}. Klik untuk mengganti kecepatan."
+                    title="Ubah kecepatan teks berjalan (Lambat / Normal / Cepat)"
+                    class="z-10 hidden sm:inline-flex items-center gap-1.5 text-[10px] font-bold text-slate-300 hover:text-white border border-slate-700/80 bg-slate-800/80 rounded-md px-2 py-1 mr-3 transition-colors shrink-0">
+                    <i class="fas fa-gauge-high text-[9px] text-rose-400"></i>
+                    <span class="js-ticker-speed-label">{{ $tickerSpeedLabel }}</span>
+                </button>
             </div>
         </div>
+        @include('layouts.partials.ticker-speed-script')
     @endif
 
     <style>
-        @keyframes ticker-scroll {
+        @keyframes announcement-ticker-seamless {
             0% {
-                transform: translateX(0);
+                transform: translate3d(0, 0, 0);
             }
 
             100% {
-                transform: translateX(-50%);
+                transform: translate3d(-50%, 0, 0);
             }
         }
 
-        .ticker-move {
-            display: inline-block;
-            animation: ticker-scroll 30s linear infinite;
+        .ticker-wrap {
+            width: 100%;
+            overflow: hidden;
         }
 
-        .hover\:pause-animation:hover {
+        .ticker-move {
+            display: inline-flex;
+            align-items: center;
+            width: max-content;
+            white-space: nowrap;
+            animation: announcement-ticker-seamless var(--ticker-duration, 45s) linear infinite;
+            will-change: transform;
+        }
+
+        .ticker-move .ticker-group {
+            display: inline-flex;
+            align-items: center;
+            flex-shrink: 0;
+            padding-right: 3rem;
+        }
+
+        .hover\:pause-animation:hover,
+        .ticker-move:hover {
             animation-play-state: paused;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .ticker-move {
+                animation: none;
+            }
         }
     </style>
 

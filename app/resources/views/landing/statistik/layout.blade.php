@@ -134,7 +134,7 @@
 
 @push('styles')
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<link rel="stylesheet" href="{{ asset('css/min/common-map.min.css') }}">
+<link rel="stylesheet" href="{{ asset('css/min/common-map.min.css?v=2.1') }}">
 <style>
     .scroll-mt-20 { scroll-margin-top: 5rem; }
     #mapContainer { height: 500px; }

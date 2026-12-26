@@ -314,7 +314,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         });
 
         // System Announcements (operasional)
-        Route::resource('announcements', AnnouncementController::class);
+        Route::resource('announcements', AnnouncementController::class)
+            ->middleware(['permission:view_announcements']);
 
         // Ekbang (Monitoring Side) (Akses: Seksi Ekbang & Pembangunan)
         Route::middleware(['permission:view_seksi_ekbang'])->prefix('ekbang')->name('ekbang.')->group(function () {

@@ -73,24 +73,35 @@
                                 </div>
 
                                 <div class="col-md-4">
-                                    <label class="form-label small fw-bold text-slate-700">Mode Tampilan</label>
-                                    <select name="display_mode" class="form-select bg-slate-50 border-slate-200" required>
-                                        <option value="ticker">Tulisan Berjalan (Ticker)</option>
-                                        <option value="banner">Banner Statis</option>
-                                        <option value="notification">Notifikasi Popup</option>
+                                    <label class="form-label small fw-bold text-slate-700" for="display_mode">Mode Tampilan</label>
+                                    <select name="display_mode" id="display_mode" class="form-select bg-slate-50 border-slate-200" required>
+                                        <option value="ticker" {{ old('display_mode', 'ticker') === 'ticker' ? 'selected' : '' }}>Tulisan Berjalan (Ticker)</option>
+                                        <option value="banner" {{ old('display_mode') === 'banner' ? 'selected' : '' }}>Banner Statis</option>
+                                        <option value="notification" {{ old('display_mode') === 'notification' ? 'selected' : '' }}>Notifikasi Popup</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-md-4" id="ticker_speed_container">
+                                    <label class="form-label small fw-bold text-slate-700" for="ticker_speed">Kecepatan Teks Berjalan</label>
+                                    <select name="ticker_speed" id="ticker_speed" class="form-select bg-slate-50 border-slate-200">
+                                        @foreach(\App\Models\Announcement::tickerSpeedOptions() as $value => $label)
+                                            <option value="{{ $value }}" {{ old('ticker_speed', \App\Models\Announcement::SPEED_SLOW) === $value ? 'selected' : '' }}>
+                                                {{ $label }}
+                                            </option>
+                                        @endforeach
                                     </select>
                                 </div>
 
                                 <div class="col-md-4">
                                     <label class="form-label small fw-bold text-slate-700">Prioritas</label>
                                     <select name="priority" class="form-select bg-slate-50 border-slate-200" required>
-                                        <option value="normal">Normal</option>
-                                        <option value="important">Penting / Urgent</option>
+                                        <option value="normal" {{ old('priority', 'normal') === 'normal' ? 'selected' : '' }}>Normal</option>
+                                        <option value="important" {{ old('priority') === 'important' ? 'selected' : '' }}>Penting / Urgent</option>
                                     </select>
                                 </div>
 
-                                <div class="col-md-4 d-flex align-items-end mb-1">
-                                    <div class="form-check form-switch pt-2">
+                                <div class="col-12">
+                                    <div class="form-check form-switch pt-1">
                                         <input class="form-check-input" type="checkbox" name="is_active" id="is_active"
                                             checked>
                                         <label class="form-check-label small fw-bold text-slate-700" for="is_active">Status
@@ -126,12 +137,23 @@
                 }
             });
 
+            function toggleTickerSpeed() {
+                const displayMode = document.getElementById('display_mode');
+                const tickerSpeedContainer = document.getElementById('ticker_speed_container');
+                if (displayMode && tickerSpeedContainer) {
+                    tickerSpeedContainer.style.display = displayMode.value === 'ticker' ? 'block' : 'none';
+                }
+            }
+
+            document.getElementById('display_mode').addEventListener('change', toggleTickerSpeed);
+
             // Auto trigger on load if error or edit
             window.addEventListener('load', function () {
                 const targetType = document.getElementById('target_type');
                 if (targetType.value === 'specific_desa') {
                     document.getElementById('specific_desa_container').style.display = 'block';
                 }
+                toggleTickerSpeed();
             });
         </script>
     @endpush

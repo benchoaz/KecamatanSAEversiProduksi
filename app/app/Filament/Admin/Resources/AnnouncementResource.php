@@ -31,29 +31,56 @@ class AnnouncementResource extends Resource
                             ->required()
                             ->maxLength(255)
                             ->columnSpanFull(),
-                        Forms\Components\RichEditor::make('content')
+                        Forms\Components\Textarea::make('content')
+                            ->label('Isi Pengumuman')
                             ->required()
+                            ->maxLength(500)
+                            ->rows(4)
                             ->columnSpanFull(),
                         Forms\Components\Select::make('target_type')
+                            ->label('Target Audiens')
                             ->options([
-                                'all' => 'Semua',
-                                'kecamatan' => 'Kecamatan Only',
-                                'desa' => 'Desa Spesifik',
+                                'public' => 'Publik (Landing Page)',
+                                'service' => 'Publik (Halaman Pelayanan)',
+                                'all_desa' => 'Semua Desa',
+                                'specific_desa' => 'Desa Tertentu',
+                                'internal' => 'Internal Kecamatan',
+                                'trantibum' => 'Modul Trantibum',
+                                'umkm' => 'Modul UMKM',
+                                'loker' => 'Modul Loker',
+                                'pelayanan' => 'Modul Pelayanan',
                             ])
                             ->required()
                             ->live(),
                         Forms\Components\Select::make('target_desa_ids')
+                            ->label('Pilih Desa')
                             ->multiple()
-                            ->relationship('desa', 'nama_desa')
+                            ->options(fn () => \App\Models\Desa::pluck('nama_desa', 'id')->toArray())
+                            ->searchable()
                             ->preload()
-                            ->visible(fn (Forms\Get $get) => $get('target_type') === 'desa'),
-                        Forms\Components\Select::make('priority')
+                            ->visible(fn (Forms\Get $get) => $get('target_type') === 'specific_desa'),
+                        Forms\Components\Select::make('display_mode')
+                            ->label('Mode Tampilan')
                             ->options([
-                                'low' => 'Rendah',
-                                'normal' => 'Normal',
-                                'high' => 'Tinggi',
-                                'urgent' => 'Mendesak',
+                                'ticker' => 'Tulisan Berjalan (Ticker)',
+                                'banner' => 'Banner Statis',
+                                'notification' => 'Notifikasi Popup',
                             ])
+                            ->default('ticker')
+                            ->required()
+                            ->live(),
+                        Forms\Components\Select::make('ticker_speed')
+                            ->label('Kecepatan Tulisan Berjalan')
+                            ->options(Announcement::tickerSpeedOptions())
+                            ->default(Announcement::SPEED_SLOW)
+                            ->visible(fn (Forms\Get $get) => ($get('display_mode') ?? 'ticker') === 'ticker'),
+                        Forms\Components\Select::make('priority')
+                            ->label('Prioritas')
+                            ->options([
+                                'normal' => 'Normal',
+                                'important' => 'Penting / Urgent',
+                            ])
+                            ->default('normal')
                             ->required(),
                         Forms\Components\Toggle::make('is_active')
                             ->required()
@@ -78,10 +105,19 @@ class AnnouncementResource extends Resource
                     ->sortable(),
                 Tables\Columns\TextColumn::make('target_type')
                     ->badge(),
+                Tables\Columns\TextColumn::make('ticker_speed')
+                    ->label('Kecepatan')
+                    ->badge()
+                    ->formatStateUsing(fn (?string $state): string => Announcement::TICKER_SPEED_SHORT_LABELS[Announcement::normalizeTickerSpeed($state)] ?? 'Lambat')
+                    ->color(fn (?string $state): string => match (Announcement::normalizeTickerSpeed($state)) {
+                        Announcement::SPEED_FAST => 'warning',
+                        Announcement::SPEED_NORMAL => 'info',
+                        default => 'success',
+                    }),
                 Tables\Columns\TextColumn::make('priority')
                     ->badge()
                     ->color(fn (string $state): string => match ($state) {
-                        'urgent' => 'danger',
+                        'important', 'urgent' => 'danger',
                         'high' => 'warning',
                         'normal' => 'success',
                         'low' => 'gray',
@@ -99,10 +135,8 @@ class AnnouncementResource extends Resource
             ->filters([
                 Tables\Filters\SelectFilter::make('priority')
                     ->options([
-                        'low' => 'Rendah',
                         'normal' => 'Normal',
-                        'high' => 'Tinggi',
-                        'urgent' => 'Mendesak',
+                        'important' => 'Penting / Urgent',
                     ]),
                 Tables\Filters\TernaryFilter::make('is_active'),
             ])
