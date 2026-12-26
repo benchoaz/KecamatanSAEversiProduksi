@@ -52,6 +52,10 @@ read_env_var() {
 }
 
 BACKUP_CNF="/etc/kecamatan-backup/db.cnf"
+RESTIC_ENV="/etc/kecamatan-backup/restic-gdrive.env"
+if [ ! -f "$RESTIC_ENV" ] && [ -f "/etc/kecamatan-backup/restic-r2.env" ]; then
+    RESTIC_ENV="/etc/kecamatan-backup/restic-r2.env"
+fi
 HEALTHCHECK_FILE="/etc/kecamatan-backup/healthcheck.url"
 HEALTHCHECK_URL="${HEALTHCHECK_PING_URL:-}"
 if [ -z "$HEALTHCHECK_URL" ] && [ -f "$HEALTHCHECK_FILE" ]; then
@@ -279,8 +283,28 @@ SIZE_HUMAN=$(du -sh "$BACKUP_FILE" | cut -f1)
 echo "✅ Backup & verifikasi 3 lapis lulus: $BACKUP_FILE ($SIZE_HUMAN)"
 echo "   SHA-256: $SHA256_HASH"
 
-# ── Step 5: Upload Off-site (Opsional, Strict Path Validation) ──
-if [ "$OFFSITE" = true ]; then
+# ── Step 5: Upload Off-site (Restic terenkripsi otomatis -> fallback rclone) ──
+if [ -f "$RESTIC_ENV" ] && command -v restic >/dev/null 2>&1; then
+    echo ""
+    echo "☁️  Upload off-site terenkripsi via Restic..."
+    if (
+        set -a
+        # shellcheck disable=SC1090
+        source "$RESTIC_ENV"
+        set +a
+        nice -n 19 ionice -c 3 restic backup --quiet --tag "$TAG" "$BACKUP_FILE" "$SHA_FILE"
+        nice -n 19 ionice -c 3 restic forget --quiet --keep-daily 14 --keep-weekly 8 --keep-monthly 12 --prune
+    ); then
+        OFFSITE_STATUS="success"
+        ENCRYPTION_TYPE="restic"
+        echo "✅ Upload & retensi GFS Restic off-site berhasil."
+    else
+        OFFSITE_STATUS="failed"
+        FINAL_STATUS="warning"
+        NOTES="${NOTES:+$NOTES | }Upload Restic off-site gagal."
+        echo "⚠️  Upload Restic off-site gagal."
+    fi
+elif [ "$OFFSITE" = true ]; then
     echo ""
     echo "☁️  Upload off-site via rclone..."
     if ! command -v rclone >/dev/null 2>&1; then

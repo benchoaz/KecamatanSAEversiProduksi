@@ -20,7 +20,7 @@ class RecordBackupLogCommand extends Command
         {--duration=0 : Durasi eksekusi dalam milidetik}
         {--local-status=success : Status penyimpanan lokal}
         {--offsite-status=skipped : Status upload off-site}
-        {--encryption=none : Jenis enkripsi (none, age, aes256)}
+        {--encryption=none : Jenis enkripsi (none, age, aes256, restic)}
         {--error= : Ringkasan pesan error/peringatan}
         {--meta= : Metadata tambahan dalam format JSON}';
 
@@ -32,7 +32,7 @@ class RecordBackupLogCommand extends Command
         $status = $this->normalize((string) $this->option('status'), [BackupLog::STATUS_SUCCESS, BackupLog::STATUS_WARNING, BackupLog::STATUS_FAILED], BackupLog::STATUS_FAILED);
         $localStatus = $this->normalize((string) $this->option('local-status'), ['success', 'failed', 'skipped'], 'skipped');
         $offsiteStatus = $this->normalize((string) $this->option('offsite-status'), ['success', 'failed', 'skipped'], 'skipped');
-        $encryption = $this->normalize((string) $this->option('encryption'), ['none', 'age', 'aes256'], 'none');
+        $encryption = $this->normalize((string) $this->option('encryption'), ['none', 'age', 'aes256', 'restic'], 'none');
 
         $sizeBytes = max(0, (int) $this->option('size'));
         $durationMs = max(0, (int) $this->option('duration'));
