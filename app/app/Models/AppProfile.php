@@ -83,6 +83,8 @@ class AppProfile extends Model
         'umkm_ai_provider',
         'umkm_ai_key',
         'is_umkm_ai_active',
+        'complaint_ai_provider',
+        'complaint_ai_key',
         'umkm_blast_cooldown_days',
         'umkm_blast_admin_wa',
         'social_default_hashtags',
@@ -109,6 +111,7 @@ class AppProfile extends Model
         'is_document_ai_active' => 'boolean',
         'umkm_ai_key' => 'encrypted',
         'is_umkm_ai_active' => 'boolean',
+        'complaint_ai_key' => 'encrypted',
         'umkm_blast_cooldown_days' => 'integer',
     ];
 

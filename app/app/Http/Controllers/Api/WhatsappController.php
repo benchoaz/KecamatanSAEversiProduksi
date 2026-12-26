@@ -168,26 +168,44 @@ class WhatsappController extends Controller
 
             $stateBefore = $session->state;
             $msgId = (string) $request->input('msg_id', '');
+            $repliedId = (string) $request->input('replied_id', '');
+            $quotedText = (string) $request->input('quoted_text', '');
             $maskedPhone = $this->maskPhone($phone);
 
-            // 0. PRIORITY: Router alur prioritas Nomor Khusus (Berita & Promosi UMKM Dual-Mode)
-            $priorityFlowResponse = app(\App\Services\WhatsApp\WaBotRouter::class)->dispatchPriorityFlows(
+            // 0a. PRIORITY: Operator Complaint Reply via native WhatsApp Reply (or active confirmation state)
+            $operatorComplaintResponse = app(\App\Services\WhatsApp\OperatorComplaintReplyHandler::class)->tryHandle(
                 $phone,
                 $message,
-                is_string($extractedMediaUrl) ? $extractedMediaUrl : null
+                $session,
+                is_string($request->input('media_path')) ? $request->input('media_path') : (is_string($extractedMediaUrl) ? $extractedMediaUrl : null),
+                (bool) $request->boolean('has_media', false),
+                $msgId,
+                $repliedId,
+                $quotedText
             );
 
-            if ($priorityFlowResponse !== null) {
-                $response = $priorityFlowResponse;
-            } elseif ($session->isActive()) {
-                $response = $this->stateHandler->handle(
-                    $session,
-                    $message,
-                    is_string($request->input('media_path')) ? $request->input('media_path') : null,
-                    (bool) $request->boolean('has_media', false)
-                );
+            if ($operatorComplaintResponse !== null) {
+                $response = $operatorComplaintResponse;
             } else {
-                $response = $this->intentHandler->handle($phone, $message);
+                // 0b. PRIORITY: Router alur prioritas Nomor Khusus (Berita & Promosi UMKM Dual-Mode)
+                $priorityFlowResponse = app(\App\Services\WhatsApp\WaBotRouter::class)->dispatchPriorityFlows(
+                    $phone,
+                    $message,
+                    is_string($extractedMediaUrl) ? $extractedMediaUrl : null
+                );
+
+                if ($priorityFlowResponse !== null) {
+                    $response = $priorityFlowResponse;
+                } elseif ($session->isActive()) {
+                    $response = $this->stateHandler->handle(
+                        $session,
+                        $message,
+                        is_string($request->input('media_path')) ? $request->input('media_path') : null,
+                        (bool) $request->boolean('has_media', false)
+                    );
+                } else {
+                    $response = $this->intentHandler->handle($phone, $message);
+                }
             }
 
             // CRITICAL FIX: use array_key_exists (NOT isset!) because isset(null) is false in PHP,
@@ -505,6 +523,42 @@ class WhatsappController extends Controller
             }
         }
 
+        // Extract native WhatsApp Reply metadata (stanzaId & quoted text) from GOWA webhook payload variants
+        $repliedIdCandidates = [
+            $request->input('message.replied_id'),
+            $request->input('message.replied_to_id'),
+            $request->input('message.quoted_message_id'),
+            $request->input('payload.replied_id'),
+            $request->input('payload.replied_to_id'),
+            $request->input('payload.quoted_message_id'),
+            $request->input('message.extendedTextMessage.contextInfo.stanzaId'),
+            $request->input('payload.message.extendedTextMessage.contextInfo.stanzaId'),
+            $request->input('replied_id'),
+        ];
+        $repliedId = '';
+        foreach ($repliedIdCandidates as $rc) {
+            if (is_string($rc) && trim($rc) !== '') {
+                $repliedId = trim($rc);
+                break;
+            }
+        }
+
+        $quotedTextCandidates = [
+            $request->input('message.quoted_message'),
+            $request->input('payload.quoted_message'),
+            $request->input('payload.quoted_body'),
+            $request->input('message.extendedTextMessage.contextInfo.quotedMessage.conversation'),
+            $request->input('payload.message.extendedTextMessage.contextInfo.quotedMessage.conversation'),
+            $request->input('quoted_message'),
+        ];
+        $quotedText = '';
+        foreach ($quotedTextCandidates as $qc) {
+            if (is_string($qc) && trim($qc) !== '') {
+                $quotedText = trim($qc);
+                break;
+            }
+        }
+
         // 5. Return 200 OK to GOWA immediately (<15ms).
         //    Jika queue worker aktif (redis/database), dorong ke queue 'whatsapp' agar PHP-FPM tidak pernah terblokir.
         //    Fallback ke afterResponse() hanya saat local sync mode.
@@ -515,6 +569,8 @@ class WhatsappController extends Controller
             hasMedia: (bool) $hasMedia,
             mediaPath: is_string($mediaPath) ? $mediaPath : null,
             msgId: (string) $msgId,
+            repliedId: $repliedId,
+            quotedText: $quotedText,
         );
 
         if (config('queue.default') !== 'sync') {

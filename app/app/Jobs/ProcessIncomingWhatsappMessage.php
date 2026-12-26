@@ -34,7 +34,9 @@ class ProcessIncomingWhatsappMessage implements ShouldQueue
         public string $text,
         public bool $hasMedia,
         public ?string $mediaPath,
-        public string $msgId = ''
+        public string $msgId = '',
+        public string $repliedId = '',
+        public string $quotedText = ''
     ) {}
 
     public function middleware(): array
@@ -58,7 +60,10 @@ class ProcessIncomingWhatsappMessage implements ShouldQueue
                 && in_array($activeSession->state, [
                     UmkmPromoRegistrationHandler::STATE_FOTO,
                     JasaRegistrationBotHandler::STATE_FOTO,
+                    \App\Services\WhatsApp\ComplaintHandler::STATE_CONTENT,
+                    \App\Services\WhatsApp\OperatorComplaintReplyHandler::STATE_CONFIRM,
                 ], true))
+                || ($this->repliedId !== '')
                 || (WaNewsSession::findActiveForPhone($this->phone) !== null)
                 || (WaUmkmPromoSession::findActiveForPhone($this->phone) !== null);
 
@@ -89,13 +94,23 @@ class ProcessIncomingWhatsappMessage implements ShouldQueue
                 'media_path' => $this->mediaPath,
                 'has_media' => $this->hasMedia,
                 'msg_id' => $this->msgId,
+                'replied_id' => $this->repliedId,
+                'quoted_text' => $this->quotedText,
             ]);
             $brainResponse = $ctrl->handle($internalReq);
             $data = $brainResponse->getData(true);
 
             $finalReply = (string) ($data['reply'] ?? '');
             $intent = (string) ($data['intent'] ?? '');
-            if ($this->hasMedia && $finalReply !== '' && ! str_starts_with($intent, 'umkm_promo_') && ! str_starts_with($intent, 'jasa_reg_') && ! str_starts_with($intent, 'news_')) {
+            if (
+                $this->hasMedia
+                && $finalReply !== ''
+                && ! str_starts_with($intent, 'umkm_promo_')
+                && ! str_starts_with($intent, 'jasa_reg_')
+                && ! str_starts_with($intent, 'news_')
+                && ! str_starts_with($intent, 'complaint_')
+                && ! str_starts_with($intent, 'operator_complaint_')
+            ) {
                 $profile = appProfile();
                 $baseUrl = rtrim($profile->public_url ?: config('app.url'), '/');
                 $finalReply .= "\n\nCatatan: Lampiran foto/dokumen di chat WA belum otomatis tersimpan sebagai berkas permohonan resmi. Pastikan dokumen asli diunggah melalui formulir di {$baseUrl}/#layanan agar dapat diverifikasi petugas.";

@@ -241,15 +241,37 @@ trait HasWhatsAppNotifications
                 $msg .= '• *Isi:* '.(trim(str_replace('['.($model->jenis_pengaduan ?? '').']', '', (string) ($model->uraian ?? ''))) ?: '-')."\n";
                 $msg .= "──────────────────\n\n";
                 $msg .= "*Klik untuk Proses:*\n{$adminUrl}\n\n";
+                if ($isComplaint) {
+                    $msg .= "_Tip: Cukup klik *Reply* pada pesan ini dengan bahasa biasa (mis. 'bilang ke warga sedang dicek' atau 'sudah selesai') untuk memproses langsung tanpa buka web._\n\n";
+                }
                 $msg .= "Layanan Digital Kecamatan {$regionName}";
             }
 
             $provider = \App\Services\WhatsApp\WhatsAppManager::driver();
             foreach ($operatorPhones as $operatorPhone) {
                 $res = $provider->sendMessage($operatorPhone, $msg);
+                $waMsgId = data_get($res, 'data.results.message_id')
+                    ?? data_get($res, 'data.message_id')
+                    ?? data_get($res, 'message_id');
+
+                if ($isComplaint && is_string($waMsgId) && trim($waMsgId) !== '' && ! empty($model->id)) {
+                    try {
+                        \App\Models\WaComplaintMessageLink::create([
+                            'wa_message_id' => trim($waMsgId),
+                            'phone' => $operatorPhone,
+                            'actor_type' => 'operator',
+                            'public_service_id' => $model->id,
+                            'created_at' => now(),
+                        ]);
+                    } catch (\Throwable $linkErr) {
+                        Log::warning('Gagal simpan WaComplaintMessageLink: '.$linkErr->getMessage());
+                    }
+                }
+
                 Log::info('Operator notification dispatched', [
                     'phone' => $operatorPhone,
                     'success' => (bool) ($res['success'] ?? false),
+                    'wa_message_id' => $waMsgId,
                     'sensitive' => $isSensitive,
                 ]);
             }
