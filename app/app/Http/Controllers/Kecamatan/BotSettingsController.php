@@ -700,6 +700,29 @@ class BotSettingsController extends Controller
         return redirect()->back()->with('success', "Memori {$memory->code} berhasil diperbarui".($memory->status === \App\Models\AiGlobalMemory::STATUS_ACTIVE ? ' dan langsung berlaku di AI.' : ' (masih nonaktif, klik Aktifkan untuk memakainya).'));
     }
 
+    public function destroyGlobalMemory($id, \App\Services\WhatsApp\TrustedMemoryService $memoryService)
+    {
+        $memory = \App\Models\AiGlobalMemory::findOrFail($id);
+        $code = $memory->code;
+
+        try {
+            $memoryService->deleteMemory($memory);
+        } catch (\InvalidArgumentException $e) {
+            return redirect()->back()->withErrors(['content' => $e->getMessage()]);
+        }
+
+        return redirect()->back()->with('success', "Memori {$code} dihapus permanen.");
+    }
+
+    public function purgeExpiredGlobalMemories(\App\Services\WhatsApp\TrustedMemoryService $memoryService)
+    {
+        $count = $memoryService->purgeExpiredMemories();
+
+        return redirect()->back()->with('success', $count > 0
+            ? "{$count} memori kedaluwarsa dihapus permanen."
+            : 'Tidak ada memori kedaluwarsa untuk dihapus.');
+    }
+
     public function activateGlobalMemory($id, \App\Services\WhatsApp\TrustedMemoryService $memoryService)
     {
         $memory = \App\Models\AiGlobalMemory::findOrFail($id);

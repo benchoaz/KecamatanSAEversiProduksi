@@ -347,6 +347,12 @@
                 <button type="button" class="tm-btn-primary" data-bs-toggle="collapse" data-bs-target="#tmAddMemoryBox">
                     <i class="fas fa-plus"></i> Tambah Info Baru
                 </button>
+                @if(in_array($statusFilter, ['expired'], true))
+                    <form action="{{ route('kecamatan.settings.bot.memories.purge-expired') }}" method="POST" class="m-0" onsubmit="return confirm('Hapus PERMANEN semua memori kedaluwarsa? Tidak bisa dikembalikan.');">
+                        @csrf
+                        <button type="submit" class="tm-btn-danger">Hapus Semua Kedaluwarsa</button>
+                    </form>
+                @endif
             </div>
         </div>
 
@@ -502,6 +508,13 @@
                                         <form action="{{ route('kecamatan.settings.bot.memories.archive', $mem->id) }}" method="POST" class="m-0" onsubmit="return confirm('Nonaktifkan memori {{ $mem->code }} dari acuan AI? Memori tetap tersimpan dan bisa diaktifkan kembali kapan saja.');">
                                             @csrf
                                             <button type="submit" class="tm-btn-danger">Nonaktifkan</button>
+                                        </form>
+                                    @endif
+                                    @if(in_array($mem->status, ['archived', 'expired', 'superseded', 'draft'], true))
+                                        <form action="{{ route('kecamatan.settings.bot.memories.destroy', $mem->id) }}" method="POST" class="m-0" onsubmit="return confirm('Hapus {{ $mem->code }} PERMANEN? Tidak bisa dikembalikan.');">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="tm-btn-danger" title="Hapus permanen">Hapus</button>
                                         </form>
                                     @endif
                                 </div>

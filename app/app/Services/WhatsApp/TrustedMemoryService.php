@@ -229,6 +229,32 @@ class TrustedMemoryService
     }
 
     /**
+     * Permanently delete a non-active memory. Active memories must be deactivated first.
+     */
+    public function deleteMemory(AiGlobalMemory $memory): void
+    {
+        if ($memory->status === AiGlobalMemory::STATUS_ACTIVE) {
+            throw new \InvalidArgumentException('Memori aktif tidak bisa dihapus. Nonaktifkan terlebih dahulu.');
+        }
+
+        $memory->delete();
+        $this->flushAiKnowledgeCache();
+    }
+
+    /**
+     * Permanently delete all expired memories. Returns number of deleted rows.
+     */
+    public function purgeExpiredMemories(): int
+    {
+        $count = AiGlobalMemory::where('status', AiGlobalMemory::STATUS_EXPIRED)->delete();
+        if ($count > 0) {
+            $this->flushAiKnowledgeCache();
+        }
+
+        return $count;
+    }
+
+    /**
      * Archive / deactivate a memory so AI stops using it immediately.
      */
     public function deactivateMemory(AiGlobalMemory $memory): void
