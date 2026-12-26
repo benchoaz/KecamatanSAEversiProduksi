@@ -467,6 +467,7 @@ class BotSettingsController extends Controller
         app(\App\Services\ApplicationProfileService::class)->clearCache();
         WahaN8nSetting::clearCache();
         Cache::forget('ai_context_data');
+        Cache::forget('whatsapp_ai_knowledge_blocks_v2');
         Cache::forget('whatsapp_ai_knowledge');
 
         // 2. Sync latest Kabupaten Probolinggo officials from https://probolinggokab.go.id
@@ -537,6 +538,7 @@ class BotSettingsController extends Controller
             'trusted_active' => \App\Models\AiTrustedNumber::where('is_active', true)->count(),
             'memories_active' => \App\Models\AiGlobalMemory::activeNow()->count(),
             'memories_pending' => \App\Models\AiGlobalMemory::where('status', \App\Models\AiGlobalMemory::STATUS_PENDING)->count(),
+            'memories_archived' => \App\Models\AiGlobalMemory::where('status', \App\Models\AiGlobalMemory::STATUS_ARCHIVED)->count(),
             'commands_7d' => \App\Models\AiCommandLog::where('created_at', '>=', now()->subDays(7))->count(),
         ];
 
@@ -682,12 +684,21 @@ class BotSettingsController extends Controller
         return redirect()->back()->with('success', "Masa berlaku {$memory->code} berhasil diperbarui.");
     }
 
+    public function activateGlobalMemory($id, \App\Services\WhatsApp\TrustedMemoryService $memoryService)
+    {
+        $memory = \App\Models\AiGlobalMemory::findOrFail($id);
+        $approver = auth()->user()->nama_lengkap ?? auth()->user()->username ?? 'Admin';
+        $memoryService->activateMemory($memory, $approver);
+
+        return redirect()->back()->with('success', "Memori {$memory->code} berhasil diaktifkan kembali dan langsung digunakan AI.");
+    }
+
     public function archiveGlobalMemory($id, \App\Services\WhatsApp\TrustedMemoryService $memoryService)
     {
         $memory = \App\Models\AiGlobalMemory::findOrFail($id);
         $memoryService->deactivateMemory($memory);
 
-        return redirect()->back()->with('success', "Memori {$memory->code} dinonaktifkan dan dihapus dari acuan AI.");
+        return redirect()->back()->with('success', "Memori {$memory->code} dinonaktifkan dan disimpan di tab Nonaktif (bisa diaktifkan lagi kapan saja).");
     }
 
     // ──────────────────────────────────────────────────────────────────────────

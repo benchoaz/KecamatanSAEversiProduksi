@@ -192,6 +192,48 @@ class TrustedMemoryService
     }
 
     /**
+     * Reactivate an archived, expired, or superseded memory so AI uses it again immediately.
+     */
+    public function activateMemory(AiGlobalMemory $memory, ?string $approverName = null): AiGlobalMemory
+    {
+        $now = Carbon::now('Asia/Jakarta');
+
+        if ($memory->topic_key && $memory->topic_key !== 'umum') {
+            $oldActives = AiGlobalMemory::where('status', AiGlobalMemory::STATUS_ACTIVE)
+                ->where('topic_key', $memory->topic_key)
+                ->where('id', '!=', $memory->id)
+                ->get();
+
+            foreach ($oldActives as $old) {
+                $old->update(['status' => AiGlobalMemory::STATUS_SUPERSEDED]);
+            }
+        }
+
+        $expiresAt = $memory->expires_at;
+        if ($expiresAt && $expiresAt->lt($now)) {
+            $expiresAt = $now->copy()->addDays(self::DEFAULT_TTL_DAYS)->endOfDay();
+        }
+
+        $updates = [
+            'status' => AiGlobalMemory::STATUS_ACTIVE,
+            'expires_at' => $expiresAt,
+        ];
+
+        if (! $memory->valid_from || $memory->valid_from->gt($now)) {
+            $updates['valid_from'] = $now;
+        }
+
+        if ($approverName) {
+            $updates['approved_by'] = $approverName;
+        }
+
+        $memory->update($updates);
+        $this->flushAiKnowledgeCache();
+
+        return $memory->fresh();
+    }
+
+    /**
      * Extend expiration of an active or expired memory.
      */
     public function extendMemory(AiGlobalMemory $memory, ?Carbon $newExpiresAt, bool $isPermanent = false): AiGlobalMemory
@@ -253,6 +295,7 @@ class TrustedMemoryService
      */
     public function flushAiKnowledgeCache(): void
     {
+        Cache::forget('whatsapp_ai_knowledge_blocks_v2');
         Cache::forget('whatsapp_ai_knowledge');
         Cache::forget('ai_context_data');
     }

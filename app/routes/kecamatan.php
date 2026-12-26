@@ -246,6 +246,7 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::post('/memories', [BotSettingsController::class, 'storeGlobalMemory'])->name('memories.store');
             Route::post('/memories/{id}/approve', [BotSettingsController::class, 'approveGlobalMemory'])->name('memories.approve');
             Route::post('/memories/{id}/extend', [BotSettingsController::class, 'extendGlobalMemory'])->name('memories.extend');
+            Route::post('/memories/{id}/activate', [BotSettingsController::class, 'activateGlobalMemory'])->name('memories.activate');
             Route::post('/memories/{id}/archive', [BotSettingsController::class, 'archiveGlobalMemory'])->name('memories.archive');
         });
 

@@ -188,7 +188,15 @@ class IntentHandler
         }
 
         // 5b. DETERMINISTIC KK BARU SUB-MENU (avoids leaving MAIN_MENU stale & losing "2" choice to AI)
+        // If an active global AI memory overrides KK / all services (e.g. maintenance), let AI answer first.
         if (preg_match('/\b(?:kk\s+baru|kartu\s+keluarga\s+baru|urus\s+kk|buat\s+kk|pembuatan\s+kk|daftar\s+kk)\b/iu', $messageLower)) {
+            if ($this->hasActiveServiceMemoryForMessage($messageLower)) {
+                $aiResponse = $this->aiHandler->handle($phone, $message, $state);
+                if ($aiResponse) {
+                    return $aiResponse;
+                }
+            }
+
             return $this->getKkBaruSubmenu($phone);
         }
 
@@ -238,6 +246,14 @@ class IntentHandler
             // If just "syarat" or "buat" without query, show link to layanan page
             if (empty($query) || strlen($query) < 2) {
                 return $this->getLayananLink();
+            }
+
+            // If an active global AI memory overrides this service (e.g. maintenance / blanko kosong), let AI answer first
+            if ($this->hasActiveServiceMemoryForMessage($messageLower)) {
+                $aiResponse = $this->aiHandler->handle($phone, $message, $state);
+                if ($aiResponse) {
+                    return $aiResponse;
+                }
             }
 
             return $this->syaratHandler->search($query);
@@ -807,5 +823,51 @@ class IntentHandler
         }
 
         return null;
+    }
+
+    /**
+     * Check whether any active global AI memory overrides the requested service
+     * (e.g. maintenance, blanko kosong, pengalihan loket) so static shortcuts yield to AI.
+     */
+    protected function hasActiveServiceMemoryForMessage(string $messageLower): bool
+    {
+        try {
+            $memories = \App\Models\AiGlobalMemory::activeNow()
+                ->whereIn('category', ['layanan', 'instruksi_ai', 'pengumuman', 'jadwal', 'kebijakan'])
+                ->get(['content', 'topic_key', 'title']);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        if ($memories->isEmpty()) {
+            return false;
+        }
+
+        $serviceTerms = [
+            'ktp', 'kk', 'kartu keluarga', 'akta', 'akte', 'kia', 'pindah',
+            'sktm', 'domisili', 'dukcapil', 'disdukcapil', 'adminduk',
+            'layanan', 'pelayanan', 'loket', 'blanko', 'maintenance', 'tutup',
+        ];
+
+        $matchedUserTerms = [];
+        foreach ($serviceTerms as $term) {
+            if (str_contains($messageLower, $term)) {
+                $matchedUserTerms[] = $term;
+            }
+        }
+
+        foreach ($memories as $mem) {
+            $haystack = mb_strtolower(($mem->topic_key ?? '').' '.($mem->title ?? '').' '.($mem->content ?? ''));
+            if (preg_match('/\b(semua\s+layanan|seluruh\s+layanan|loket\s+tutup|pelayanan\s+tutup|maintenance)\b/u', $haystack)) {
+                return true;
+            }
+            foreach ($matchedUserTerms as $term) {
+                if (str_contains($haystack, $term)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 }

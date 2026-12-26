@@ -150,6 +150,7 @@ class ProbolinggoOfficialsService
         ];
 
         Storage::disk('local')->put(self::STORAGE_FILE, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        Cache::forget('whatsapp_ai_knowledge_blocks_v2');
         Cache::forget('whatsapp_ai_knowledge');
 
         Log::info('[ProbolinggoOfficials] Synced '.count($officials).' officials from probolinggokab.go.id', [

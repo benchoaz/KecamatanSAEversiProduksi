@@ -330,9 +330,18 @@
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
                 <div class="tm-filter-tabs">
-                    @foreach(['active' => 'Aktif', 'pending_approval' => 'Menunggu', 'superseded' => 'Digantikan', 'expired' => 'Kedaluwarsa', 'archived' => 'Arsip', 'all' => 'Semua'] as $stKey => $stLabel)
+                    @foreach(['active' => 'Aktif', 'archived' => 'Nonaktif', 'pending_approval' => 'Menunggu', 'superseded' => 'Digantikan', 'expired' => 'Kedaluwarsa', 'all' => 'Semua'] as $stKey => $stLabel)
                         <a href="{{ route('kecamatan.settings.bot.trusted-memory.index', ['status' => $stKey]) }}"
-                           class="tm-filter-tab {{ $statusFilter === $stKey ? 'is-current' : '' }}">{{ $stLabel }}</a>
+                           class="tm-filter-tab {{ $statusFilter === $stKey ? 'is-current' : '' }}">
+                            {{ $stLabel }}
+                            @if($stKey === 'active' && ($metrics['memories_active'] ?? 0) > 0)
+                                <span class="tm-mono ms-1">({{ $metrics['memories_active'] }})</span>
+                            @elseif($stKey === 'archived' && ($metrics['memories_archived'] ?? 0) > 0)
+                                <span class="tm-mono ms-1">({{ $metrics['memories_archived'] }})</span>
+                            @elseif($stKey === 'pending_approval' && ($metrics['memories_pending'] ?? 0) > 0)
+                                <span class="tm-mono ms-1">({{ $metrics['memories_pending'] }})</span>
+                            @endif
+                        </a>
                     @endforeach
                 </div>
                 <button type="button" class="tm-btn-primary" data-bs-toggle="collapse" data-bs-target="#tmAddMemoryBox">
@@ -438,6 +447,12 @@
                                             <button type="submit" class="tm-btn-primary py-1 px-2" style="font-size: 0.74rem;">Setujui</button>
                                         </form>
                                     @endif
+                                    @if(in_array($mem->status, ['archived', 'expired', 'superseded', 'draft'], true))
+                                        <form action="{{ route('kecamatan.settings.bot.memories.activate', $mem->id) }}" method="POST" class="m-0">
+                                            @csrf
+                                            <button type="submit" class="tm-btn-primary py-1 px-2" style="font-size: 0.74rem;" title="Aktifkan kembali di otak AI">Aktifkan</button>
+                                        </form>
+                                    @endif
                                     @if(in_array($mem->status, ['active', 'expired'], true))
                                         <form action="{{ route('kecamatan.settings.bot.memories.extend', $mem->id) }}" method="POST" class="m-0">
                                             @csrf
@@ -446,7 +461,7 @@
                                         </form>
                                     @endif
                                     @if(in_array($mem->status, ['active', 'pending_approval'], true))
-                                        <form action="{{ route('kecamatan.settings.bot.memories.archive', $mem->id) }}" method="POST" class="m-0" onsubmit="return confirm('Nonaktifkan memori {{ $mem->code }} dari acuan AI?');">
+                                        <form action="{{ route('kecamatan.settings.bot.memories.archive', $mem->id) }}" method="POST" class="m-0" onsubmit="return confirm('Nonaktifkan memori {{ $mem->code }} dari acuan AI? Memori tetap tersimpan dan bisa diaktifkan kembali kapan saja.');">
                                             @csrf
                                             <button type="submit" class="tm-btn-danger">Nonaktifkan</button>
                                         </form>
