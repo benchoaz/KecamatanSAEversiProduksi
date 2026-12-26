@@ -72,8 +72,10 @@ services:
     env_file: ./app/.env
     environment:
       - FORENSIC_SERVICE_URL=${FORENSIC_SERVICE_URL:-http://forensic:8001}
+      - REDIS_QUEUE_HOST=redis-queue
     volumes:
       - ./app/app:/var/www/app:ro
+      - ./app/config:/var/www/config:ro
       - ./app/routes:/var/www/routes:ro
       - ./app/resources/views:/var/www/resources/views:ro
       - ./app/database/migrations:/var/www/database/migrations:ro
@@ -86,6 +88,8 @@ services:
       db:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      redis-queue:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "php-fpm", "-t"]
@@ -210,6 +214,34 @@ services:
         max-size: "5m"
         max-file: "3"
 
+  redis-queue:
+    image: redis:7-alpine
+    container_name: kecamatan-redis-queue
+    restart: unless-stopped
+    mem_limit: 96m
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+    command: redis-server --appendonly yes --maxmemory 64mb --maxmemory-policy noeviction
+    volumes:
+      - redis_queue_data:/data
+    networks:
+      - kecamatan-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "3"
+
   scheduler:
     build:
       context: ./app
@@ -227,9 +259,12 @@ services:
       - ALL
     working_dir: /var/www
     env_file: ./app/.env
+    environment:
+      - REDIS_QUEUE_HOST=redis-queue
     entrypoint: ["php", "artisan", "schedule:work", "--no-interaction"]
     volumes:
       - ./app/app:/var/www/app:ro
+      - ./app/config:/var/www/config:ro
       - ./app/routes:/var/www/routes:ro
       - ./app/resources/views:/var/www/resources/views:ro
       - ./app/database/migrations:/var/www/database/migrations:ro
@@ -271,9 +306,11 @@ services:
     env_file: ./app/.env
     environment:
       - FORENSIC_SERVICE_URL=${FORENSIC_SERVICE_URL:-http://forensic:8001}
+      - REDIS_QUEUE_HOST=redis-queue
     entrypoint: ["php", "artisan", "queue:work", "--queue=whatsapp,default", "--sleep=1", "--tries=2", "--max-time=3600"]
     volumes:
       - ./app/app:/var/www/app:ro
+      - ./app/config:/var/www/config:ro
       - ./app/routes:/var/www/routes:ro
       - ./app/resources/views:/var/www/resources/views:ro
       - ./app/database/migrations:/var/www/database/migrations:ro
@@ -286,6 +323,8 @@ services:
       app:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      redis-queue:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "pgrep -f 'queue:work' >/dev/null || ps | grep -q '[q]ueue:work'"]
@@ -419,6 +458,8 @@ volumes:
   mariadb_data:
     driver: local
   redis_data:
+    driver: local
+  redis_queue_data:
     driver: local
   gowa_data:
     driver: local

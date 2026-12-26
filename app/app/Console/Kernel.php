@@ -45,6 +45,9 @@ class Kernel extends ConsoleKernel
 
         // Background jobs (whatsapp, default) diproses oleh container khusus `kecamatan-queue` di docker-compose.yml.
 
+        // Dead-man switch monitoring backup database harian (alert WA bila backup sehat > 26 jam)
+        $schedule->command('backup:check-health')->dailyAt('06:00')->withoutOverlapping();
+
         // Automated Google Drive Backup Strategy (cached via appProfile agar tidak query DB tiap menit)
         try {
             $profile = appProfile();

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Admin\Pages;
 
+use App\Models\BackupLog;
 use App\Models\ModuleSetting;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\TextInput;
@@ -30,13 +31,15 @@ class BackupSetting extends Page implements HasForms
     // Hanya super admin yang boleh melihat menu ini
     public static function canAccess(): bool
     {
-        return auth()->user()->hasRole('super_admin');
+        $user = auth()->user();
+
+        return $user ? $user->isSuperAdmin() : false;
     }
 
     public function mount(): void
     {
         $this->form->fill([
-            'gdrive_path' => ModuleSetting::getValue('backup', 'gdrive_path', 'gdrive:backup/kecamatan-files/'),
+            'gdrive_path' => ModuleSetting::getValue('backup', 'gdrive_path', 'gdrive:besuksae-backup/db/'),
         ]);
     }
 
@@ -44,14 +47,20 @@ class BackupSetting extends Page implements HasForms
     {
         return $form
             ->schema([
-                Section::make('Konfigurasi Rclone (Google Drive)')
-                    ->description('Tentukan lokasi folder Google Drive tempat file backup akan disimpan setiap malam secara otomatis.')
+                Section::make('Konfigurasi Rclone (Google Drive / Cloudflare R2)')
+                    ->description('Tentukan lokasi folder cloud tempat file backup akan disimpan secara otomatis.')
                     ->schema([
                         TextInput::make('gdrive_path')
                             ->label('Alamat Folder (Rclone Path)')
                             ->required()
-                            ->hint('Contoh format: gdrive:nama-folder/')
-                            ->helperText('Pastikan remote "gdrive" sudah terhubung di VPS Anda via perintah "rclone config".')
+                            ->maxLength(255)
+                            ->rule(fn (): \Closure => function (string $attribute, mixed $value, \Closure $fail): void {
+                                if (! BackupLog::isValidRclonePath((string) $value)) {
+                                    $fail('Format path rclone tidak valid. Gunakan remote:folder/ tanpa spasi atau karakter khusus.');
+                                }
+                            })
+                            ->hint('Contoh format: gdrive:besuksae-backup/db/')
+                            ->helperText('Pastikan remote sudah terhubung di VPS Anda via perintah "rclone config".')
                             ->prefixIcon('heroicon-m-folder-open'),
                     ]),
             ])
@@ -62,13 +71,12 @@ class BackupSetting extends Page implements HasForms
     {
         $data = $this->form->getState();
 
-        // Simpan nilai ke database
-        ModuleSetting::setValue('backup', 'gdrive_path', $data['gdrive_path'], 'string', 'Lokasi folder Google Drive untuk backup cronjob (Rclone)');
+        ModuleSetting::setValue('backup', 'gdrive_path', trim($data['gdrive_path']), 'string', 'Lokasi folder Google Drive/R2 untuk backup cronjob (Rclone)');
 
         Notification::make()
             ->title('Pengaturan Berhasil Disimpan!')
             ->success()
-            ->body('Alamat Google Drive yang baru akan otomatis digunakan pada backup malam ini.')
+            ->body('Alamat penyimpanan off-site yang baru akan otomatis digunakan pada backup berikutnya.')
             ->send();
     }
 }
