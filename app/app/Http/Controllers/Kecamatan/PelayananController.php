@@ -53,6 +53,21 @@ class PelayananController extends Controller
             'submittedByUser',
         ])->findOrFail($id);
 
+        if ($complaint->is_sensitive && ! auth()->user()?->isSuperAdmin()) {
+            abort(403, 'Aduan ini bersifat Rahasia Pimpinan (Sensitif). Hanya Pimpinan / Super Admin yang berwenang membuka detailnya.');
+        }
+
+        if ($complaint->is_sensitive) {
+            \App\Models\ComplaintAccessLog::create([
+                'public_service_id' => $complaint->id,
+                'user_id' => auth()->id(),
+                'action' => 'view_sensitive',
+                'ip_address' => request()->ip(),
+                'user_agent' => mb_substr((string) request()->userAgent(), 0, 250),
+                'accessed_at' => now(),
+            ]);
+        }
+
         if (in_array($complaint->category, [PublicService::CATEGORY_UMKM, PublicService::CATEGORY_PEKERJAAN])) {
             $workDir = \App\Models\WorkDirectory::where('contact_phone', $complaint->whatsapp)
                 ->where('display_name', $complaint->nama_pemohon)
@@ -93,6 +108,11 @@ class PelayananController extends Controller
         ]);
 
         $complaint = PublicService::findOrFail($id);
+        $oldStatus = $complaint->status;
+
+        if ($complaint->is_sensitive && ! auth()->user()?->isSuperAdmin()) {
+            abort(403, 'Hanya Pimpinan / Super Admin yang berwenang memproses aduan sensitif.');
+        }
 
         // FR-7: Block completing a submission rejected by Operator Layanan Desa without explicit override reason
         $overrideReason = null;
@@ -801,7 +821,22 @@ class PelayananController extends Controller
      */
     public function serveAttachment($attachmentId)
     {
-        $attachment = \App\Models\PublicServiceAttachment::findOrFail($attachmentId);
+        $attachment = \App\Models\PublicServiceAttachment::with('service')->findOrFail($attachmentId);
+
+        if ($attachment->service && $attachment->service->is_sensitive) {
+            if (! auth()->user()?->isSuperAdmin()) {
+                abort(403, 'Lampiran aduan sensitif hanya dapat diakses oleh Pimpinan / Super Admin.');
+            }
+            \App\Models\ComplaintAccessLog::create([
+                'public_service_id' => $attachment->service->id,
+                'user_id' => auth()->id(),
+                'action' => 'download_attachment',
+                'ip_address' => request()->ip(),
+                'user_agent' => mb_substr((string) request()->userAgent(), 0, 250),
+                'accessed_at' => now(),
+            ]);
+        }
+
         $cleanRel = ltrim(str_replace('\\', '/', (string) $attachment->file_path), '/');
 
         if ($cleanRel === '' || str_contains($cleanRel, '..') || str_contains($cleanRel, "\0")) {

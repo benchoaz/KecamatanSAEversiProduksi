@@ -61,7 +61,10 @@ class StateHandler
             return app(JasaRegistrationBotHandler::class)->handleState($session, $message, $mediaPath, $hasMedia);
         }
 
-        // Direct WhatsApp Complaint content step MUST bypass topic-switch (complaint text may mention "ktp", "jalan", "banjir", etc.)
+        // Direct WhatsApp Complaint desa & content steps MUST bypass topic-switch (text may contain "desa", "ktp", "banjir", etc.)
+        if ($session->state === ComplaintHandler::STATE_DESA) {
+            return $this->complaintHandler->handleDesa($session, $message);
+        }
         if ($session->state === ComplaintHandler::STATE_CONTENT) {
             return $this->complaintHandler->handleContent($session, $message, $mediaPath, $hasMedia);
         }

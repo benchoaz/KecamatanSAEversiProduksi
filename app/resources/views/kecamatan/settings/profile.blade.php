@@ -303,6 +303,11 @@
                                             <label class="form-label small fw-semibold">WA Admin Pengaduan</label>
                                             <input type="text" name="whatsapp_complaint" value="{{ old('whatsapp_complaint', $profile->whatsapp_complaint) }}" class="form-control form-control-sm" placeholder="08xxxxxxxxxx">
                                         </div>
+                                        <div class="col-md-12">
+                                            <label class="form-label small fw-semibold mb-1">Nomor WA Operator Pengaduan Cadangan (Opsional)</label>
+                                            <input type="text" name="whatsapp_complaint_backup" value="{{ old('whatsapp_complaint_backup', $profile->whatsapp_complaint_backup) }}" class="form-control form-control-sm" placeholder="Pisahkan dengan koma, mis. 0812xxxx, 0813xxxx">
+                                            <div class="form-text small">Jika operator utama sedang dinas luar/cuti, notifikasi &amp; rekap pagi juga dikirim ke nomor cadangan ini.</div>
+                                        </div>
                                         <div class="col-12">
                                             <div class="form-check form-switch">
                                                 <input class="form-check-input" type="checkbox" name="is_operator_notification_enabled" id="notifOp" value="1"

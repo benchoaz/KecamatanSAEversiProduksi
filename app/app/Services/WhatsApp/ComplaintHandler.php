@@ -285,30 +285,45 @@ class ComplaintHandler
     protected function attachWhatsAppMedia(PublicService $service, string $mediaPath): void
     {
         try {
-            $downloaded = app(WaMediaDownloader::class)->downloadToTemp($mediaPath);
-            if (! $downloaded || empty($downloaded['path']) || ! is_file($downloaded['path'])) {
+            $bytes = app(WaMediaDownloader::class)->fetchBytes($mediaPath);
+            if (! $bytes || strlen($bytes) > 5 * 1024 * 1024) {
                 return;
             }
 
-            $ext = pathinfo($downloaded['path'], PATHINFO_EXTENSION) ?: 'jpg';
+            $mime = 'application/octet-stream';
+            $ext = 'jpg';
+            $imgInfo = @getimagesizefromstring($bytes);
+            if ($imgInfo !== false && ! empty($imgInfo['mime'])) {
+                $mime = strtolower((string) $imgInfo['mime']);
+                $ext = match ($mime) {
+                    'image/png' => 'png',
+                    'image/webp' => 'webp',
+                    default => 'jpg',
+                };
+            } elseif (str_starts_with($bytes, '%PDF-')) {
+                $mime = 'application/pdf';
+                $ext = 'pdf';
+            } else {
+                return;
+            }
+
             $destDir = 'private/pengaduan/'.now('Asia/Jakarta')->format('Y/m').'/'.$service->id;
             $destRel = $destDir.'/pelapor_'.Str::uuid()->toString().'.'.$ext;
 
-            Storage::disk('local')->put($destRel, file_get_contents($downloaded['path']));
-            $sha256 = hash_file('sha256', $downloaded['path']);
+            Storage::disk('local')->put($destRel, $bytes);
+            $sha256 = hash('sha256', $bytes);
 
             PublicServiceAttachment::create([
                 'public_service_id' => $service->id,
                 'label' => 'Foto Bukti WhatsApp',
                 'file_path' => $destRel,
                 'original_name' => 'wa_bukti.'.$ext,
-                'file_type' => $downloaded['mime'] ?? 'image/jpeg',
+                'file_type' => $mime,
                 'file_sha256' => $sha256,
                 'uploaded_by_role' => 'pelapor',
             ]);
 
             $service->update(['file_path_1' => $destRel]);
-            @unlink($downloaded['path']);
         } catch (\Throwable $e) {
             Log::warning('[ComplaintHandler] Gagal simpan media WA: '.$e->getMessage());
         }
