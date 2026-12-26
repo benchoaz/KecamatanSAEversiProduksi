@@ -251,6 +251,49 @@
                                 @if($p->notes)
                                     <div class="small" style="color: #64748b;">{{ $p->notes }}</div>
                                 @endif
+                                <div class="collapse mt-2" id="cpEdit{{ $p->id }}">
+                                    <form action="{{ route('kecamatan.pelayanan.pengaduan.partners.update', $p->id) }}" method="POST" class="p-2 border rounded" style="background:#f8fafc;">
+                                        @csrf
+                                        @method('PUT')
+                                        <div class="row g-2">
+                                            <div class="col-md-6">
+                                                <label class="cp-label">Nama Pejabat / Petugas</label>
+                                                <input type="text" name="name" value="{{ $p->name }}" class="cp-input" required>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="cp-label">Instansi / Unit</label>
+                                                <input type="text" name="institution_name" value="{{ $p->institution_name }}" class="cp-input" required>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="cp-label">WA Utama</label>
+                                                <input type="text" name="whatsapp_number" value="{{ $p->whatsapp_number }}" class="cp-input cp-mono" required>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="cp-label">WA Cadangan</label>
+                                                <input type="text" name="secondary_whatsapp" value="{{ $p->secondary_whatsapp }}" class="cp-input cp-mono">
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="cp-label">Desa</label>
+                                                <select name="desa_id" class="cp-select">
+                                                    <option value="">Se-Kecamatan</option>
+                                                    @foreach($desas as $d)
+                                                        <option value="{{ $d->id }}" @selected($p->desa_id == $d->id)>Desa {{ $d->nama_desa }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                            <div class="col-12 d-flex justify-content-between align-items-center mt-1">
+                                                <div class="form-check">
+                                                    <input class="form-check-input" type="checkbox" name="working_hours_only" value="1" id="cpWh{{ $p->id }}" @checked($p->working_hours_only)>
+                                                    <label class="form-check-label small" for="cpWh{{ $p->id }}">Jam kerja saja</label>
+                                                </div>
+                                                <div class="d-flex gap-1">
+                                                    <button type="button" class="cp-btn-secondary" data-bs-toggle="collapse" data-bs-target="#cpEdit{{ $p->id }}">Batal</button>
+                                                    <button type="submit" class="cp-btn-primary">Simpan</button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </form>
+                                </div>
                             </td>
                             <td class="cp-mono small">
                                 <div>{{ $p->whatsapp_number }}</div>
@@ -264,6 +307,7 @@
                             <td class="cp-mono text-end fw-semibold">{{ $p->dispositions_count }}</td>
                             <td class="text-end">
                                 <div class="d-inline-flex flex-wrap gap-1 justify-content-end">
+                                    <button type="button" class="cp-btn-secondary" data-bs-toggle="collapse" data-bs-target="#cpEdit{{ $p->id }}">Edit</button>
                                     <form action="{{ route('kecamatan.pelayanan.pengaduan.partners.test-wa', $p->id) }}" method="POST" class="m-0">
                                         @csrf
                                         <button type="submit" class="cp-btn-secondary" title="Kirim pesan uji WA">Tes WA</button>

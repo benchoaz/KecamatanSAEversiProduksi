@@ -38,7 +38,7 @@
         </div>
         <div class="d-flex flex-wrap gap-2 no-print">
             <a href="{{ route('kecamatan.pelayanan.pengaduan') }}" class="btn btn-sm btn-outline-secondary">Kembali</a>
-            <a href="{{ route('kecamatan.pelayanan.pengaduan.rekap.csv', ['from' => $from, 'to' => $to]) }}" class="btn btn-sm btn-outline-dark fw-semibold">Ekspor CSV (Excel)</a>
+            <a href="{{ route('kecamatan.pelayanan.pengaduan.rekap.csv', array_filter(['from' => $from, 'to' => $to, 'desa_id' => $desaId, 'urgency' => $urgency])) }}" class="btn btn-sm btn-outline-dark fw-semibold">Ekspor CSV (Excel)</a>
             <button type="button" class="btn btn-sm btn-dark fw-semibold" onclick="window.print()">Cetak / PDF</button>
         </div>
     </div>

@@ -650,14 +650,23 @@ class PelayananController extends Controller
     {
         $from = $request->query('from', now('Asia/Jakarta')->startOfMonth()->toDateString());
         $to = $request->query('to', now('Asia/Jakarta')->toDateString());
+        $desaId = $request->query('desa_id');
+        $urgency = $request->query('urgency');
         $canViewSensitive = (bool) auth()->user()?->isSuperAdmin();
 
-        $items = PublicService::with(['desa', 'dispositions.partner'])
+        $query = PublicService::with(['desa', 'dispositions.partner'])
             ->where('category', PublicService::CATEGORY_PENGADUAN)
             ->whereDate('created_at', '>=', $from)
-            ->whereDate('created_at', '<=', $to)
-            ->orderBy('created_at')
-            ->get();
+            ->whereDate('created_at', '<=', $to);
+
+        if ($desaId) {
+            $query->where('desa_id', $desaId);
+        }
+        if ($urgency) {
+            $query->where('urgency', $urgency);
+        }
+
+        $items = $query->orderBy('created_at')->get();
 
         $filename = "rekap-pengaduan-{$from}-sd-{$to}.csv";
 
