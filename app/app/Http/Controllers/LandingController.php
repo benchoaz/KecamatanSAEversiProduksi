@@ -104,9 +104,17 @@ class LandingController extends Controller
                 if (! is_array($stat)) {
                     return 0;
                 }
-                $item = collect($stat)->firstWhere('nama', 'Sarjana') ?? collect($stat)->firstWhere('nama', 'S1');
 
-                return $item['jumlah'] ?? 0;
+                // Cocokkan seluruh label perguruan tinggi resmi dari API TataDesa
+                return collect($stat)->filter(function ($item) {
+                    $nama = strtolower((string) ($item['nama'] ?? ''));
+
+                    return str_contains($nama, 'diploma')
+                        || str_contains($nama, 'strata')
+                        || str_contains($nama, 'akademi')
+                        || str_contains($nama, 'sarjana')
+                        || $nama === 's1' || $nama === 's2' || $nama === 's3';
+                })->sum(fn ($item) => (int) ($item['jumlah'] ?? 0));
             }),
             'stunting_cases' => $desas->sum(function ($d) {
                 $stat = $d->stat_kesehatan;
@@ -129,7 +137,15 @@ class LandingController extends Controller
                     return 0;
                 }
 
-                return $stat['totalDesil1'] ?? 0;
+                // Prioritaskan tahun terbaru dari yearlyTrend agar tidak double-counting lintas tahun
+                $trend = is_array($stat['yearlyTrend'] ?? null) ? $stat['yearlyTrend'] : [];
+                if (! empty($trend)) {
+                    usort($trend, fn ($a, $b) => ($b['tahun'] ?? 0) <=> ($a['tahun'] ?? 0));
+
+                    return (int) ($trend[0]['desil1'] ?? ($stat['avgDesil1'] ?? 0));
+                }
+
+                return (int) ($stat['avgDesil1'] ?? ($stat['totalDesil1'] ?? 0));
             }),
         ];
 
@@ -240,27 +256,31 @@ class LandingController extends Controller
         $heroImage = $profileService->getHeroImage();
         $heroImageAlt = $profileService->getHeroImageAlt();
 
-        // FAQ Keywords for Voice Guide
-        $faqKeywords = PelayananFaq::where('is_active', true)
-            ->pluck('keywords')
-            ->filter()
-            ->flatMap(function ($k) {
-                return explode(',', $k);
-            })
-            ->map(function ($k) {
-                return trim(strtolower($k));
-            })
-            ->unique()
-            ->values()
-            ->toArray();
+        // FAQ Keywords & Public Announcements di-cache 5 menit agar halaman statistik minim query DB
+        $faqKeywords = \Illuminate\Support\Facades\Cache::remember('landing_stat_faq_keywords', 300, function () {
+            return PelayananFaq::where('is_active', true)
+                ->pluck('keywords')
+                ->filter()
+                ->flatMap(function ($k) {
+                    return explode(',', $k);
+                })
+                ->map(function ($k) {
+                    return trim(strtolower($k));
+                })
+                ->unique()
+                ->values()
+                ->toArray();
+        });
 
-        $publicAnnouncements = Announcement::where('target_type', 'public')
-            ->where('is_active', true)
-            ->where('start_date', '<=', now())
-            ->where('end_date', '>=', now())
-            ->orderBy('priority', 'desc')
-            ->orderBy('created_at', 'desc')
-            ->get();
+        $publicAnnouncements = \Illuminate\Support\Facades\Cache::remember('landing_stat_announcements', 300, function () {
+            return Announcement::where('target_type', 'public')
+                ->where('is_active', true)
+                ->where('start_date', '<=', now())
+                ->where('end_date', '>=', now())
+                ->orderBy('priority', 'desc')
+                ->orderBy('created_at', 'desc')
+                ->get();
+        });
 
         return [
             'desas' => $desas,

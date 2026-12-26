@@ -72,7 +72,13 @@
                         <td class="px-6 py-4 font-bold text-slate-700 sticky left-0 z-10 bg-white group-hover:bg-rose-50/50 border-r border-slate-100">
                             {{ $desa->nama_desa }}
                         </td>
-                        <td class="px-6 py-4 text-center font-medium">{{ number_format(($stats['totalStunting'] ?? 0) + ($stats['totalGiziNormal'] ?? 0) + ($stats['totalGiziBuruk'] ?? 0)) }}</td>
+                        @php
+                            $totalBalita = (int) ($stats['totalTerdaftar'] ?? 0);
+                            if ($totalBalita === 0) {
+                                $totalBalita = (int) (($stats['totalStunting'] ?? 0) + ($stats['totalGiziNormal'] ?? 0) + ($stats['totalGiziBuruk'] ?? 0));
+                            }
+                        @endphp
+                        <td class="px-6 py-4 text-center font-medium">{{ number_format($totalBalita) }}</td>
                         <td class="px-6 py-4 text-center font-black text-rose-600 bg-rose-50">{{ number_format($stats['totalStunting'] ?? 0) }}</td>
                         <td class="px-6 py-4 text-center font-medium">{{ number_format($stats['totalGiziNormal'] ?? 0) }}</td>
                         <td class="px-6 py-4 text-center font-medium">{{ number_format($stats['totalGiziBuruk'] ?? 0) }}</td>
@@ -83,7 +89,8 @@
         </div>
     </div>
 
-    {{-- SECTION 3: DATA KONVERGENSI KEMENDAGRI (FROM LOCAL VERSION) --}}
+    {{-- SECTION 3: DATA KONVERGENSI KEMENDAGRI (hanya tampil jika data tersedia) --}}
+    @isset($convergenceData)
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden mb-12">
         <div class="bg-slate-50 p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
@@ -153,4 +160,5 @@
             </table>
         </div>
     </div>
+    @endisset
 @endsection

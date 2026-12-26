@@ -27,13 +27,14 @@ class SyncDesaDemografiJob implements ShouldQueue
         }
 
         try {
+            $totalDesa = \App\Models\Desa::count();
             Cache::put('sync_desa_demografi_status', [
                 'state' => 'running',
                 'started_at' => now()->toIso8601String(),
-                'message' => 'Sedang menyinkronkan statistik 17 desa dari API Tatadesa...',
+                'message' => "Sedang menyinkronkan statistik {$totalDesa} desa dari API Tatadesa...",
             ], 3600);
 
-            Artisan::call('desa:sync-demografi');
+            Artisan::call('desa:sync-demografi', ['--from-job' => true]);
             $output = trim((string) Artisan::output());
             Cache::forget('landing_statistik_desas');
 
@@ -42,7 +43,7 @@ class SyncDesaDemografiJob implements ShouldQueue
             Cache::put('sync_desa_demografi_status', [
                 'state' => 'completed',
                 'finished_at' => now()->toIso8601String(),
-                'message' => "Sinkronisasi selesai ({$updatedCount}/17 desa berhasil diperbarui).",
+                'message' => "Sinkronisasi selesai ({$updatedCount}/{$totalDesa} desa berhasil diperbarui).",
             ], 86400);
         } catch (\Throwable $e) {
             Log::error('[SyncDesaDemografiJob] Failed: '.$e->getMessage());

@@ -41,27 +41,41 @@
     $pendGrandTotal = array_sum($pendAgg) ?: 1;
 
     // Kesehatan
-    $totStunting = 0; $totGiziNormal = 0; $totGiziBuruk = 0;
+    $totStunting = 0; $totGiziNormal = 0; $totGiziBuruk = 0; $totTerdaftar = 0;
     foreach ($desas as $desa) {
         $h = $desa->stat_kesehatan ?? [];
         $totStunting   += $h['totalStunting']    ?? 0;
         $totGiziNormal += $h['totalGiziNormal']  ?? 0;
         $totGiziBuruk  += $h['totalGiziBuruk']   ?? 0;
+        $totTerdaftar  += $h['totalTerdaftar']   ?? 0;
     }
-    $totAnak = $totStunting + $totGiziNormal + $totGiziBuruk ?: 1;
+    $totAnak = ($totTerdaftar ?: ($totStunting + $totGiziNormal + $totGiziBuruk)) ?: 1;
 
-    // Desil / DTSEN
+    // Desil / DTSEN (gunakan tahun terbaru dari yearlyTrend agar tidak double-counting lintas tahun)
     $d1=0; $d2=0; $d3=0; $d4=0; $d5=0; $d610=0; $dKpm=0; $dTotal=0;
     foreach ($desas as $desa) {
         $d = $desa->stat_desil ?? [];
-        $d1    += $d['totalDesil1']   ?? 0;
-        $d2    += $d['totalDesil2']   ?? 0;
-        $d3    += $d['totalDesil3']   ?? 0;
-        $d4    += $d['totalDesil4']   ?? 0;
-        $d5    += $d['totalDesil5']   ?? 0;
-        $d610  += $d['totalDesil6_10']?? 0;
-        $dKpm  += $d['totalKpm']      ?? 0;
-        $dTotal+= $d['grandTotal']    ?? 0;
+        $trend = is_array($d['yearlyTrend'] ?? null) ? $d['yearlyTrend'] : [];
+        if (! empty($trend)) {
+            usort($trend, fn ($a, $b) => ($b['tahun'] ?? 0) <=> ($a['tahun'] ?? 0));
+            $latest = $trend[0];
+            $d1     += $latest['desil1']   ?? 0;
+            $d2     += $latest['desil2']   ?? 0;
+            $d3     += $latest['desil3']   ?? 0;
+            $d4     += $latest['desil4']   ?? 0;
+            $d5     += $latest['desil5']   ?? 0;
+            $d610   += $latest['desil6_10']?? 0;
+            $dTotal += $latest['total']    ?? 0;
+        } else {
+            $d1     += $d['avgDesil1']     ?? ($d['totalDesil1']   ?? 0);
+            $d2     += $d['avgDesil2']     ?? ($d['totalDesil2']   ?? 0);
+            $d3     += $d['avgDesil3']     ?? ($d['totalDesil3']   ?? 0);
+            $d4     += $d['avgDesil4']     ?? ($d['totalDesil4']   ?? 0);
+            $d5     += $d['avgDesil5']     ?? ($d['totalDesil5']   ?? 0);
+            $d610   += $d['avgDesil6_10']  ?? ($d['totalDesil6_10']?? 0);
+            $dTotal += $d['grandTotal']    ?? 0;
+        }
+        $dKpm += $d['totalKpm'] ?? 0;
     }
     $dTotal = $dTotal ?: 1;
 @endphp
