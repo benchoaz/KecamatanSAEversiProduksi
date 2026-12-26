@@ -1103,11 +1103,11 @@ class NewsCreationBotHandler implements WaBotFlowInterface
     protected function downloadGowaMedia(string $relativePath): ?string
     {
         $settings = WahaN8nSetting::getSettings();
-        $basicAuth = (string) ($settings?->waha_api_key ?: env('GOWA_BASIC_AUTH', ''));
+        $basicAuth = (string) ($settings?->waha_api_key ?: config('services.gowa.basic_auth', ''));
 
         $bases = array_values(array_unique(array_filter([
             rtrim((string) ($settings?->waha_api_url ?: ''), '/'),
-            rtrim((string) env('GOWA_API_URL', ''), '/'),
+            rtrim((string) config('services.gowa.url', ''), '/'),
             'http://gowa:3000',
         ])));
 

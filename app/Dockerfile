@@ -50,8 +50,8 @@ COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --optimize-autoloader --no-interaction --no-scripts
 
-# --- Stage 3: Asset compilation ---
-FROM node:18-alpine AS node_builder
+# --- Stage 3: Asset compilation (Node 22 LTS) ---
+FROM node:22-alpine AS node_builder
 WORKDIR /app
 COPY package*.json ./
 RUN npm install
@@ -73,8 +73,9 @@ COPY --from=node_builder /app/public/build ./public/build
 # Copy application code
 COPY . .
 
-# Copy custom PHP configurations
+# Copy custom PHP & PHP-FPM pool configurations
 COPY docker/php/local.ini /usr/local/etc/php/conf.d/local.ini
+COPY docker/php/zz-fpm-pool.conf /usr/local/etc/php-fpm.d/zz-fpm-pool.conf
 
 # Setup directories, clear stale cache, regenerate autoloader & set permissions
 RUN mkdir -p storage/framework/cache \

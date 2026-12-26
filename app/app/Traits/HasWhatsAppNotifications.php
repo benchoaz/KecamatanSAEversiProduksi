@@ -63,7 +63,7 @@ trait HasWhatsAppNotifications
             }
 
             // 2. FALLBACK: n8n Webhook (jika provider utama gagal)
-            $n8nWebhook = config('services.n8n.reply_webhook_url', env('N8N_REPLY_WEBHOOK_URL'));
+            $n8nWebhook = config('services.n8n.reply_webhook_url');
 
             if ($n8nWebhook) {
                 $payload = [
@@ -191,18 +191,9 @@ trait HasWhatsAppNotifications
      */
     protected function normalizePhone($phone): ?string
     {
-        if (! $phone) {
-            return null;
-        }
+        $normalized = \App\Support\PhoneNormalizer::toIndonesian($phone ? (string) $phone : null, true);
 
-        $clean = preg_replace('/[^0-9]/', '', $phone);
-        if (str_starts_with($clean, '0')) {
-            return '+62'.substr($clean, 1);
-        } elseif (str_starts_with($clean, '62')) {
-            return '+'.$clean;
-        }
-
-        return '+'.$clean;
+        return $normalized !== '' ? $normalized : null;
     }
 
     /**

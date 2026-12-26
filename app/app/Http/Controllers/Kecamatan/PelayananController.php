@@ -24,61 +24,14 @@ class PelayananController extends Controller
      */
     public function inbox(Request $request)
     {
-        $category = $request->query('category', 'pelayanan');
+        $category = (string) $request->query('category', 'pelayanan');
         $search = $request->query('search');
         $statusFilter = $request->query('status');
         $desaConfirmFilter = $request->query('desa_confirmation_status');
 
-        $query = PublicService::with(['desa', 'previousSimilarSuccess', 'latestDocumentScreening', 'confirmedByOperator'])->withCount('attachments');
-
-        // Mapping logic for strict separation
-        if ($category === 'pelayanan') {
-            $query->where('category', PublicService::CATEGORY_PELAYANAN);
-        } elseif ($category === 'ekonomi') {
-            $query->whereIn('category', [PublicService::CATEGORY_UMKM, PublicService::CATEGORY_PEKERJAAN]);
-        } else {
-            $query->where('category', $category);
-        }
-
-        // Apply Search
-        if ($search) {
-            $query->where(function ($q) use ($search) {
-                $q->where('nama_pemohon', 'like', "%{$search}%")
-                    ->orWhere('uraian', 'like', "%{$search}%")
-                    ->orWhere('whatsapp', 'like', "%{$search}%")
-                    ->orWhere('uuid', 'like', "%{$search}%")
-                    ->orWhere('tracking_code', 'like', "%{$search}%")
-                    ->orWhere('nik', 'like', "%{$search}%");
-            });
-        }
-
-        // Apply Status Filter
-        if ($statusFilter) {
-            $query->where('status', $statusFilter);
-        }
-
-        if ($desaConfirmFilter) {
-            $query->where('desa_confirmation_status', $desaConfirmFilter);
-        }
-
-        $complaints = $query->orderBy('created_at', 'desc')
-            ->paginate(15)->withQueryString();
-
-        $baseCatQuery = PublicService::query();
-        if ($category === 'pelayanan') {
-            $baseCatQuery->where('category', PublicService::CATEGORY_PELAYANAN);
-        } elseif ($category === 'ekonomi') {
-            $baseCatQuery->whereIn('category', [PublicService::CATEGORY_UMKM, PublicService::CATEGORY_PEKERJAAN]);
-        } else {
-            $baseCatQuery->where('category', $category);
-        }
-
-        $inboxStats = [
-            'menunggu' => (clone $baseCatQuery)->where('status', PublicService::STATUS_MENUNGGU)->count(),
-            'diproses' => (clone $baseCatQuery)->where('status', PublicService::STATUS_DIPROSES)->count(),
-            'menunggu_desa' => (clone $baseCatQuery)->where('desa_confirmation_status', PublicService::DESA_CONFIRM_MENUNGGU)->count(),
-            'selesai' => (clone $baseCatQuery)->where('status', PublicService::STATUS_SELESAI)->count(),
-        ];
+        $inboxService = app(\App\Services\Pelayanan\PelayananInboxQueryService::class);
+        $complaints = $inboxService->paginateInbox($category, $search, $statusFilter, $desaConfirmFilter);
+        $inboxStats = $inboxService->getInboxStats($category);
 
         return view('kecamatan.pelayanan.inbox', compact('complaints', 'category', 'search', 'statusFilter', 'desaConfirmFilter', 'inboxStats'));
     }
