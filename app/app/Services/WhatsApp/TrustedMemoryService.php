@@ -183,6 +183,52 @@ class TrustedMemoryService
     }
 
     /**
+     * Edit an existing memory in place (same code, e.g. M-5) without creating a new version.
+     * Status is preserved; only the provided fields are changed.
+     */
+    public function editMemory(AiGlobalMemory $memory, array $data): AiGlobalMemory
+    {
+        $updates = [];
+
+        if (array_key_exists('content', $data)) {
+            $content = $this->sanitizeContent((string) $data['content']);
+            if ($content === '') {
+                throw new \InvalidArgumentException('Isi informasi memori tidak boleh kosong.');
+            }
+            $updates['content'] = $content;
+        }
+
+        if (! empty($data['title'])) {
+            $updates['title'] = mb_substr(trim((string) $data['title']), 0, 180);
+        } elseif (isset($updates['content']) && (trim((string) $memory->title) === '' || str_ends_with((string) $memory->title, '...'))) {
+            $updates['title'] = Str::limit($updates['content'], 72, '...');
+        }
+
+        if (! empty($data['category']) && array_key_exists($data['category'], AiGlobalMemory::CATEGORIES)) {
+            $updates['category'] = $data['category'];
+        }
+
+        if (isset($data['priority']) && $data['priority'] !== '') {
+            $updates['priority'] = max(1, min(10, (int) $data['priority']));
+        }
+
+        if (! empty($data['duration']) && $data['duration'] !== 'keep') {
+            $dur = $this->parseDurationToken((string) $data['duration']);
+            if ($dur['matched']) {
+                $updates['expires_at'] = $dur['is_permanent'] ? null : $dur['expires_at'];
+            }
+        }
+
+        if (! empty($updates)) {
+            $memory->update($updates);
+        }
+
+        $this->flushAiKnowledgeCache();
+
+        return $memory->fresh();
+    }
+
+    /**
      * Archive / deactivate a memory so AI stops using it immediately.
      */
     public function deactivateMemory(AiGlobalMemory $memory): void

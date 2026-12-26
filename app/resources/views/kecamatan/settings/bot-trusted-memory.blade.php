@@ -418,6 +418,43 @@
                             </td>
                             <td>
                                 <div style="color: #0f172a; line-height: 1.5;">{{ $mem->content }}</div>
+                                <div class="collapse mt-2" id="tmEdit{{ $mem->id }}">
+                                    <form action="{{ route('kecamatan.settings.bot.memories.update', $mem->id) }}" method="POST" class="p-2 border rounded" style="background: #f8fafc;">
+                                        @csrf
+                                        @method('PUT')
+                                        <label class="tm-label">Isi Informasi / Instruksi ({{ $mem->code }})</label>
+                                        <textarea name="content" rows="4" class="tm-textarea" required maxlength="1000">{{ $mem->content }}</textarea>
+                                        <div class="row g-2 mt-1">
+                                            <div class="col-md-5">
+                                                <label class="tm-label">Kategori</label>
+                                                <select name="category" class="tm-select">
+                                                    @foreach(\App\Models\AiGlobalMemory::CATEGORIES as $catKey => $catLabel)
+                                                        <option value="{{ $catKey }}" @selected($mem->category === $catKey)>{{ $catLabel }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                            <div class="col-md-3">
+                                                <label class="tm-label">Prioritas</label>
+                                                <input type="number" name="priority" class="tm-input tm-mono" min="1" max="10" value="{{ $mem->priority }}">
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="tm-label">Masa Berlaku</label>
+                                                <select name="duration" class="tm-select">
+                                                    <option value="keep" selected>Tidak diubah</option>
+                                                    <option value="1h">1 Hari dari sekarang</option>
+                                                    <option value="3h">3 Hari dari sekarang</option>
+                                                    <option value="7h">7 Hari dari sekarang</option>
+                                                    <option value="30h">30 Hari dari sekarang</option>
+                                                    <option value="permanen">Permanen</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex justify-content-end gap-2 mt-2">
+                                            <button type="button" class="tm-btn-secondary py-1 px-2" style="font-size: 0.74rem;" data-bs-toggle="collapse" data-bs-target="#tmEdit{{ $mem->id }}">Batal</button>
+                                            <button type="submit" class="tm-btn-primary py-1 px-2" style="font-size: 0.74rem;">Simpan Perubahan</button>
+                                        </div>
+                                    </form>
+                                </div>
                                 @if($mem->supersedes_id)
                                     <div class="small mt-1" style="color: #475569;">Menggantikan <span class="tm-mono">M-{{ $mem->supersedes_id }}</span></div>
                                 @endif
@@ -441,6 +478,7 @@
                             </td>
                             <td class="text-end">
                                 <div class="d-inline-flex flex-wrap gap-1 justify-content-end">
+                                    <button type="button" class="tm-btn-secondary py-1 px-2" style="font-size: 0.74rem;" data-bs-toggle="collapse" data-bs-target="#tmEdit{{ $mem->id }}" title="Edit isi informasi">Edit</button>
                                     @if($mem->status === \App\Models\AiGlobalMemory::STATUS_PENDING)
                                         <form action="{{ route('kecamatan.settings.bot.memories.approve', $mem->id) }}" method="POST" class="m-0">
                                             @csrf

@@ -684,6 +684,22 @@ class BotSettingsController extends Controller
         return redirect()->back()->with('success', "Masa berlaku {$memory->code} berhasil diperbarui.");
     }
 
+    public function updateGlobalMemory(Request $request, $id, \App\Services\WhatsApp\TrustedMemoryService $memoryService)
+    {
+        $memory = \App\Models\AiGlobalMemory::findOrFail($id);
+
+        $validated = $request->validate([
+            'content' => 'required|string|max:1000',
+            'category' => 'nullable|in:pengumuman,layanan,jadwal,kegiatan,kebijakan,pejabat,instruksi_ai',
+            'priority' => 'nullable|integer|min:1|max:10',
+            'duration' => 'nullable|in:keep,1h,3h,7h,30h,permanen',
+        ]);
+
+        $memoryService->editMemory($memory, $validated);
+
+        return redirect()->back()->with('success', "Memori {$memory->code} berhasil diperbarui".($memory->status === \App\Models\AiGlobalMemory::STATUS_ACTIVE ? ' dan langsung berlaku di AI.' : ' (masih nonaktif, klik Aktifkan untuk memakainya).'));
+    }
+
     public function activateGlobalMemory($id, \App\Services\WhatsApp\TrustedMemoryService $memoryService)
     {
         $memory = \App\Models\AiGlobalMemory::findOrFail($id);
