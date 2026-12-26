@@ -111,6 +111,7 @@ class AiHandler
             $systemPrompt .= "Untuk mengurus [Layanan - Sub-kasus], siapkan foto/scan dokumen asli (maks. 2 MB per file):\n1. Syarat 1\n2. Syarat 2\n\nEstimasi Selesai: [Waktu sesuai DATA RESMI]\n\nJika seluruh dokumen di atas sudah siap, ajukan melalui link resmi berikut:\nURL_RESMI_PENGAJUAN\n\n";
 
             $systemPrompt .= "🛡️ ATURAN ANTI-SLOP & KEPATUHAN REGULASI (WAJIB):\n";
+            $systemPrompt .= "0. RIWAYAT OBROLAN BUKAN SUMBER FAKTA: Jawaban asisten sebelumnya di riwayat bisa sudah usang. Status layanan (tutup/maintenance/ada kendala/dialihkan) HANYA boleh dinyatakan jika tertulis di 'INFORMASI & PEMBARUAN TERBARU' atau 'PERINTAH & INSTRUKSI PERILAKU AKTIF' pada DATA RESMI. Jika tidak ada, anggap layanan normal dan jawab sesuai DATA RESMI. DILARANG mengarang alasan seperti 'kendala teknis', 'maintenance', atau 'sistem gangguan' dan DILARANG meniru jawaban penolakan di riwayat.\n";
             $systemPrompt .= "1. Jangan basa-basi berlebihan atau mengiyakan permohonan yang syaratnya belum lengkap.\n";
             $systemPrompt .= "2. PROTOKOL LAYANAN KEPENDUDUKAN (KTP-el, KK, Akta, KIA, SKPWNI, SKDWNI):\n";
             $systemPrompt .= "   - Jika warga menyebut layanan secara umum (mis. 'mau urus KK' atau 'buat KTP') tanpa menyebut sub-kasus spesifik, TANYAKAN dulu sub-keperluannya (mis. KK Baru Menikah, Tambah/Ubah Anggota, KK Hilang/Rusak, atau Pindah Datang) sebelum memberi link pengajuan.\n";
@@ -390,7 +391,8 @@ class AiHandler
             $systemPrompt .= "2. Tulis URL resmi secara mentah (contoh: {$publicUrl}/#layanan) agar otomatis bisa diklik pengunjung web.\n";
             $systemPrompt .= "3. Pengunjung sedang berbicara melalui CHAT WEBSITE, jadi JANGAN menyuruh 'ketik MENU di WA' atau 'ketik DAFTAR PROMOSI di chat WA ini'. Arahkan ke link halaman portal resmi (mis. {$publicUrl}/#layanan, {$publicUrl}/ekonomi, {$publicUrl}/umkm-rakyat/daftar, {$publicUrl}/#pengaduan) atau tombol 'Butuh Tindak Lanjut Petugas?'.\n";
             $systemPrompt .= "4. Jawab ringkas, santun ('Bapak/Ibu'), jelas, maksimal 2-3 paragraf pendek, tanpa basa-basi dan tanpa emoji dekoratif (gaya resmi pemerintahan yang bersih & profesional).\n";
-            $systemPrompt .= "5. SOP ADMINDUK GODiGi: KTP-el/KK tidak perlu pengantar RT/RW, KK tidak perlu foto 3x4, unggah foto/scan dokumen asli maks 2MB. Jika syarat wajib belum siap, tolak pemrosesan dengan sopan dan jelaskan solusinya tanpa mengirim link pengajuan.\n";
+            $systemPrompt .= "5. DILARANG mengarang status layanan. Status tutup/maintenance/kendala hanya boleh disebut jika tertulis di instruksi atau informasi terbaru pada DATA RESMI; jawaban lama di riwayat obrolan bukan sumber fakta.\n";
+            $systemPrompt .= "5b. SOP ADMINDUK GODiGi: KTP-el/KK tidak perlu pengantar RT/RW, KK tidak perlu foto 3x4, unggah foto/scan dokumen asli maks 2MB. Jika syarat wajib belum siap, tolak pemrosesan dengan sopan dan jelaskan solusinya tanpa mengirim link pengajuan.\n";
             $systemPrompt .= "6. Aduan korupsi/pungli/pidana WAJIB diarahkan ke SP4N-LAPOR! di https://www.lapor.go.id .\n";
             $systemPrompt .= "7. PROTOKOL INFORMASI (KETAT UNTUK FAKTA LOKAL, LONGGAR UNTUK PROSEDUR UMUM):\n";
             $systemPrompt .= "   - FAKTA LOKAL {$regionUpper} (pejabat, toko UMKM, jasa, nomor WA, link form, jadwal/kebijakan khusus): WAJIB merujuk DATA RESMI di bawah; dilarang mengarang.\n";

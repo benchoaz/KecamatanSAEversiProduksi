@@ -298,6 +298,22 @@ class TrustedMemoryService
         Cache::forget('whatsapp_ai_knowledge_blocks_v2');
         Cache::forget('whatsapp_ai_knowledge');
         Cache::forget('ai_context_data');
+        $this->clearConversationHistory();
+    }
+
+    /**
+     * Clear per-number conversation history (last 6 turns) so old answers generated under
+     * previous instructions do not leak into new answers. Saved user names are kept.
+     */
+    public function clearConversationHistory(): int
+    {
+        try {
+            return \App\Models\AiMemory::query()->whereNotNull('context')->update(['context' => null]);
+        } catch (\Throwable $e) {
+            Log::warning('[TrustedMemory] Gagal mengosongkan riwayat percakapan: '.$e->getMessage());
+
+            return 0;
+        }
     }
 
     /**
