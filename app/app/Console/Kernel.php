@@ -43,11 +43,7 @@ class Kernel extends ConsoleKernel
         // Auto-delete ephemeral social media videos 30m after publish (+7d orphan sweep) to keep SSD clean
         $schedule->command('app:cleanup-social-videos --orphan-days=7')->everyFifteenMinutes()->withoutOverlapping();
 
-        // Process queued background jobs non-blocking agar tidak menghambat jadwal lain (BMKG/SLA)
-        $schedule->command('queue:work --stop-when-empty --max-time=50 --tries=3')
-            ->everyMinute()
-            ->runInBackground()
-            ->withoutOverlapping(2);
+        // Background jobs (whatsapp, default) diproses oleh container khusus `kecamatan-queue` di docker-compose.yml.
 
         // Automated Google Drive Backup Strategy (cached via appProfile agar tidak query DB tiap menit)
         try {

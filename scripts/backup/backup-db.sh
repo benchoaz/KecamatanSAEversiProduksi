@@ -6,31 +6,49 @@
 #   ./scripts/backup/backup-db.sh --offsite    → backup + upload ke cloud
 #   ./scripts/backup/backup-db.sh --pre-deploy → backup sebelum deploy (tag khusus)
 #
-# Setup crontab (di VPS):
-#   0 2 * * *   /path/to/project/scripts/backup/backup-db.sh >> /var/log/kecamatan-backup.log 2>&1
-#   0 3 * * 0   /path/to/project/scripts/backup/backup-db.sh --offsite >> /var/log/kecamatan-backup.log 2>&1
+# Setup cron (/etc/cron.d/kecamatan-db-backup):
+#   0 2 * * * root /home/ubuntu/kecamatanSAE/scripts/backup/backup-db.sh >> /var/log/kecamatan-backup.log 2>&1
 # ============================================================
 set -euo pipefail
+umask 077
 
 # ── Konfigurasi ────────────────────────────────────────────
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-# Load .env dari root project atau app/.env
-if [ -f "$ROOT_DIR/.env" ]; then
-    # shellcheck disable=SC2046
-    export $(grep -v '^#' "$ROOT_DIR/.env" | grep -v '^$' | xargs)
-elif [ -f "$ROOT_DIR/app/.env" ]; then
-    # shellcheck disable=SC2046
-    export $(grep -v '^#' "$ROOT_DIR/app/.env" | grep -v '^$' | xargs)
+# Baca variabel DB_* secara aman (tidak mengeksekusi nilai .env / tahan spasi & tanda kutip)
+read_env_var() {
+    local file="$1"
+    local key="$2"
+    [ -f "$file" ] || return 0
+    local line
+    line="$(grep -E "^${key}=" "$file" | tail -n 1 || true)"
+    [ -n "$line" ] || return 0
+    local val="${line#*=}"
+    val="${val%$'\r'}"
+    if [[ "$val" == \"*\" && "$val" == *\" ]]; then
+        val="${val:1:${#val}-2}"
+    elif [[ "$val" == \'*\' && "$val" == *\' ]]; then
+        val="${val:1:${#val}-2}"
+    fi
+    printf '%s' "$val"
+}
+
+ENV_FILE=""
+if [ -f "$ROOT_DIR/app/.env" ]; then
+    ENV_FILE="$ROOT_DIR/app/.env"
+elif [ -f "$ROOT_DIR/.env" ]; then
+    ENV_FILE="$ROOT_DIR/.env"
 fi
 
 BACKUP_DIR="${BACKUP_DIR:-/opt/backups/kecamatan-db}"
-DB_CONTAINER="kecamatan-db"
-DB_NAME="${DB_DATABASE:-dashboard_kecamatan}"
-DB_USER="${DB_USERNAME:-root}"
-DB_PASS="${DB_PASSWORD:-}"
-MAX_LOCAL_DAYS=7          # Simpan backup lokal selama N hari
+DB_CONTAINER="${DB_CONTAINER:-kecamatan-db}"
+DB_NAME="${DB_DATABASE:-$(read_env_var "$ENV_FILE" DB_DATABASE)}"
+DB_NAME="${DB_NAME:-dashboard_kecamatan}"
+DB_USER="${DB_USERNAME:-$(read_env_var "$ENV_FILE" DB_USERNAME)}"
+DB_USER="${DB_USER:-root}"
+DB_PASS="${DB_PASSWORD:-$(read_env_var "$ENV_FILE" DB_PASSWORD)}"
+MAX_LOCAL_DAYS="${MAX_LOCAL_DAYS:-14}"    # Simpan backup lokal selama N hari
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 
 # Tentukan tag nama file berdasarkan argumen
@@ -68,8 +86,9 @@ if [ "$DB_STATUS" != "running" ]; then
     exit 1
 fi
 
-# ── Step 2: Buat direktori backup ──────────────────────────
+# ── Step 2: Buat direktori backup (privat) ─────────────────
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
 
 # ── Step 3: Dump & compress (MariaDB) ──────────────────────
 echo "⏳ Dumping database '$DB_NAME' (MariaDB)..."
@@ -88,6 +107,7 @@ if docker exec -e MYSQL_PWD="$DB_PASS" "$DB_CONTAINER" \
     "$DB_NAME" \
     | gzip -9 > "$BACKUP_FILE"; then
 
+    chmod 600 "$BACKUP_FILE"
     SIZE=$(du -sh "$BACKUP_FILE" | cut -f1)
     echo "✅ Backup berhasil: $BACKUP_FILE ($SIZE)"
 else
