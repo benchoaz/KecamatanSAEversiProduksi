@@ -34,7 +34,17 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
     Route::middleware(['permission:view_seksi_pelayanan'])->prefix('pelayanan')->name('pelayanan.')->group(function () {
         Route::get('/inbox', [PelayananController::class, 'inbox'])->name('inbox');
         Route::get('/pengaduan', [PelayananController::class, 'pengaduanIndex'])->name('pengaduan');
+        Route::get('/pengaduan/rekap', [PelayananController::class, 'pengaduanRekap'])->name('pengaduan.rekap');
+        Route::get('/pengaduan/rekap/export-csv', [PelayananController::class, 'pengaduanRekapCsv'])->name('pengaduan.rekap.csv');
+        Route::get('/pengaduan/mitra', [\App\Http\Controllers\Kecamatan\ComplaintPartnerController::class, 'index'])->name('pengaduan.partners.index');
+        Route::post('/pengaduan/mitra', [\App\Http\Controllers\Kecamatan\ComplaintPartnerController::class, 'store'])->name('pengaduan.partners.store');
+        Route::put('/pengaduan/mitra/{id}', [\App\Http\Controllers\Kecamatan\ComplaintPartnerController::class, 'update'])->name('pengaduan.partners.update');
+        Route::post('/pengaduan/mitra/{id}/toggle', [\App\Http\Controllers\Kecamatan\ComplaintPartnerController::class, 'toggle'])->name('pengaduan.partners.toggle');
+        Route::post('/pengaduan/mitra/{id}/test-wa', [\App\Http\Controllers\Kecamatan\ComplaintPartnerController::class, 'testWhatsapp'])->name('pengaduan.partners.test-wa');
+        Route::delete('/pengaduan/mitra/{id}', [\App\Http\Controllers\Kecamatan\ComplaintPartnerController::class, 'destroy'])->name('pengaduan.partners.destroy');
         Route::get('/pengaduan/{id}', [PelayananController::class, 'pengaduanShow'])->name('pengaduan.show');
+        Route::get('/pengaduan/{id}/berita-acara', [PelayananController::class, 'pengaduanBeritaAcara'])->name('pengaduan.berita-acara');
+        Route::post('/pengaduan/{id}/disposisi', [PelayananController::class, 'pengaduanDisposisi'])->name('pengaduan.disposisi');
         Route::put('/pengaduan/{id}', [PelayananController::class, 'pengaduanUpdateStatus'])->name('pengaduan.update-status');
         Route::put('/pengaduan/{id}/sender', [PelayananController::class, 'pengaduanUpdateSender'])->name('pengaduan.update-sender');
         Route::get('/statistics', [PelayananController::class, 'statistics'])->name('statistics');

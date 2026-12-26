@@ -485,7 +485,7 @@ class PelayananController extends Controller
 
     public function pengaduanShow(Request $request, $id)
     {
-        $pengaduan = PublicService::with(['desa', 'handler', 'attachments', 'histories.user', 'accessLogs.user'])
+        $pengaduan = PublicService::with(['desa', 'handler', 'attachments', 'histories.user', 'accessLogs.user', 'dispositions.partner', 'dispositions.dispatcher'])
             ->where('category', PublicService::CATEGORY_PENGADUAN)
             ->findOrFail($id);
 
@@ -505,8 +505,186 @@ class PelayananController extends Controller
         }
 
         $desas = \App\Models\Desa::orderBy('nama_desa')->get();
+        $activePartners = $pengaduan->is_sensitive
+            ? collect()
+            : \App\Models\ComplaintPartner::with('desa')->where('is_active', true)->orderBy('role_label')->orderBy('name')->get();
+        $suggestedPartners = app(\App\Services\WhatsApp\ComplaintDispositionService::class)->suggestPartners($pengaduan);
 
-        return view('kecamatan.pelayanan.pengaduan.show', compact('pengaduan', 'desas'));
+        return view('kecamatan.pelayanan.pengaduan.show', compact('pengaduan', 'desas', 'activePartners', 'suggestedPartners'));
+    }
+
+    public function pengaduanDisposisi(Request $request, $id)
+    {
+        $pengaduan = PublicService::where('category', PublicService::CATEGORY_PENGADUAN)->findOrFail($id);
+
+        if ($pengaduan->is_sensitive) {
+            return redirect()->back()->with('warning', 'Aduan Rahasia Pimpinan (Sensitif) tidak diperbolehkan didisposisikan ke mitra eksternal.');
+        }
+
+        $validated = $request->validate([
+            'partner_ids' => 'required|array|min:1',
+            'partner_ids.*' => 'integer|exists:complaint_partners,id',
+            'instruction_note' => 'nullable|string|max:500',
+        ]);
+
+        try {
+            $res = app(\App\Services\WhatsApp\ComplaintDispositionService::class)->dispatchToPartners(
+                $pengaduan,
+                $validated['partner_ids'],
+                $validated['instruction_note'] ?? null,
+                auth()->id()
+            );
+
+            if ($res['failed'] > 0 && $res['sent'] === 0) {
+                return redirect()->back()->with('warning', 'Disposisi tercatat, tetapi pengiriman WA ke seluruh mitra gagal. Silakan cek koneksi WA.');
+            }
+            if ($res['failed'] > 0) {
+                return redirect()->back()->with('warning', "Disposisi terkirim ke {$res['sent']} mitra, {$res['failed']} mitra gagal kirim WA.");
+            }
+
+            return redirect()->back()->with('success', "Disposisi berhasil dikirim via WhatsApp ke {$res['sent']} mitra wilayah.");
+        } catch (\InvalidArgumentException $e) {
+            return redirect()->back()->with('warning', $e->getMessage());
+        }
+    }
+
+    public function pengaduanBeritaAcara(Request $request, $id)
+    {
+        $pengaduan = PublicService::with(['desa', 'handler', 'attachments', 'histories.user', 'dispositions.partner', 'dispositions.dispatcher'])
+            ->where('category', PublicService::CATEGORY_PENGADUAN)
+            ->findOrFail($id);
+
+        if ($pengaduan->is_sensitive && ! auth()->user()?->isSuperAdmin()) {
+            abort(403, 'Hanya Pimpinan / Super Admin yang berwenang mencetak Berita Acara aduan sensitif.');
+        }
+
+        \App\Models\ComplaintAccessLog::create([
+            'public_service_id' => $pengaduan->id,
+            'user_id' => auth()->id(),
+            'action' => 'export_pdf',
+            'ip_address' => $request->ip(),
+            'user_agent' => mb_substr((string) $request->userAgent(), 0, 250),
+            'accessed_at' => now(),
+        ]);
+
+        return view('kecamatan.pelayanan.pengaduan.berita-acara', compact('pengaduan'));
+    }
+
+    public function pengaduanRekap(Request $request)
+    {
+        $from = $request->query('from', now('Asia/Jakarta')->startOfMonth()->toDateString());
+        $to = $request->query('to', now('Asia/Jakarta')->toDateString());
+        $desaId = $request->query('desa_id');
+        $urgency = $request->query('urgency');
+
+        $query = PublicService::with('desa')
+            ->where('category', PublicService::CATEGORY_PENGADUAN)
+            ->whereDate('created_at', '>=', $from)
+            ->whereDate('created_at', '<=', $to);
+
+        if ($desaId) {
+            $query->where('desa_id', $desaId);
+        }
+        if ($urgency) {
+            $query->where('urgency', $urgency);
+        }
+
+        $items = $query->orderByDesc('created_at')->get();
+        $total = $items->count();
+        $selesai = $items->where('status', PublicService::STATUS_SELESAI)->count();
+        $diproses = $items->where('status', PublicService::STATUS_DIPROSES)->count();
+        $menunggu = $items->where('status', PublicService::STATUS_MENUNGGU)->count();
+        $sensitifCount = $items->where('is_sensitive', true)->count();
+        $overdueCount = $items->filter(fn ($i) => $i->isSlaOverdue())->count();
+        $slaPct = $total > 0 ? round((($total - $overdueCount) / $total) * 100, 1) : 100.0;
+
+        $responded = $items->filter(fn ($i) => ($i->first_responded_at ?? $i->responded_at) !== null);
+        $avgFirstRespMins = $responded->isNotEmpty()
+            ? round($responded->avg(fn ($i) => $i->created_at->diffInMinutes($i->first_responded_at ?? $i->responded_at)))
+            : null;
+
+        $rated = $items->whereNotNull('rating');
+        $avgRating = $rated->isNotEmpty() ? round($rated->avg('rating'), 2) : null;
+
+        // Sebaran per Desa
+        $byDesa = $items->groupBy(fn ($i) => $i->desa?->nama_desa ?? 'Umum / Kecamatan')
+            ->map(fn ($g) => [
+                'total' => $g->count(),
+                'selesai' => $g->where('status', PublicService::STATUS_SELESAI)->count(),
+                'terlambat' => $g->filter(fn ($x) => $x->isSlaOverdue())->count(),
+            ])
+            ->sortByDesc('total');
+
+        // Kinerja Mitra Wilayah dalam rentang tanggal
+        $dispositions = \App\Models\ComplaintDisposition::with('partner')
+            ->whereDate('dispatched_at', '>=', $from)
+            ->whereDate('dispatched_at', '<=', $to)
+            ->get();
+
+        $byPartner = $dispositions->groupBy(fn ($d) => $d->partner ? "{$d->partner->name} ({$d->partner->institution_name})" : 'Mitra Terhapus')
+            ->map(function ($g) {
+                $acked = $g->whereNotNull('acknowledged_at');
+                $avgAck = $acked->isNotEmpty()
+                    ? round($acked->avg(fn ($d) => $d->dispatched_at->diffInMinutes($d->acknowledged_at)))
+                    : null;
+
+                return [
+                    'total' => $g->count(),
+                    'selesai' => $g->where('status', \App\Models\ComplaintDisposition::STATUS_SELESAI)->count(),
+                    'diproses' => $g->whereIn('status', [\App\Models\ComplaintDisposition::STATUS_DITERIMA, \App\Models\ComplaintDisposition::STATUS_DIPROSES])->count(),
+                    'avg_ack_mins' => $avgAck,
+                ];
+            })
+            ->sortByDesc('total');
+
+        $desas = \App\Models\Desa::orderBy('nama_desa')->get();
+
+        return view('kecamatan.pelayanan.pengaduan.rekap', compact(
+            'from', 'to', 'desaId', 'urgency', 'desas',
+            'total', 'selesai', 'diproses', 'menunggu', 'sensitifCount', 'overdueCount',
+            'slaPct', 'avgFirstRespMins', 'avgRating', 'byDesa', 'byPartner', 'items'
+        ));
+    }
+
+    public function pengaduanRekapCsv(Request $request)
+    {
+        $from = $request->query('from', now('Asia/Jakarta')->startOfMonth()->toDateString());
+        $to = $request->query('to', now('Asia/Jakarta')->toDateString());
+        $canViewSensitive = (bool) auth()->user()?->isSuperAdmin();
+
+        $items = PublicService::with(['desa', 'dispositions.partner'])
+            ->where('category', PublicService::CATEGORY_PENGADUAN)
+            ->whereDate('created_at', '>=', $from)
+            ->whereDate('created_at', '<=', $to)
+            ->orderBy('created_at')
+            ->get();
+
+        $filename = "rekap-pengaduan-{$from}-sd-{$to}.csv";
+
+        return response()->streamDownload(function () use ($items, $canViewSensitive) {
+            $out = fopen('php://output', 'w');
+            fputs($out, "\xEF\xBB\xBF"); // UTF-8 BOM for Excel
+            fputcsv($out, ['PIN Lacak', 'Waktu Masuk (WIB)', 'Kanal', 'Desa', 'Urgensi', 'Sensitif', 'Status', 'Mitra Disposisi', 'Waktu Respons Pertama', 'SLA Lewat', 'Hash SHA-256']);
+
+            foreach ($items as $item) {
+                $partners = $item->dispositions->map(fn ($d) => $d->partner?->name)->filter()->implode('; ');
+                $isMasked = $item->is_sensitive && ! $canViewSensitive;
+                fputcsv($out, [
+                    $item->tracking_code,
+                    $item->created_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'),
+                    $item->source ?? 'web',
+                    $item->desa?->nama_desa ?? 'Umum',
+                    strtoupper((string) ($item->urgency ?? 'normal')),
+                    $item->is_sensitive ? 'YA' : 'TIDAK',
+                    $item->status_label,
+                    $isMasked ? 'RAHASIA PIMPINAN' : ($partners ?: '-'),
+                    ($item->first_responded_at ?? $item->responded_at)?->timezone('Asia/Jakarta')->format('Y-m-d H:i:s') ?? '-',
+                    $item->isSlaOverdue() ? 'YA' : 'TIDAK',
+                    $item->intake_hash ?? '-',
+                ]);
+            }
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     /**

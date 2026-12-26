@@ -110,6 +110,7 @@ class ProcessIncomingWhatsappMessage implements ShouldQueue
                 && ! str_starts_with($intent, 'news_')
                 && ! str_starts_with($intent, 'complaint_')
                 && ! str_starts_with($intent, 'operator_complaint_')
+                && ! str_starts_with($intent, 'partner_complaint_')
             ) {
                 $profile = appProfile();
                 $baseUrl = rtrim($profile->public_url ?: config('app.url'), '/');

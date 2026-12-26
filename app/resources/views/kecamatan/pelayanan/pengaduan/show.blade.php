@@ -323,14 +323,96 @@
                 </div>
             </div>
 
+            <!-- Disposisi Mitra Wilayah (1 Klik via WA) -->
+            <div class="card border-0 shadow-sm mt-4">
+                <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-bold text-slate-700">
+                        <i class="fas fa-share-square me-2 text-primary"></i> Disposisi Mitra Wilayah
+                    </h6>
+                    <a href="{{ route('kecamatan.pelayanan.pengaduan.partners.index') }}" class="small text-decoration-none fw-semibold">Kelola Mitra</a>
+                </div>
+                <div class="card-body">
+                    @if($pengaduan->is_sensitive)
+                        <div class="alert alert-dark border-0 small mb-0">
+                            <i class="fas fa-lock me-1"></i>
+                            <strong>Aduan Rahasia Pimpinan:</strong> Disposisi ke mitra eksternal dinonaktifkan secara otomatis demi perlindungan pelapor dan pencegahan konflik kepentingan.
+                        </div>
+                    @else
+                        @if($activePartners->isEmpty())
+                            <p class="small text-slate-500 mb-2">Belum ada kontak mitra terdaftar.</p>
+                            <a href="{{ route('kecamatan.pelayanan.pengaduan.partners.index') }}" class="btn btn-sm btn-outline-primary w-100">
+                                + Daftarkan Kades / Polsek / Puskesmas / Mitra
+                            </a>
+                        @else
+                            <form action="{{ route('kecamatan.pelayanan.pengaduan.disposisi', $pengaduan->id) }}" method="POST">
+                                @csrf
+                                @if($suggestedPartners->isNotEmpty())
+                                    <div class="mb-2">
+                                        <span class="text-[10px] text-slate-500 uppercase fw-bold d-block mb-1">Saran Mitra Relevan:</span>
+                                        <div class="d-flex flex-wrap gap-1">
+                                            @foreach($suggestedPartners as $sp)
+                                                <span class="badge bg-emerald-100 text-emerald-700 border">{{ $sp->name }} ({{ $sp->role_label }})</span>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                @endif
+                                <div class="mb-2">
+                                    <label class="form-label text-[10px] text-slate-500 uppercase fw-bold mb-1">Pilih Mitra Tujuan (bisa >1)</label>
+                                    <select name="partner_ids[]" class="form-select form-select-sm" multiple size="5" required>
+                                        @foreach($activePartners as $ap)
+                                            <option value="{{ $ap->id }}" @selected($suggestedPartners->contains('id', $ap->id))>
+                                                [{{ $ap->role_label }}] {{ $ap->name }}{{ $ap->desa ? ' - Desa '.$ap->desa->nama_desa : '' }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="mb-2">
+                                    <label class="form-label text-[10px] text-slate-500 uppercase fw-bold mb-1">Arahan / Catatan Kecamatan</label>
+                                    <textarea name="instruction_note" rows="2" class="form-control form-control-sm" placeholder="Contoh: Mohon dicek ke lokasi & laporkan perkembangan via Reply WA."></textarea>
+                                </div>
+                                <button type="submit" class="btn btn-dark btn-sm w-100 fw-semibold">
+                                    <i class="fab fa-whatsapp me-1"></i> Kirim Disposisi via WA
+                                </button>
+                            </form>
+                        @endif
+
+                        @if($pengaduan->dispositions->isNotEmpty())
+                            <div class="mt-3 pt-3 border-top">
+                                <div class="text-[10px] text-slate-500 uppercase fw-bold mb-2">Riwayat Disposisi ({{ $pengaduan->dispositions->count() }})</div>
+                                @foreach($pengaduan->dispositions as $disp)
+                                    <div class="p-2 bg-slate-50 border rounded-3 mb-2 small">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <strong>{{ $disp->partner?->name ?? 'Mitra' }}</strong>
+                                            <span class="badge bg-slate-200 text-slate-800">{{ $disp->status_label }}</span>
+                                        </div>
+                                        <div class="text-slate-500" style="font-size: 11px;">
+                                            Kode: <code>DISP-{{ $disp->dispatch_code }}</code> · {{ $disp->dispatched_at?->timezone('Asia/Jakarta')->format('d/m H:i') }} WIB
+                                        </div>
+                                        @if($disp->partner_response)
+                                            <div class="mt-1 p-2 bg-white border rounded-2 text-slate-700">
+                                                <strong>Balasan Mitra:</strong> {{ $disp->partner_response }}
+                                            </div>
+                                        @endif
+                                    </div>
+                                @endforeach
+                            </div>
+                        @endif
+                    @endif
+                </div>
+            </div>
+
             <!-- Quick Actions -->
             <div class="card border-0 shadow-sm mt-4">
                 <div class="card-header bg-white border-bottom py-3">
                     <h6 class="mb-0 fw-bold text-slate-700">
-                        <i class="fas fa-bolt me-2"></i> Aksi Cepat
+                        <i class="fas fa-bolt me-2"></i> Aksi Cepat &amp; Berita Acara
                     </h6>
                 </div>
                 <div class="card-body">
+                    <a href="{{ route('kecamatan.pelayanan.pengaduan.berita-acara', $pengaduan->id) }}"
+                       target="_blank" class="btn btn-dark btn-sm w-100 rounded-3 mb-2 fw-semibold">
+                        <i class="fas fa-file-pdf me-1"></i> Cetak Berita Acara Jejak Digital (PDF)
+                    </a>
                     @if($pengaduan->whatsapp)
                     <a href="https://wa.me/{{ preg_replace('/[^0-9]/', '', $pengaduan->whatsapp) }}" 
                        target="_blank" class="btn btn-outline-success btn-sm w-100 rounded-3 mb-2">

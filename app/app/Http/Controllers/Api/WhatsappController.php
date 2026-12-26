@@ -187,24 +187,39 @@ class WhatsappController extends Controller
             if ($operatorComplaintResponse !== null) {
                 $response = $operatorComplaintResponse;
             } else {
-                // 0b. PRIORITY: Router alur prioritas Nomor Khusus (Berita & Promosi UMKM Dual-Mode)
-                $priorityFlowResponse = app(\App\Services\WhatsApp\WaBotRouter::class)->dispatchPriorityFlows(
+                // 0a-2. PRIORITY: Regional Partner Reply via native WhatsApp Reply (Kades/Polsek/Bidan/KUA/dll.)
+                $partnerComplaintResponse = app(\App\Services\WhatsApp\PartnerComplaintReplyHandler::class)->tryHandle(
                     $phone,
                     $message,
-                    is_string($extractedMediaUrl) ? $extractedMediaUrl : null
+                    is_string($request->input('media_path')) ? $request->input('media_path') : (is_string($extractedMediaUrl) ? $extractedMediaUrl : null),
+                    (bool) $request->boolean('has_media', false),
+                    $msgId,
+                    $repliedId,
+                    $quotedText
                 );
 
-                if ($priorityFlowResponse !== null) {
-                    $response = $priorityFlowResponse;
-                } elseif ($session->isActive()) {
-                    $response = $this->stateHandler->handle(
-                        $session,
-                        $message,
-                        is_string($request->input('media_path')) ? $request->input('media_path') : null,
-                        (bool) $request->boolean('has_media', false)
-                    );
+                if ($partnerComplaintResponse !== null) {
+                    $response = $partnerComplaintResponse;
                 } else {
-                    $response = $this->intentHandler->handle($phone, $message);
+                    // 0b. PRIORITY: Router alur prioritas Nomor Khusus (Berita & Promosi UMKM Dual-Mode)
+                    $priorityFlowResponse = app(\App\Services\WhatsApp\WaBotRouter::class)->dispatchPriorityFlows(
+                        $phone,
+                        $message,
+                        is_string($extractedMediaUrl) ? $extractedMediaUrl : null
+                    );
+
+                    if ($priorityFlowResponse !== null) {
+                        $response = $priorityFlowResponse;
+                    } elseif ($session->isActive()) {
+                        $response = $this->stateHandler->handle(
+                            $session,
+                            $message,
+                            is_string($request->input('media_path')) ? $request->input('media_path') : null,
+                            (bool) $request->boolean('has_media', false)
+                        );
+                    } else {
+                        $response = $this->intentHandler->handle($phone, $message);
+                    }
                 }
             }
 
@@ -548,7 +563,9 @@ class WhatsappController extends Controller
             $request->input('payload.quoted_message'),
             $request->input('payload.quoted_body'),
             $request->input('message.extendedTextMessage.contextInfo.quotedMessage.conversation'),
+            $request->input('message.extendedTextMessage.contextInfo.quotedMessage.extendedTextMessage.text'),
             $request->input('payload.message.extendedTextMessage.contextInfo.quotedMessage.conversation'),
+            $request->input('payload.message.extendedTextMessage.contextInfo.quotedMessage.extendedTextMessage.text'),
             $request->input('quoted_message'),
         ];
         $quotedText = '';

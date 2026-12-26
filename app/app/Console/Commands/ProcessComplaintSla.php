@@ -73,7 +73,7 @@ class ProcessComplaintSla extends Command
                     '• Usia aduan: *'.$this->formatAge($ageMinutes)."*\n\n".
                     "Mohon segera ditindaklanjuti:\n{$detailUrl}";
 
-                $this->broadcast($targets, $msg);
+                $this->broadcast($targets, $msg, $item->id);
                 continue;
             }
 
@@ -90,7 +90,7 @@ class ProcessComplaintSla extends Command
                     '• Belum tuntas sejak *'.$this->formatAge($ageMinutes)."* lalu.\n\n".
                     "Buka detail:\n{$detailUrl}";
 
-                $this->broadcast($targets, $msg);
+                $this->broadcast($targets, $msg, $item->id);
                 continue;
             }
 
@@ -110,11 +110,53 @@ class ProcessComplaintSla extends Command
                     '• Masuk *'.$this->formatAge($ageMinutes)."* lalu dan belum disentuh.\n\n".
                     "Klik untuk proses:\n{$detailUrl}";
 
-                $this->broadcast($targets, $msg);
+                $this->broadcast($targets, $msg, $item->id);
             }
         }
 
-        $this->info("SLA Pengaduan selesai — Pengingat: {$reminded}, Eskalasi: {$escalated}, SLA Lewat: {$breached}.");
+        // 4. Pengingat SLA Disposisi Mitra (> 24 jam masih 'dikirim' & belum diingatkan)
+        $partnerReminded = 0;
+        $staleDisps = \App\Models\ComplaintDisposition::with(['partner', 'service'])
+            ->where('status', \App\Models\ComplaintDisposition::STATUS_DIKIRIM)
+            ->whereNull('reminded_at')
+            ->where('dispatched_at', '<=', $now->copy()->subHours(24))
+            ->get();
+
+        foreach ($staleDisps as $disp) {
+            if (! $disp->partner || ! $disp->partner->is_active || ! $disp->service) {
+                continue;
+            }
+            if ($disp->partner->working_hours_only && ! $inWorkingHours) {
+                continue;
+            }
+
+            $disp->update(['reminded_at' => $now]);
+            $partnerReminded++;
+
+            $pMsg = "*PENGINGAT DISPOSISI PENGADUAN — DISP-{$disp->dispatch_code}*\n\n".
+                "Yth. *{$disp->partner->name}* ({$disp->partner->institution_name}),\n".
+                "Mohon berkenan memberikan konfirmasi atau perkembangan atas disposisi pengaduan `LAPOR-{$disp->service->tracking_code}` yang dikirim lebih dari 24 jam lalu.\n\n".
+                'Cukup klik *Reply* pesan ini dengan bahasa biasa (mis. _"sedang ditangani"_ atau _"sudah selesai"_). Terima kasih.';
+
+            try {
+                $res = WhatsAppManager::driver()->sendMessage($disp->partner->whatsapp_number, $pMsg);
+                $waMsgId = data_get($res, 'data.results.message_id') ?? data_get($res, 'data.message_id') ?? data_get($res, 'message_id');
+                if (is_string($waMsgId) && trim($waMsgId) !== '') {
+                    \App\Models\WaComplaintMessageLink::create([
+                        'wa_message_id' => trim($waMsgId),
+                        'phone' => $disp->partner->whatsapp_number,
+                        'actor_type' => 'partner',
+                        'public_service_id' => $disp->public_service_id,
+                        'disposition_id' => $disp->id,
+                        'created_at' => now(),
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                Log::warning('[ProcessComplaintSla] Gagal kirim pengingat mitra: '.$e->getMessage());
+            }
+        }
+
+        $this->info("SLA Pengaduan selesai — Pengingat: {$reminded}, Eskalasi: {$escalated}, SLA Lewat: {$breached}, Pengingat Mitra: {$partnerReminded}.");
 
         return self::SUCCESS;
     }
@@ -205,7 +247,7 @@ class ProcessComplaintSla extends Command
         return array_values(array_unique($phones));
     }
 
-    protected function broadcast(array $phones, string $message): void
+    protected function broadcast(array $phones, string $message, ?int $serviceId = null): void
     {
         if (empty($phones)) {
             return;
@@ -213,7 +255,20 @@ class ProcessComplaintSla extends Command
         try {
             $driver = WhatsAppManager::driver();
             foreach ($phones as $phone) {
-                $driver->sendMessage($phone, $message);
+                $res = $driver->sendMessage($phone, $message);
+                $waMsgId = data_get($res, 'data.results.message_id')
+                    ?? data_get($res, 'data.message_id')
+                    ?? data_get($res, 'message_id');
+
+                if ($serviceId && is_string($waMsgId) && trim($waMsgId) !== '') {
+                    \App\Models\WaComplaintMessageLink::create([
+                        'wa_message_id' => trim($waMsgId),
+                        'phone' => $phone,
+                        'actor_type' => 'operator',
+                        'public_service_id' => $serviceId,
+                        'created_at' => now(),
+                    ]);
+                }
             }
         } catch (\Throwable $e) {
             Log::error('[ProcessComplaintSla] Gagal kirim WA: '.$e->getMessage());

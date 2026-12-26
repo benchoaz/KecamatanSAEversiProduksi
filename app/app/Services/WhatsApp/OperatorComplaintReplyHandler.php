@@ -44,8 +44,19 @@ class OperatorComplaintReplyHandler
         }
 
         // 1. Handle active confirmation step (YA / BATAL / manual revision)
+        // If operator explicitly Replies to a DIFFERENT complaint card, switch focus cleanly instead of overwriting current draft.
         if ($session->state === self::STATE_CONFIRM) {
-            return $this->handleConfirmation($session, $phone, $message, $msgId, $auth);
+            $pendingId = (int) ($session->getTempValue('op_cmp_service_id') ?? 0);
+            if ($repliedId !== '' || $quotedText !== '') {
+                $repliedService = $this->resolveComplaintFromReply($repliedId, $quotedText);
+                if ($repliedService && $repliedService->id !== $pendingId) {
+                    $session->clear();
+                } else {
+                    return $this->handleConfirmation($session, $phone, $message, $msgId, $auth);
+                }
+            } else {
+                return $this->handleConfirmation($session, $phone, $message, $msgId, $auth);
+            }
         }
 
         // 2. Only trigger on native WhatsApp Reply (replied_id or quoted_text) so normal chats/commands aren't hijacked
@@ -163,6 +174,17 @@ class OperatorComplaintReplyHandler
                 'success' => true,
                 'intent' => 'operator_complaint_expired',
                 'reply' => 'Sesi konfirmasi pengaduan sudah kedaluwarsa. Silakan *Reply* ulang kartu aduannya.',
+                'state_update' => null,
+            ];
+        }
+
+        if ($service->is_sensitive && ! $auth['is_super_admin']) {
+            $session->clear();
+
+            return [
+                'success' => true,
+                'intent' => 'operator_complaint_forbidden',
+                'reply' => 'Akses ditolak: hanya Pimpinan / Super Admin yang berwenang memproses aduan sensitif.',
                 'state_update' => null,
             ];
         }

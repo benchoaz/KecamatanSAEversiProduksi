@@ -115,6 +115,11 @@ class PublicService extends Model
         return $this->hasMany(ComplaintAccessLog::class, 'public_service_id')->orderBy('accessed_at', 'desc');
     }
 
+    public function dispositions()
+    {
+        return $this->hasMany(ComplaintDisposition::class, 'public_service_id')->orderBy('dispatched_at', 'desc');
+    }
+
     /**
      * Detect urgency level & sensitivity (dugaan korupsi/pungli/dana desa/pidana) from complaint text.
      *

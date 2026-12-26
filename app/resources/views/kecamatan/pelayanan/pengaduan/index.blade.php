@@ -40,7 +40,15 @@
                             Daftar pengaduan &amp; aspirasi masyarakat yang masuk melalui Portal Web dan WhatsApp
                         </p>
                     </div>
-                    <div class="d-flex gap-2">
+                    <div class="d-flex flex-wrap gap-2">
+                        <a href="{{ route('kecamatan.pelayanan.pengaduan.partners.index') }}"
+                            class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold">
+                            <i class="fas fa-handshake me-1"></i> Direktori Mitra
+                        </a>
+                        <a href="{{ route('kecamatan.pelayanan.pengaduan.rekap') }}"
+                            class="btn btn-outline-dark btn-sm rounded-pill px-3 fw-semibold">
+                            <i class="fas fa-chart-bar me-1"></i> Rekap Laporan
+                        </a>
                         @if(app()->environment('local') && auth()->user()?->isSuperAdmin())
                             <form action="{{ route('kecamatan.pelayanan.clear-all') }}" method="POST" onsubmit="return confirm('Hapus seluruh data PENGADUAN? Tindakan ini tidak dapat dibatalkan.')">
                                 @csrf
