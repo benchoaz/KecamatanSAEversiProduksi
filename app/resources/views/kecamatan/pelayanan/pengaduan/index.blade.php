@@ -7,6 +7,29 @@
         <!-- Header -->
         <div class="row mb-4">
             <div class="col-12">
+                @if(!empty($operatorWaMissing))
+                    <div class="alert alert-danger border-0 shadow-sm d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                        <div class="small">
+                            <i class="fas fa-exclamation-triangle me-2"></i>
+                            <strong>Notifikasi WhatsApp Operator Pengaduan Belum Aktif!</strong>
+                            Nomor WA operator pengaduan masih kosong atau notifikasi operator dimatikan. Pengaduan baru tidak akan mengirim alert ke HP petugas.
+                        </div>
+                        <a href="{{ route('kecamatan.settings.profile') }}" class="btn btn-sm btn-danger fw-semibold">
+                            <i class="fas fa-cog me-1"></i> Atur Nomor WA Operator
+                        </a>
+                    </div>
+                @endif
+                @if(($stats['terlambat'] ?? 0) > 0)
+                    <div class="alert alert-warning border-0 shadow-sm d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                        <div class="small">
+                            <i class="fas fa-hourglass-end me-2"></i>
+                            Terdapat <strong>{{ $stats['terlambat'] }} pengaduan</strong> yang melewati batas SLA dan belum selesai.
+                        </div>
+                        <a href="{{ route('kecamatan.pelayanan.pengaduan', ['overdue' => 1]) }}" class="btn btn-sm btn-warning fw-semibold">
+                            Lihat Pengaduan Terlambat
+                        </a>
+                    </div>
+                @endif
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <div>
                         <h1 class="text-slate-900 fw-bold fs-3 mb-1">
@@ -187,30 +210,53 @@
                                             </div>
                                         </td>
                                         <td class="px-4 py-3">
+                                            @php
+                                                $canViewSensitive = auth()->user()?->isSuperAdmin();
+                                                $isMaskedSensitive = $pengaduan->is_sensitive && ! $canViewSensitive;
+                                            @endphp
                                             <div class="d-flex align-items-center gap-2">
                                                 <div
-                                                    class="avatar-xs bg-success text-white rounded-circle d-flex align-items-center justify-content-center">
-                                                    <i class="fab fa-whatsapp text-xs"></i>
+                                                    class="avatar-xs {{ $pengaduan->source === 'whatsapp' ? 'bg-success' : 'bg-primary' }} text-white rounded-circle d-flex align-items-center justify-content-center">
+                                                    <i class="{{ $pengaduan->source === 'whatsapp' ? 'fab fa-whatsapp' : 'fas fa-globe' }} text-xs"></i>
                                                 </div>
                                                 <div>
                                                     <div class="text-[11px] text-slate-700 font-medium">
-                                                        {{ $pengaduan->nama ?? 'Anonim' }}
+                                                        {{ $isMaskedSensitive ? 'DIRAHASIAKAN' : ($pengaduan->nama ?? 'Anonim') }}
                                                     </div>
                                                     <div class="text-[10px] text-slate-500 fw-bold">
-                                                        {{ $pengaduan->whatsapp ?? '-' }}
+                                                        {{ $isMaskedSensitive ? 'Akses Pimpinan' : ($pengaduan->whatsapp ?? '-') }}
                                                     </div>
                                                 </div>
                                             </div>
                                         </td>
                                         <td class="px-4 py-3">
-                                            <div class="text-[11px] text-slate-600" style="max-width: 300px;">
-                                                {{ Str::limit($pengaduan->uraian, 80) }}
-                                            </div>
-                                            @if($pengaduan->jenis_layanan)
-                                                <span class="badge bg-slate-200 text-slate-800 text-[9px] mt-1 fw-bold">
-                                                    {{ $pengaduan->jenis_layanan }}
-                                                </span>
+                                            @if($isMaskedSensitive)
+                                                <div class="text-[11px] text-rose-700 fw-semibold">
+                                                    <i class="fas fa-lock me-1"></i> Aduan Rahasia Pimpinan — Akses Terbatas
+                                                </div>
+                                            @else
+                                                <div class="text-[11px] text-slate-600" style="max-width: 300px;">
+                                                    {{ Str::limit($pengaduan->uraian, 80) }}
+                                                </div>
                                             @endif
+                                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                                @if($pengaduan->urgency === \App\Models\PublicService::URGENCY_DARURAT)
+                                                    <span class="badge bg-danger text-white text-[9px] fw-bold">DARURAT</span>
+                                                @elseif($pengaduan->urgency === \App\Models\PublicService::URGENCY_TINGGI)
+                                                    <span class="badge bg-warning text-dark text-[9px] fw-bold">TINGGI</span>
+                                                @endif
+                                                @if($pengaduan->is_sensitive)
+                                                    <span class="badge bg-dark text-white text-[9px] fw-bold"><i class="fas fa-shield-alt me-1"></i>SENSITIF</span>
+                                                @endif
+                                                @if($pengaduan->isSlaOverdue())
+                                                    <span class="badge bg-danger text-white text-[9px] fw-bold">SLA LEWAT</span>
+                                                @endif
+                                                @if($pengaduan->jenis_layanan)
+                                                    <span class="badge bg-slate-200 text-slate-800 text-[9px] fw-bold">
+                                                        {{ $pengaduan->jenis_layanan }}
+                                                    </span>
+                                                @endif
+                                            </div>
                                         </td>
                                         <td class="px-4 py-3">
                                             @php

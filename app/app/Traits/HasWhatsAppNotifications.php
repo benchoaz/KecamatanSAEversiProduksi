@@ -117,70 +117,142 @@ trait HasWhatsAppNotifications
     }
 
     /**
-     * Send summary notification to Operator/Admin
+     * Resolve recipient WhatsApp numbers for complaint operators (primary + backups) or Pimpinan (if sensitive).
+     *
+     * @return array<int, string>
+     */
+    protected function resolveOperatorPhones($model): array
+    {
+        $profile = appProfile();
+        $phones = [];
+
+        // Aduan sensitif (korupsi/pungli/dana desa/pidana): HANYA ke Pimpinan (Super Admin Trusted Numbers)
+        if (($model->category ?? '') === PublicService::CATEGORY_PENGADUAN && ! empty($model->is_sensitive)) {
+            $pimpinan = \App\Models\AiTrustedNumber::where('is_active', true)
+                ->where('role', \App\Models\AiTrustedNumber::ROLE_SUPER_ADMIN)
+                ->pluck('phone_number');
+
+            foreach ($pimpinan as $p) {
+                $norm = $this->normalizePhone($p);
+                if ($norm) {
+                    $phones[] = $norm;
+                }
+            }
+
+            return array_values(array_unique($phones));
+        }
+
+        if ($profile) {
+            if (($model->category ?? '') === PublicService::CATEGORY_PENGADUAN) {
+                $primary = $this->normalizePhone($profile->whatsapp_complaint);
+                if ($primary) {
+                    $phones[] = $primary;
+                }
+                if (! empty($profile->whatsapp_complaint_backup)) {
+                    foreach (preg_split('/[,;\s]+/', (string) $profile->whatsapp_complaint_backup) ?: [] as $bp) {
+                        $norm = $this->normalizePhone($bp);
+                        if ($norm) {
+                            $phones[] = $norm;
+                        }
+                    }
+                }
+            } else {
+                $svc = $this->normalizePhone($profile->whatsapp_service);
+                if ($svc) {
+                    $phones[] = $svc;
+                } elseif ($cmp = $this->normalizePhone($profile->whatsapp_complaint)) {
+                    $phones[] = $cmp;
+                }
+            }
+        }
+
+        if (empty($phones)) {
+            $settings = WahaN8nSetting::getSettings();
+            $fallback = $settings ? $this->normalizePhone($settings->operator_number) : null;
+            if ($fallback) {
+                $phones[] = $fallback;
+            }
+        }
+
+        return array_values(array_unique($phones));
+    }
+
+    /**
+     * Send summary notification to Operator/Admin (multi-operator & sensitive-safe)
      */
     protected function sendToOperator($model): void
     {
         try {
             $profile = appProfile();
 
-            // Check if operator notifications are enabled (now on Profile page)
-            if ($profile && ! $profile->is_operator_notification_enabled) {
+            if ($profile && ! $profile->is_operator_notification_enabled && empty($model->is_sensitive)) {
                 Log::info('Operator notification skipped: disabled in profile settings');
 
                 return;
             }
 
-            // Route based on category: Layanan vs Pengaduan
-            $operatorPhone = null;
-            if ($profile) {
-                if ($model->category === PublicService::CATEGORY_PENGADUAN) {
-                    $operatorPhone = $this->normalizePhone($profile->whatsapp_complaint);
-                } else {
-                    $operatorPhone = $this->normalizePhone($profile->whatsapp_service);
+            $operatorPhones = $this->resolveOperatorPhones($model);
 
-                    // Fallback to complaint number if service number is empty
-                    if (! $operatorPhone) {
-                        $operatorPhone = $this->normalizePhone($profile->whatsapp_complaint);
-                    }
-                }
-            }
+            if (empty($operatorPhones)) {
+                Log::warning('Operator notification skipped: nomor WA operator belum dikonfigurasi di Profil', [
+                    'model_id' => $model->id ?? null,
+                    'category' => $model->category ?? null,
+                    'is_sensitive' => (bool) ($model->is_sensitive ?? false),
+                ]);
 
-            if (! $operatorPhone) {
-                // Global Fallback: check WahaN8nSetting if profile numbers are empty
-                $settings = WahaN8nSetting::getSettings();
-                $operatorPhone = $settings ? $this->normalizePhone($settings->operator_number) : null;
-            }
-
-            if (! $operatorPhone) {
                 return;
             }
 
             $regionName = strtoupper(appProfile()->region_name ?? 'KECAMATAN');
-            $typeLabel = ($model->category === PublicService::CATEGORY_PENGADUAN) ? '📢 PENGADUAN' : '📝 LAYANAN';
+            $isComplaint = ($model->category === PublicService::CATEGORY_PENGADUAN);
+            $isSensitive = $isComplaint && ! empty($model->is_sensitive);
 
-            $baseUrl = appProfile()->public_url ?: config('app.url', 'https://localhost');
-            $adminUrl = rtrim($baseUrl, '/').'/kecamatan/pelayanan/'.$model->id;
+            $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://localhost')), '/');
+            $adminUrl = $isComplaint
+                ? "{$baseUrl}/kecamatan/pelayanan/pengaduan/{$model->id}"
+                : "{$baseUrl}/kecamatan/pelayanan/{$model->id}";
 
-            $reportId = ($model->category === PublicService::CATEGORY_PENGADUAN) ? "LAPOR-{$model->tracking_code}" : $model->tracking_code;
-            $msg = "🚨 *NOTIFIKASI OPERATOR BARU*\n";
-            $msg .= "ID: `{$reportId}`\n";
-            $msg .= "──────────────────\n";
-            $msg .= "👤 *Nama:* {$model->nama_pemohon}\n";
-            $msg .= "📞 *WhatsApp:* {$model->whatsapp}\n";
-            $msg .= '📂 *Kategori:* '.($model->getCategoryLabelAttribute() ?? '-')."\n";
-            $msg .= '📑 *Judul:* '.($model->jenis_layanan ?? '-')."\n";
-            $msg .= '📝 *Isi:* '.(trim(str_replace('['.($model->jenis_pengaduan ?? '').']', '', (string) ($model->uraian ?? ''))) ?: '-')."\n";
-            $msg .= "──────────────────\n\n";
-            $msg .= "🔗 *Klik untuk Proses:*\n";
-            $msg .= "{$adminUrl}\n\n";
-            $msg .= "Layanan Digital Kecamatan {$regionName}";
+            $reportId = $isComplaint ? "LAPOR-{$model->tracking_code}" : $model->tracking_code;
+            $urgency = strtoupper((string) ($model->urgency ?? 'normal'));
+            $desaLabel = $model->desa?->nama_desa ? "Desa {$model->desa->nama_desa}" : 'Umum / Kecamatan';
 
-            // Kirim menggunakan provider aktif
+            if ($isSensitive) {
+                $msg = "*ADUAN RAHASIA PIMPINAN (SENSITIF)*\n";
+                $msg .= "ID: `{$reportId}` | Urgensi: *{$urgency}*\n";
+                $msg .= "──────────────────\n";
+                $msg .= "• *Status Privasi:* RAHASIA (akses terbatas Pimpinan)\n";
+                $msg .= "• *Lokasi:* {$desaLabel}\n";
+                $msg .= "• *Ringkasan:* Aduan mengandung indikasi sensitif. Silakan buka dashboard dengan akun Pimpinan/Super Admin untuk membaca detail lengkap.\n";
+                $msg .= "──────────────────\n\n";
+                $msg .= "*Buka Detail (Pimpinan):*\n{$adminUrl}\n\n";
+                $msg .= "Layanan Digital Kecamatan {$regionName}";
+            } else {
+                $header = $isComplaint
+                    ? ($urgency === 'DARURAT' ? '*PENGADUAN DARURAT BARU*' : '*PENGADUAN MASYARAKAT BARU*')
+                    : '*NOTIFIKASI OPERATOR BARU*';
+
+                $msg = "{$header}\n";
+                $msg .= "ID: `{$reportId}`".($isComplaint ? " | Urgensi: *{$urgency}*" : '')."\n";
+                $msg .= "──────────────────\n";
+                $msg .= "• *Nama:* {$model->nama_pemohon}\n";
+                $msg .= "• *Lokasi:* {$desaLabel}\n";
+                $msg .= "• *WhatsApp:* {$model->whatsapp}\n";
+                $msg .= '• *Kategori:* '.($model->getCategoryLabelAttribute() ?? '-')."\n";
+                $msg .= '• *Isi:* '.(trim(str_replace('['.($model->jenis_pengaduan ?? '').']', '', (string) ($model->uraian ?? ''))) ?: '-')."\n";
+                $msg .= "──────────────────\n\n";
+                $msg .= "*Klik untuk Proses:*\n{$adminUrl}\n\n";
+                $msg .= "Layanan Digital Kecamatan {$regionName}";
+            }
+
             $provider = \App\Services\WhatsApp\WhatsAppManager::driver();
-            $provider->sendMessage($operatorPhone, $msg);
-
-            Log::info('Operator notification sent', ['phone' => $operatorPhone]);
+            foreach ($operatorPhones as $operatorPhone) {
+                $res = $provider->sendMessage($operatorPhone, $msg);
+                Log::info('Operator notification dispatched', [
+                    'phone' => $operatorPhone,
+                    'success' => (bool) ($res['success'] ?? false),
+                    'sensitive' => $isSensitive,
+                ]);
+            }
         } catch (\Exception $e) {
             Log::error('Failed to send operator notification', ['error' => $e->getMessage()]);
         }

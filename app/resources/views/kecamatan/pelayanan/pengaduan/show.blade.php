@@ -42,7 +42,26 @@
                         ];
                         $pCfg = $privacyConfig[$pengaduan->privacy_type] ?? $privacyConfig['normal'];
                     @endphp
-                    <div class="d-flex gap-2">
+                    <div class="d-flex flex-wrap gap-2">
+                        @if($pengaduan->urgency === \App\Models\PublicService::URGENCY_DARURAT)
+                            <span class="badge bg-danger text-white text-xs px-2 py-1.5 rounded-pill">
+                                <i class="fas fa-exclamation-circle me-1"></i> DARURAT
+                            </span>
+                        @elseif($pengaduan->urgency === \App\Models\PublicService::URGENCY_TINGGI)
+                            <span class="badge bg-warning text-dark text-xs px-2 py-1.5 rounded-pill">
+                                <i class="fas fa-bolt me-1"></i> PRIORITAS TINGGI
+                            </span>
+                        @endif
+                        @if($pengaduan->is_sensitive)
+                            <span class="badge bg-dark text-white text-xs px-2 py-1.5 rounded-pill">
+                                <i class="fas fa-lock me-1"></i> RAHASIA PIMPINAN
+                            </span>
+                        @endif
+                        @if($pengaduan->isSlaOverdue())
+                            <span class="badge bg-danger text-white text-xs px-2 py-1.5 rounded-pill">
+                                <i class="fas fa-hourglass-end me-1"></i> SLA LEWAT
+                            </span>
+                        @endif
                         <span class="badge {{ $pCfg['bg'] }} {{ $pCfg['text'] }} text-xs px-2 py-1.5 rounded-pill border">
                             <i class="fas {{ $pCfg['icon'] }} me-1"></i>
                             {{ $pCfg['label'] }}
@@ -153,6 +172,13 @@
                             <p class="text-slate-700 mb-0 whitespace-pre-line">{{ $pengaduan->uraian }}</p>
                         </div>
                     </div>
+                    @if($pengaduan->intake_hash)
+                        <div class="mb-3 p-2 bg-slate-50 border rounded-3 small text-slate-600">
+                            <i class="fas fa-fingerprint text-primary me-1"></i>
+                            <strong>Jejak Keutuhan Digital (SHA-256):</strong>
+                            <code class="ms-1" title="{{ $pengaduan->intake_hash }}">{{ substr($pengaduan->intake_hash, 0, 20) }}...</code>
+                        </div>
+                    @endif
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="text-[10px] text-slate-700 uppercase tracking-wider fw-black">Waktu Pengaduan</label>

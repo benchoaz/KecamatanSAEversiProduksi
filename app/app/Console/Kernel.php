@@ -28,6 +28,10 @@ class Kernel extends ConsoleKernel
         // Process Operator Layanan Desa (OLD) SLA reminders, escalations, and expiry
         $schedule->command('app:process-old-sla')->everyThirtyMinutes()->withoutOverlapping();
 
+        // Process Pengaduan Masyarakat 3-tier SLA (Darurat/Tinggi/Normal) & weekday 08:00 WIB morning recap
+        $schedule->command('app:process-complaint-sla')->everyFifteenMinutes()->withoutOverlapping();
+        $schedule->command('app:process-complaint-sla --morning-recap')->weekdays()->at('08:00')->timezone('Asia/Jakarta')->withoutOverlapping();
+
         // Automatically expire outdated global AI memories every hour
         $schedule->command('ai:expire-memories')->hourly()->withoutOverlapping();
 

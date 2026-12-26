@@ -61,6 +61,11 @@ class StateHandler
             return app(JasaRegistrationBotHandler::class)->handleState($session, $message, $mediaPath, $hasMedia);
         }
 
+        // Direct WhatsApp Complaint content step MUST bypass topic-switch (complaint text may mention "ktp", "jalan", "banjir", etc.)
+        if ($session->state === ComplaintHandler::STATE_CONTENT) {
+            return $this->complaintHandler->handleContent($session, $message, $mediaPath, $hasMedia);
+        }
+
         $messageLower = strtolower(trim($message));
 
         // 1. GLOBAL COMMANDS (always reset state & return cleanly)
@@ -138,8 +143,10 @@ class StateHandler
             'ADM_SUBMENU', 'MENU_ADMIN' => $this->handleMenuAdmin($session, $messageLower),
             'MAIN_MENU' => $this->intentHandler->handle($session->phone, $message),
             'MENU_EKONOMI' => $this->handleMenuEkonomi($session, $messageLower),
-            // New simplified complaint flow - form link
-            'WAITING_COMPLAINT_NAME' => $this->complaintHandler->handleName($session, $message),
+            // Direct WhatsApp complaint flow (Name -> Desa -> Content + optional photo)
+            ComplaintHandler::STATE_NAME => $this->complaintHandler->handleName($session, $message),
+            ComplaintHandler::STATE_DESA => $this->complaintHandler->handleDesa($session, $message),
+            ComplaintHandler::STATE_CONTENT => $this->complaintHandler->handleContent($session, $message, $mediaPath, $hasMedia),
             'WAITING_COMPLAINT_WA' => $this->complaintHandler->handleWhatsApp($session, $message),
             'WAITING_COMPLAINT_CATEGORY' => $this->complaintHandler->handleCategory($session, $message),
             'WAITING_STATUS_PIN' => $this->statusHandler->handle($session->phone, $message),

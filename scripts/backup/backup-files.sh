@@ -59,7 +59,18 @@ if rclone sync "$SOURCE_DIR" "$DEST_CLOUD" \
     --retries 3; then
     
     echo ""
-    echo "✅ Sinkronisasi file gambar/PDF berhasil!"
+    echo "✅ Sinkronisasi file publik berhasil!"
+
+    PRIVATE_COMPLAINT_DIR="$ROOT_DIR/app/storage/app/private/pengaduan"
+    if [ -d "$PRIVATE_COMPLAINT_DIR" ]; then
+        echo "🔒 Menyinkronkan arsip bukti pengaduan privat..."
+        rclone sync "$PRIVATE_COMPLAINT_DIR" "${DEST_CLOUD%/}/pengaduan-private/" \
+            --log-file="$LOG_FILE" \
+            --log-level INFO \
+            --transfers 2 \
+            --checkers 4 \
+            --retries 3 || echo "⚠️ Sinkronisasi bukti pengaduan privat gagal (cek log)."
+    fi
     echo "   Log tersimpan di: $LOG_FILE"
 else
     echo ""

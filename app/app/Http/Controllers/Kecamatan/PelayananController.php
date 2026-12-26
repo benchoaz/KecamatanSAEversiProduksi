@@ -409,6 +409,7 @@ class PelayananController extends Controller
     {
         $search = $request->query('search');
         $statusFilter = $request->query('status');
+        $onlyOverdue = $request->boolean('overdue');
 
         $query = PublicService::with(['desa', 'handler'])
             ->where('category', PublicService::CATEGORY_PENGADUAN);
@@ -426,33 +427,62 @@ class PelayananController extends Controller
             $query->where('status', $statusFilter);
         }
 
-        // Filter all complaints (unlimited by source)
-        $pengaduans = $query->orderBy('created_at', 'desc')
+        if ($onlyOverdue) {
+            $query->whereIn('status', [PublicService::STATUS_MENUNGGU, PublicService::STATUS_DIPROSES])
+                ->where(function ($q) {
+                    $q->whereNotNull('sla_breached_at')
+                        ->orWhere('created_at', '<=', now()->subHours(48));
+                });
+        }
+
+        // Urutkan: Darurat dulu, lalu terbaru
+        $pengaduans = $query
+            ->orderByRaw("FIELD(urgency, 'darurat', 'tinggi', 'normal')")
+            ->orderBy('created_at', 'desc')
             ->paginate(15)->withQueryString();
 
-        // Statistik pengaduan (all sources)
+        $baseQ = PublicService::where('category', PublicService::CATEGORY_PENGADUAN);
         $stats = [
-            'total' => PublicService::where('category', PublicService::CATEGORY_PENGADUAN)
-                ->count(),
-            'menunggu' => PublicService::where('category', PublicService::CATEGORY_PENGADUAN)
-                ->where('status', PublicService::STATUS_MENUNGGU)
-                ->count(),
-            'diproses' => PublicService::where('category', PublicService::CATEGORY_PENGADUAN)
-                ->where('status', PublicService::STATUS_DIPROSES)
-                ->count(),
-            'selesai' => PublicService::where('category', PublicService::CATEGORY_PENGADUAN)
-                ->where('status', PublicService::STATUS_SELESAI)
-                ->count(),
+            'total' => (clone $baseQ)->count(),
+            'menunggu' => (clone $baseQ)->where('status', PublicService::STATUS_MENUNGGU)->count(),
+            'diproses' => (clone $baseQ)->where('status', PublicService::STATUS_DIPROSES)->count(),
+            'selesai' => (clone $baseQ)->where('status', PublicService::STATUS_SELESAI)->count(),
+            'terlambat' => (clone $baseQ)
+                ->whereIn('status', [PublicService::STATUS_MENUNGGU, PublicService::STATUS_DIPROSES])
+                ->where(function ($q) {
+                    $q->whereNotNull('sla_breached_at')
+                        ->orWhere('created_at', '<=', now()->subHours(48));
+                })->count(),
         ];
 
-        return view('kecamatan.pelayanan.pengaduan.index', compact('pengaduans', 'stats'));
+        $profile = appProfile();
+        $operatorWaMissing = ! $profile
+            || (empty($profile->whatsapp_complaint) && empty($profile->whatsapp_complaint_backup))
+            || ! $profile->is_operator_notification_enabled;
+
+        return view('kecamatan.pelayanan.pengaduan.index', compact('pengaduans', 'stats', 'operatorWaMissing'));
     }
 
-    public function pengaduanShow($id)
+    public function pengaduanShow(Request $request, $id)
     {
-        $pengaduan = PublicService::with(['desa', 'handler', 'attachments'])
+        $pengaduan = PublicService::with(['desa', 'handler', 'attachments', 'histories.user', 'accessLogs.user'])
             ->where('category', PublicService::CATEGORY_PENGADUAN)
             ->findOrFail($id);
+
+        if ($pengaduan->is_sensitive && ! auth()->user()?->isSuperAdmin()) {
+            abort(403, 'Aduan ini bersifat Rahasia Pimpinan (Sensitif). Hanya Pimpinan / Super Admin yang berwenang membuka detailnya.');
+        }
+
+        if ($pengaduan->is_sensitive) {
+            \App\Models\ComplaintAccessLog::create([
+                'public_service_id' => $pengaduan->id,
+                'user_id' => auth()->id(),
+                'action' => 'view_sensitive',
+                'ip_address' => $request->ip(),
+                'user_agent' => mb_substr((string) $request->userAgent(), 0, 250),
+                'accessed_at' => now(),
+            ]);
+        }
 
         $desas = \App\Models\Desa::orderBy('nama_desa')->get();
 
@@ -460,7 +490,7 @@ class PelayananController extends Controller
     }
 
     /**
-     * Update Data Pelapor (Verifikasi Sender Info)
+     * Update Data Pelapor (Verifikasi Sender Info) dengan audit trail nilai lama -> baru
      */
     public function pengaduanUpdateSender(Request $request, $id)
     {
@@ -472,6 +502,17 @@ class PelayananController extends Controller
         ]);
 
         $pengaduan = PublicService::findOrFail($id);
+
+        if ($pengaduan->is_sensitive && ! auth()->user()?->isSuperAdmin()) {
+            abort(403, 'Hanya Pimpinan / Super Admin yang berwenang mengubah aduan sensitif.');
+        }
+
+        $before = [
+            'nama_pemohon' => $pengaduan->nama_pemohon,
+            'whatsapp' => $pengaduan->whatsapp,
+            'desa_id' => $pengaduan->desa_id,
+        ];
+
         $pengaduan->update([
             'nama_pemohon' => $request->nama_pemohon,
             'nik' => $request->nik,
@@ -479,11 +520,28 @@ class PelayananController extends Controller
             'desa_id' => $request->desa_id,
         ]);
 
-        return redirect()->back()->with('success', 'Informasi pengirim berhasil diperbarui.');
+        \App\Models\PublicServiceHistory::create([
+            'public_service_id' => $pengaduan->id,
+            'user_id' => auth()->id(),
+            'status_from' => $pengaduan->status,
+            'status_to' => $pengaduan->status,
+            'comment' => 'Pembaruan data verifikasi pengirim',
+            'action_type' => 'sender_update',
+            'metadata' => [
+                'before' => $before,
+                'after' => [
+                    'nama_pemohon' => $pengaduan->nama_pemohon,
+                    'whatsapp' => $pengaduan->whatsapp,
+                    'desa_id' => $pengaduan->desa_id,
+                ],
+            ],
+        ]);
+
+        return redirect()->back()->with('success', 'Informasi pengirim berhasil diperbarui dan tercatat di riwayat audit.');
     }
 
     /**
-     * Update Status Pengaduan WhatsApp dengan notifikasi
+     * Update Status Pengaduan dengan notifikasi WhatsApp jujur (terkirim walau hanya isi balasan)
      */
     public function pengaduanUpdateStatus(Request $request, $id)
     {
@@ -495,7 +553,14 @@ class PelayananController extends Controller
         ]);
 
         $pengaduan = PublicService::findOrFail($id);
+
+        if ($pengaduan->is_sensitive && ! auth()->user()?->isSuperAdmin()) {
+            abort(403, 'Hanya Pimpinan / Super Admin yang berwenang memproses aduan sensitif.');
+        }
+
         $oldStatus = $pengaduan->status;
+        $oldResponse = (string) ($pengaduan->public_response ?? '');
+        $newResponse = trim((string) ($request->public_response ?? ''));
 
         $updateData = [
             'status' => $request->status,
@@ -505,13 +570,28 @@ class PelayananController extends Controller
             'handled_at' => now(),
         ];
 
-        if ($request->filled('public_response')) {
+        if ($newResponse !== '') {
             $updateData['responded_at'] = now();
+            if ($pengaduan->first_responded_at === null) {
+                $updateData['first_responded_at'] = now();
+            }
+        } elseif ($oldStatus !== $request->status && $pengaduan->first_responded_at === null) {
+            $updateData['first_responded_at'] = now();
         }
 
         $pengaduan->update($updateData);
 
-        // LOG HISTORY
+        $shouldSendWa = $request->boolean('send_whatsapp', true)
+            && ! empty($pengaduan->whatsapp)
+            && ($oldStatus !== $request->status || ($newResponse !== '' && $newResponse !== $oldResponse));
+
+        $waSent = null;
+        if ($shouldSendWa) {
+            $waType = ($oldStatus === $request->status && $newResponse !== '') ? 'wa_reply' : 'status_update';
+            $waSent = $this->sendWaNotification($pengaduan->fresh(), $waType);
+        }
+
+        // LOG HISTORY (append-only audit trail)
         \App\Models\PublicServiceHistory::create([
             'public_service_id' => $pengaduan->id,
             'user_id' => auth()->id(),
@@ -521,15 +601,20 @@ class PelayananController extends Controller
             'action_type' => 'status_update',
             'metadata' => [
                 'public_response' => $request->public_response,
+                'wa_attempted' => $shouldSendWa,
+                'wa_sent' => $waSent,
             ],
         ]);
 
-        // Kirim notifikasi WhatsApp jika diminta dan status berubah
-        if ($request->boolean('send_whatsapp', true) && $pengaduan->whatsapp && $oldStatus !== $request->status) {
-            $this->sendWaNotification($pengaduan, 'status_update');
+        if ($shouldSendWa && $waSent === false) {
+            return redirect()->back()->with('warning', 'Status pengaduan tersimpan, TETAPI notifikasi WhatsApp GAGAL terkirim. Silakan hubungi pelapor secara manual.');
         }
 
-        return redirect()->back()->with('success', 'Status pengaduan berhasil diperbarui dan notifikasi WhatsApp terkirim.');
+        if ($shouldSendWa && $waSent === true) {
+            return redirect()->back()->with('success', 'Status pengaduan berhasil diperbarui dan notifikasi WhatsApp terkirim ke pelapor.');
+        }
+
+        return redirect()->back()->with('success', 'Status pengaduan berhasil diperbarui.');
     }
 
     /**

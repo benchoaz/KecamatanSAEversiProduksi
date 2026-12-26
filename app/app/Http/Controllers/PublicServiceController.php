@@ -62,19 +62,19 @@ class PublicServiceController extends Controller
         $categoryInput = $request->input('category', PublicService::CATEGORY_PELAYANAN);
 
         if (! $isHandoff && ! $forceSubmit) {
-            $securityKeywords = ['korupsi', 'suap', 'pencurian', 'pidana', 'dana desa'];
-            foreach ($securityKeywords as $keyword) {
-                if (Str::contains(strtolower((string) $request->uraian), $keyword)) {
-                    return response()->json([
-                        'type' => 'security_referral',
-                        'message' => 'Informasi: Untuk laporan terkait indikasi tata kelola keuangan atau penyimpangan berat, disarankan menggunakan kanal resmi SP4N-LAPOR! demi perlindungan data Anda.',
-                        'link' => 'https://lapor.go.id',
-                    ], 200);
-                }
-            }
-
             // 4. SIAK keyword filtering (only for non-complaint service requests so complaints about KTP/KK still enter inbox)
             if ($categoryInput !== PublicService::CATEGORY_PENGADUAN) {
+                $securityKeywords = ['korupsi', 'suap', 'pencurian', 'pidana', 'dana desa'];
+                foreach ($securityKeywords as $keyword) {
+                    if (Str::contains(strtolower((string) $request->uraian), $keyword)) {
+                        return response()->json([
+                            'type' => 'security_referral',
+                            'message' => 'Informasi: Untuk laporan terkait indikasi tata kelola keuangan atau penyimpangan berat, disarankan menggunakan kanal resmi SP4N-LAPOR! demi perlindungan data Anda.',
+                            'link' => 'https://lapor.go.id',
+                        ], 200);
+                    }
+                }
+
                 $siakKeywords = ['ktp', 'kk', 'kartu keluarga', 'akta', 'capil', 'siak', 'domisili'];
                 foreach ($siakKeywords as $keyword) {
                     if (Str::contains(strtolower((string) $request->uraian), $keyword)) {
@@ -88,8 +88,8 @@ class PublicServiceController extends Controller
             }
         }
 
-        // 5. FAQ Logic Integration (skippable via force_submit=1 so citizens are never stuck in a loop)
-        if ($request->filled('uraian') && ! $forceSubmit && ! $isHandoff) {
+        // 5. FAQ Logic Integration (only for non-complaint requests so citizen complaints are never blocked by FAQ)
+        if ($categoryInput !== PublicService::CATEGORY_PENGADUAN && $request->filled('uraian') && ! $forceSubmit && ! $isHandoff) {
             $userQuestion = strtolower($request->uraian);
             $matchingFaq = \App\Models\PelayananFaq::where('is_active', true)->get()->first(function ($faq) use ($userQuestion) {
                 $keywords = explode(',', strtolower($faq->keywords));
@@ -168,7 +168,15 @@ class PublicServiceController extends Controller
         // Mask data if Anonim
         $namaPemohon = $request->nama_pemohon ?? 'Warga (Web)';
         $nik = $request->nik;
+        // Classify urgency & sensitivity for complaints
+        $classification = ($category === PublicService::CATEGORY_PENGADUAN)
+            ? PublicService::classifyComplaintText((string) $request->uraian)
+            : ['urgency' => PublicService::URGENCY_NORMAL, 'is_sensitive' => false];
+
         $privacyType = $request->input('privacy_type', PublicService::PRIVACY_NORMAL);
+        if ($classification['is_sensitive'] && $privacyType === PublicService::PRIVACY_NORMAL) {
+            $privacyType = PublicService::PRIVACY_RAHASIA;
+        }
 
         if ($privacyType === PublicService::PRIVACY_ANONIM) {
             $namaPemohon = 'ANONIM';
@@ -176,7 +184,7 @@ class PublicServiceController extends Controller
         }
 
             // 6. Create record, guest book entry & attachments atomically inside DB transaction
-        $service = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $namaPemohon, $nik, $desaId, $normalizedWa, $privacyType) {
+        $service = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $namaPemohon, $nik, $desaId, $normalizedWa, $privacyType, $classification, $category) {
             $created = PublicService::create([
                 'uuid' => (string) Str::uuid(),
                 'nama_pemohon' => $namaPemohon,
@@ -188,14 +196,16 @@ class PublicServiceController extends Controller
                 'is_agreed' => $request->boolean('is_agreed', true),
                 'ip_address' => $request->ip(),
                 'status' => PublicService::STATUS_MENUNGGU,
-                'category' => $request->input('category', PublicService::CATEGORY_PELAYANAN),
+                'category' => $category,
                 'source' => $request->input('source', 'web_form'),
-                'privacy_type' => $request->input('privacy_type', PublicService::PRIVACY_NORMAL),
+                'privacy_type' => $privacyType,
+                'urgency' => $classification['urgency'],
+                'is_sensitive' => $classification['is_sensitive'],
             ]);
 
             // 6b. GUEST BOOK INTEGRATION: Create record in pengunjung_kecamatan
-            // Hormati privasi pelapor anonim agar nama & NIK asli tidak bocor ke buku tamu
-            if ($privacyType !== PublicService::PRIVACY_ANONIM) {
+            // Hormati privasi pelapor anonim/rahasia agar nama & NIK asli tidak bocor ke buku tamu
+            if ($privacyType === PublicService::PRIVACY_NORMAL && ! $classification['is_sensitive']) {
                 try {
                     PengunjungKecamatan::create([
                         'nama' => $namaPemohon,
@@ -220,9 +230,13 @@ class PublicServiceController extends Controller
 
                 foreach ($files as $i => $file) {
                     if ($file->isValid()) {
-                        $filename = $file->hashName();
-                        $path = $file->storeAs('private/public_services/'.$created->id, $filename, 'local');
+                        $filename = Str::uuid()->toString().'.'.$file->getClientOriginalExtension();
+                        $subFolder = ($category === PublicService::CATEGORY_PENGADUAN)
+                            ? 'private/pengaduan/'.now('Asia/Jakarta')->format('Y/m').'/'.$created->id
+                            : 'private/public_services/'.$created->id;
+                        $path = $file->storeAs($subFolder, $filename, 'local');
                         $label = $labels[$i] ?? 'Berkas '.($i + 1);
+                        $sha256 = is_file($file->getRealPath()) ? hash_file('sha256', $file->getRealPath()) : null;
 
                         PublicServiceAttachment::create([
                             'public_service_id' => $created->id,
@@ -230,6 +244,8 @@ class PublicServiceController extends Controller
                             'file_path' => $path,
                             'original_name' => $file->getClientOriginalName(),
                             'file_type' => $file->getClientMimeType(),
+                            'file_sha256' => $sha256,
+                            'uploaded_by_role' => 'pelapor',
                         ]);
 
                         // Fallback for old system (Keep first 2 as file_path_1 and file_path_2 for basic compatibility)
@@ -261,10 +277,15 @@ class PublicServiceController extends Controller
             }
         });
 
+        $responseMessage = $service->is_sensitive
+            ? 'Terima kasih. Laporan Anda telah kami catat secara RAHASIA (identitas dilindungi) dengan PIN Lacak: '.$service->tracking_code.' dan diteruskan langsung ke Pimpinan Kecamatan. Anda juga dapat memantau melalui jalur nasional SP4N-LAPOR! di https://www.lapor.go.id.'
+            : 'Terima kasih. Laporan Anda telah kami terima dengan PIN Lacak: '.$service->tracking_code.'. Estimasi tindak lanjut maksimal 2x24 jam.';
+
         return response()->json([
-            'message' => 'Terima kasih. Laporan Anda telah kami terima dengan PIN Lacak: '.$service->tracking_code.'. Status awal: "Menunggu Klarifikasi".',
+            'message' => $responseMessage,
             'uuid' => $service->uuid,
             'tracking_code' => $service->tracking_code,
+            'is_sensitive' => (bool) $service->is_sensitive,
             'receipt_url' => route('receipt.download', $service->uuid),
             'tracking_url' => route('public.tracking').'?q='.$service->tracking_code,
         ]);

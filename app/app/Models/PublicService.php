@@ -51,6 +51,13 @@ class PublicService extends Model
 
     public const PRIVACY_ANONIM = 'anonim';
 
+    // Urgency Levels (Pengaduan)
+    public const URGENCY_NORMAL = 'normal';
+
+    public const URGENCY_TINGGI = 'tinggi';
+
+    public const URGENCY_DARURAT = 'darurat';
+
     protected $guarded = [];
 
     /**
@@ -78,7 +85,14 @@ class PublicService extends Model
 
     protected $casts = [
         'is_agreed' => 'boolean',
+        'is_sensitive' => 'boolean',
         'handled_at' => 'datetime',
+        'responded_at' => 'datetime',
+        'first_responded_at' => 'datetime',
+        'sla_reminded_at' => 'datetime',
+        'sla_escalated_at' => 'datetime',
+        'sla_breached_at' => 'datetime',
+        'reopened_count' => 'integer',
         'ready_at' => 'datetime',
         'feedback_at' => 'datetime',
         'desa_confirmed_at' => 'datetime',
@@ -96,6 +110,83 @@ class PublicService extends Model
         return $this->hasMany(PublicServiceHistory::class, 'public_service_id')->orderBy('created_at', 'desc');
     }
 
+    public function accessLogs()
+    {
+        return $this->hasMany(ComplaintAccessLog::class, 'public_service_id')->orderBy('accessed_at', 'desc');
+    }
+
+    /**
+     * Detect urgency level & sensitivity (dugaan korupsi/pungli/dana desa/pidana) from complaint text.
+     *
+     * @return array{urgency: string, is_sensitive: bool}
+     */
+    public static function classifyComplaintText(string $text): array
+    {
+        $lower = mb_strtolower($text);
+
+        $isSensitive = (bool) preg_match(
+            '/\b(korupsi|pungli|pungutan\s+liar|suap|gratifikasi|penyelewengan|dana\s+desa|dd\s+dikorupsi|tindak\s+pidana|pidana|pemerasan|markup|mark\s+up|penggelapan)\b/u',
+            $lower
+        );
+
+        $isDarurat = (bool) preg_match(
+            '/\b(darurat|banjir|longsor|kebakaran|gempa|pohon\s+tumbang|kecelakaan|laka|sekarat|pingsan|melahirkan|ibu\s+hamil\s+(kritis|pendarahan|darurat)|ambulans|ambulance|kekerasan|pembacokan|perampokan|maling|begal|keributan|tawuran)\b/u',
+            $lower
+        );
+
+        if ($isDarurat) {
+            return ['urgency' => self::URGENCY_DARURAT, 'is_sensitive' => $isSensitive];
+        }
+
+        if ($isSensitive) {
+            return ['urgency' => self::URGENCY_TINGGI, 'is_sensitive' => true];
+        }
+
+        return ['urgency' => self::URGENCY_NORMAL, 'is_sensitive' => false];
+    }
+
+    /**
+     * Compute tamper-evident SHA-256 hash of initial complaint intake payload.
+     */
+    public static function computeIntakeHash(string $trackingCode, string $createdAtIso, string $nama, string $uraian): string
+    {
+        return hash('sha256', implode('|', [
+            trim($trackingCode),
+            trim($createdAtIso),
+            trim($nama),
+            trim($uraian),
+        ]));
+    }
+
+    /**
+     * SLA thresholds in minutes for [remind, escalate, breach] based on urgency.
+     *
+     * @return array{remind: int, escalate: int, breach: int}
+     */
+    public function slaThresholdsMinutes(): array
+    {
+        return match ($this->urgency ?? self::URGENCY_NORMAL) {
+            self::URGENCY_DARURAT => ['remind' => 15, 'escalate' => 60, 'breach' => 360],
+            self::URGENCY_TINGGI => ['remind' => 120, 'escalate' => 720, 'breach' => 1440],
+            default => ['remind' => 360, 'escalate' => 1440, 'breach' => 2880],
+        };
+    }
+
+    public function isSlaOverdue(): bool
+    {
+        if (in_array($this->status, [self::STATUS_SELESAI, self::STATUS_DITOLAK], true)) {
+            return false;
+        }
+        if ($this->sla_breached_at !== null) {
+            return true;
+        }
+        if (! $this->created_at) {
+            return false;
+        }
+
+        return $this->created_at->diffInMinutes(now()) >= $this->slaThresholdsMinutes()['breach'];
+    }
+
     /**
      * The "booting" method of the model.
      */
@@ -110,6 +201,16 @@ class PublicService extends Model
             // Auto-generate whatsapp_suffix for faster lookups
             if ($model->whatsapp) {
                 $model->whatsapp_suffix = static::generateWhatsAppSuffix($model->whatsapp);
+            }
+            // Auto-generate tamper-evident intake hash for complaints
+            if ($model->category === self::CATEGORY_PENGADUAN && empty($model->intake_hash)) {
+                $ts = now('Asia/Jakarta')->toIso8601String();
+                $model->intake_hash = static::computeIntakeHash(
+                    (string) $model->tracking_code,
+                    $ts,
+                    (string) ($model->nama_pemohon ?? ''),
+                    (string) ($model->uraian ?? '')
+                );
             }
         });
 
