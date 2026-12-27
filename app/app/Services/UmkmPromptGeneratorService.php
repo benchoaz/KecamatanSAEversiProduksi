@@ -549,7 +549,24 @@ class UmkmPromptGeneratorService
             $warnings[] = 'Kata klaim (mis. halal/BPOM/diskon) pada nama produk tidak dimasukkan ke prompt agar AI tidak menggambar label/stempel palsu.';
         }
 
-        $reference = $this->resolveReferenceImage($umkm, $product, $campaign);
+        $manualPhotoAbs = is_string($opts['manual_photo_abs'] ?? null) ? $opts['manual_photo_abs'] : null;
+        if ($manualPhotoAbs && is_file($manualPhotoAbs)) {
+            $imgInfo = @getimagesize($manualPhotoAbs);
+            $w = (int) ($imgInfo[0] ?? 0);
+            $h = (int) ($imgInfo[1] ?? 0);
+            $reference = [
+                'path' => $manualPhotoAbs,
+                'url' => null,
+                'source' => 'Foto acuan sementara (Input Manual)',
+                'width' => $w,
+                'height' => $h,
+                'quality_warning' => ($w > 0 && min($w, $h) < 400)
+                    ? "Resolusi foto acuan kecil ({$w}×{$h}px). Gunakan foto lebih tajam agar detail produk terbaca jelas."
+                    : null,
+            ];
+        } else {
+            $reference = $this->resolveReferenceImage($umkm, $product, $campaign);
+        }
         $hasPhoto = $reference !== null;
         if (! $hasPhoto) {
             $warnings[] = 'Produk ini belum punya foto. Tanpa foto acuan, AI akan mengarang bentuk kemasan — tidak disarankan untuk iklan produk. Unggah foto produk di Etalase UMKM terlebih dahulu.';

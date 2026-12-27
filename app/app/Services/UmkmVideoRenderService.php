@@ -286,4 +286,39 @@ class UmkmVideoRenderService
             'size_bytes' => (int) filesize($outputAbs),
         ];
     }
+
+    /**
+     * Extract 1 crisp JPEG frame from an uploaded citizen video for Etalase/poster thumbnail.
+     */
+    public function extractThumbnailFrame(string $videoAbs, string $outputJpgAbs): bool
+    {
+        if (! is_file($videoAbs) || ! $this->isFfmpegAvailable()) {
+            return false;
+        }
+
+        $dir = dirname($outputJpgAbs);
+        if (! is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+
+        foreach (['1.2', '0.1'] as $seek) {
+            $p = new Process([
+                'nice', '-n', '15',
+                'ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
+                '-ss', $seek,
+                '-i', $videoAbs,
+                '-frames:v', '1',
+                '-q:v', '2',
+                $outputJpgAbs,
+            ]);
+            $p->setTimeout(15);
+            $p->run();
+
+            if ($p->isSuccessful() && is_file($outputJpgAbs) && filesize($outputJpgAbs) > 512) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

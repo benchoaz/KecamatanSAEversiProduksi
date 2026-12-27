@@ -559,7 +559,14 @@
                 <div class="col-12">
                     <label class="ps-label" for="psManualDescInput">Deskripsi singkat (opsional)</label>
                     <input type="text" id="psManualDescInput" class="form-control form-control-sm" maxlength="240" placeholder="Contoh: kemasan standing pouch bening, rasa pedas daun jeruk">
-                    <div class="ps-help">Mode cepat untuk produk yang belum masuk Etalase. Unggah foto produk langsung di aplikasi AI tujuan saat menempel prompt.</div>
+                </div>
+                <div class="col-12">
+                    <label class="ps-label" for="psManualPhotoInput">Foto Acuan Produk untuk AI Vision (opsional · JPG/PNG/WEBP ≤ 5 MB)</label>
+                    <div class="d-flex align-items-center gap-2">
+                        <img id="psManualThumbImg" src="" alt="Preview foto acuan" class="ps-mini-thumb d-none">
+                        <input type="file" id="psManualPhotoInput" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm">
+                    </div>
+                    <div class="ps-help">Dibaca sementara oleh AI Vision agar warna, bentuk kemasan &amp; label akurat (tidak disimpan ke server). Untuk video mentah dari warga, gunakan tombol <strong>VO &amp; Teks</strong> di kartu kampanye.</div>
                 </div>
             </div>
 
@@ -1341,15 +1348,38 @@
         }
 
         try {
-            const resp = await fetch(GENERATE_URL, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': CSRF,
-                },
-                body: JSON.stringify(payload),
-            });
+            const manualPhotoFile = (state.inputMode === 'manual' && el('psManualPhotoInput')?.files?.[0])
+                ? el('psManualPhotoInput').files[0]
+                : null;
+            let fetchOpts;
+            if (manualPhotoFile) {
+                const fd = new FormData();
+                Object.keys(payload).forEach(function (k) {
+                    const v = payload[k];
+                    if (v === null || v === undefined) return;
+                    fd.append(k, typeof v === 'boolean' ? (v ? '1' : '0') : String(v));
+                });
+                fd.append('manual_photo', manualPhotoFile);
+                fetchOpts = {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': CSRF,
+                    },
+                    body: fd,
+                };
+            } else {
+                fetchOpts = {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': CSRF,
+                    },
+                    body: JSON.stringify(payload),
+                };
+            }
+            const resp = await fetch(GENERATE_URL, fetchOpts);
             const data = await resp.json();
             if (!resp.ok) {
                 const msg = data.message || 'Input belum lengkap. Periksa pilihan UMKM dan aplikasi AI.';
@@ -1441,6 +1471,34 @@
         if (opts.mediaType) {
             setMediaType(opts.mediaType, true);
         }
+        const manualPhotoEl = el('psManualPhotoInput');
+        const manualThumbEl = el('psManualThumbImg');
+        if (manualPhotoEl && !manualPhotoEl.dataset.bound) {
+            manualPhotoEl.dataset.bound = '1';
+            manualPhotoEl.addEventListener('change', function () {
+                const f = manualPhotoEl.files && manualPhotoEl.files[0];
+                if (!f) {
+                    if (manualThumbEl) manualThumbEl.classList.add('d-none');
+                    return;
+                }
+                if (f.size > 5 * 1024 * 1024) {
+                    alert('Ukuran foto acuan maksimal 5 MB.');
+                    manualPhotoEl.value = '';
+                    if (manualThumbEl) manualThumbEl.classList.add('d-none');
+                    return;
+                }
+                if (manualThumbEl) {
+                    manualThumbEl.src = URL.createObjectURL(f);
+                    manualThumbEl.classList.remove('d-none');
+                }
+                const refineCb = el('psRefineAi');
+                if (refineCb && !refineCb.disabled) {
+                    refineCb.checked = true;
+                }
+            });
+        }
+        if (manualPhotoEl) manualPhotoEl.value = '';
+        if (manualThumbEl) manualThumbEl.classList.add('d-none');
         el('psFormError').classList.add('d-none');
         el('psResultSection').classList.add('d-none');
         if (state.attachUrl) {

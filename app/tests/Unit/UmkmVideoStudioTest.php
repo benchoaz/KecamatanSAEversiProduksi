@@ -112,4 +112,30 @@ class UmkmVideoStudioTest extends TestCase
             @unlink($tmpAudio);
         }
     }
+
+    public function test_prompt_generator_accepts_temporary_manual_reference_photo(): void
+    {
+        $tmpImg = sys_get_temp_dir().'/manual_ref_'.uniqid().'.png';
+        $im = imagecreatetruecolor(600, 600);
+        imagepng($im, $tmpImg);
+        imagedestroy($im);
+
+        try {
+            $umkm = new \App\Models\Umkm(['nama_usaha' => 'Dapur Bu Siti', 'jenis_usaha' => 'kuliner']);
+            $product = new \App\Models\UmkmProduct(['nama_produk' => 'Keripik Tempe']);
+            $svc = app(\App\Services\UmkmPromptGeneratorService::class);
+            $res = $svc->generate([
+                'media_type' => 'image',
+                'engine' => 'nano_banana',
+                'manual_photo_abs' => $tmpImg,
+                'refine_with_ai' => false,
+            ], $umkm, $product);
+
+            $this->assertNotNull($res['reference_image']);
+            $this->assertSame(600, $res['reference_image']['width']);
+            $this->assertStringContainsString('Input Manual', (string) $res['reference_image']['source']);
+        } finally {
+            @unlink($tmpImg);
+        }
+    }
 }

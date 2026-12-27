@@ -37,6 +37,8 @@ class UmkmPromoRegistrationHandler
 
     private const MAX_IMAGE_BYTES = 5242880; // 5 MB
 
+    private const MAX_VIDEO_BYTES = 15728640; // 15 MB
+
     public static function isPromoState(?string $state): bool
     {
         return is_string($state) && str_starts_with($state, 'UMKM_PROMO_');
@@ -569,9 +571,9 @@ class UmkmPromoRegistrationHandler
                 "• Produk: *{$temp['nama_produk']}*\n".
                 "• Harga: *{$hargaLabel}*\n".
                 "• Kategori: *{$temp['jenis_usaha']}*\n\n".
-                "*Langkah 3/4 — Foto Produk*\n".
-                "Silakan *kirim 1 foto produk* langsung di chat ini (posisi jelas & terang).\n\n".
-                'Atau ketik *LEWATI* jika foto belum siap sekarang.',
+                "*Langkah 3/4 — Foto atau Video Produk*\n".
+                "Silakan *kirim 1 foto produk* atau *1 video pendek (MP4/MOV, maks. 15 MB)* langsung di chat ini.\n\n".
+                'Atau ketik *LEWATI* jika belum siap sekarang.',
             'state_update' => self::STATE_FOTO,
         ];
     }
@@ -593,9 +595,15 @@ class UmkmPromoRegistrationHandler
         }
 
         if ($mediaPath !== null && trim($mediaPath) !== '') {
-            $savedPath = $this->downloadAndStoreGowaImage($mediaPath);
-            if ($savedPath !== null) {
-                $temp['foto_path'] = $savedPath;
+            $saved = $this->downloadAndStoreGowaMedia($mediaPath);
+            if ($saved !== null) {
+                if ($saved['type'] === 'video') {
+                    $temp['video_path'] = $saved['path'];
+                    $temp['foto_path'] = $saved['thumb_path'] ?? null;
+                } else {
+                    $temp['foto_path'] = $saved['path'];
+                    $temp['video_path'] = null;
+                }
                 $session->updateState(self::STATE_CONFIRM, $temp);
 
                 return $this->buildConfirmPrompt($session, $temp);
@@ -604,8 +612,8 @@ class UmkmPromoRegistrationHandler
             return [
                 'success' => true,
                 'intent' => 'umkm_promo_photo_failed',
-                'reply' => "Foto sudah diterima, namun belum dapat disimpan otomatis oleh server (format harus JPG/PNG/WEBP, maks. 5 MB).\n\n".
-                    "Silakan coba kirim ulang foto produk, atau ketik *LEWATI* untuk melanjutkan — foto bisa ditambahkan menyusul lewat Portal Warga.",
+                'reply' => "Media sudah diterima, namun belum dapat disimpan otomatis (format foto JPG/PNG/WEBP maks. 5 MB atau video MP4/MOV maks. 15 MB).\n\n".
+                    "Silakan coba kirim ulang foto/video produk, atau ketik *LEWATI* untuk melanjutkan — media bisa ditambahkan menyusul lewat Portal Warga.",
                 'state_update' => self::STATE_FOTO,
             ];
         }
@@ -633,7 +641,9 @@ class UmkmPromoRegistrationHandler
         $hargaLabel = ($temp['harga'] ?? 0) > 0
             ? 'Rp '.number_format((float) $temp['harga'], 0, ',', '.')
             : 'Tanya Penjual';
-        $fotoLabel = ! empty($temp['foto_path']) ? 'Tersimpan' : 'Belum ada (dapat dilengkapi nanti)';
+        $fotoLabel = ! empty($temp['video_path'])
+            ? ('Video pendek tersimpan'.(! empty($temp['foto_path']) ? ' + foto thumbnail otomatis ✓' : ''))
+            : (! empty($temp['foto_path']) ? 'Tersimpan' : 'Belum ada (dapat dilengkapi nanti)');
         $desk = ! empty($temp['deskripsi']) ? $temp['deskripsi'] : '-';
 
         return [
@@ -685,7 +695,18 @@ class UmkmPromoRegistrationHandler
 
                 // Automatically create a ready-to-review blasting draft (1:1 & 9:16 posters + AI captions)
                 try {
-                    app(\App\Services\UmkmBlastingService::class)->createDraftCampaign($umkm, $product);
+                    $draft = app(\App\Services\UmkmBlastingService::class)->createDraftCampaign($umkm, $product);
+                    if (! empty($temp['video_path'])) {
+                        $caps = is_array($draft->captions) ? $draft->captions : [];
+                        $caps['_video_studio'] = array_merge(is_array($caps['_video_studio'] ?? null) ? $caps['_video_studio'] : [], [
+                            'raw_video_path' => $temp['video_path'],
+                            'render_status' => 'idle',
+                        ]);
+                        $draft->update([
+                            'social_video_path' => $temp['video_path'],
+                            'captions' => $caps,
+                        ]);
+                    }
                 } catch (\Throwable $e) {
                     Log::warning('[UmkmPromoWA] Auto draft campaign failed: '.$e->getMessage());
                 }
@@ -752,7 +773,18 @@ class UmkmPromoRegistrationHandler
 
         // Automatically create a ready-to-review blasting draft (1:1 & 9:16 posters + AI captions)
         try {
-            app(\App\Services\UmkmBlastingService::class)->createDraftCampaign($umkm, $product);
+            $draft = app(\App\Services\UmkmBlastingService::class)->createDraftCampaign($umkm, $product);
+            if (! empty($temp['video_path'])) {
+                $caps = is_array($draft->captions) ? $draft->captions : [];
+                $caps['_video_studio'] = array_merge(is_array($caps['_video_studio'] ?? null) ? $caps['_video_studio'] : [], [
+                    'raw_video_path' => $temp['video_path'],
+                    'render_status' => 'idle',
+                ]);
+                $draft->update([
+                    'social_video_path' => $temp['video_path'],
+                    'captions' => $caps,
+                ]);
+            }
         } catch (\Throwable $e) {
             Log::warning('[UmkmPromoWA] Auto draft campaign failed: '.$e->getMessage());
         }
@@ -824,9 +856,12 @@ class UmkmPromoRegistrationHandler
     }
 
     /**
-     * Download image from GOWA safely (restricts host to configured GOWA API URL) and validate binary format.
+     * Download photo (<= 5MB) or short MP4/MOV video (<= 15MB) from GOWA safely
+     * (restricts scheme, host & port to configured GOWA API URL) and extract a JPEG frame for videos.
+     *
+     * @return array{type: 'image'|'video', path: string, thumb_path?: ?string}|null
      */
-    protected function downloadAndStoreGowaImage(string $mediaPath): ?string
+    protected function downloadAndStoreGowaMedia(string $mediaPath): ?array
     {
         try {
             $settings = WahaN8nSetting::getSettings();
@@ -837,8 +872,10 @@ class UmkmPromoRegistrationHandler
             if (preg_match('#^https?://#i', $trimmedPath)) {
                 $targetHost = strtolower((string) parse_url($trimmedPath, PHP_URL_HOST));
                 $allowedHost = strtolower((string) parse_url($gowaBase, PHP_URL_HOST));
-                if ($targetHost === '' || ($allowedHost !== '' && $targetHost !== $allowedHost)) {
-                    Log::warning('[UmkmPromoWA] Rejected media URL outside GOWA host', ['host' => $targetHost]);
+                $targetPort = parse_url($trimmedPath, PHP_URL_PORT);
+                $allowedPort = parse_url($gowaBase, PHP_URL_PORT);
+                if ($targetHost === '' || ($allowedHost !== '' && $targetHost !== $allowedHost) || ($allowedPort !== null && $targetPort !== $allowedPort)) {
+                    Log::warning('[UmkmPromoWA] Rejected media URL outside GOWA host/port', ['host' => $targetHost, 'port' => $targetPort]);
 
                     return null;
                 }
@@ -848,7 +885,7 @@ class UmkmPromoRegistrationHandler
                 $url = "{$gowaBase}/{$cleanRel}";
             }
 
-            $req = Http::timeout(15);
+            $req = Http::timeout(25);
             if ($basicAuth !== '' && str_contains($basicAuth, ':')) {
                 [$user, $pass] = explode(':', $basicAuth, 2);
                 $req = $req->withBasicAuth($user, $pass);
@@ -862,36 +899,64 @@ class UmkmPromoRegistrationHandler
             }
 
             $bytes = $resp->body();
-            if ($bytes === '' || strlen($bytes) > self::MAX_IMAGE_BYTES) {
-                Log::warning('[UmkmPromoWA] Media size invalid', ['bytes' => strlen($bytes)]);
+            $len = strlen($bytes);
+            if ($len === 0 || $len > self::MAX_VIDEO_BYTES) {
+                Log::warning('[UmkmPromoWA] Media size invalid', ['bytes' => $len]);
 
                 return null;
             }
 
-            $info = @getimagesizefromstring($bytes);
-            if (! $info || ! isset($info[2])) {
-                Log::warning('[UmkmPromoWA] Media is not a valid image');
+            // 1. Check image first (<= 5 MB)
+            if ($len <= self::MAX_IMAGE_BYTES) {
+                $info = @getimagesizefromstring($bytes);
+                if ($info && isset($info[2])) {
+                    $ext = match ($info[2]) {
+                        IMAGETYPE_JPEG => 'jpg',
+                        IMAGETYPE_PNG => 'png',
+                        IMAGETYPE_WEBP => 'webp',
+                        default => null,
+                    };
+                    if ($ext !== null) {
+                        $filename = 'umkm/usaha/wa_'.Str::random(24).".{$ext}";
+                        Storage::disk('public')->put($filename, $bytes);
 
-                return null;
+                        return ['type' => 'image', 'path' => $filename];
+                    }
+                }
             }
 
-            $ext = match ($info[2]) {
-                IMAGETYPE_JPEG => 'jpg',
-                IMAGETYPE_PNG => 'png',
-                IMAGETYPE_WEBP => 'webp',
-                default => null,
-            };
+            // 2. Check MP4/MOV video magic bytes (`ftyp` box at offset 4)
+            $isIsoBmff = $len > 12 && substr($bytes, 4, 4) === 'ftyp';
+            $contentType = strtolower((string) $resp->header('Content-Type'));
+            if ($isIsoBmff || str_contains($contentType, 'video/mp4') || str_contains($contentType, 'video/quicktime')) {
+                $videoRel = 'social_videos/umkm/wa_'.Str::random(20).'.mp4';
+                Storage::disk('public')->makeDirectory('social_videos/umkm');
+                Storage::disk('public')->put($videoRel, $bytes);
 
-            if ($ext === null) {
-                return null;
+                // Extract 1 crisp JPEG frame for Etalase / 1:1 poster automatically
+                $thumbRel = null;
+                try {
+                    $candThumb = 'umkm/usaha/wa_thumb_'.Str::random(20).'.jpg';
+                    Storage::disk('public')->makeDirectory('umkm/usaha');
+                    $ok = app(\App\Services\UmkmVideoRenderService::class)->extractThumbnailFrame(
+                        Storage::disk('public')->path($videoRel),
+                        Storage::disk('public')->path($candThumb)
+                    );
+                    if ($ok) {
+                        $thumbRel = $candThumb;
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning('[UmkmPromoWA] Video thumbnail extract skipped', ['error' => $e->getMessage()]);
+                }
+
+                return ['type' => 'video', 'path' => $videoRel, 'thumb_path' => $thumbRel];
             }
 
-            $filename = 'umkm/usaha/wa_'.Str::random(24).".{$ext}";
-            Storage::disk('public')->put($filename, $bytes);
+            Log::warning('[UmkmPromoWA] Media is neither valid image nor MP4/MOV video');
 
-            return $filename;
+            return null;
         } catch (\Throwable $e) {
-            Log::error('[UmkmPromoWA] downloadAndStoreGowaImage error', ['error' => $e->getMessage()]);
+            Log::error('[UmkmPromoWA] downloadAndStoreGowaMedia error', ['error' => $e->getMessage()]);
 
             return null;
         }

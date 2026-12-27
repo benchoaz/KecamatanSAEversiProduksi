@@ -209,7 +209,14 @@ class UmkmBlastingController extends Controller
             if (! in_array($vExt, ['mp4', 'mov'], true)) {
                 $vExt = 'mp4';
             }
-            $extraVideo['social_video_path'] = $vFile->storeAs('social_videos/umkm', \Illuminate\Support\Str::uuid().'.'.$vExt, 'public');
+            $storedVid = $vFile->storeAs('social_videos/umkm', \Illuminate\Support\Str::uuid().'.'.$vExt, 'public');
+            $extraVideo['social_video_path'] = $storedVid;
+            $caps = is_array($campaign->captions) ? $campaign->captions : [];
+            $caps['_video_studio'] = array_merge(is_array($caps['_video_studio'] ?? null) ? $caps['_video_studio'] : [], [
+                'raw_video_path' => $storedVid,
+                'render_status' => 'idle',
+            ]);
+            $extraVideo['captions'] = $caps;
         }
         if (! empty($extraVideo)) {
             $campaign->update($extraVideo);
@@ -330,6 +337,9 @@ class UmkmBlastingController extends Controller
     public function sendTikTokInbox(int $id, TikTokPostingService $tiktok)
     {
         $campaign = UmkmBlastCampaign::with(['umkm', 'targets'])->findOrFail($id);
+        if (in_array($campaign->status, ['withdrawn', 'cancelled'], true)) {
+            return redirect()->back()->with('error', 'Kampanye yang sudah ditarik/dibatalkan tidak dapat dipublikasikan.');
+        }
         $account = SocialMediaAccount::where('platform', 'tiktok')->first();
 
         if (! $account || empty($account->access_token)) {
@@ -400,6 +410,9 @@ class UmkmBlastingController extends Controller
     public function publishMetaNow(int $id, MetaGraphService $meta)
     {
         $campaign = UmkmBlastCampaign::with(['umkm', 'targets'])->findOrFail($id);
+        if (in_array($campaign->status, ['withdrawn', 'cancelled'], true)) {
+            return redirect()->back()->with('error', 'Kampanye yang sudah ditarik/dibatalkan tidak dapat dipublikasikan.');
+        }
         $baseUrl = rtrim((string) (AppProfile::first()?->public_url ?: config('app.url')), '/');
         $posterRel = $campaign->poster_square_path ?: $campaign->poster_vertical_path;
         $videoRel = (string) ($campaign->social_video_path ?? '');
@@ -856,6 +869,7 @@ class UmkmBlastingController extends Controller
             'manual_business_name' => 'nullable|string|max:80',
             'manual_category' => 'nullable|in:'.implode(',', array_keys(UmkmPromptGeneratorService::categoryOptions())),
             'manual_description' => 'nullable|string|max:240',
+            'manual_photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
             'media_type' => 'required|in:image,video',
             'engine' => 'required|in:'.implode(',', array_keys((array) config('umkm_prompt.engines', []))),
             'aspect_ratio' => 'nullable|in:'.implode(',', UmkmPromptGeneratorService::ASPECTS),
@@ -892,6 +906,13 @@ class UmkmBlastingController extends Controller
             ]);
             if (! empty($validated['manual_category'])) {
                 $validated['category_override'] = $validated['manual_category'];
+            }
+            if ($request->hasFile('manual_photo')) {
+                $validated['manual_photo_abs'] = $request->file('manual_photo')->getRealPath();
+                // Automatically enable AI Vision refinement when operator attaches a reference photo
+                if (empty($validated['refine_with_ai'])) {
+                    $validated['refine_with_ai'] = true;
+                }
             }
         } else {
             $campaign = ! empty($validated['campaign_id'])
@@ -962,8 +983,15 @@ class UmkmBlastingController extends Controller
         $done = [];
         if ($request->hasFile('social_video')) {
             $this->safeDeleteStagingVideo($campaign->social_video_path);
-            $updates['social_video_path'] = $this->storeSocialVideo($request->file('social_video'));
+            $storedVid = $this->storeSocialVideo($request->file('social_video'));
+            $updates['social_video_path'] = $storedVid;
             $updates['social_video_delete_at'] = null;
+            $caps = is_array($campaign->captions) ? $campaign->captions : [];
+            $caps['_video_studio'] = array_merge(is_array($caps['_video_studio'] ?? null) ? $caps['_video_studio'] : [], [
+                'raw_video_path' => $storedVid,
+                'render_status' => 'idle',
+            ]);
+            $updates['captions'] = $caps;
             $done[] = 'video medsos';
         }
 
@@ -996,7 +1024,7 @@ class UmkmBlastingController extends Controller
             $done[] = $slot === 'vertical' ? 'poster 9:16' : 'poster 1:1';
         }
 
-        $caps = $campaign->captions ?? [];
+        $caps = is_array($updates['captions'] ?? null) ? $updates['captions'] : ($campaign->captions ?? []);
         if ($request->boolean('ai_generated')) {
             $caps['_ai_media'] = true;
             $updates['captions'] = $caps;
