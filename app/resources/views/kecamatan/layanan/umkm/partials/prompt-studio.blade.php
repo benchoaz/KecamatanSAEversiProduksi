@@ -575,6 +575,12 @@
                 </div>
             </div>
 
+            <div class="mb-3" id="psProductionModeWrap">
+                <label class="ps-label" for="psProductionModeSelect">Alur Produksi Video</label>
+                <select id="psProductionModeSelect" class="form-select form-select-sm"></select>
+                <div class="ps-help" id="psProductionModeHelp">1 klip langsung cocok jika foto produk sudah rapi. Pilih <strong>2-Tahap</strong> jika foto HP masih gelap/berantakan.</div>
+            </div>
+
             <div class="row g-2 mb-3">
                 <div class="col-8">
                     <label class="ps-label" for="psEngineSelect">Aplikasi AI Tujuan</label>
@@ -637,6 +643,11 @@
                         <label class="form-check-label small" for="psIncludeHuman">Tampilkan tangan/orang mengambil produk</label>
                     </div>
 
+                    <div class="mb-2">
+                        <label class="ps-label" for="psLabelTextInput">Teks persis di label kemasan (opsional)</label>
+                        <input type="text" id="psLabelTextInput" class="form-control form-control-sm" maxlength="60" placeholder="Contoh: Cangkarok Bu Sri (agar AI tidak salah eja label)">
+                    </div>
+
                     <div>
                         <label class="ps-label" for="psNotesInput">Catatan tambahan (Bahasa Indonesia)</label>
                         <textarea id="psNotesInput" class="form-control form-control-sm" rows="2" maxlength="300" placeholder="Contoh: tambah daun pisang dan cabai merah, suasana pagi"></textarea>
@@ -674,7 +685,9 @@
 
             <div id="psWarningsBox" class="d-none mb-3"></div>
             <div id="psRefCardWrap" class="mb-3"></div>
+            <div id="psVisionWrap" class="d-none mb-3"></div>
             <div id="psSettingsHintWrap" class="mb-3"></div>
+            <div id="psTwoStageWrap" class="d-none mb-3"></div>
             <div id="psVariantsWrap"></div>
             <div id="psFollowUpsWrap" class="d-none"></div>
 
@@ -991,6 +1004,7 @@
         el('psMotionWrap').classList.toggle('d-none', state.mediaType !== 'video');
         el('psDurationWrap').classList.toggle('d-none', state.mediaType !== 'video');
         el('psAudioWrap').classList.toggle('d-none', state.mediaType !== 'video');
+        el('psProductionModeWrap').classList.toggle('d-none', state.mediaType !== 'video');
         if (updateAspect) {
             el('psAspectSelect').value = state.mediaType === 'video' ? '9:16' : '1:1';
         }
@@ -1077,6 +1091,27 @@
             refWrap.appendChild(card);
         }
 
+        // Vision Detection Summary (when AI Vision analyzed the product photo)
+        const visWrap = el('psVisionWrap');
+        clear(visWrap);
+        if (data.vision && typeof data.vision === 'object') {
+            const parts = [];
+            if (data.vision.container) parts.push('Kemasan: ' + data.vision.container);
+            if (data.vision.dominant_colors) parts.push('Warna: ' + data.vision.dominant_colors);
+            if (data.vision.material) parts.push('Bahan: ' + data.vision.material);
+            if (data.vision.has_label_text) parts.push('Ada teks label');
+            if (parts.length) {
+                visWrap.classList.remove('d-none');
+                const vBox = makeEl('div', 'ps-context-bar mb-0');
+                vBox.appendChild(makeEl('div', 'small', 'Terdeteksi AI dari foto: ' + parts.join(' · ')));
+                visWrap.appendChild(vBox);
+            } else {
+                visWrap.classList.add('d-none');
+            }
+        } else {
+            visWrap.classList.add('d-none');
+        }
+
         // Settings hint + Open external tool
         const targetHint = el('psSettingsHintWrap');
         clear(targetHint);
@@ -1101,7 +1136,42 @@
         }
         targetHint.appendChild(hintBox);
 
-        // Variants
+        // Two-Stage (Foto Studio -> Video) Card
+        const tsWrap = el('psTwoStageWrap');
+        clear(tsWrap);
+        if (data.two_stage && data.two_stage.stage_a && data.two_stage.stage_b) {
+            tsWrap.classList.remove('d-none');
+            [data.two_stage.stage_a, data.two_stage.stage_b].forEach((st, sIdx) => {
+                const card = makeEl('div', 'ps-prompt-card');
+                const head = makeEl('div', 'd-flex flex-wrap justify-content-between align-items-center gap-2 mb-1');
+                head.appendChild(makeEl('strong', 'small', st.title || ('Tahap ' + (sIdx === 0 ? 'A' : 'B'))));
+                head.appendChild(makeEl('span', 'ps-badge-tier is-ai', st.tool_label || ''));
+                card.appendChild(head);
+                if (st.tip_id) {
+                    card.appendChild(makeEl('div', 'ps-help mt-0 mb-2', st.tip_id));
+                }
+                card.appendChild(makeEl('pre', 'ps-prompt-text', st.prompt || ''));
+                const row = makeEl('div', 'd-flex flex-wrap gap-2 mt-2');
+                const cBtn = makeEl('button', 'ps-btn-primary py-1 px-3', sIdx === 0 ? 'Salin Prompt Foto' : 'Salin Prompt Video');
+                cBtn.type = 'button';
+                cBtn.style.fontSize = '0.76rem';
+                cBtn.addEventListener('click', () => copyText(st.prompt || '', cBtn, cBtn.textContent));
+                row.appendChild(cBtn);
+                if (st.tool_url) {
+                    const oBtn = makeEl('a', 'ps-btn-outline', 'Buka ' + (st.tool_label || 'Aplikasi') + ' ↗');
+                    oBtn.href = st.tool_url;
+                    oBtn.target = '_blank';
+                    oBtn.rel = 'noopener';
+                    row.appendChild(oBtn);
+                }
+                card.appendChild(row);
+                tsWrap.appendChild(card);
+            });
+        } else {
+            tsWrap.classList.add('d-none');
+        }
+
+        // Variants (skip duplicating when two_stage is rendered)
         const vWrap = el('psVariantsWrap');
         clear(vWrap);
         const tierLabel = data.tier && data.tier.startsWith('ai:')
@@ -1109,16 +1179,21 @@
             : 'Generator Lokal';
         const isAi = Boolean(data.tier && data.tier.startsWith('ai:'));
 
-        (data.variants || []).forEach((v, idx) => {
+        (data.two_stage ? [] : (data.variants || [])).forEach((v, idx) => {
             const card = makeEl('div', 'ps-prompt-card');
 
             const head = makeEl('div', 'd-flex flex-wrap justify-content-between align-items-center gap-2 mb-2');
             const titleGroup = makeEl('div', 'd-flex align-items-center gap-2 flex-wrap');
-            titleGroup.appendChild(makeEl('strong', 'small', ((data.variants || []).length > 1 ? 'Variasi ' + (idx + 1) + ': ' : '') + (v.label || 'Prompt')));
+            const defaultPrefix = v.shot_number ? '' : (((data.variants || []).length > 1 ? 'Variasi ' + (idx + 1) + ': ' : ''));
+            titleGroup.appendChild(makeEl('strong', 'small', defaultPrefix + (v.label || 'Prompt')));
             titleGroup.appendChild(makeEl('span', 'ps-badge-tier' + (isAi ? ' is-ai' : ''), tierLabel));
             head.appendChild(titleGroup);
             head.appendChild(makeEl('span', 'ps-num text-muted', (v.char_count || v.prompt.length) + ' karakter'));
             card.appendChild(head);
+
+            if (v.continuity_tip_id) {
+                card.appendChild(makeEl('div', 'ps-help mt-0 mb-2', v.continuity_tip_id));
+            }
 
             const pre = makeEl('pre', 'ps-prompt-text', v.prompt);
             card.appendChild(pre);
@@ -1232,6 +1307,8 @@
             duration: parseInt(el('psDurationSelect').value, 10) || 5,
             goal: el('psGoalSelect').value,
             audio_mode: el('psAudioModeSelect').value,
+            production_mode: state.mediaType === 'video' ? el('psProductionModeSelect').value : 'single',
+            label_text: el('psLabelTextInput').value.trim(),
             variants: parseInt(el('psVariantsSelect').value, 10) || 1,
             include_human: el('psIncludeHuman').checked,
             extra_notes: el('psNotesInput').value.trim(),
@@ -1301,6 +1378,7 @@
     populateSelect(el('psMotionSelect'), CONFIG.motions);
     populateSelect(el('psGoalSelect'), CONFIG.goals);
     populateSelect(el('psAudioModeSelect'), CONFIG.audio_modes);
+    populateSelect(el('psProductionModeSelect'), CONFIG.production_modes);
     populateSelect(el('psManualCategorySelect'), CONFIG.categories);
     populateProducts(el('psUmkmSelect').value);
     setMediaType('video', true);

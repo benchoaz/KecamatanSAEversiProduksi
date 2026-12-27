@@ -124,6 +124,7 @@ class UmkmBlastingController extends Controller
             'motions' => UmkmPromptGeneratorService::motionOptions(),
             'goals' => UmkmPromptGeneratorService::GOALS,
             'audio_modes' => UmkmPromptGeneratorService::AUDIO_MODES,
+            'production_modes' => UmkmPromptGeneratorService::PRODUCTION_MODES,
             'categories' => UmkmPromptGeneratorService::categoryOptions(),
             'ai_ready' => (bool) ($profile?->is_umkm_ai_active && ! empty($profile?->umkm_ai_key)),
             'umkms' => $promptUmkms->map(fn ($u) => [
@@ -851,6 +852,8 @@ class UmkmBlastingController extends Controller
             'duration' => 'nullable|in:5,8,10',
             'goal' => 'nullable|in:'.implode(',', array_keys(UmkmPromptGeneratorService::GOALS)),
             'audio_mode' => 'nullable|in:'.implode(',', array_keys(UmkmPromptGeneratorService::AUDIO_MODES)),
+            'production_mode' => 'nullable|in:'.implode(',', array_keys(UmkmPromptGeneratorService::PRODUCTION_MODES)),
+            'label_text' => 'nullable|string|max:60',
             'include_human' => 'nullable|boolean',
             'extra_notes' => 'nullable|string|max:300',
             'variants' => 'nullable|integer|min:1|max:3',

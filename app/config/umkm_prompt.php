@@ -19,14 +19,14 @@ return [
 
     'engines' => [
         'seedance' => [
-            'label' => 'Dreamina (Seedance)',
+            'label' => 'Dreamina (Seedance 2.0 / Seedream 4.0)',
             'vendor' => 'CapCut / ByteDance',
             'url' => 'https://dreamina.capcut.com/',
             'image' => true,
             'video' => true,
             'negative_separate' => false,
             'max_chars' => 1500,
-            'note' => 'Kuat untuk video produk & kuliner. Login dengan akun CapCut/TikTok/Google.',
+            'note' => 'Kuat untuk video produk (@Image1) & foto kemasan tajam (Seedream 4.0). Login akun CapCut/TikTok/Google.',
             'steps' => [
                 'image' => [
                     'Unduh foto acuan produk di atas.',
@@ -44,14 +44,14 @@ return [
             ],
         ],
         'kling' => [
-            'label' => 'Kling AI',
+            'label' => 'Kling AI (2.1 / 3.x)',
             'vendor' => 'Kuaishou',
             'url' => 'https://app.klingai.com/',
             'image' => true,
             'video' => true,
             'negative_separate' => true,
             'max_chars' => 2000,
-            'note' => 'Gerakan kamera & efek fisik (uap, embun, kain) paling realistis. Punya kolom Negative Prompt.',
+            'note' => 'Gerakan kamera, interaksi tangan & efek fisik (uap, embun, kain) paling realistis. Punya kolom Negative Prompt.',
             'steps' => [
                 'image' => [
                     'Unduh foto acuan produk di atas.',
@@ -69,14 +69,14 @@ return [
             ],
         ],
         'veo' => [
-            'label' => 'Google Flow (Veo)',
+            'label' => 'Google Flow (Veo 3.1)',
             'vendor' => 'Google',
             'url' => 'https://labs.google/fx/tools/flow',
             'image' => false,
             'video' => true,
             'negative_separate' => false,
             'max_chars' => 1800,
-            'note' => 'Video sinematik dengan suara latar langsung jadi. Login akun Google.',
+            'note' => 'Video sinematik dengan audio natif sinkron (musik/ASMR). Login akun Google.',
             'steps' => [
                 'video' => [
                     'Unduh foto acuan produk di atas.',
@@ -88,14 +88,14 @@ return [
             ],
         ],
         'nano_banana' => [
-            'label' => 'Gemini (Nano Banana)',
+            'label' => 'Gemini (Nano Banana Pro)',
             'vendor' => 'Google',
             'url' => 'https://gemini.google.com/',
             'image' => true,
             'video' => false,
             'negative_separate' => false,
             'max_chars' => 1500,
-            'note' => 'Paling rapi mengganti latar & cahaya foto tanpa mengubah tulisan di kemasan.',
+            'note' => 'Paling rapi mengganti latar & cahaya foto tanpa mengubah tulisan di kemasan. Mendukung perbaikan lewat chat.',
             'steps' => [
                 'image' => [
                     'Unduh foto acuan produk di atas.',
@@ -103,6 +103,48 @@ return [
                     'Tempel prompt dan kirim.',
                     'Jika ada bagian yang berubah, balas dengan perintah singkat, misalnya: "kembalikan tulisan label seperti foto asli".',
                     'Unduh gambar untuk diunggah di Langkah 3.',
+                ],
+            ],
+        ],
+        'sora' => [
+            'label' => 'OpenAI Sora 2',
+            'vendor' => 'OpenAI',
+            'url' => 'https://sora.chatgpt.com/',
+            'image' => false,
+            'video' => true,
+            'negative_separate' => false,
+            'max_chars' => 1800,
+            'note' => 'Sangat kuat di fisika nyata (cairan, uap, berat benda, pantulan kaca). Login akun ChatGPT.',
+            'steps' => [
+                'video' => [
+                    'Unduh foto acuan produk di atas.',
+                    'Buka Sora 2, lampirkan foto acuan sebagai frame awal (Image to Video).',
+                    'Tempel prompt, pilih rasio dan durasi sesuai pilihan Anda, lalu Generate.',
+                    'Periksa label kemasan dan kelancaran gerakan. Unduh MP4 untuk Langkah 3.',
+                ],
+            ],
+        ],
+        'wan' => [
+            'label' => 'Wan AI (Wan 2.2 / 2.6)',
+            'vendor' => 'Alibaba / Open Weights',
+            'url' => 'https://wan.video/',
+            'image' => true,
+            'video' => true,
+            'negative_separate' => true,
+            'max_chars' => 1800,
+            'note' => 'Ramah kuota gratis/hemat dengan struktur prompt terpisah koma & kolom Negative Prompt.',
+            'steps' => [
+                'image' => [
+                    'Unduh foto acuan produk di atas.',
+                    'Buka Wan AI (atau platform penyedia Wan 2.2/2.6), pilih Image Generation & unggah foto referensi.',
+                    'Tempel prompt ke kolom Prompt dan negative prompt ke kolom Negative Prompt.',
+                    'Unduh hasil terbaik untuk Langkah 3.',
+                ],
+                'video' => [
+                    'Unduh foto acuan produk di atas.',
+                    'Buka Wan AI, pilih Image to Video lalu unggah foto acuan sebagai frame pertama.',
+                    'Tempel prompt dan negative prompt, atur rasio & durasi, lalu Generate.',
+                    'Unduh MP4 (maks. 20 MB) untuk Langkah 3.',
                 ],
             ],
         ],

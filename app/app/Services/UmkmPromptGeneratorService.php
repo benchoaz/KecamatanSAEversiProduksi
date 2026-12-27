@@ -55,6 +55,12 @@ class UmkmPromptGeneratorService
         'silent' => 'Tanpa suara (musik ditambah di CapCut)',
     ];
 
+    public const PRODUCTION_MODES = [
+        'single' => '1 Klip Langsung',
+        'two_stage' => '2-Tahap (Foto Studio → Video)',
+        'storyboard_3shot' => 'Storyboard 3 Shot (15 Detik)',
+    ];
+
     /**
      * Profil visual per kategori UMKM. Semua teks EN ditulis dengan verba & kondisi fisik (tanpa kata klise).
      */
@@ -256,26 +262,65 @@ class UmkmPromptGeneratorService
     protected const NOTE_KEYWORDS = [
         'pedas' => 'a few fresh red chilies',
         'cabai' => 'a few fresh red chilies',
+        'cabe' => 'a few fresh red chilies',
         'daun pisang' => 'a banana leaf',
-        'bambu' => 'bamboo accents',
-        'kayu' => 'a wooden surface',
-        'batik' => 'a folded batik cloth',
-        'es batu' => 'ice cubes',
+        'daun jeruk' => 'fresh kaffir lime leaves',
+        'jeruk nipis' => 'halved fresh green lime',
+        'bawang goreng' => 'a pinch of crispy fried shallots',
+        'sambal' => 'a small clay dish of red chili sambal',
+        'gula merah' => 'natural palm sugar blocks',
+        'madu' => 'a wooden honey dipper with golden honey',
+        'teh' => 'a warm cup of clear tea',
+        'bambu' => 'woven bamboo accents',
+        'anyaman' => 'traditional woven rattan mat',
+        'rotan' => 'a woven rattan tray',
+        'keranjang' => 'a small handmade woven basket',
+        'kayu gelap' => 'a dark walnut wooden table',
+        'kayu terang' => 'a light natural pine wood surface',
+        'kayu' => 'a warm wooden surface',
+        'marmer' => 'a clean white marble countertop',
+        'batu' => 'a natural textured stone surface',
+        'batik' => 'a folded traditional batik cloth',
+        'linen' => 'softly draped natural linen fabric',
+        'es batu' => 'clear glistening ice cubes',
+        'embun' => 'fine cold condensation droplets',
+        'uap' => 'gentle rising warm steam',
+        'asap' => 'faint natural warm steam',
+        'kriuk' => 'a few crisp golden pieces beside the pack',
+        'renyah' => 'a few crisp pieces placed beside the product',
+        'toples' => 'a clear glass jar with lid',
+        'botol kaca' => 'a clean transparent glass bottle',
+        'pouch' => 'standing pouch packaging neatly upright',
+        'kotak' => 'clean cardboard gift box',
+        'pita' => 'a neat rustic twine ribbon',
         'gelas' => 'a clear glass',
-        'piring' => 'a ceramic plate',
+        'piring kayu' => 'a small teak wooden plate',
+        'piring' => 'a clean ceramic plate',
+        'mangkuk' => 'a small ceramic bowl',
+        'sendok' => 'a wooden spoon beside the dish',
         'daun' => 'fresh green leaves',
-        'bunga' => 'a few small flowers',
-        'kopi' => 'scattered coffee beans',
+        'bunga' => 'a few small natural flowers',
+        'kopi' => 'scattered roasted coffee beans',
         'rempah' => 'whole spices like cinnamon and star anise',
-        'jahe' => 'fresh ginger root',
-        'buah' => 'a few fresh fruits',
-        'sawah' => 'rice fields softly blurred in the background',
+        'jahe' => 'fresh ginger root slices',
+        'buah' => 'a few fresh local fruits',
+        'sawah' => 'green rice fields softly blurred in the background',
+        'dapur' => 'a tidy sunlit home kitchen backdrop',
+        'warung' => 'a warm modest village shop counter',
+        'taman' => 'softly blurred sunlit garden foliage',
+        'meja makan' => 'a clean home dining table',
         'malam' => 'warm evening lamp light',
-        'pagi' => 'early morning light',
-        'luar ruangan' => 'an outdoor setting',
-        'putih' => 'a white backdrop',
-        'hijau' => 'green accents',
-        'merah' => 'red accents',
+        'sore' => 'warm golden late-afternoon sunlight',
+        'pagi' => 'soft early morning window light',
+        'siang' => 'bright natural daylight',
+        'hangat' => 'warm inviting lighting',
+        'dingin' => 'cool fresh crisp lighting',
+        'segar' => 'bright fresh natural light',
+        'luar ruangan' => 'an outdoor natural daylight setting',
+        'putih' => 'a clean white studio backdrop',
+        'hijau' => 'natural green leaf accents',
+        'merah' => 'subtle red accents',
+        'tangan ibu' => 'a natural hand holding or serving the product',
         'keluarga' => 'a family sharing it at a table in the background',
     ];
 
@@ -287,18 +332,32 @@ class UmkmPromptGeneratorService
     {
         $ctx = $this->buildContext($opts, $umkm, $product, $campaign);
         $warnings = $ctx['warnings'];
+        $twoStage = null;
 
-        $variants = [];
-        for ($i = 0; $i < $ctx['variants']; $i++) {
-            $variants[] = $this->buildVariant($ctx, $i);
+        if ($ctx['production_mode'] === 'storyboard_3shot' && $ctx['media_type'] === 'video') {
+            $variants = $this->buildStoryboard3Shot($ctx);
+        } else {
+            $variants = [];
+            for ($i = 0; $i < $ctx['variants']; $i++) {
+                $variants[] = $this->buildVariant($ctx, $i);
+            }
+        }
+
+        if ($ctx['production_mode'] === 'two_stage' && $ctx['media_type'] === 'video') {
+            $twoStage = $this->buildTwoStageBundle($ctx, $variants[0]);
         }
 
         $tier = 'local';
+        $vision = null;
         if (! empty($opts['refine_with_ai'])) {
-            [$refined, $tierLabel, $aiWarning] = $this->tryRefineWithAi($ctx, $variants, $product, $umkm);
+            [$refined, $tierLabel, $aiWarning, $vision] = $this->tryRefineWithAi($ctx, $variants, $product, $umkm);
             if ($refined !== null) {
                 $variants = $refined;
                 $tier = $tierLabel;
+                if ($twoStage !== null && ! empty($variants[0]['prompt'])) {
+                    $twoStage['stage_b']['prompt'] = $variants[0]['prompt'];
+                    $twoStage['stage_b']['char_count'] = mb_strlen($variants[0]['prompt']);
+                }
             }
             if ($aiWarning) {
                 $warnings[] = $aiWarning;
@@ -310,6 +369,7 @@ class UmkmPromptGeneratorService
         return [
             'success' => true,
             'tier' => $tier,
+            'production_mode' => $ctx['production_mode'],
             'engine' => $ctx['engine'],
             'engine_label' => $engineCfg['label'],
             'engine_note' => $engineCfg['note'] ?? '',
@@ -321,6 +381,8 @@ class UmkmPromptGeneratorService
             'subject_name' => $ctx['product_name'],
             'negative_separate' => (bool) $engineCfg['negative_separate'],
             'reference_image' => $ctx['reference'],
+            'vision' => $vision,
+            'two_stage' => $twoStage,
             'variants' => $variants,
             'settings_hint' => [
                 'mode' => $ctx['media_type'] === 'video'
@@ -459,7 +521,14 @@ class UmkmPromptGeneratorService
         $duration = in_array($rawDuration, [5, 8, 10], true) ? $rawDuration : 5;
         $goal = array_key_exists($opts['goal'] ?? '', self::GOALS) ? $opts['goal'] : 'hook_ads';
         $audioMode = array_key_exists($opts['audio_mode'] ?? '', self::AUDIO_MODES) ? $opts['audio_mode'] : 'natural_sfx';
-        $variantsCount = max(1, min(3, (int) ($opts['variants'] ?? 1)));
+        $rawProdMode = (string) ($opts['production_mode'] ?? 'single');
+        $productionMode = ($mediaType === 'video' && array_key_exists($rawProdMode, self::PRODUCTION_MODES))
+            ? $rawProdMode
+            : 'single';
+        [$labelText] = $this->cleanName((string) ($opts['label_text'] ?? ''));
+        $variantsCount = $productionMode === 'storyboard_3shot'
+            ? 3
+            : max(1, min(3, (int) ($opts['variants'] ?? 1)));
 
         $categoryOverride = is_string($opts['category_override'] ?? null) ? $opts['category_override'] : '';
         $category = ($categoryOverride !== '' && array_key_exists($categoryOverride, self::CATEGORIES))
@@ -508,6 +577,8 @@ class UmkmPromptGeneratorService
             'duration' => $duration,
             'goal' => $goal,
             'audio_mode' => $audioMode,
+            'production_mode' => $productionMode,
+            'label_text' => $labelText,
             'variants' => $variantsCount,
             'category' => $category,
             'profile' => $profile,
@@ -680,6 +751,8 @@ class UmkmPromptGeneratorService
             'kling' => $ctx['media_type'] === 'video' ? $this->klingVideo($ctx, $parts) : $this->klingImage($ctx, $parts),
             'veo' => $this->veoVideo($ctx, $parts),
             'nano_banana' => $this->nanoBananaImage($ctx, $parts),
+            'sora' => $this->soraVideo($ctx, $parts),
+            'wan' => $ctx['media_type'] === 'video' ? $this->wanVideo($ctx, $parts) : $this->wanImage($ctx, $parts),
             default => $this->genericPrompt($ctx, $parts),
         };
 
@@ -715,14 +788,18 @@ class UmkmPromptGeneratorService
      */
     protected function identityLock(array $ctx): string
     {
+        $literal = ! empty($ctx['label_text'])
+            ? ' Keep exact printed label text "'.$ctx['label_text'].'" sharp, centered, and unwarped on the packaging.'
+            : '';
+
         if (! $ctx['has_photo']) {
-            return '';
+            return trim($literal);
         }
         if ($ctx['category'] === 'jasa') {
             return 'Keep the real place, tools and work shown in the reference photo; do not add equipment or people that are not there.';
         }
 
-        return 'Keep the exact product from the reference photo: same packaging shape, colors, logo and label text, unchanged and legible.';
+        return 'Keep the exact product from the reference photo: same packaging shape, colors, logo and label text, unchanged and legible.'.$literal;
     }
 
     /**
@@ -966,6 +1043,175 @@ class UmkmPromptGeneratorService
     }
 
     /**
+     * OpenAI Sora 2: fisika nyata, berat benda, cairan/uap, interaksi material.
+     *
+     * @param  array<string, mixed>  $ctx
+     * @param  array<string, string>  $parts
+     */
+    protected function soraVideo(array $ctx, array $parts): string
+    {
+        $subject = $ctx['has_photo'] ? "The exact product from the start frame ({$parts['subject']})" : ucfirst($parts['subject']);
+        $s = "Macro commercial shot ({$ctx['duration']}s). {$subject} rests on {$parts['surface']}";
+        $s .= $parts['props'] !== '' ? " with {$parts['props']} softly blurred behind. " : '. ';
+        if ($ctx['goal'] === 'hook_ads') {
+            $s .= ucfirst($parts['hook_video']).' with realistic weight, gravity, and natural material physics. ';
+        }
+        $s .= "Camera executes a {$parts['motion']}. ".ucfirst($parts['light']).", natural specular highlights, {$parts['lens']}, {$parts['composition']}. ";
+        if ($parts['identity'] !== '') {
+            $s .= $parts['identity'].' ';
+        }
+        $s .= $this->audioDirective($ctx, $parts).' ';
+        $s .= $parts['guard'];
+
+        return $s;
+    }
+
+    /**
+     * Wan 2.2 / 2.6: struktur modifier terpisah koma, ramah kuota gratis/hemat.
+     *
+     * @param  array<string, mixed>  $ctx
+     * @param  array<string, string>  $parts
+     */
+    protected function wanVideo(array $ctx, array $parts): string
+    {
+        $chunks = [
+            $ctx['has_photo'] ? "exact product from reference image ({$parts['subject']})" : $parts['subject'],
+            "resting on {$parts['surface']}",
+            $parts['props'] !== '' ? "{$parts['props']} softly blurred in background" : null,
+            $ctx['goal'] === 'hook_ads' ? $parts['hook_video'] : null,
+            "{$parts['motion']} over {$ctx['duration']} seconds",
+            $parts['light'],
+            $parts['lens'],
+            $parts['composition'],
+            $parts['identity'] !== '' ? $parts['identity'] : null,
+            'smooth natural physics, stable packaging geometry',
+        ];
+
+        return implode(', ', array_filter($chunks)).'.';
+    }
+
+    /**
+     * @param  array<string, mixed>  $ctx
+     * @param  array<string, string>  $parts
+     */
+    protected function wanImage(array $ctx, array $parts): string
+    {
+        $chunks = [
+            'commercial product photography',
+            $ctx['has_photo'] ? "exact product from reference image ({$parts['subject']})" : $parts['subject'],
+            "on {$parts['surface']}",
+            $parts['props'] !== '' ? "{$parts['props']} softly blurred behind" : null,
+            $parts['hook_image'],
+            $parts['light'].', natural soft contact shadow',
+            $parts['angle'],
+            $parts['lens'],
+            $parts['composition'],
+            $parts['identity'] !== '' ? $parts['identity'] : null,
+        ];
+
+        return implode(', ', array_filter($chunks)).'.';
+    }
+
+    /**
+     * Paket 2: Rangkaian 2-Tahap (Stage A: Foto Studio Nano Banana -> Stage B: Video Keyframe).
+     *
+     * @param  array<string, mixed>  $ctx
+     * @param  array<string, mixed>  $videoVariant
+     * @return array{stage_a: array<string, mixed>, stage_b: array<string, mixed>}
+     */
+    protected function buildTwoStageBundle(array $ctx, array $videoVariant): array
+    {
+        $engines = (array) config('umkm_prompt.engines', []);
+        $nanoCfg = $engines['nano_banana'] ?? ['label' => 'Gemini (Nano Banana Pro)', 'url' => 'https://gemini.google.com/', 'max_chars' => 1500, 'negative_separate' => false];
+
+        $stageACtx = array_merge($ctx, [
+            'engine' => 'nano_banana',
+            'engine_cfg' => $nanoCfg,
+            'media_type' => 'image',
+        ]);
+        $stageAVariant = $this->buildVariant($stageACtx, 0);
+
+        $stageBPrompt = $this->fitLength(
+            "Use the clean studio photo produced in Stage A as the exact Start Frame. Do not re-describe static appearance; animate only the motion, lighting shift, and physics:\n".$videoVariant['prompt'],
+            $this->guardrail($ctx),
+            (int) $ctx['engine_cfg']['max_chars']
+        );
+
+        return [
+            'stage_a' => [
+                'title' => 'Tahap A — Rapikan Foto HP Jadi Foto Studio (Start Frame)',
+                'tool_label' => $nanoCfg['label'],
+                'tool_url' => $nanoCfg['url'] ?? 'https://gemini.google.com/',
+                'prompt' => $stageAVariant['prompt'],
+                'char_count' => mb_strlen($stageAVariant['prompt']),
+                'tip_id' => 'Unggah foto asli HP ke Gemini (Nano Banana), tempel prompt ini, lalu unduh hasilnya untuk dipakai sebagai frame awal di Tahap B.',
+            ],
+            'stage_b' => [
+                'title' => 'Tahap B — Animasikan Foto Tahap A Menjadi Video',
+                'tool_label' => $ctx['engine_cfg']['label'],
+                'tool_url' => $ctx['engine_cfg']['url'] ?? null,
+                'prompt' => $stageBPrompt,
+                'negative_prompt' => $videoVariant['negative_prompt'] ?? null,
+                'char_count' => mb_strlen($stageBPrompt),
+                'tip_id' => 'Unggah foto hasil Tahap A sebagai Start Frame / @Image1 di '.$ctx['engine_cfg']['label'].', lalu tempel prompt ini agar bentuk kemasan tetap stabil.',
+            ],
+        ];
+    }
+
+    /**
+     * Paket 2: Storyboard 3 Shot x 5 detik (15 detik Reels/TikTok) dengan panduan Last-Frame-to-First-Frame.
+     *
+     * @param  array<string, mixed>  $ctx
+     * @return array<int, array<string, mixed>>
+     */
+    protected function buildStoryboard3Shot(array $ctx): array
+    {
+        $shotSpecs = [
+            [
+                'num' => 1,
+                'time' => '0s–5s',
+                'title' => 'Shot 1 (0–5s) · Hook Pembuka',
+                'motion' => 'macro_pan',
+                'goal' => 'hook_ads',
+                'tip' => 'Gunakan foto acuan produk sebagai Start Frame. Simpan frame terakhir video Shot 1 untuk menyambung ke Shot 2.',
+            ],
+            [
+                'num' => 2,
+                'time' => '5s–10s',
+                'title' => 'Shot 2 (5–10s) · Detail Kemasan & Label',
+                'motion' => 'orbit_15',
+                'goal' => 'catalog',
+                'tip' => 'Unggah frame terakhir Shot 1 (atau foto acuan) sebagai Start Frame agar transisi mulus dan label kemasan tetap tajam.',
+            ],
+            [
+                'num' => 3,
+                'time' => '10s–15s',
+                'title' => 'Shot 3 (10–15s) · Hero Sajian & Ruang Teks Harga/WA',
+                'motion' => 'slow_push_in',
+                'goal' => 'catalog',
+                'tip' => 'Gabungkan Shot 1 + Shot 2 + Shot 3 di CapCut (total 15 detik), lalu tambahkan teks harga & nomor WA di area kosong atas.',
+            ],
+        ];
+
+        $shots = [];
+        foreach ($shotSpecs as $idx => $spec) {
+            $shotCtx = array_merge($ctx, [
+                'duration' => 5,
+                'motion_req' => $spec['motion'],
+                'goal' => $spec['goal'],
+            ]);
+            $v = $this->buildVariant($shotCtx, $idx);
+            $v['label'] = $spec['title'];
+            $v['shot_number'] = $spec['num'];
+            $v['time_range'] = $spec['time'];
+            $v['continuity_tip_id'] = $spec['tip'];
+            $shots[] = $v;
+        }
+
+        return $shots;
+    }
+
+    /**
      * @param  array<string, mixed>  $ctx
      * @param  array<string, string>  $parts
      */
@@ -1059,13 +1305,13 @@ class UmkmPromptGeneratorService
     /**
      * @param  array<string, mixed>  $ctx
      * @param  array<int, array<string, mixed>>  $draftVariants
-     * @return array{0: ?array, 1: string, 2: ?string}
+     * @return array{0: ?array, 1: string, 2: ?string, 3: ?array}
      */
     protected function tryRefineWithAi(array $ctx, array $draftVariants, ?UmkmProduct $product, Umkm $umkm): array
     {
         $profile = AppProfile::first();
         if (! $profile || ! $profile->is_umkm_ai_active || empty($profile->umkm_ai_key)) {
-            return [null, 'local', 'AI Promosi UMKM belum aktif (atur di panel "AI Promosi UMKM"). Prompt dibuat dengan generator lokal.'];
+            return [null, 'local', 'AI Promosi UMKM belum aktif (atur di panel "AI Promosi UMKM"). Prompt dibuat dengan generator lokal.', null];
         }
 
         $quotaKey = 'umkm_prompt_ai_quota:'.now()->format('Ymd');
@@ -1073,7 +1319,7 @@ class UmkmPromptGeneratorService
         Cache::add($quotaKey, 0, now()->endOfDay());
         $used = (int) Cache::increment($quotaKey);
         if ($used > $limit) {
-            return [null, 'local', "Kuota \"Sempurnakan dengan AI\" hari ini ({$limit}x) sudah habis. Prompt dibuat dengan generator lokal."];
+            return [null, 'local', "Kuota \"Sempurnakan dengan AI\" hari ini ({$limit}x) sudah habis. Prompt dibuat dengan generator lokal.", null];
         }
 
         $payload = [
@@ -1083,6 +1329,10 @@ class UmkmPromptGeneratorService
             'aspect_ratio' => $ctx['aspect'],
             'duration' => $ctx['duration'],
             'goal' => $ctx['goal'],
+            'style' => $ctx['style'],
+            'style_label' => self::STYLES[$ctx['style']] ?? '',
+            'audio_mode' => $ctx['audio_mode'],
+            'label_text' => $ctx['label_text'],
             'max_chars' => (int) $ctx['engine_cfg']['max_chars'],
             'negative_separate' => (bool) $ctx['engine_cfg']['negative_separate'],
             'has_reference_photo' => $ctx['has_photo'],
@@ -1117,7 +1367,7 @@ class UmkmPromptGeneratorService
         ]);
 
         if ($result === null || empty($result['variants'])) {
-            return [null, 'local', 'AI sedang tidak tersedia. Prompt dibuat dengan generator lokal (tetap siap dipakai).'];
+            return [null, 'local', 'AI sedang tidak tersedia. Prompt dibuat dengan generator lokal (tetap siap dipakai).', null];
         }
 
         $merged = [];
@@ -1143,7 +1393,7 @@ class UmkmPromptGeneratorService
                 ? ($this->sanitizeText((string) ($ai['negative_prompt'] ?? '')) ?: $draft['negative_prompt'])
                 : null;
 
-            $merged[] = [
+            $merged[] = array_merge($draft, [
                 'label' => mb_substr(trim((string) ($ai['label'] ?? '')) ?: $draft['label'], 0, 60),
                 'prompt' => $prompt,
                 'negative_prompt' => $negative,
@@ -1153,23 +1403,31 @@ class UmkmPromptGeneratorService
                 'on_screen_text_suggestion' => $draft['on_screen_text_suggestion'],
                 'explanation_id' => mb_substr(trim((string) ($ai['explanation_id'] ?? '')), 0, 600) ?: $draft['explanation_id'],
                 'char_count' => mb_strlen($prompt),
-            ];
+            ]);
         }
 
         $tier = 'ai:'.($result['provider'] ?? 'unknown').(! empty($result['used_vision']) ? '_vision' : '');
+        $vision = is_array($result['vision'] ?? null) ? array_filter([
+            'container' => trim((string) ($result['vision']['container'] ?? '')),
+            'dominant_colors' => trim((string) ($result['vision']['dominant_colors'] ?? '')),
+            'material' => trim((string) ($result['vision']['material'] ?? '')),
+            'has_label_text' => (bool) ($result['vision']['has_label_text'] ?? false),
+        ], fn ($v) => $v !== '') : null;
 
-        return [$merged, $tier, null];
+        return [$merged, $tier, null, ! empty($vision) ? $vision : null];
     }
 
     public function dialectRules(string $engine, string $mediaType): string
     {
         return match ($engine) {
             'seedance' => $mediaType === 'video'
-                ? 'Start with "@Image1 is the hero product" when a reference photo exists. Use short lines with a time-coded timeline (e.g. 0s–1s, 1s–5s). Do not re-describe details already visible in the photo; focus on action, camera and light. End with an "Audio:" line and the no-text rule.'
+                ? 'Start with "@Image1 is the hero product" when a reference photo exists. Use short lines with a time-coded timeline (e.g. 0s–2s, 2s–6s, 6s–10s). Do not re-describe details already visible in the photo; focus on action, camera and light. End with an "Audio:" line and the no-text rule.'
                 : 'Start with "Use @Image1 as the product reference" when a reference photo exists. Short lines: placement, light, camera, composition, rules.',
             'kling' => 'One paragraph: subject + physical action + environment + an explicit camera movement + lighting/style. The camera movement must be explicit. Put unwanted elements only in negative_prompt (comma-separated).',
             'veo' => 'One flowing cinematic paragraph in natural English, then a sentence starting with "Audio:" describing music/ambient sound. No voice-over unless the operator notes ask for it. Negatives are written inside the paragraph.',
             'nano_banana' => 'Conversational edit instruction starting with "Using the provided photo," that says to keep the product and label unchanged and to change only the background and lighting.',
+            'sora' => 'Concise cinematic paragraph focused on physical weight, fluid/steam dynamics, surface friction, optical lens, and explicit camera movement. End with an "Audio:" line.',
+            'wan' => 'Structured comma-separated modifiers: subject, surface, props, action/camera movement, lighting, lens, framing. Put unwanted elements in negative_prompt.',
             default => 'Labelled lines: Subject, Reference, Setting, Lighting, Camera, Motion (video), Audio (video), Rules. Put unwanted elements in negative_prompt.',
         };
     }

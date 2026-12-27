@@ -252,4 +252,38 @@ class UmkmPromptGeneratorServiceTest extends TestCase
         $this->assertStringContainsString('label warping', $neg);
         $this->assertStringContainsString('shifting logo', $neg);
     }
+
+    public function test_paket_1_and_2_engines_literal_label_two_stage_and_storyboard(): void
+    {
+        $service = new UmkmPromptGeneratorService;
+        $umkm = $this->makeUmkm(['jenis_usaha' => 'Kuliner', 'nama_usaha' => 'Dapur Bu Sri']);
+        $product = $this->makeProduct(['nama_produk' => 'Cangkarok Pedas']);
+
+        // 1. Sora 2 & Wan 2.2 engines
+        $sora = $service->generate(['media_type' => 'video', 'engine' => 'sora', 'label_text' => 'Cangkarok Bu Sri Halal'], $umkm, $product);
+        $this->assertSame('sora', $sora['engine']);
+        $this->assertStringContainsString('Cangkarok Bu Sri', $sora['variants'][0]['prompt']);
+        $this->assertStringNotContainsStringIgnoringCase('halal', $sora['variants'][0]['prompt']);
+
+        $wan = $service->generate(['media_type' => 'video', 'engine' => 'wan', 'extra_notes' => 'toples dan daun jeruk di kayu gelap'], $umkm, $product);
+        $this->assertSame('wan', $wan['engine']);
+        $this->assertNotEmpty($wan['variants'][0]['negative_prompt']);
+        $this->assertStringContainsString('kaffir lime leaves', $wan['variants'][0]['prompt']);
+
+        // 2. Two-stage (Foto Studio -> Video)
+        $twoStage = $service->generate(['media_type' => 'video', 'engine' => 'seedance', 'production_mode' => 'two_stage'], $umkm, $product);
+        $this->assertSame('two_stage', $twoStage['production_mode']);
+        $this->assertIsArray($twoStage['two_stage']);
+        $this->assertArrayHasKey('stage_a', $twoStage['two_stage']);
+        $this->assertArrayHasKey('stage_b', $twoStage['two_stage']);
+        $this->assertStringContainsString('Start Frame', $twoStage['two_stage']['stage_b']['prompt']);
+
+        // 3. Storyboard 3-Shot (15s)
+        $sb = $service->generate(['media_type' => 'video', 'engine' => 'kling', 'production_mode' => 'storyboard_3shot'], $umkm, $product);
+        $this->assertSame('storyboard_3shot', $sb['production_mode']);
+        $this->assertCount(3, $sb['variants']);
+        $this->assertSame(1, $sb['variants'][0]['shot_number']);
+        $this->assertSame('5s–10s', $sb['variants'][1]['time_range']);
+        $this->assertNotEmpty($sb['variants'][2]['continuity_tip_id']);
+    }
 }
