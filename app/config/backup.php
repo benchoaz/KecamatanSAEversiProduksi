@@ -42,6 +42,12 @@ return [
                 'ignore_unreadable_directories' => false,
 
                 /*
+                 * This path is used to make directories in resulting zip-file relative.
+                 * Set to `null` to include complete absolute path.
+                 */
+                'relative_path' => null,
+
+                /*
                  * This method is called to determine if a certain file or directory should be included in the backup.
                  */
                 'should_ignore_file' => null,
@@ -98,6 +104,10 @@ return [
          * The encryption algorithm that will be used to encrypt the backup zip file.
          */
         'encryption' => 'default',
+
+        'tries' => 1,
+        'retry_delay' => 0,
+        'verify_backup' => false,
     ],
 
     /*
@@ -125,7 +135,7 @@ return [
         'notifiable' => \Spatie\Backup\Notifications\Notifiable::class,
 
         'mail' => [
-            'to' => env('BACKUP_NOTIFICATION_EMAIL'),
+            'to' => env('BACKUP_NOTIFICATION_EMAIL') ?: 'admin@kecamatanbesuk.web.id',
 
             'from' => [
                 'address' => env('MAIL_FROM_ADDRESS', 'hello@example.com'),
@@ -152,11 +162,17 @@ return [
             /*
              * If this is set to null the default channel of the webhook will be used.
              */
-            'username' => null,
+            'username' => '',
 
-            'avatar_url' => null,
+            'avatar_url' => '',
+        ],
+
+        'webhook' => [
+            'url' => '',
         ],
     ],
+
+    'log_channel' => null,
 
     /*
      * Here you can specify which backups should be monitored.
@@ -213,9 +229,13 @@ return [
             'keep_yearly_backups_for_years' => 2,
 
             /*
-             * After cleaning up backups remove the already deleted backup zip files from the disk.
+             * After cleaning up backups remove the oldest backup until
+             * this amount of megabytes has been reached.
              */
-            'delete_old_backups_until_using_max_megabytes' => 5000,
+            'delete_oldest_backups_when_using_more_megabytes_than' => 5000,
         ],
+
+        'tries' => 1,
+        'retry_delay' => 0,
     ],
 ];
