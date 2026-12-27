@@ -9,6 +9,20 @@
         </div>
     </div>
 
+    @if(session('new_hub_client_secret'))
+        <div class="alert alert-success border rounded-4 mb-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <strong>Client Secret untuk "{{ session('new_hub_app_name') }}" (Hanya Tampil Sekali)</strong>
+                <button type="button" class="btn btn-sm btn-success"
+                    onclick="navigator.clipboard.writeText(@js(session('new_hub_client_secret'))).then(() => alert('Client Secret disalin!'))">
+                    <i class="far fa-copy me-1"></i>Salin Secret
+                </button>
+            </div>
+            <code class="d-block p-2 rounded bg-dark text-light text-break">{{ session('new_hub_client_secret') }}</code>
+            <small class="text-muted d-block mt-1">Simpan sekarang. Server hanya menyimpan hash SHA-256 dan tidak dapat menampilkan ulang secret ini.</small>
+        </div>
+    @endif
+
     <div class="row">
         <!-- List of Apps -->
         <div class="col-lg-8">
@@ -42,10 +56,13 @@
                                         </div>
                                         <div>
                                             <span class="text-xs text-muted">Secret:</span>
-                                            <code id="sec_{{ $app->id }}" class="ms-1 text-muted">********************</code>
-                                            <input type="hidden" id="raw_sec_{{ $app->id }}" value="{{ $app->client_secret }}">
-                                            <button class="btn btn-link btn-sm p-0 ms-1 text-muted" onclick="toggleSecret('{{ $app->id }}')"><i class="far fa-eye" id="eye_{{ $app->id }}"></i></button>
-                                            <button class="btn btn-link btn-sm p-0 ms-1" onclick="copySecret('{{ $app->id }}')"><i class="far fa-copy"></i></button>
+                                            <code class="ms-1 text-muted">
+                                                @if(!empty($app->settings['secret_prefix']) && !empty($app->settings['secret_last4']))
+                                                    {{ $app->settings['secret_prefix'] }}••••{{ $app->settings['secret_last4'] }}
+                                                @else
+                                                    Terenkripsi (SHA-256)
+                                                @endif
+                                            </code>
                                         </div>
                                     </td>
                                     <td>

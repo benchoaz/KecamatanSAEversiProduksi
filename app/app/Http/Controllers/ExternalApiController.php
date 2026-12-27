@@ -264,10 +264,20 @@ class ExternalApiController extends Controller
         $phone = preg_replace('/[^0-9]/', '', $validated['phone']);
         $phoneVariants = $this->getPhoneVariants($phone);
 
-        // Check UMKM/Jasa
-        $umkm = umkmLocal::whereIn('contact_wa', $phoneVariants)
-            ->where('owner_pin', $validated['pin'])
-            ->first();
+        $pinMatches = function (?string $storedPin) use ($validated): bool {
+            if (empty($storedPin)) {
+                return false;
+            }
+
+            return str_starts_with($storedPin, '$2y$')
+                ? Hash::check($validated['pin'], $storedPin)
+                : hash_equals($storedPin, (string) $validated['pin']);
+        };
+
+        // Check UMKM/Jasa (supports both bcrypt hashed & legacy plaintext PIN)
+        $umkm = UmkmLocal::whereIn('contact_wa', $phoneVariants)
+            ->get()
+            ->first(fn ($item) => $pinMatches($item->owner_pin));
 
         if ($umkm) {
             return response()->json([
@@ -281,10 +291,10 @@ class ExternalApiController extends Controller
             ]);
         }
 
-        // Check Loker
+        // Check Loker (supports both bcrypt hashed & legacy plaintext PIN)
         $loker = Loker::whereIn('contact_wa', $phoneVariants)
-            ->where('owner_pin', $validated['pin'])
-            ->first();
+            ->get()
+            ->first(fn ($item) => $pinMatches($item->owner_pin));
 
         if ($loker) {
             return response()->json([

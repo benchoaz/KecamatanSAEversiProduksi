@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
 class Loker extends Model
@@ -39,6 +40,10 @@ class Loker extends Model
         'last_toggle_at',
     ];
 
+    protected $hidden = [
+        'owner_pin',
+    ];
+
     protected $casts = [
         'is_available_today' => 'boolean',
         'is_sensitive' => 'boolean',
@@ -48,6 +53,19 @@ class Loker extends Model
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
+
+    public function setOwnerPinAttribute($value): void
+    {
+        if (empty($value)) {
+            $this->attributes['owner_pin'] = null;
+
+            return;
+        }
+
+        $this->attributes['owner_pin'] = str_starts_with((string) $value, '$2y$')
+            ? $value
+            : Hash::make((string) $value);
+    }
 
     protected static function boot()
     {

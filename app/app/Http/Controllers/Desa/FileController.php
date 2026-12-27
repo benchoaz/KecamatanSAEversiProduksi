@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Desa;
 
 use App\Http\Controllers\Controller;
+use App\Models\BltDesa;
 use App\Models\DokumenDesa;
 use App\Models\LembagaDesa;
 use App\Models\PersonilDesa;
+use App\Models\TrantibumRelawan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -67,5 +69,63 @@ class FileController extends Controller
         }
 
         return response()->file(storage_path('app/'.$dokumen->file_path));
+    }
+
+    /**
+     * Download BLT private documents (Berita Acara / Daftar KPM) with legacy public fallback.
+     */
+    public function blt($id, string $type)
+    {
+        if (! in_array($type, ['dokumen_ba', 'daftar_kpm_file'], true)) {
+            abort(404);
+        }
+
+        $blt = BltDesa::findOrFail($id);
+
+        if (! auth()->user()->isSuperAdmin() && auth()->user()->desa_id !== $blt->desa_id) {
+            abort(403, 'Unauthorized access to this file.');
+        }
+
+        $filePath = $blt->$type;
+        if (! $filePath) {
+            abort(404, 'File not found.');
+        }
+
+        if (Storage::disk('local')->exists($filePath)) {
+            return response()->file(storage_path('app/'.$filePath));
+        }
+
+        if (Storage::disk('public')->exists($filePath)) {
+            return response()->file(storage_path('app/public/'.$filePath));
+        }
+
+        abort(404, 'File not found.');
+    }
+
+    /**
+     * Download Trantibum Relawan SK file with legacy public fallback.
+     */
+    public function relawanSk($id)
+    {
+        $relawan = TrantibumRelawan::findOrFail($id);
+
+        if (! auth()->user()->isSuperAdmin() && auth()->user()->desa_id !== $relawan->desa_id) {
+            abort(403, 'Unauthorized access to this file.');
+        }
+
+        $filePath = $relawan->sk_file;
+        if (! $filePath) {
+            abort(404, 'File not found.');
+        }
+
+        if (Storage::disk('local')->exists($filePath)) {
+            return response()->file(storage_path('app/'.$filePath));
+        }
+
+        if (Storage::disk('public')->exists($filePath)) {
+            return response()->file(storage_path('app/public/'.$filePath));
+        }
+
+        abort(404, 'File not found.');
     }
 }

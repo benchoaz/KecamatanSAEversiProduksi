@@ -42,7 +42,7 @@
 
                                             <div class="d-flex justify-content-center gap-2 mt-3">
                                                 @if($relawan->sk_file)
-                                                    <a href="{{ asset('storage/' . $relawan->sk_file) }}" target="_blank"
+                                                    <a href="{{ route('desa.administrasi.file.relawan-sk', $relawan->id) }}" target="_blank"
                                                         class="btn btn-sm btn-outline-danger rounded-pill" title="Lihat SK">
                                                         <i class="fas fa-file-pdf me-1"></i> SK
                                                     </a>

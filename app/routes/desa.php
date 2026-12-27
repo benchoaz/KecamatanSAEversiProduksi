@@ -61,6 +61,8 @@ Route::middleware(['auth', 'role:Operator Desa,Super Admin'])->prefix('desa')->n
         Route::get('/file/personil/{id}', [App\Http\Controllers\Desa\FileController::class, 'personil'])->name('file.personil');
         Route::get('/file/lembaga/{id}', [App\Http\Controllers\Desa\FileController::class, 'lembaga'])->name('file.lembaga');
         Route::get('/file/dokumen/{id}', [App\Http\Controllers\Desa\FileController::class, 'dokumen'])->name('file.dokumen');
+        Route::get('/file/blt/{id}/{type}', [App\Http\Controllers\Desa\FileController::class, 'blt'])->name('file.blt');
+        Route::get('/file/relawan-sk/{id}', [App\Http\Controllers\Desa\FileController::class, 'relawanSk'])->name('file.relawan-sk');
     });
 
     // Web Submission Routes

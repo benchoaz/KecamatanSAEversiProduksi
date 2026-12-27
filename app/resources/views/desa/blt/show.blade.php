@@ -110,7 +110,7 @@
                                             <div class="flex-grow-1">
                                                 <div class="small fw-bold text-slate-800">Berita Acara (BA)</div>
                                                 @if($item->dokumen_ba)
-                                                    <a href="{{ asset('storage/' . $item->dokumen_ba) }}" target="_blank"
+                                                    <a href="{{ route('desa.administrasi.file.blt', [$item->id, 'dokumen_ba']) }}" target="_blank"
                                                         class="small text-decoration-none">Unduh Dokumen</a>
                                                 @else
                                                     <span class="small text-slate-400 italic">Belum diunggah</span>

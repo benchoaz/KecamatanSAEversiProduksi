@@ -409,8 +409,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::resource('desa', DesaMasterController::class)->except(['show']);
         });
 
-        // Modul Berita & Informasi (Kecamatan Internal CRUD)
-        Route::prefix('berita')->name('berita.')->group(function () {
+        // Modul Berita & Informasi (Kecamatan Internal CRUD, dibatasi permission view_berita)
+        Route::middleware(['permission:view_berita'])->prefix('berita')->name('berita.')->group(function () {
             Route::get('/', [BeritaController::class, 'index'])->name('index');
             Route::post('/sync-desa', [BeritaController::class, 'syncDesaNews'])->name('sync-desa');
             Route::post('/ai-compose', [BeritaController::class, 'aiCompose'])->name('ai-compose');

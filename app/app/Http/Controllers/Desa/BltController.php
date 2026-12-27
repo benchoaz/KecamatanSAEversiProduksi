@@ -43,11 +43,11 @@ class BltController extends Controller
         $data['status_laporan'] = 'Draft';
 
         if ($request->hasFile('dokumen_ba')) {
-            $data['dokumen_ba'] = $request->file('dokumen_ba')->store('blt/ba', 'public');
+            $data['dokumen_ba'] = $request->file('dokumen_ba')->store('blt/ba', 'local');
         }
 
         if ($request->hasFile('daftar_kpm_file')) {
-            $data['daftar_kpm_file'] = $request->file('daftar_kpm_file')->store('blt/data', 'public');
+            $data['daftar_kpm_file'] = $request->file('daftar_kpm_file')->store('blt/data', 'local');
         }
 
         if ($request->hasFile('foto_penyaluran')) {
@@ -100,16 +100,18 @@ class BltController extends Controller
 
         if ($request->hasFile('dokumen_ba')) {
             if ($item->dokumen_ba) {
+                Storage::disk('local')->delete($item->dokumen_ba);
                 Storage::disk('public')->delete($item->dokumen_ba);
             }
-            $data['dokumen_ba'] = $request->file('dokumen_ba')->store('blt/ba', 'public');
+            $data['dokumen_ba'] = $request->file('dokumen_ba')->store('blt/ba', 'local');
         }
 
         if ($request->hasFile('daftar_kpm_file')) {
             if ($item->daftar_kpm_file) {
+                Storage::disk('local')->delete($item->daftar_kpm_file);
                 Storage::disk('public')->delete($item->daftar_kpm_file);
             }
-            $data['daftar_kpm_file'] = $request->file('daftar_kpm_file')->store('blt/data', 'public');
+            $data['daftar_kpm_file'] = $request->file('daftar_kpm_file')->store('blt/data', 'local');
         }
 
         if ($request->hasFile('foto_penyaluran')) {
@@ -163,14 +165,16 @@ class BltController extends Controller
             return back()->with('error', 'Laporan yang sudah dikirim tidak dapat dihapus.');
         }
 
-        // Delete files
+        // Delete files from both private local and legacy public disks
         if ($item->dokumen_ba) {
+            Storage::disk('local')->delete($item->dokumen_ba);
             Storage::disk('public')->delete($item->dokumen_ba);
         }
         if ($item->foto_penyaluran) {
             Storage::disk('public')->delete($item->foto_penyaluran);
         }
         if ($item->daftar_kpm_file) {
+            Storage::disk('local')->delete($item->daftar_kpm_file);
             Storage::disk('public')->delete($item->daftar_kpm_file);
         }
 

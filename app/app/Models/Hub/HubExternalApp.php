@@ -21,6 +21,10 @@ class HubExternalApp extends Model
         'settings',
     ];
 
+    protected $hidden = [
+        'client_secret',
+    ];
+
     protected $casts = [
         'settings' => 'array',
     ];

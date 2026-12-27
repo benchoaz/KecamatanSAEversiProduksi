@@ -47,7 +47,7 @@ class TrantibumRelawanController extends Controller
         }
 
         if ($request->hasFile('sk_file')) {
-            $data['sk_file'] = $request->file('sk_file')->store('trantibum/relawan/sk', 'public');
+            $data['sk_file'] = $request->file('sk_file')->store('trantibum/relawan/sk', 'local');
         }
 
         TrantibumRelawan::create($data);
@@ -68,6 +68,7 @@ class TrantibumRelawanController extends Controller
         }
 
         if ($relawan->sk_file) {
+            Storage::disk('local')->delete($relawan->sk_file);
             Storage::disk('public')->delete($relawan->sk_file);
         }
 
