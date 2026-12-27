@@ -637,10 +637,6 @@
     </div>
 </div>
 
-@if(!empty($promptStudio['enabled']))
-    @include('kecamatan.layanan.umkm.partials.prompt-studio')
-@endif
-
 @push('scripts')
 <script>
 document.querySelectorAll('.btn-test-social').forEach(btn => {
@@ -693,4 +689,10 @@ document.querySelectorAll('.btn-test-social').forEach(btn => {
 });
 </script>
 @endpush
+@endsection
+
+@section('modal')
+@if(!empty($promptStudio['enabled']))
+    @include('kecamatan.layanan.umkm.partials.prompt-studio')
+@endif
 @endsection

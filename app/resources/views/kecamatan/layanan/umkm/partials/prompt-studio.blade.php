@@ -18,8 +18,98 @@
     --ps-err-text: #991b1b;
     --ps-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     width: min(560px, 100vw) !important;
+    z-index: 1080 !important;
     color: var(--ps-text);
     background: var(--ps-bg);
+}
+.offcanvas-backdrop {
+    z-index: 1075 !important;
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+}
+.ps-studio .ps-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 14px;
+}
+.ps-studio .ps-preset-chip {
+    border: 1px solid var(--ps-border-strong);
+    background: var(--ps-surface);
+    color: var(--ps-text);
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 999px;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.ps-studio .ps-preset-chip:hover,
+.ps-studio .ps-preset-chip.is-active {
+    background: var(--ps-accent-soft);
+    border-color: var(--ps-accent);
+    color: var(--ps-accent);
+}
+.ps-studio .ps-mini-preview {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--ps-border);
+    border-radius: 8px;
+    background: var(--ps-surface);
+}
+.ps-studio .ps-mini-thumb {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    border-radius: 6px;
+    object-fit: cover;
+    border: 1px solid var(--ps-border);
+    background: var(--ps-bg);
+}
+.ps-studio .ps-mini-thumb-empty {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    border-radius: 6px;
+    border: 1px dashed var(--ps-border-strong);
+    background: var(--ps-bg);
+    color: var(--ps-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.9rem;
+}
+.ps-studio .ps-sticky-cta {
+    position: sticky;
+    bottom: -28px;
+    margin: 14px -20px -18px;
+    padding: 12px 20px;
+    background: rgba(255, 255, 255, 0.96);
+    border-top: 1px solid var(--ps-border);
+    z-index: 5;
+}
+.ps-studio .ps-followup-card {
+    border: 1px solid #cce3dd;
+    background: var(--ps-accent-soft);
+    border-radius: 8px;
+    padding: 11px 12px;
+    margin-top: 12px;
+}
+.ps-studio .ps-followup-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid rgba(15, 92, 77, 0.12);
+}
+.ps-studio .ps-followup-item:first-of-type {
+    border-top: 0;
+    padding-top: 2px;
 }
 .ps-studio .ps-header {
     border-bottom: 1px solid var(--ps-border);
@@ -407,7 +497,34 @@
 
             <div id="psFormError" class="ps-alert-err d-none mb-3" role="alert"></div>
 
-            <div class="row g-2 mb-3">
+            <div class="mb-2">
+                <span class="ps-label">Preset Cepat (1-Klik)</span>
+                <div class="ps-presets" role="group" aria-label="Preset cepat">
+                    <button type="button" class="ps-preset-chip" data-preset="reels_video">
+                        <i class="fas fa-film me-1"></i> Reels/TikTok (9:16)
+                    </button>
+                    <button type="button" class="ps-preset-chip" data-preset="packshot_catalog">
+                        <i class="fas fa-box-open me-1"></i> Packshot Katalog (1:1)
+                    </button>
+                    <button type="button" class="ps-preset-chip" data-preset="ig_promo">
+                        <i class="fas fa-image me-1"></i> Feed Promo IG (4:5)
+                    </button>
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <span class="ps-label">Sumber Data Produk</span>
+                <div class="ps-segment" role="tablist" aria-label="Sumber data produk">
+                    <button type="button" id="psModeEtalase" class="is-active" data-input-mode="etalase">
+                        <i class="fas fa-store me-1"></i> Dari Etalase UMKM
+                    </button>
+                    <button type="button" id="psModeManual" data-input-mode="manual">
+                        <i class="fas fa-pen me-1"></i> Input Manual Cepat
+                    </button>
+                </div>
+            </div>
+
+            <div id="psEtalaseWrap" class="row g-2 mb-3">
                 <div class="col-12">
                     <label class="ps-label" for="psUmkmSelect">UMKM</label>
                     <select id="psUmkmSelect" class="form-select form-select-sm"></select>
@@ -415,7 +532,34 @@
                 <div class="col-12">
                     <label class="ps-label" for="psProductSelect">Produk</label>
                     <select id="psProductSelect" class="form-select form-select-sm"></select>
-                    <div class="ps-help" id="psPhotoHint"></div>
+                    <div class="ps-mini-preview" id="psMiniPreview">
+                        <div class="ps-mini-thumb-empty" id="psMiniThumbEmpty"><i class="fas fa-image"></i></div>
+                        <img src="" alt="Pratinjau foto acuan" class="ps-mini-thumb d-none" id="psMiniThumbImg">
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="small fw-semibold" id="psPhotoHintTitle">Foto acuan</div>
+                            <div class="ps-help mt-0" id="psPhotoHint"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="psManualWrap" class="row g-2 mb-3 d-none">
+                <div class="col-12">
+                    <label class="ps-label" for="psManualProductInput">Nama Produk <span class="text-danger">*</span></label>
+                    <input type="text" id="psManualProductInput" class="form-control form-control-sm" maxlength="80" placeholder="Contoh: Keripik Tempe Renyah 200gr">
+                </div>
+                <div class="col-6">
+                    <label class="ps-label" for="psManualBusinessInput">Nama Usaha (opsional)</label>
+                    <input type="text" id="psManualBusinessInput" class="form-control form-control-sm" maxlength="80" placeholder="Contoh: Dapur Bu Siti">
+                </div>
+                <div class="col-6">
+                    <label class="ps-label" for="psManualCategorySelect">Kategori UMKM</label>
+                    <select id="psManualCategorySelect" class="form-select form-select-sm"></select>
+                </div>
+                <div class="col-12">
+                    <label class="ps-label" for="psManualDescInput">Deskripsi singkat (opsional)</label>
+                    <input type="text" id="psManualDescInput" class="form-control form-control-sm" maxlength="240" placeholder="Contoh: kemasan standing pouch bening, rasa pedas daun jeruk">
+                    <div class="ps-help">Mode cepat untuk produk yang belum masuk Etalase. Unggah foto produk langsung di aplikasi AI tujuan saat menempel prompt.</div>
                 </div>
             </div>
 
@@ -482,6 +626,10 @@
                                 <option value="3">3 prompt</option>
                             </select>
                         </div>
+                        <div class="col-12" id="psAudioWrap">
+                            <label class="ps-label" for="psAudioModeSelect">Mode suara video (Veo / Seedance)</label>
+                            <select id="psAudioModeSelect" class="form-select form-select-sm"></select>
+                        </div>
                     </div>
 
                     <div class="form-check mb-2">
@@ -510,9 +658,11 @@
                 </div>
             </div>
 
-            <button type="button" class="ps-btn-primary w-100" id="psGenerateBtn">
-                <i class="fas fa-file-alt me-1"></i> Buat Prompt Siap Salin
-            </button>
+            <div class="ps-sticky-cta">
+                <button type="button" class="ps-btn-primary w-100" id="psGenerateBtn">
+                    <i class="fas fa-file-alt me-1"></i> Buat Prompt Siap Salin
+                </button>
+            </div>
         </section>
 
         {{-- Langkah 2: Hasil Prompt --}}
@@ -526,6 +676,7 @@
             <div id="psRefCardWrap" class="mb-3"></div>
             <div id="psSettingsHintWrap" class="mb-3"></div>
             <div id="psVariantsWrap"></div>
+            <div id="psFollowUpsWrap" class="d-none"></div>
 
             <div class="mt-3">
                 <div class="ps-label mb-1" id="psStepsTitle">Langkah pakai</div>
@@ -593,6 +744,9 @@
 
     const offcanvasEl = document.getElementById('promptStudioOffcanvas');
     if (!offcanvasEl) return;
+    if (offcanvasEl.parentElement !== document.body) {
+        document.body.appendChild(offcanvasEl);
+    }
 
     const el = (id) => document.getElementById(id);
     const state = {
@@ -600,6 +754,7 @@
         campaignTitle: '',
         attachUrl: null,
         mediaType: 'video',
+        inputMode: 'etalase',
     };
 
     function announce(msg) {
@@ -727,16 +882,79 @@
         const prodId = el('psProductSelect').value;
         const prod = (umkm?.products || []).find((p) => String(p.id) === String(prodId));
         const hint = el('psPhotoHint');
+        const title = el('psPhotoHintTitle');
+        const thumbImg = el('psMiniThumbImg');
+        const thumbEmpty = el('psMiniThumbEmpty');
+
+        const photoUrl = (prod && prod.photo_url) ? prod.photo_url : (umkm && umkm.photo_url ? umkm.photo_url : null);
+        if (photoUrl) {
+            thumbImg.src = photoUrl;
+            thumbImg.classList.remove('d-none');
+            thumbEmpty.classList.add('d-none');
+        } else {
+            thumbImg.removeAttribute('src');
+            thumbImg.classList.add('d-none');
+            thumbEmpty.classList.remove('d-none');
+        }
+
         if (prod && prod.has_photo) {
-            hint.textContent = 'Foto produk tersedia sebagai foto acuan.';
-            hint.style.color = '#0f5c4d';
+            title.textContent = 'Foto produk siap dipakai';
+            title.style.color = '#0f5c4d';
+            hint.textContent = 'Foto produk terpilih akan menjadi acuan bentuk & label.';
+            hint.style.color = '#475569';
         } else if (umkm && umkm.has_photo) {
-            hint.textContent = 'Produk belum punya foto; foto usaha akan dipakai sebagai acuan.';
+            title.textContent = 'Memakai foto usaha';
+            title.style.color = '#92400e';
+            hint.textContent = 'Produk belum punya foto; foto usaha dipakai sebagai acuan.';
             hint.style.color = '#92400e';
         } else {
-            hint.textContent = 'Belum ada foto acuan. Hasil AI berisiko mengarang bentuk produk.';
+            title.textContent = 'Belum ada foto acuan';
+            title.style.color = '#991b1b';
+            hint.textContent = 'Tanpa foto acuan, hasil AI berisiko mengarang bentuk produk.';
             hint.style.color = '#991b1b';
         }
+    }
+
+    function setInputMode(mode) {
+        state.inputMode = mode === 'manual' ? 'manual' : 'etalase';
+        el('psModeEtalase').classList.toggle('is-active', state.inputMode === 'etalase');
+        el('psModeManual').classList.toggle('is-active', state.inputMode === 'manual');
+        el('psEtalaseWrap').classList.toggle('d-none', state.inputMode !== 'etalase');
+        el('psManualWrap').classList.toggle('d-none', state.inputMode !== 'manual');
+        if (state.inputMode === 'manual' && state.campaignId) {
+            state.campaignId = null;
+            state.campaignTitle = '';
+            state.attachUrl = null;
+            syncCampaignBar();
+        }
+    }
+
+    function applyQuickPreset(presetKey, clickedBtn) {
+        document.querySelectorAll('.ps-preset-chip').forEach((b) => b.classList.remove('is-active'));
+        if (clickedBtn) clickedBtn.classList.add('is-active');
+
+        if (presetKey === 'reels_video') {
+            setMediaType('video', false);
+            el('psEngineSelect').value = 'seedance';
+            el('psAspectSelect').value = '9:16';
+            el('psStyleSelect').value = 'auto';
+            el('psGoalSelect').value = 'hook_ads';
+            el('psDurationSelect').value = '5';
+        } else if (presetKey === 'packshot_catalog') {
+            setMediaType('image', false);
+            el('psEngineSelect').value = 'nano_banana';
+            el('psAspectSelect').value = '1:1';
+            el('psStyleSelect').value = 'marketplace_packshot';
+            el('psGoalSelect').value = 'catalog';
+        } else if (presetKey === 'ig_promo') {
+            setMediaType('image', false);
+            el('psEngineSelect').value = 'nano_banana';
+            el('psAspectSelect').value = '4:5';
+            el('psStyleSelect').value = 'auto';
+            el('psGoalSelect').value = 'hook_ads';
+        }
+        updateEngineNote();
+        announce('Preset cepat diterapkan.');
     }
 
     function populateEngines(mediaType) {
@@ -771,6 +989,7 @@
         el('psTypeImage').classList.toggle('is-active', state.mediaType === 'image');
         el('psMotionWrap').classList.toggle('d-none', state.mediaType !== 'video');
         el('psDurationWrap').classList.toggle('d-none', state.mediaType !== 'video');
+        el('psAudioWrap').classList.toggle('d-none', state.mediaType !== 'video');
         if (updateAspect) {
             el('psAspectSelect').value = state.mediaType === 'video' ? '9:16' : '1:1';
         }
@@ -959,6 +1178,27 @@
             vWrap.appendChild(card);
         });
 
+        // Nano Banana follow-up quick edit prompts
+        const fuWrap = el('psFollowUpsWrap');
+        clear(fuWrap);
+        if (Array.isArray(data.follow_up_prompts) && data.follow_up_prompts.length) {
+            fuWrap.classList.remove('d-none');
+            const box = makeEl('div', 'ps-followup-card');
+            box.appendChild(makeEl('div', 'ps-label mb-1', 'Prompt perbaikan cepat di chat Gemini (jika hasil pertama meleset)'));
+            data.follow_up_prompts.forEach((fu) => {
+                const row = makeEl('div', 'ps-followup-item');
+                row.appendChild(makeEl('span', 'small', fu.label || 'Perbaikan'));
+                const copyFuBtn = makeEl('button', 'ps-btn-outline flex-shrink-0', 'Salin');
+                copyFuBtn.type = 'button';
+                copyFuBtn.addEventListener('click', () => copyText(fu.prompt, copyFuBtn, 'Salin'));
+                row.appendChild(copyFuBtn);
+                box.appendChild(row);
+            });
+            fuWrap.appendChild(box);
+        } else {
+            fuWrap.classList.add('d-none');
+        }
+
         // Steps
         el('psStepsTitle').textContent = 'Langkah pakai di ' + (data.engine_label || 'aplikasi AI');
         const stepsList = el('psStepsList');
@@ -982,6 +1222,7 @@
         btn.textContent = el('psRefineAi').checked ? 'Merakit & menganalisis foto...' : 'Merakit prompt...';
 
         const payload = {
+            input_mode: state.inputMode,
             media_type: state.mediaType,
             engine: el('psEngineSelect').value,
             aspect_ratio: el('psAspectSelect').value,
@@ -989,19 +1230,36 @@
             camera_motion: el('psMotionSelect').value,
             duration: parseInt(el('psDurationSelect').value, 10) || 5,
             goal: el('psGoalSelect').value,
+            audio_mode: el('psAudioModeSelect').value,
             variants: parseInt(el('psVariantsSelect').value, 10) || 1,
             include_human: el('psIncludeHuman').checked,
             extra_notes: el('psNotesInput').value.trim(),
             refine_with_ai: el('psRefineAi').checked,
         };
-        if (state.campaignId) {
-            payload.campaign_id = state.campaignId;
-        }
-        if (el('psUmkmSelect').value) {
-            payload.umkm_id = el('psUmkmSelect').value;
-        }
-        if (el('psProductSelect').value) {
-            payload.umkm_product_id = parseInt(el('psProductSelect').value, 10);
+        if (state.inputMode === 'manual') {
+            payload.manual_product_name = el('psManualProductInput').value.trim();
+            payload.manual_business_name = el('psManualBusinessInput').value.trim();
+            payload.manual_category = el('psManualCategorySelect').value;
+            payload.manual_description = el('psManualDescInput').value.trim();
+            if (!payload.manual_product_name) {
+                errBox.textContent = 'Isi nama produk terlebih dahulu pada mode Input Manual Cepat.';
+                errBox.classList.remove('d-none');
+                btn.disabled = false;
+                btn.textContent = '';
+                btn.appendChild(makeEl('i', 'fas fa-file-alt me-1'));
+                btn.appendChild(document.createTextNode('Buat Prompt Siap Salin'));
+                return;
+            }
+        } else {
+            if (state.campaignId) {
+                payload.campaign_id = state.campaignId;
+            }
+            if (el('psUmkmSelect').value) {
+                payload.umkm_id = el('psUmkmSelect').value;
+            }
+            if (el('psProductSelect').value) {
+                payload.umkm_product_id = parseInt(el('psProductSelect').value, 10);
+            }
         }
 
         try {
@@ -1041,8 +1299,17 @@
     populateSelect(el('psStyleSelect'), CONFIG.styles);
     populateSelect(el('psMotionSelect'), CONFIG.motions);
     populateSelect(el('psGoalSelect'), CONFIG.goals);
+    populateSelect(el('psAudioModeSelect'), CONFIG.audio_modes);
+    populateSelect(el('psManualCategorySelect'), CONFIG.categories);
     populateProducts(el('psUmkmSelect').value);
     setMediaType('video', true);
+    setInputMode((CONFIG.umkms && CONFIG.umkms.length) ? 'etalase' : 'manual');
+
+    el('psModeEtalase').addEventListener('click', () => setInputMode('etalase'));
+    el('psModeManual').addEventListener('click', () => setInputMode('manual'));
+    document.querySelectorAll('.ps-preset-chip').forEach((chip) => {
+        chip.addEventListener('click', () => applyQuickPreset(chip.dataset.preset, chip));
+    });
 
     el('psUmkmSelect').addEventListener('change', () => {
         populateProducts(el('psUmkmSelect').value);
@@ -1083,10 +1350,14 @@
         syncCampaignBar();
 
         if (opts.umkmId) {
+            setInputMode('etalase');
             el('psUmkmSelect').value = String(opts.umkmId);
             populateProducts(opts.umkmId, opts.productId);
-        } else {
+        } else if (CONFIG.umkms && CONFIG.umkms.length) {
+            setInputMode('etalase');
             populateProducts(el('psUmkmSelect').value);
+        } else {
+            setInputMode('manual');
         }
         if (opts.mediaType) {
             setMediaType(opts.mediaType, true);

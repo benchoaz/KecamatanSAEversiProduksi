@@ -51,22 +51,36 @@ class UmkmBlastingController extends Controller
 
         $socialAccounts = SocialMediaAccount::orderBy('platform')->get()->keyBy('platform');
         $posterPresets = UmkmPhotoStudioService::presetOptions();
+        $campaignUmkmIds = UmkmBlastCampaign::whereNotNull('umkm_id')->distinct()->pluck('umkm_id');
+        $promptUmkms = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->select('id', 'umkm_id', 'nama_produk', 'foto_produk')])
+            ->where(function ($q) use ($campaignUmkmIds) {
+                $q->where('status', Umkm::STATUS_AKTIF);
+                if ($campaignUmkmIds->isNotEmpty()) {
+                    $q->orWhereIn('id', $campaignUmkmIds);
+                }
+            })
+            ->orderBy('nama_usaha')
+            ->get();
         $promptStudio = [
             'enabled' => (bool) config('umkm_prompt.enabled', true),
             'engines' => UmkmPromptGeneratorService::engineOptions(),
             'styles' => UmkmPromptGeneratorService::STYLES,
             'motions' => UmkmPromptGeneratorService::motionOptions(),
             'goals' => UmkmPromptGeneratorService::GOALS,
+            'audio_modes' => UmkmPromptGeneratorService::AUDIO_MODES,
+            'categories' => UmkmPromptGeneratorService::categoryOptions(),
             'ai_ready' => (bool) ($profile?->is_umkm_ai_active && ! empty($profile?->umkm_ai_key)),
-            'umkms' => $allUmkms->map(fn ($u) => [
+            'umkms' => $promptUmkms->map(fn ($u) => [
                 'id' => $u->id,
                 'name' => $u->nama_usaha,
                 'desa' => $u->desa,
                 'has_photo' => ! empty($u->foto_usaha),
+                'photo_url' => ! empty($u->foto_usaha) ? asset('storage/'.ltrim((string) $u->foto_usaha, '/')) : null,
                 'products' => $u->products->map(fn ($p) => [
                     'id' => $p->id,
                     'name' => $p->nama_produk,
                     'has_photo' => ! empty($p->foto_produk),
+                    'photo_url' => ! empty($p->foto_produk) ? asset('storage/'.ltrim((string) $p->foto_produk, '/')) : null,
                 ])->values(),
             ])->values(),
         ];
@@ -646,9 +660,14 @@ class UmkmBlastingController extends Controller
         }
 
         $validated = $request->validate([
-            'umkm_id' => 'required_without:campaign_id|nullable|string|exists:umkm,id',
+            'input_mode' => 'nullable|in:etalase,manual',
+            'umkm_id' => 'nullable|string|exists:umkm,id',
             'umkm_product_id' => 'nullable|integer|exists:umkm_products,id',
             'campaign_id' => 'nullable|integer|exists:umkm_blast_campaigns,id',
+            'manual_product_name' => 'required_if:input_mode,manual|nullable|string|max:80',
+            'manual_business_name' => 'nullable|string|max:80',
+            'manual_category' => 'nullable|in:'.implode(',', array_keys(UmkmPromptGeneratorService::categoryOptions())),
+            'manual_description' => 'nullable|string|max:240',
             'media_type' => 'required|in:image,video',
             'engine' => 'required|in:'.implode(',', array_keys((array) config('umkm_prompt.engines', []))),
             'aspect_ratio' => 'nullable|in:'.implode(',', UmkmPromptGeneratorService::ASPECTS),
@@ -656,36 +675,57 @@ class UmkmBlastingController extends Controller
             'camera_motion' => 'nullable|in:'.implode(',', array_keys(UmkmPromptGeneratorService::MOTIONS)),
             'duration' => 'nullable|in:5,8,10',
             'goal' => 'nullable|in:'.implode(',', array_keys(UmkmPromptGeneratorService::GOALS)),
+            'audio_mode' => 'nullable|in:'.implode(',', array_keys(UmkmPromptGeneratorService::AUDIO_MODES)),
             'include_human' => 'nullable|boolean',
             'extra_notes' => 'nullable|string|max:300',
             'variants' => 'nullable|integer|min:1|max:3',
             'refine_with_ai' => 'nullable|boolean',
         ], [
-            'umkm_id.required_without' => 'Pilih UMKM terlebih dahulu.',
+            'manual_product_name.required_if' => 'Isi nama produk terlebih dahulu pada mode Input Manual.',
         ]);
 
-        $campaign = ! empty($validated['campaign_id'])
-            ? UmkmBlastCampaign::with(['umkm', 'product'])->find($validated['campaign_id'])
-            : null;
-        $umkm = $campaign?->umkm ?? (! empty($validated['umkm_id']) ? Umkm::find($validated['umkm_id']) : null);
-        if (! $umkm) {
-            return response()->json(['success' => false, 'message' => 'UMKM tidak ditemukan.'], 422);
-        }
-
+        $isManual = ($validated['input_mode'] ?? 'etalase') === 'manual';
+        $campaign = null;
         $product = null;
-        if (! empty($validated['umkm_product_id'])) {
-            $product = UmkmProduct::find($validated['umkm_product_id']);
-            if (! $product || (string) $product->umkm_id !== (string) $umkm->id) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Produk tidak sesuai dengan UMKM terpilih.',
-                    'errors' => ['umkm_product_id' => ['Produk tidak sesuai dengan UMKM terpilih.']],
-                ], 422);
+
+        if ($isManual) {
+            $umkm = new Umkm([
+                'id' => 'manual',
+                'nama_usaha' => trim((string) ($validated['manual_business_name'] ?? '')) ?: 'UMKM Kecamatan Besuk',
+                'jenis_usaha' => (string) ($validated['manual_category'] ?? 'lainnya'),
+                'desa' => '',
+                'deskripsi' => trim((string) ($validated['manual_description'] ?? '')),
+            ]);
+            $product = new UmkmProduct([
+                'nama_produk' => trim((string) $validated['manual_product_name']),
+                'deskripsi' => trim((string) ($validated['manual_description'] ?? '')),
+            ]);
+            if (! empty($validated['manual_category'])) {
+                $validated['category_override'] = $validated['manual_category'];
             }
-        } elseif ($campaign?->product) {
-            $product = $campaign->product;
         } else {
-            $product = $umkm->products()->where('is_available', true)->first();
+            $campaign = ! empty($validated['campaign_id'])
+                ? UmkmBlastCampaign::with(['umkm', 'product'])->find($validated['campaign_id'])
+                : null;
+            $umkm = $campaign?->umkm ?? (! empty($validated['umkm_id']) ? Umkm::find($validated['umkm_id']) : null);
+            if (! $umkm) {
+                return response()->json(['success' => false, 'message' => 'Pilih UMKM terlebih dahulu atau gunakan mode Input Manual Cepat.'], 422);
+            }
+
+            if (! empty($validated['umkm_product_id'])) {
+                $product = UmkmProduct::find($validated['umkm_product_id']);
+                if (! $product || (string) $product->umkm_id !== (string) $umkm->id) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Produk tidak sesuai dengan UMKM terpilih.',
+                        'errors' => ['umkm_product_id' => ['Produk tidak sesuai dengan UMKM terpilih.']],
+                    ], 422);
+                }
+            } elseif ($campaign?->product) {
+                $product = $campaign->product;
+            } else {
+                $product = $umkm->products()->where('is_available', true)->first();
+            }
         }
 
         $result = $generator->generate($validated, $umkm, $product, $campaign);

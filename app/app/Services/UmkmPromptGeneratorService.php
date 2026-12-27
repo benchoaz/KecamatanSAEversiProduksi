@@ -25,6 +25,7 @@ class UmkmPromptGeneratorService
 
     public const STYLES = [
         'auto' => 'Otomatis sesuai kategori',
+        'marketplace_packshot' => 'Packshot marketplace (putih bersih)',
         'clean_catalog' => 'Katalog bersih (latar polos)',
         'hero_studio' => 'Studio premium (podium)',
         'kuliner_lifestyle' => 'Suasana meja makan/dapur',
@@ -44,8 +45,14 @@ class UmkmPromptGeneratorService
     ];
 
     public const GOALS = [
-        'hook_ads' => 'Iklan medsos (detik pertama menarik perhatian)',
+        'hook_ads' => 'Iklan medsos (hook cepat)',
         'catalog' => 'Katalog (tenang & rapi)',
+    ];
+
+    public const AUDIO_MODES = [
+        'natural_sfx' => 'Efek suara natural & musik ringan',
+        'asmr_only' => 'Hanya suara fisik produk (ASMR)',
+        'silent' => 'Tanpa suara (musik ditambah di CapCut)',
     ];
 
     /**
@@ -198,6 +205,12 @@ class UmkmPromptGeneratorService
      * Override latar sesuai gaya visual yang dipilih (null = pakai profil kategori).
      */
     protected const STYLE_OVERRIDES = [
+        'marketplace_packshot' => [
+            'surface' => 'a seamless pure matte white studio surface (#FFFFFF)', 'surface_id' => 'latar putih bersih polos standar marketplace',
+            'props' => null, 'props_id' => null,
+            'light' => 'even three-point softbox studio lighting with a clean soft contact shadow underneath', 'light_id' => 'cahaya softbox studio merata dengan bayangan kontak halus di bawah produk',
+            'angle' => 'clean three-quarter eye-level angle filling about 85 percent of the frame',
+        ],
         'clean_catalog' => [
             'surface' => 'a seamless warm-white backdrop', 'surface_id' => 'latar putih hangat polos',
             'props' => null, 'props_id' => null,
@@ -319,6 +332,7 @@ class UmkmPromptGeneratorService
                 'tool_label' => $engineCfg['label'],
             ],
             'steps_id' => array_values($engineCfg['steps'][$ctx['media_type']] ?? []),
+            'follow_up_prompts' => $ctx['engine'] === 'nano_banana' ? $this->nanoBananaFollowUps() : [],
             'warnings' => array_values(array_unique(array_filter($warnings))),
         ];
     }
@@ -444,9 +458,13 @@ class UmkmPromptGeneratorService
         $rawDuration = (int) ($opts['duration'] ?? 5);
         $duration = in_array($rawDuration, [5, 8, 10], true) ? $rawDuration : 5;
         $goal = array_key_exists($opts['goal'] ?? '', self::GOALS) ? $opts['goal'] : 'hook_ads';
+        $audioMode = array_key_exists($opts['audio_mode'] ?? '', self::AUDIO_MODES) ? $opts['audio_mode'] : 'natural_sfx';
         $variantsCount = max(1, min(3, (int) ($opts['variants'] ?? 1)));
 
-        $category = $this->detectCategory($umkm, $product);
+        $categoryOverride = is_string($opts['category_override'] ?? null) ? $opts['category_override'] : '';
+        $category = ($categoryOverride !== '' && array_key_exists($categoryOverride, self::CATEGORIES))
+            ? $categoryOverride
+            : $this->detectCategory($umkm, $product);
         $profile = self::CATEGORIES[$category];
         if ($style !== 'auto' && isset(self::STYLE_OVERRIDES[$style])) {
             foreach (self::STYLE_OVERRIDES[$style] as $k => $v) {
@@ -489,6 +507,7 @@ class UmkmPromptGeneratorService
             'motion_req' => $motionReq,
             'duration' => $duration,
             'goal' => $goal,
+            'audio_mode' => $audioMode,
             'variants' => $variantsCount,
             'category' => $category,
             'profile' => $profile,
@@ -671,7 +690,9 @@ class UmkmPromptGeneratorService
             'label' => $hook['label'].($ctx['media_type'] === 'video' ? ' · '.$motion['label'] : ''),
             'prompt' => $prompt,
             'negative_prompt' => $negative,
-            'audio_cue' => $ctx['media_type'] === 'video' ? $p['audio'] : null,
+            'audio_cue' => $ctx['media_type'] === 'video'
+                ? ($ctx['audio_mode'] === 'silent' ? 'Tanpa suara (tambahkan musik di CapCut/TikTok)' : $p['audio'])
+                : null,
             'on_screen_text_suggestion' => $this->onScreenText($ctx),
             'explanation_id' => $this->explanation($ctx, $hook, $motion, $composition),
             'char_count' => mb_strlen($prompt),
@@ -738,11 +759,12 @@ class UmkmPromptGeneratorService
     protected function negativeList(array $ctx): string
     {
         $items = [
-            'altered label text', 'misspelled text', 'extra logos', 'watermark', 'on-screen text',
-            'distorted packaging', 'blurry product', 'cartoon', '3D render look', 'oversaturated colors',
+            'altered label text', 'misspelled text', 'typography drift', 'label warping', 'shifting logo',
+            'extra logos', 'watermark', 'on-screen text', 'distorted packaging', 'blurry product',
+            'cartoon', '3D render look', 'oversaturated colors',
         ];
         if ($ctx['media_type'] === 'video') {
-            array_push($items, 'morphing', 'flickering', 'product changing shape', 'jittery camera');
+            array_push($items, 'morphing', 'flickering', 'product changing shape', 'jittery camera', 'erratic camera shake');
         }
         if ($ctx['include_human']) {
             array_push($items, 'extra fingers', 'deformed hands');
@@ -762,6 +784,14 @@ class UmkmPromptGeneratorService
     {
         $d = $ctx['duration'];
         if ($ctx['goal'] === 'hook_ads') {
+            if ($d >= 8) {
+                return [
+                    "0s–2s: tight establishing reveal on the product while {$parts['hook_video']}.",
+                    "2s–6s: {$parts['motion']}, {$parts['light']}.",
+                    "6s–{$d}s: steady hero hold keeping the packaging and label sharp and legible.",
+                ];
+            }
+
             return [
                 "0s–1s: tight framing on the product while {$parts['hook_video']}.",
                 "1s–{$d}s: {$parts['motion']}, {$parts['light']}.",
@@ -769,6 +799,42 @@ class UmkmPromptGeneratorService
         }
 
         return ["0s–{$d}s: {$parts['motion']}, {$parts['light']}, calm and steady pacing."];
+    }
+
+    /**
+     * @param  array<string, mixed>  $ctx
+     * @param  array<string, string>  $parts
+     */
+    protected function audioDirective(array $ctx, array $parts): string
+    {
+        return match ($ctx['audio_mode'] ?? 'natural_sfx') {
+            'silent' => 'Audio: silent, no music, no sound effects, no voice-over.',
+            'asmr_only' => 'Audio: subtle natural physical product sounds only, no background music, no voice-over.',
+            default => "Audio: {$parts['audio']}; no voice-over, no song lyrics.",
+        };
+    }
+
+    /**
+     * Follow-up chat edit prompts khusus Gemini (Nano Banana).
+     *
+     * @return array<int, array{label: string, prompt: string}>
+     */
+    protected function nanoBananaFollowUps(): array
+    {
+        return [
+            [
+                'label' => 'Kembalikan label & bentuk asli',
+                'prompt' => 'Keep the new background and lighting, but revert the product shape, logo, and label text to be 100% identical to the original uploaded photo.',
+            ],
+            [
+                'label' => 'Perhalus bayangan bawah produk',
+                'prompt' => 'Keep the product identical, and make the contact shadow directly underneath the product softer and more grounded on the surface.',
+            ],
+            [
+                'label' => 'Cahaya lebih hangat & natural',
+                'prompt' => 'Keep the product and label untouched, and shift the lighting slightly warmer like soft morning window light.',
+            ],
+        ];
     }
 
     /**
@@ -787,7 +853,10 @@ class UmkmPromptGeneratorService
         $lines[] = 'Setting: '.$parts['surface'].($parts['props'] !== '' ? ", {$parts['props']} softly blurred behind" : '').'.';
         array_push($lines, ...$this->timeline($ctx, $parts));
         $lines[] = ucfirst("{$parts['lens']}, {$parts['composition']}.");
-        $lines[] = "Audio: {$parts['audio']}. No voice-over.";
+        $lines[] = $this->audioDirective($ctx, $parts);
+        if ($ctx['has_photo']) {
+            $lines[] = 'Keep product shape, colors, and label text strictly identical to @Image1; zero structural morphing.';
+        }
         $lines[] = $parts['guard'];
 
         return implode("\n", $lines);
@@ -869,7 +938,7 @@ class UmkmPromptGeneratorService
         if ($ctx['has_photo']) {
             $s .= $parts['identity'].' ';
         }
-        $s .= "Audio: {$parts['audio']}; no voice-over, no song lyrics. ";
+        $s .= $this->audioDirective($ctx, $parts).' ';
         $s .= $parts['guard'];
 
         return $s;
@@ -912,7 +981,7 @@ class UmkmPromptGeneratorService
         $lines[] = 'Camera: '.($ctx['media_type'] === 'video' ? $parts['lens'] : "{$parts['angle']}, {$parts['lens']}").', '.$parts['composition'].'.';
         if ($ctx['media_type'] === 'video') {
             $lines[] = 'Motion ('.$ctx['duration'].'s): '.implode(' ', $this->timeline($ctx, $parts));
-            $lines[] = "Audio: {$parts['audio']}. No voice-over.";
+            $lines[] = $this->audioDirective($ctx, $parts);
         } else {
             $lines[] = 'Detail: '.$parts['hook_image'].'.';
             $lines[] = 'Style: photorealistic commercial product photography.';

@@ -196,4 +196,60 @@ class UmkmPromptGeneratorServiceTest extends TestCase
         $this->assertArrayHasKey('_image_engine', $preserved);
         $this->assertArrayNotHasKey('facebook', $preserved);
     }
+
+    public function test_2026_prompt_upgrades_timeline_audio_packshot_followups_and_kling_negatives(): void
+    {
+        $service = new UmkmPromptGeneratorService;
+        $umkm = $this->makeUmkm(['jenis_usaha' => 'Kuliner', 'nama_usaha' => 'Dapur Bu Siti']);
+        $product = $this->makeProduct(['nama_produk' => 'Keripik Tempe']);
+
+        // 1. Seedance 10s uses 3-stage timeline
+        $seedance10 = $service->generate([
+            'media_type' => 'video',
+            'engine' => 'seedance',
+            'duration' => 10,
+            'goal' => 'hook_ads',
+        ], $umkm, $product);
+        $this->assertStringContainsString('0s–2s:', $seedance10['variants'][0]['prompt']);
+        $this->assertStringContainsString('2s–6s:', $seedance10['variants'][0]['prompt']);
+        $this->assertStringContainsString('6s–10s:', $seedance10['variants'][0]['prompt']);
+        $this->assertSame([], $seedance10['follow_up_prompts']);
+
+        // 2. Veo 3 audio modes (silent & asmr_only)
+        $veoSilent = $service->generate([
+            'media_type' => 'video',
+            'engine' => 'veo',
+            'audio_mode' => 'silent',
+        ], $umkm, $product);
+        $this->assertStringContainsString('Audio: silent', $veoSilent['variants'][0]['prompt']);
+
+        $veoAsmr = $service->generate([
+            'media_type' => 'video',
+            'engine' => 'veo',
+            'audio_mode' => 'asmr_only',
+        ], $umkm, $product);
+        $this->assertStringContainsString('physical product sounds only', $veoAsmr['variants'][0]['prompt']);
+
+        // 3. Nano Banana marketplace_packshot + 3 follow-up edit prompts
+        $nano = $service->generate([
+            'media_type' => 'image',
+            'engine' => 'nano_banana',
+            'style' => 'marketplace_packshot',
+            'aspect_ratio' => '1:1',
+            'category_override' => 'kerajinan',
+        ], $umkm, $product);
+        $this->assertSame('kerajinan', $nano['category']);
+        $this->assertStringContainsString('#FFFFFF', $nano['variants'][0]['prompt']);
+        $this->assertCount(3, $nano['follow_up_prompts']);
+
+        // 4. Kling negative prompt includes UMKM label guards
+        $kling = $service->generate([
+            'media_type' => 'video',
+            'engine' => 'kling',
+        ], $umkm, $product);
+        $neg = (string) $kling['variants'][0]['negative_prompt'];
+        $this->assertStringContainsString('typography drift', $neg);
+        $this->assertStringContainsString('label warping', $neg);
+        $this->assertStringContainsString('shifting logo', $neg);
+    }
 }
