@@ -149,7 +149,8 @@ class LayananPublikController extends Controller
 
     public function umkmEdit($id)
     {
-        $umkm = Umkm::findOrFail($id);
+        $umkm = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->select('id', 'umkm_id', 'nama_produk', 'foto_produk')])
+            ->findOrFail($id);
         $desas = Desa::orderBy('nama_desa')->get();
 
         return view('kecamatan.layanan.umkm.edit_admin', compact('umkm', 'desas'));
@@ -163,23 +164,44 @@ class LayananPublikController extends Controller
             'nama_usaha' => 'required|string|max:255',
             'nama_pemilik' => 'required|string|max:255',
             'no_wa' => 'required|string|max:20',
-            'jenis_usaha' => 'required|string',
-            'desa' => 'required|string',
+            'jenis_usaha' => 'required|string|max:100',
+            'desa' => 'required|string|max:100',
             'nib_number' => 'nullable|string|max:50',
+            'status' => 'nullable|in:aktif,pending,nonaktif',
             'is_verified' => 'nullable|boolean',
+            'allow_social_promo' => 'nullable|boolean',
+            'tokopedia_url' => 'nullable|url|max:255',
+            'shopee_url' => 'nullable|url|max:255',
+            'tiktok_url' => 'nullable|url|max:255',
+            'instagram_handle' => 'nullable|string|max:64',
+            'tiktok_handle' => 'nullable|string|max:64',
         ]);
 
         $validated['is_verified'] = $request->boolean('is_verified');
+        $validated['allow_social_promo'] = $request->boolean('allow_social_promo');
+        $validated['status'] = $validated['status'] ?: ($umkm->status ?: Umkm::STATUS_AKTIF);
+        $validated['instagram_handle'] = \App\Services\UmkmHashtagService::normalizeHandle($validated['instagram_handle'] ?? null);
+        $validated['tiktok_handle'] = \App\Services\UmkmHashtagService::normalizeHandle($validated['tiktok_handle'] ?? null);
+
+        $marketChanged = ($validated['tokopedia_url'] ?? null) !== $umkm->tokopedia_url
+            || ($validated['shopee_url'] ?? null) !== $umkm->shopee_url
+            || ($validated['tiktok_url'] ?? null) !== $umkm->tiktok_url;
+
         $umkm->update($validated);
+
+        $notes = 'Koreksi data administratif oleh kecamatan.';
+        if ($marketChanged) {
+            $notes .= ' Termasuk pendampingan tautan marketplace.';
+        }
 
         UmkmAdminLog::create([
             'umkm_id' => $umkm->id,
             'action' => 'verify',
-            'actor' => 'admin',
-            'notes' => 'Koreksi data administratif oleh kecamatan.',
+            'actor' => auth()->user()?->name ?? 'admin',
+            'notes' => $notes,
         ]);
 
-        return redirect()->route('kecamatan.umkm.index')->with('success', 'Data administratif UMKM diperbarui.');
+        return redirect()->route('kecamatan.umkm.index')->with('success', "Data UMKM \"{$umkm->nama_usaha}\" berhasil diperbarui.");
     }
 
     public function umkmDestroy($id)

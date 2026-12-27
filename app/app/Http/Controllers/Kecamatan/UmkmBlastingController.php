@@ -10,9 +10,11 @@ use App\Models\UmkmAdminLog;
 use App\Models\UmkmBlastCampaign;
 use App\Models\UmkmBlastClick;
 use App\Models\UmkmProduct;
+use App\Services\ModuleSettingsService;
 use App\Services\SocialMedia\MetaGraphService;
 use App\Services\SocialMedia\TikTokPostingService;
 use App\Services\UmkmBlastingService;
+use App\Services\UmkmHashtagService;
 use App\Services\UmkmMarketingAiService;
 use App\Services\UmkmPhotoStudioService;
 use App\Services\UmkmPromptGeneratorService;
@@ -139,6 +141,10 @@ class UmkmBlastingController extends Controller
             ])->values(),
         ];
 
+        $moduleSettings = app(ModuleSettingsService::class);
+        $seasonalHashtags = (string) $moduleSettings->get('umkm', 'seasonal_hashtags', '');
+        $fbFirstCommentEnabled = (bool) $moduleSettings->get('umkm', 'fb_first_comment_enabled', true);
+
         return view('kecamatan.layanan.umkm.blasting', compact(
             'profile',
             'candidates',
@@ -152,7 +158,9 @@ class UmkmBlastingController extends Controller
             'platformBreakdown',
             'socialAccounts',
             'posterPresets',
-            'promptStudio'
+            'promptStudio',
+            'seasonalHashtags',
+            'fbFirstCommentEnabled'
         ));
     }
 
@@ -357,6 +365,10 @@ class UmkmBlastingController extends Controller
         $okList = [];
         $errList = [];
 
+        $fbFirstCommentEnabled = (bool) app(ModuleSettingsService::class)->get('umkm', 'fb_first_comment_enabled', true);
+        $hashtagSvc = app(UmkmHashtagService::class);
+        $blastingSvc = app(UmkmBlastingService::class);
+
         foreach (['facebook', 'instagram'] as $platform) {
             $acc = $accounts->get($platform);
             if (! $acc || ! $acc->is_active || empty($acc->access_token) || empty($acc->external_account_id)) {
@@ -364,11 +376,26 @@ class UmkmBlastingController extends Controller
             }
 
             $caption = (string) ($caps[$platform] ?? $campaign->title);
+            $fbFirstCommentText = null;
+            if ($platform === 'facebook' && $fbFirstCommentEnabled && $campaign->umkm) {
+                $smartUrl = $blastingSvc->buildSmartUrl($campaign->umkm, $campaign->id, 'facebook');
+                $prepared = $hashtagSvc->prepareFacebookFirstComment($caption, $smartUrl, $campaign->umkm);
+                $caption = $prepared['caption'];
+                $fbFirstCommentText = $prepared['first_comment'];
+            }
+
             $res = $platform === 'facebook'
                 ? $meta->publishFacebookPhoto((string) $acc->external_account_id, (string) $acc->access_token, $imageUrl, $caption)
                 : $meta->publishInstagramPhoto((string) $acc->external_account_id, (string) $acc->access_token, $imageUrl, $caption);
 
             if ($res['success'] ?? false) {
+                if ($platform === 'facebook' && $fbFirstCommentText && ! empty($res['external_post_id'])) {
+                    $cmtRes = $meta->postFacebookComment((string) $acc->external_account_id, (string) $acc->access_token, (string) $res['external_post_id'], $fbFirstCommentText);
+                    if ($cmtRes['success'] ?? false) {
+                        $caps['_fb_first_comment_id'] = $cmtRes['comment_id'] ?? 'ok';
+                        $campaign->update(['captions' => $caps]);
+                    }
+                }
                 $campaign->targets()->updateOrCreate(
                     ['platform' => $platform],
                     [
@@ -473,6 +500,8 @@ class UmkmBlastingController extends Controller
             'umkm_blast_admin_wa' => 'nullable|string|max:25',
             'social_default_hashtags' => 'nullable|string|max:500',
             'social_default_mentions' => 'nullable|string|max:500',
+            'seasonal_hashtags' => 'nullable|string|max:255',
+            'fb_first_comment_enabled' => 'nullable|boolean',
         ]);
 
         $profile = AppProfile::first();
@@ -503,7 +532,11 @@ class UmkmBlastingController extends Controller
         $profile->update($data);
         app(\App\Services\ApplicationProfileService::class)->clearCache();
 
-        return redirect()->back()->with('success', 'Pengaturan AI Promosi UMKM khusus & rotasi berhasil disimpan.');
+        $moduleSettings = app(ModuleSettingsService::class);
+        $moduleSettings->set('umkm', 'seasonal_hashtags', trim((string) ($validated['seasonal_hashtags'] ?? '')), 'string', 'Tagar musiman/event aktif untuk Blasting UMKM');
+        $moduleSettings->set('umkm', 'fb_first_comment_enabled', $request->boolean('fb_first_comment_enabled'), 'boolean', 'Taruh link FB di komentar pertama (anti link-penalty)');
+
+        return redirect()->back()->with('success', 'Pengaturan AI Promosi UMKM, Tagar 4-Lapis & Komentar Pertama FB berhasil disimpan.');
     }
 
     public function updateSocialAccounts(Request $request)

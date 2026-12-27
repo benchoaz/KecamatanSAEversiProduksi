@@ -51,6 +51,8 @@ class Umkm extends Model
         'tokopedia_url',
         'shopee_url',
         'tiktok_url',
+        'instagram_handle',
+        'tiktok_handle',
         'operating_hours',
         'is_on_holiday',
         'name_updated_at',

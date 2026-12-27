@@ -5,9 +5,11 @@ namespace App\Console\Commands;
 use App\Models\AppProfile;
 use App\Models\SocialMediaAccount;
 use App\Models\UmkmBlastCampaign;
+use App\Services\ModuleSettingsService;
 use App\Services\SocialMedia\MetaGraphService;
 use App\Services\SocialMedia\TikTokPostingService;
 use App\Services\UmkmBlastingService;
+use App\Services\UmkmHashtagService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -49,6 +51,8 @@ class PublishScheduledUmkmBlasts extends Command
 
             $baseUrl = rtrim((string) (AppProfile::first()?->public_url ?: config('app.url')), '/');
             $accounts = SocialMediaAccount::all()->keyBy('platform');
+            $fbFirstCommentEnabled = (bool) app(ModuleSettingsService::class)->get('umkm', 'fb_first_comment_enabled', true);
+            $hashtagSvc = app(UmkmHashtagService::class);
 
             foreach ($dueCampaigns as $campaign) {
                 $this->info("Memproses kampanye #{$campaign->id}: {$campaign->title}");
@@ -83,21 +87,36 @@ class PublishScheduledUmkmBlasts extends Command
                     }
 
                     $res = ['success' => false, 'message' => 'Platform tidak didukung'];
+                    $fbFirstCommentText = null;
 
                     if ($platform === 'facebook' && ! empty($account->external_account_id) && ($videoUrl || $sqUrl)) {
+                        $fbCaption = (string) ($caps['facebook'] ?? $campaign->title);
+                        if ($fbFirstCommentEnabled && $campaign->umkm) {
+                            $smartUrl = $blasting->buildSmartUrl($campaign->umkm, $campaign->id, 'facebook');
+                            $prepared = $hashtagSvc->prepareFacebookFirstComment($fbCaption, $smartUrl, $campaign->umkm);
+                            $fbCaption = $prepared['caption'];
+                            $fbFirstCommentText = $prepared['first_comment'];
+                        }
                         $res = $videoUrl
                             ? $meta->publishFacebookVideo(
                                 $account->external_account_id,
                                 (string) $account->access_token,
                                 $videoUrl,
-                                (string) ($caps['facebook'] ?? $campaign->title)
+                                $fbCaption
                             )
                             : $meta->publishFacebookPhoto(
                                 $account->external_account_id,
                                 (string) $account->access_token,
                                 $sqUrl,
-                                (string) ($caps['facebook'] ?? $campaign->title)
+                                $fbCaption
                             );
+                        if (($res['success'] ?? false) && $fbFirstCommentText && ! empty($res['external_post_id'])) {
+                            $cmtRes = $meta->postFacebookComment((string) $account->external_account_id, (string) $account->access_token, (string) $res['external_post_id'], $fbFirstCommentText);
+                            if ($cmtRes['success'] ?? false) {
+                                $caps['_fb_first_comment_id'] = $cmtRes['comment_id'] ?? 'ok';
+                                $campaign->update(['captions' => $caps]);
+                            }
+                        }
                     } elseif ($platform === 'instagram' && ! empty($account->external_account_id) && ($videoUrl || $sqUrl)) {
                         $res = $videoUrl
                             ? $meta->publishInstagramReel(

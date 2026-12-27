@@ -393,12 +393,21 @@
                                 <div class="col-md-4">
                                     <div class="mb-2">
                                         <label class="form-label small fw-semibold">Tagar Wajib Wilayah (<code>#</code>)</label>
-                                        <input type="text" name="social_default_hashtags" value="{{ $profile?->social_default_hashtags }}" class="form-control form-control-sm" placeholder="#UMKM{{ preg_replace('/[^a-zA-Z0-9]/', '', $profile?->region_name ?? 'Besuk') }} #ProbolinggoSAE #BeliProdukLokal">
-                                        <div class="text-slate-500 mt-1" style="font-size:0.7rem;">Otomatis dipasang di FB, IG, &amp; TikTok.</div>
+                                        <input type="text" name="social_default_hashtags" value="{{ $profile?->social_default_hashtags }}" class="form-control form-control-sm" placeholder="#UMKM{{ preg_replace('/[^a-zA-Z0-9]/', '', $profile?->region_name ?? 'Besuk') }} #ProbolinggoSAE">
+                                        <div class="text-slate-500 mt-1" style="font-size:0.7rem;">Dipadukan otomatis dengan tagar desa &amp; kategori (FB 3–4, IG 5–7, TikTok 4–5).</div>
                                     </div>
-                                    <div>
+                                    <div class="mb-2">
+                                        <label class="form-label small fw-semibold">Tagar Musiman / Event Aktif (Opsional)</label>
+                                        <input type="text" name="seasonal_hashtags" value="{{ $seasonalHashtags ?? '' }}" class="form-control form-control-sm" placeholder="Contoh: #RamadanBesuk #HariJadiProbolinggo">
+                                    </div>
+                                    <div class="mb-2">
                                         <label class="form-label small fw-semibold">Mention Mitra (<code>@</code> — IG &amp; TikTok)</label>
                                         <input type="text" name="social_default_mentions" value="{{ $profile?->social_default_mentions }}" class="form-control form-control-sm" placeholder="@pemkabprobolinggo @kecamatanbesukofficial">
+                                    </div>
+                                    <div class="form-check form-switch mt-2">
+                                        <input type="checkbox" class="form-check-input" id="fb_first_comment_enabled" name="fb_first_comment_enabled" value="1" {{ ($fbFirstCommentEnabled ?? true) ? 'checked' : '' }}>
+                                        <label class="form-check-label small fw-semibold" for="fb_first_comment_enabled">Taruh Link FB di Komentar Pertama</label>
+                                        <div class="text-slate-500" style="font-size:0.69rem;">Menjaga jangkauan organik Facebook agar tidak turun karena tautan keluar di badan caption.</div>
                                     </div>
                                 </div>
                             </div>

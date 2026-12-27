@@ -131,6 +131,39 @@ class MetaGraphService
     }
 
     /**
+     * Post a first comment on a published Facebook Page post (Anti Link-Penalty).
+     */
+    public function postFacebookComment(string $pageId, string $token, string $postId, string $message): array
+    {
+        if (trim($postId) === '' || trim($message) === '') {
+            return ['success' => false, 'message' => 'Post ID atau isi komentar kosong.'];
+        }
+
+        try {
+            $pageToken = $this->resolvePageAccessToken($pageId, $token);
+            $resp = $this->client(20)->post("https://graph.facebook.com/{$this->graphVersion}/{$postId}/comments", [
+                'message' => $message,
+                'access_token' => $pageToken,
+            ]);
+
+            if (! $resp->successful()) {
+                $errMsg = $resp->json('error.message') ?? ('HTTP '.$resp->status());
+
+                return ['success' => false, 'message' => "Komentar pertama FB gagal: {$errMsg}"];
+            }
+
+            return [
+                'success' => true,
+                'comment_id' => (string) ($resp->json('id') ?? ''),
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('[MetaGraph] FB first comment exception', ['error' => $e->getMessage()]);
+
+            return ['success' => false, 'message' => 'Exception komentar FB: '.$e->getMessage()];
+        }
+    }
+
+    /**
      * Publish a single image post to an Instagram Professional account (2-step Container API).
      * Note: $imageUrl MUST be a publicly reachable HTTPS URL.
      */
