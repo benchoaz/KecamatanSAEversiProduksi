@@ -399,4 +399,116 @@ class MetaGraphService
             return ['success' => false, 'message' => 'Exception IG Reel: '.$e->getMessage()];
         }
     }
+
+    /**
+     * Delete a published Facebook Page post/video via Meta Graph API.
+     */
+    public function deleteFacebookPost(string $pageId, string $token, string $postId): array
+    {
+        $postId = trim($postId);
+        if ($postId === '' || ! preg_match('/^[0-9A-Za-z_]+$/', $postId)) {
+            return ['success' => false, 'message' => 'ID postingan Facebook tidak valid.'];
+        }
+
+        try {
+            $pageToken = $this->resolvePageAccessToken($pageId, $token);
+            $resp = $this->client(20)->delete("https://graph.facebook.com/{$this->graphVersion}/{$postId}", [
+                'access_token' => $pageToken,
+            ]);
+
+            if ($resp->successful() && ($resp->json('success') === true || $resp->status() === 200)) {
+                return ['success' => true, 'message' => 'Postingan Facebook berhasil dihapus otomatis.'];
+            }
+
+            $code = (int) ($resp->json('error.code') ?? 0);
+            $errMsg = (string) ($resp->json('error.message') ?? ('HTTP '.$resp->status()));
+
+            // Object already deleted / not found -> treat as already removed
+            if ($code === 100 && str_contains(strtolower($errMsg), 'does not exist')) {
+                return ['success' => true, 'message' => 'Postingan Facebook sudah tidak ada di halaman.'];
+            }
+
+            return [
+                'success' => false,
+                'permission_denied' => in_array($code, [10, 200, 190], true),
+                'message' => "Gagal hapus FB: {$errMsg}",
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('[MetaGraph] deleteFacebookPost exception', ['post_id' => $postId, 'error' => $e->getMessage()]);
+
+            return ['success' => false, 'message' => 'Exception hapus FB: '.$e->getMessage()];
+        }
+    }
+
+    /**
+     * Delete a Facebook comment (e.g. auto first-comment link) via Meta Graph API.
+     */
+    public function deleteFacebookComment(string $pageId, string $token, string $commentId): array
+    {
+        $commentId = trim($commentId);
+        if ($commentId === '' || ! preg_match('/^[0-9A-Za-z_]+$/', $commentId)) {
+            return ['success' => false, 'message' => 'ID komentar Facebook tidak valid.'];
+        }
+
+        try {
+            $pageToken = $this->resolvePageAccessToken($pageId, $token);
+            $resp = $this->client(15)->delete("https://graph.facebook.com/{$this->graphVersion}/{$commentId}", [
+                'access_token' => $pageToken,
+            ]);
+
+            return [
+                'success' => $resp->successful(),
+                'message' => $resp->successful() ? 'Komentar FB terhapus.' : (string) ($resp->json('error.message') ?? 'HTTP '.$resp->status()),
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('[MetaGraph] deleteFacebookComment exception', ['comment_id' => $commentId, 'error' => $e->getMessage()]);
+
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Attempt to delete published Instagram media via IG Media Deleting API (Facebook Login).
+     * Requires `instagram_manage_contents`; gracefully signals manual fallback if token lacks scope.
+     */
+    public function deleteInstagramMedia(string $igId, string $token, string $igMediaId): array
+    {
+        $igMediaId = trim($igMediaId);
+        if ($igMediaId === '' || ! preg_match('/^[0-9A-Za-z_]+$/', $igMediaId)) {
+            return ['success' => false, 'message' => 'ID media Instagram tidak valid.'];
+        }
+
+        try {
+            $resp = $this->client(20)->delete("https://graph.facebook.com/{$this->graphVersion}/{$igMediaId}", [
+                'access_token' => $token,
+            ]);
+
+            if ($resp->successful() && ($resp->json('success') === true || $resp->status() === 200)) {
+                return ['success' => true, 'message' => 'Postingan Instagram berhasil dihapus otomatis.'];
+            }
+
+            $code = (int) ($resp->json('error.code') ?? 0);
+            $errMsg = (string) ($resp->json('error.message') ?? ('HTTP '.$resp->status()));
+
+            if ($code === 100 && str_contains(strtolower($errMsg), 'does not exist')) {
+                return ['success' => true, 'message' => 'Postingan Instagram sudah tidak ada.'];
+            }
+
+            $permDenied = in_array($code, [10, 200, 190], true)
+                || str_contains(strtolower($errMsg), 'permission')
+                || str_contains(strtolower($errMsg), 'unsupported delete');
+
+            return [
+                'success' => false,
+                'permission_denied' => $permDenied,
+                'message' => $permDenied
+                    ? 'Token IG belum memiliki izin instagram_manage_contents. Hapus manual di aplikasi Instagram.'
+                    : "Gagal hapus IG: {$errMsg}",
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('[MetaGraph] deleteInstagramMedia exception', ['ig_media_id' => $igMediaId, 'error' => $e->getMessage()]);
+
+            return ['success' => false, 'message' => 'Exception hapus IG: '.$e->getMessage()];
+        }
+    }
 }

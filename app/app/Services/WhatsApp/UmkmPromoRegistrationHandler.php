@@ -27,6 +27,14 @@ class UmkmPromoRegistrationHandler
 
     public const STATE_EXISTING_CHOICE = 'UMKM_PROMO_EXISTING_CHOICE';
 
+    public const STATE_WITHDRAW_CHOICE = 'UMKM_PROMO_WITHDRAW_CHOICE';
+
+    public const STATE_WITHDRAW_PRODUCT = 'UMKM_PROMO_WITHDRAW_PRODUCT';
+
+    public const STATE_WITHDRAW_REASON = 'UMKM_PROMO_WITHDRAW_REASON';
+
+    public const STATE_WITHDRAW_CONFIRM = 'UMKM_PROMO_WITHDRAW_CONFIRM';
+
     private const MAX_IMAGE_BYTES = 5242880; // 5 MB
 
     public static function isPromoState(?string $state): bool
@@ -60,7 +68,8 @@ class UmkmPromoRegistrationHandler
                     "• Status Promosi Medsos: *{$statusPromo}*\n\n".
                     "Silakan pilih langkah:\n".
                     "1️⃣ Ketik *1* atau *TAMBAH PRODUK* untuk menambah produk baru + foto\n".
-                    "2️⃣ Ketik *2* atau *AJUKAN PROMOSI* untuk mengaktifkan promosi di FB, IG & TikTok resmi Kecamatan Besuk\n\n".
+                    "2️⃣ Ketik *2* atau *AJUKAN PROMOSI* untuk mengaktifkan promosi di FB, IG & TikTok resmi Kecamatan Besuk\n".
+                    "3️⃣ Ketik *3* atau *TARIK PROMOSI* untuk menghentikan / menarik produk dari promosi medsos\n\n".
                     '_Ketik MENU atau BATAL untuk keluar._',
                 'state_update' => self::STATE_EXISTING_CHOICE,
             ];
@@ -99,13 +108,13 @@ class UmkmPromoRegistrationHandler
         $trimmed = trim($message);
         $lower = strtolower($trimmed);
 
-        if (in_array($lower, ['batal', 'stop', 'cancel'], true)) {
+        if (in_array($lower, ['batal', 'batalkan', 'stop', 'cancel', 'berhenti', 'gak jadi', 'ga jadi', 'tidak jadi', 'urung'], true)) {
             $session->clear();
 
             return [
                 'success' => true,
                 'intent' => 'umkm_promo_cancel',
-                'reply' => "Pendaftaran promosi UMKM dibatalkan.\n\nKetik *MENU* untuk layanan lainnya atau *DAFTAR PROMOSI* jika ingin mulai lagi.",
+                'reply' => "Baik, proses promosi UMKM dibatalkan.\n\nKetik *MENU* untuk layanan lainnya atau *PROMOSI* jika ingin mulai lagi.",
                 'state_update' => null,
             ];
         }
@@ -118,6 +127,10 @@ class UmkmPromoRegistrationHandler
 
         return match ($session->state) {
             self::STATE_EXISTING_CHOICE => $this->handleExistingChoice($session, $lower),
+            self::STATE_WITHDRAW_CHOICE => $this->handleWithdrawChoice($session, $lower),
+            self::STATE_WITHDRAW_PRODUCT => $this->handleWithdrawProduct($session, $trimmed, $lower),
+            self::STATE_WITHDRAW_REASON => $this->handleWithdrawReason($session, $trimmed, $lower),
+            self::STATE_WITHDRAW_CONFIRM => $this->handleWithdrawConfirm($session, $trimmed, $lower),
             self::STATE_NAMA_DESA => $this->handleNamaDesa($session, $trimmed),
             self::STATE_PRODUK_HARGA => $this->handleProdukHarga($session, $trimmed),
             self::STATE_FOTO => $this->handleFoto($session, $trimmed, $lower, $mediaPath, $hasMedia),
@@ -177,11 +190,281 @@ class UmkmPromoRegistrationHandler
             ];
         }
 
+        if (in_array($lower, ['3', 'tarik promosi', 'tarik', 'hapus promosi', 'hentikan promosi', 'hentikan'], true)
+            || str_contains($lower, 'tarik')
+            || str_contains($lower, 'henti')) {
+            $session->updateState(self::STATE_WITHDRAW_CHOICE, $temp);
+
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_withdraw_menu',
+                'reply' => "🛑 *TARIK / HENTIKAN PROMOSI — {$umkm->nama_usaha}*\n\n".
+                    "Pilih tindakan yang Anda inginkan:\n".
+                    "1️⃣ *Produk Habis* — Nonaktifkan 1 produk + matikan link pesanannya\n".
+                    "2️⃣ *Hentikan Promosi Medsos* — Usaha tidak dipromosikan lagi ke depan (tetap ada di web)\n".
+                    "3️⃣ *Tarik Postingan Tayang* — Matikan link pesanan sekarang + hapus postingan FB/IG/TikTok yang sudah terlanjur tayang\n\n".
+                    'Balas dengan angka *1*, *2*, atau *3*.'."\n".
+                    '_Ketik BATAL untuk keluar._',
+                'state_update' => self::STATE_WITHDRAW_CHOICE,
+            ];
+        }
+
         return [
             'success' => true,
             'intent' => 'umkm_promo_existing_retry',
-            'reply' => "Balas dengan *1* (Tambah Produk Baru) atau *2* (Aktifkan Promosi Medsos).\n\n_Ketik BATAL untuk keluar._",
+            'reply' => "Balas dengan *1* (Tambah Produk), *2* (Aktifkan Promosi), atau *3* (Tarik / Hentikan Promosi).\n\n_Ketik BATAL untuk keluar._",
             'state_update' => self::STATE_EXISTING_CHOICE,
+        ];
+    }
+
+    protected function handleWithdrawChoice(WhatsappSession $session, string $lower): array
+    {
+        $temp = $session->temp_data ?? [];
+        $umkm = ! empty($temp['existing_umkm_id']) ? Umkm::find($temp['existing_umkm_id']) : null;
+        if (! $umkm) {
+            $session->clear();
+
+            return $this->initiate($session->phone, $session);
+        }
+
+        if ($lower === '1' || str_contains($lower, 'habis') || str_contains($lower, 'produk')) {
+            $products = UmkmProduct::where('umkm_id', $umkm->id)
+                ->where('is_available', true)
+                ->orderBy('id')
+                ->get();
+
+            if ($products->isEmpty()) {
+                return [
+                    'success' => true,
+                    'intent' => 'umkm_promo_withdraw_no_product',
+                    'reply' => "Saat ini tidak ada produk aktif pada *{$umkm->nama_usaha}*.\n\nKetik *2* untuk menghentikan promosi medsos atau *3* untuk menarik postingan tayang, atau *BATAL* untuk keluar.",
+                    'state_update' => self::STATE_WITHDRAW_CHOICE,
+                ];
+            }
+
+            $temp['withdraw_mode'] = 'product';
+            if ($products->count() === 1) {
+                $p = $products->first();
+                $temp['withdraw_product_id'] = $p->id;
+                $temp['withdraw_product_name'] = $p->nama_produk;
+                $session->updateState(self::STATE_WITHDRAW_REASON, $temp);
+
+                return $this->askWithdrawReason("Nonaktifkan produk *{$p->nama_produk}*");
+            }
+
+            $list = [];
+            $map = [];
+            foreach ($products->values() as $idx => $p) {
+                $num = $idx + 1;
+                $map[(string) $num] = ['id' => $p->id, 'name' => $p->nama_produk];
+                $list[] = "{$num}. {$p->nama_produk}";
+            }
+            $temp['withdraw_product_map'] = $map;
+            $session->updateState(self::STATE_WITHDRAW_PRODUCT, $temp);
+
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_withdraw_pick_product',
+                'reply' => "*Pilih Produk yang Ingin Dinonaktifkan:*\n\n"
+                    .implode("\n", $list)
+                    ."\n\nBalas dengan *nomor produk* di atas.\n_Ketik BATAL untuk keluar._",
+                'state_update' => self::STATE_WITHDRAW_PRODUCT,
+            ];
+        }
+
+        if ($lower === '2' || str_contains($lower, 'henti')) {
+            $temp['withdraw_mode'] = 'opt_out';
+            $session->updateState(self::STATE_WITHDRAW_REASON, $temp);
+
+            return $this->askWithdrawReason("Hentikan promosi medsos untuk *{$umkm->nama_usaha}*");
+        }
+
+        if ($lower === '3' || str_contains($lower, 'tayang') || str_contains($lower, 'tarik')) {
+            $temp['withdraw_mode'] = 'withdraw_published';
+            $session->updateState(self::STATE_WITHDRAW_REASON, $temp);
+
+            return $this->askWithdrawReason("Tarik seluruh postingan tayang *{$umkm->nama_usaha}*");
+        }
+
+        return [
+            'success' => true,
+            'intent' => 'umkm_promo_withdraw_retry',
+            'reply' => "Balas dengan *1* (Produk Habis), *2* (Hentikan Promosi Medsos), atau *3* (Tarik Postingan Tayang).\n\n_Ketik BATAL untuk keluar._",
+            'state_update' => self::STATE_WITHDRAW_CHOICE,
+        ];
+    }
+
+    protected function handleWithdrawProduct(WhatsappSession $session, string $trimmed, string $lower): array
+    {
+        $temp = $session->temp_data ?? [];
+        $map = is_array($temp['withdraw_product_map'] ?? null) ? $temp['withdraw_product_map'] : [];
+        $picked = $map[$trimmed] ?? null;
+
+        if (! $picked) {
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_withdraw_pick_retry',
+                'reply' => 'Nomor produk tidak valid. Balas dengan nomor sesuai daftar di atas, atau ketik *BATAL*.',
+                'state_update' => self::STATE_WITHDRAW_PRODUCT,
+            ];
+        }
+
+        $temp['withdraw_product_id'] = $picked['id'];
+        $temp['withdraw_product_name'] = $picked['name'];
+        $session->updateState(self::STATE_WITHDRAW_REASON, $temp);
+
+        return $this->askWithdrawReason("Nonaktifkan produk *{$picked['name']}*");
+    }
+
+    protected function askWithdrawReason(string $actionLabel): array
+    {
+        return [
+            'success' => true,
+            'intent' => 'umkm_promo_withdraw_reason',
+            'reply' => "Pilihan: {$actionLabel}.\n\n"
+                ."*Pilih alasan singkat:*\n"
+                ."1. Stok habis / tutup sementara\n"
+                ."2. Salah harga / foto / info\n"
+                ."3. Tidak ingin dipromosikan lagi\n\n"
+                .'Balas *1*, *2*, *3*, atau ketik alasan Anda sendiri.',
+            'state_update' => self::STATE_WITHDRAW_REASON,
+        ];
+    }
+
+    protected function handleWithdrawReason(WhatsappSession $session, string $trimmed, string $lower): array
+    {
+        $reasonMap = [
+            '1' => 'Stok habis / tutup sementara',
+            '2' => 'Salah harga / foto / info produk',
+            '3' => 'Permintaan pemilik (tidak ingin dipromosikan lagi)',
+        ];
+
+        $reason = $reasonMap[$trimmed] ?? Str::limit($trimmed, 200, '');
+        if ($reason === '' || $reason === '[PHOTO_UPLOAD]') {
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_withdraw_reason_retry',
+                'reply' => 'Mohon pilih angka *1*, *2*, *3*, atau ketik alasan singkat penarikan.',
+                'state_update' => self::STATE_WITHDRAW_REASON,
+            ];
+        }
+
+        $temp = $session->temp_data ?? [];
+        $temp['withdraw_reason'] = $reason;
+        $session->updateState(self::STATE_WITHDRAW_CONFIRM, $temp);
+
+        $modeLabel = match ($temp['withdraw_mode'] ?? '') {
+            'product' => 'Nonaktifkan produk *'.($temp['withdraw_product_name'] ?? '-').'* & tarik promosinya',
+            'opt_out' => 'Hentikan promosi medsos ke depan (usaha tetap di web)',
+            default => 'Matikan link pesanan + tarik seluruh postingan medsos yang sudah tayang',
+        };
+
+        return [
+            'success' => true,
+            'intent' => 'umkm_promo_withdraw_confirm',
+            'reply' => "⚠️ *KONFIRMASI PENARIKAN PROMOSI*\n\n"
+                .'• Usaha: *'.($temp['nama_usaha'] ?? '-')."*\n"
+                ."• Aksi: {$modeLabel}\n"
+                ."• Alasan: {$reason}\n\n"
+                ."Ketik *YA TARIK* untuk memproses sekarang, atau ketik *BATAL* untuk membatalkan.",
+            'state_update' => self::STATE_WITHDRAW_CONFIRM,
+        ];
+    }
+
+    protected function handleWithdrawConfirm(WhatsappSession $session, string $trimmed, string $lower): array
+    {
+        if (! in_array($lower, ['ya tarik', 'yatarik', 'ya', 'konfirmasi'], true)) {
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_withdraw_confirm_retry',
+                'reply' => 'Ketik *YA TARIK* untuk memproses penarikan, atau *BATAL* untuk membatalkan.',
+                'state_update' => self::STATE_WITHDRAW_CONFIRM,
+            ];
+        }
+
+        $temp = $session->temp_data ?? [];
+        $umkm = ! empty($temp['existing_umkm_id']) ? Umkm::find($temp['existing_umkm_id']) : null;
+        if (! $umkm) {
+            $session->clear();
+
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_withdraw_missing',
+                'reply' => 'Data usaha tidak ditemukan. Ketik *PROMOSI* untuk memulai ulang.',
+                'state_update' => null,
+            ];
+        }
+
+        $reason = (string) ($temp['withdraw_reason'] ?? 'Permintaan pemilik via WA');
+        $mode = (string) ($temp['withdraw_mode'] ?? 'withdraw_published');
+        $takedown = app(\App\Services\UmkmTakedownService::class);
+        $session->clear();
+
+        if ($mode === 'product' && ! empty($temp['withdraw_product_id'])) {
+            $product = UmkmProduct::where('umkm_id', $umkm->id)->find($temp['withdraw_product_id']);
+            if ($product) {
+                $res = $takedown->deactivateProduct($umkm, $product, 'owner_wa', $reason, true);
+                $hasManual = collect($res['results'])->contains(fn ($r) => ! empty($r['manual_required']));
+
+                $reply = "✅ *PRODUK DINONAKTIFKAN*\n\n"
+                    ."Produk *{$product->nama_produk}* sudah ditandai tidak tersedia dan link pemesanan WA langsung dimatikan.\n";
+                if ($hasManual) {
+                    $reply .= "Tiket penghapusan postingan IG/TikTok sudah dikirim ke Admin Humas Kecamatan. Anda akan dikabari via WA begitu selesai dihapus.\n";
+                }
+                $reply .= "\nKetik *MENU* untuk layanan lainnya.";
+
+                return ['success' => true, 'intent' => 'umkm_promo_product_deactivated', 'reply' => $reply, 'state_update' => null];
+            }
+        }
+
+        if ($mode === 'opt_out') {
+            $res = $takedown->optOutUmkm($umkm, 'owner_wa', $reason, false);
+
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_opt_out',
+                'reply' => "✅ *PROMOSI MEDSOS DIHENTIKAN*\n\n"
+                    ."Usaha *{$umkm->nama_usaha}* sudah dikeluarkan dari antrean promosi medsos Kecamatan Besuk"
+                    .($res['cancelled_pending'] > 0 ? " ({$res['cancelled_pending']} draf/jadwal dibatalkan)." : '.')
+                    ."\n\nKetik *PROMOSI* kapan saja jika ingin mengaktifkan lagi.",
+                'state_update' => null,
+            ];
+        }
+
+        $res = $takedown->optOutUmkm($umkm, 'owner_wa', $reason, true);
+        $autoDeleted = [];
+        $manualPlatforms = [];
+        foreach ($res['withdrawn_results'] as $wr) {
+            foreach ($wr['auto_deleted'] ?? [] as $p) {
+                $autoDeleted[$p] = true;
+            }
+            foreach ($wr['manual_required'] ?? [] as $m) {
+                $manualPlatforms[$m['platform'] ?? 'Medsos'] = true;
+            }
+        }
+
+        $lines = [
+            '✅ *PENARIKAN PROMOSI DIPROSES*',
+            '',
+            "• Link pesanan & tombol WA *{$umkm->nama_usaha}* langsung dimatikan saat ini juga.",
+            '• Usaha dikeluarkan dari antrean promosi medsos berikutnya.',
+        ];
+        if (! empty($autoDeleted)) {
+            $lines[] = '• Postingan dihapus otomatis: *'.implode(', ', array_keys($autoDeleted)).' ✓*';
+        }
+        if (! empty($manualPlatforms)) {
+            $lines[] = '• Untuk *'.implode(' & ', array_keys($manualPlatforms)).'*, tiket penghapusan sudah dikirim ke Admin Humas Kecamatan. Anda akan menerima kabar WA begitu selesai dihapus.';
+        } else {
+            $lines[] = '• Seluruh penarikan sudah tuntas 100%.';
+        }
+        $lines[] = '';
+        $lines[] = 'Ketik *MENU* untuk layanan lainnya.';
+
+        return [
+            'success' => true,
+            'intent' => 'umkm_promo_withdrawn_owner',
+            'reply' => implode("\n", $lines),
+            'state_update' => null,
         ];
     }
 

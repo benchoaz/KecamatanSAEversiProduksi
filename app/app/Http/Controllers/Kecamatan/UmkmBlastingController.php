@@ -36,7 +36,7 @@ class UmkmBlastingController extends Controller
 
         $filterStatus = (string) $request->query('status', 'all');
         $filterSearch = trim((string) $request->query('q', ''));
-        $allowedStatuses = ['draft', 'scheduled', 'published', 'ready_manual'];
+        $allowedStatuses = ['draft', 'scheduled', 'published', 'ready_manual', 'withdrawn', 'takedown_pending'];
 
         $campaignsQuery = UmkmBlastCampaign::with(['umkm', 'product', 'targets'])
             ->withCount([
@@ -44,7 +44,9 @@ class UmkmBlastingController extends Controller
                 'clicks as wa_clicks_count' => fn ($q) => $q->where('event_type', 'click_whatsapp'),
             ]);
 
-        if (in_array($filterStatus, $allowedStatuses, true)) {
+        if ($filterStatus === 'takedown_pending') {
+            $campaignsQuery->whereHas('targets', fn ($q) => $q->where('status', 'manual_takedown_required'));
+        } elseif (in_array($filterStatus, $allowedStatuses, true)) {
             $campaignsQuery->where('status', $filterStatus);
         } else {
             $filterStatus = 'all';
@@ -72,6 +74,8 @@ class UmkmBlastingController extends Controller
             'scheduled' => (int) ($rawStatusCounts['scheduled'] ?? 0),
             'published' => (int) ($rawStatusCounts['published'] ?? 0),
             'ready_manual' => (int) ($rawStatusCounts['ready_manual'] ?? 0),
+            'withdrawn' => (int) ($rawStatusCounts['withdrawn'] ?? 0),
+            'takedown_pending' => UmkmBlastCampaign::whereHas('targets', fn ($q) => $q->where('status', 'manual_takedown_required'))->count(),
         ];
 
         $stats = [
@@ -1054,12 +1058,250 @@ class UmkmBlastingController extends Controller
         $campaign->saveQuietly();
     }
 
+    public function withdraw(Request $request, int $id, \App\Services\UmkmTakedownService $takedown)
+    {
+        $campaign = UmkmBlastCampaign::with(['umkm', 'product', 'targets'])->findOrFail($id);
+        $validated = $request->validate([
+            'reason_preset' => 'nullable|in:owner_request,out_of_stock,wrong_info,moderation,custom',
+            'reason_note' => 'nullable|string|max:200',
+            'attempt_api_delete' => 'nullable|boolean',
+            'opt_out_umkm' => 'nullable|boolean',
+            'deactivate_product' => 'nullable|boolean',
+        ]);
+
+        $presetText = \App\Services\UmkmTakedownService::REASON_PRESETS[$validated['reason_preset'] ?? ''] ?? '';
+        $noteText = trim((string) ($validated['reason_note'] ?? ''));
+        $reason = trim($presetText.($presetText !== '' && $noteText !== '' ? ' — ' : '').$noteText)
+            ?: 'Penarikan promosi oleh Admin Kecamatan';
+
+        $res = $takedown->withdrawCampaign(
+            $campaign,
+            'admin:'.(auth()->user()?->name ?? 'admin'),
+            $reason,
+            [
+                'attempt_api_delete' => $request->boolean('attempt_api_delete', true),
+                'opt_out_umkm' => $request->boolean('opt_out_umkm', false),
+                'deactivate_product' => $request->boolean('deactivate_product', false),
+                'notify_admin' => true,
+            ]
+        );
+
+        $parts = ['Smart Link & tombol WA dimatikan'];
+        if (! empty($res['auto_deleted'])) {
+            $parts[] = 'Dihapus otomatis: '.implode(', ', $res['auto_deleted']);
+        }
+        if (! empty($res['manual_required'])) {
+            $parts[] = 'Perlu hapus manual: '.implode(', ', array_column($res['manual_required'], 'platform'));
+        }
+
+        return redirect()->back()->with('success', "Promosi \"{$campaign->title}\" ditarik. ".implode(' · ', $parts).'.');
+    }
+
+    public function confirmManualTakedown(int $id, int $targetId, \App\Services\UmkmTakedownService $takedown)
+    {
+        $campaign = UmkmBlastCampaign::findOrFail($id);
+        $target = \App\Models\UmkmBlastTarget::where('campaign_id', $campaign->id)->findOrFail($targetId);
+
+        $res = $takedown->confirmManualTargetDeleted(
+            $campaign,
+            $target,
+            'admin:'.(auth()->user()?->name ?? 'admin')
+        );
+
+        $msg = $res['completed']
+            ? "Penarikan manual {$target->platform} dikonfirmasi. Seluruh kanal kampanye \"{$campaign->title}\" tuntas 100%."
+            : "Penarikan manual {$target->platform} dikonfirmasi. Masih tersisa {$res['remaining']} kanal manual.";
+
+        return redirect()->back()->with('success', $msg);
+    }
+
     public function destroy(int $id, UmkmBlastingService $blastingService)
     {
         $campaign = UmkmBlastCampaign::findOrFail($id);
+        if (in_array($campaign->status, ['published', 'partial', 'withdrawn'], true)) {
+            return redirect()->back()->with('error', 'Kampanye yang pernah tayang tidak boleh dihapus permanen agar jejak audit & ID postingan tetap terjaga. Gunakan tombol "Tarik Promosi".');
+        }
+
         $title = $campaign->title;
         $blastingService->deleteCampaign($campaign);
 
-        return redirect()->back()->with('success', "Kampanye \"{$title}\" beserta file posternya dihapus.");
+        return redirect()->back()->with('success', "Draf kampanye \"{$title}\" beserta file posternya dihapus.");
+    }
+
+    /**
+     * Studio Video (Tahap 1): Generate Gemini TTS WAV preview or store mic/uploaded audio.
+     */
+    public function videoStudioVoPreview(Request $request, int $id, \App\Services\UmkmVoiceOverService $voService)
+    {
+        $campaign = UmkmBlastCampaign::findOrFail($id);
+        $validated = $request->validate([
+            'vo_source' => 'required|in:gemini_tts,mic_record,upload',
+            'vo_script' => 'nullable|string|max:450',
+            'vo_style' => 'nullable|in:ceria_kuliner,ramah_jelas,tegas_percaya',
+            'vo_audio' => 'nullable|file|mimes:mp3,wav,m4a,webm,ogg,mp4|max:5120',
+        ]);
+
+        $caps = is_array($campaign->captions) ? $campaign->captions : [];
+        $studio = is_array($caps['_video_studio'] ?? null) ? $caps['_video_studio'] : [];
+
+        if ($validated['vo_source'] === 'gemini_tts') {
+            $script = trim((string) ($validated['vo_script'] ?? ''));
+            if ($script === '') {
+                $script = $voService->buildDefaultScript($campaign, 10);
+            }
+            $res = $voService->synthesizeGeminiTts($script, (string) ($validated['vo_style'] ?? 'ceria_kuliner'), $campaign->id);
+            if (! ($res['success'] ?? false)) {
+                return response()->json($res, 422);
+            }
+            $this->safeDeleteStagingVideo($studio['vo_audio_path'] ?? null);
+            $studio['vo_audio_path'] = $res['path'];
+            $studio['vo_source'] = 'gemini_tts';
+            $studio['vo_script'] = $script;
+            $studio['vo_style'] = (string) ($validated['vo_style'] ?? 'ceria_kuliner');
+            $caps['_video_studio'] = $studio;
+            $campaign->update(['captions' => $caps]);
+
+            return response()->json([
+                'success' => true,
+                'audio_url' => $res['url'],
+                'audio_path' => $res['path'],
+                'duration_est' => $res['duration_est'] ?? null,
+                'script' => $script,
+            ]);
+        }
+
+        if (! $request->hasFile('vo_audio')) {
+            return response()->json(['success' => false, 'message' => 'Pilih atau rekam file audio terlebih dahulu.'], 422);
+        }
+
+        $savedPath = $voService->storeUploadedAudio($request->file('vo_audio'), $campaign->id);
+        $this->safeDeleteStagingVideo($studio['vo_audio_path'] ?? null);
+        $studio['vo_audio_path'] = $savedPath;
+        $studio['vo_source'] = $validated['vo_source'];
+        $caps['_video_studio'] = $studio;
+        $campaign->update(['captions' => $caps]);
+
+        return response()->json([
+            'success' => true,
+            'audio_url' => asset('storage/'.$savedPath),
+            'audio_path' => $savedPath,
+        ]);
+    }
+
+    /**
+     * Studio Video (Tahap 2): Save raw video + overlay texts + VO config & dispatch async FFmpeg render job.
+     */
+    public function videoStudioRender(Request $request, int $id, \App\Services\UmkmVoiceOverService $voService)
+    {
+        $campaign = UmkmBlastCampaign::findOrFail($id);
+        $validated = $request->validate([
+            'raw_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
+            'vo_audio' => 'nullable|file|mimes:mp3,wav,m4a,webm,ogg,mp4|max:5120',
+            'vo_source' => 'nullable|in:gemini_tts,mic_record,upload,none',
+            'vo_script' => 'nullable|string|max:450',
+            'vo_style' => 'nullable|in:ceria_kuliner,ramah_jelas,tegas_percaya',
+            'text_style' => 'nullable|in:besuk_emerald,kuliner_warm,minimal_clean',
+            'hook_text' => 'nullable|string|max:48',
+            'info_text' => 'nullable|string|max:54',
+            'cta_text' => 'nullable|string|max:54',
+        ]);
+
+        $caps = is_array($campaign->captions) ? $campaign->captions : [];
+        $studio = is_array($caps['_video_studio'] ?? null) ? $caps['_video_studio'] : [];
+
+        if ($request->hasFile('raw_video')) {
+            $oldRaw = $studio['raw_video_path'] ?? null;
+            $newRaw = $this->storeSocialVideo($request->file('raw_video'));
+            if ($oldRaw && $oldRaw !== $campaign->social_video_path) {
+                $this->safeDeleteStagingVideo($oldRaw);
+            }
+            $studio['raw_video_path'] = $newRaw;
+        } elseif (empty($studio['raw_video_path']) && ! empty($campaign->social_video_path)) {
+            $studio['raw_video_path'] = $campaign->social_video_path;
+        }
+
+        if (empty($studio['raw_video_path']) || ! Storage::disk('public')->exists($studio['raw_video_path'])) {
+            return response()->json(['success' => false, 'message' => 'Unggah video MP4 mentah terlebih dahulu (maksimal 20 MB).'], 422);
+        }
+
+        $voSource = (string) ($validated['vo_source'] ?? ($studio['vo_source'] ?? 'none'));
+        if ($voSource === 'none') {
+            $studio['vo_audio_path'] = null;
+        } elseif ($request->hasFile('vo_audio')) {
+            $this->safeDeleteStagingVideo($studio['vo_audio_path'] ?? null);
+            $studio['vo_audio_path'] = $voService->storeUploadedAudio($request->file('vo_audio'), $campaign->id);
+        } elseif ($voSource === 'gemini_tts' && (empty($studio['vo_audio_path']) || ! Storage::disk('public')->exists((string) $studio['vo_audio_path']))) {
+            $script = trim((string) ($validated['vo_script'] ?? $voService->buildDefaultScript($campaign, 10)));
+            $ttsRes = $voService->synthesizeGeminiTts($script, (string) ($validated['vo_style'] ?? 'ceria_kuliner'), $campaign->id);
+            if (! ($ttsRes['success'] ?? false)) {
+                return response()->json($ttsRes, 422);
+            }
+            $studio['vo_audio_path'] = $ttsRes['path'];
+        }
+
+        $studio['vo_source'] = $voSource;
+        $studio['vo_script'] = trim((string) ($validated['vo_script'] ?? ($studio['vo_script'] ?? '')));
+        $studio['vo_style'] = (string) ($validated['vo_style'] ?? ($studio['vo_style'] ?? 'ceria_kuliner'));
+        $studio['text_style'] = (string) ($validated['text_style'] ?? ($studio['text_style'] ?? 'besuk_emerald'));
+        $studio['hook_text'] = trim((string) ($validated['hook_text'] ?? ''));
+        $studio['info_text'] = trim((string) ($validated['info_text'] ?? ''));
+        $studio['cta_text'] = trim((string) ($validated['cta_text'] ?? ''));
+        $studio['render_status'] = 'queued';
+        $studio['render_error'] = null;
+
+        $caps['_video_studio'] = $studio;
+        $campaign->update(['captions' => $caps]);
+
+        \App\Jobs\RenderUmkmPromoVideoJob::dispatch($campaign->id);
+
+        return response()->json([
+            'success' => true,
+            'status' => 'queued',
+            'message' => 'Render video (VO & Teks) masuk antrean background. Tunggu ±15–25 detik.',
+        ]);
+    }
+
+    public function videoStudioStatus(int $id)
+    {
+        $campaign = UmkmBlastCampaign::findOrFail($id);
+        $studio = is_array(($campaign->captions ?? [])['_video_studio'] ?? null)
+            ? $campaign->captions['_video_studio']
+            : [];
+
+        $ver = $campaign->updated_at?->timestamp ?? time();
+
+        return response()->json([
+            'status' => (string) ($studio['render_status'] ?? 'idle'),
+            'error' => $studio['render_error'] ?? null,
+            'rendered_at' => $studio['rendered_at'] ?? null,
+            'duration_sec' => $studio['duration_sec'] ?? null,
+            'video_url' => $campaign->social_video_path ? asset('storage/'.$campaign->social_video_path).'?v='.$ver : null,
+            'raw_video_url' => ! empty($studio['raw_video_path']) ? asset('storage/'.$studio['raw_video_path']) : null,
+            'vo_audio_url' => ! empty($studio['vo_audio_path']) ? asset('storage/'.$studio['vo_audio_path']) : null,
+        ]);
+    }
+
+    public function videoStudioResetRaw(int $id)
+    {
+        $campaign = UmkmBlastCampaign::findOrFail($id);
+        $caps = is_array($campaign->captions) ? $campaign->captions : [];
+        $studio = is_array($caps['_video_studio'] ?? null) ? $caps['_video_studio'] : [];
+        $rawPath = (string) ($studio['raw_video_path'] ?? '');
+
+        if ($rawPath !== '' && Storage::disk('public')->exists($rawPath)) {
+            $prev = (string) ($campaign->social_video_path ?? '');
+            if ($prev !== '' && $prev !== $rawPath && str_starts_with($prev, 'social_videos/rendered/')) {
+                Storage::disk('public')->delete($prev);
+            }
+            $studio['render_status'] = 'idle';
+            $studio['render_error'] = null;
+            $caps['_video_studio'] = $studio;
+            $campaign->update([
+                'social_video_path' => $rawPath,
+                'captions' => $caps,
+            ]);
+        }
+
+        return response()->json(['success' => true]);
     }
 }

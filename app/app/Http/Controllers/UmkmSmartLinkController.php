@@ -14,37 +14,44 @@ class UmkmSmartLinkController extends Controller
     public function show(Request $request, string $slug)
     {
         $umkm = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)])
-            ->whereIn('status', [Umkm::STATUS_AKTIF, Umkm::STATUS_PENDING])
             ->where(function ($q) use ($slug) {
                 $q->where('slug', $slug)->orWhere('id', $slug);
             })
             ->firstOrFail();
 
         $campaignId = $request->integer('c') ?: null;
-        $campaign = $campaignId ? UmkmBlastCampaign::where('umkm_id', $umkm->id)->find($campaignId) : null;
+        $campaign = $campaignId ? UmkmBlastCampaign::with('product')->where('umkm_id', $umkm->id)->find($campaignId) : null;
         $source = $this->normalizeSource((string) $request->query('src', 'direct'));
-
-        UmkmBlastClick::create([
-            'campaign_id' => $campaign?->id,
-            'umkm_id' => $umkm->id,
-            'source_platform' => $source,
-            'event_type' => 'view_product',
-            'ip_hash' => hash('sha256', (string) $request->ip().config('app.key')),
-            'user_agent' => mb_substr((string) $request->userAgent(), 0, 180),
-            'created_at' => now(),
-        ]);
 
         $region = appProfile()?->full_region_name ?? 'Kecamatan Besuk';
         $product = $campaign?->product ?? $umkm->products->first();
-        $ogImage = $campaign?->poster_square_path
-            ? asset('storage/'.$campaign->poster_square_path)
-            : ($umkm->foto_usaha ? asset('storage/'.$umkm->foto_usaha) : null);
+        $isWithdrawn = $this->isPromotionUnavailable($umkm, $campaign, $product);
 
-        $waRedirectUrl = route('umkm.smart_link.wa', array_filter([
-            'slug' => $umkm->slug ?: $umkm->id,
-            'c' => $campaign?->id,
-            'src' => $source,
-        ]));
+        if (! $isWithdrawn) {
+            UmkmBlastClick::create([
+                'campaign_id' => $campaign?->id,
+                'umkm_id' => $umkm->id,
+                'source_platform' => $source,
+                'event_type' => 'view_product',
+                'ip_hash' => hash('sha256', (string) $request->ip().config('app.key')),
+                'user_agent' => mb_substr((string) $request->userAgent(), 0, 180),
+                'created_at' => now(),
+            ]);
+        }
+
+        $ogImage = $isWithdrawn
+            ? null
+            : ($campaign?->poster_square_path
+                ? asset('storage/'.$campaign->poster_square_path)
+                : ($umkm->foto_usaha ? asset('storage/'.$umkm->foto_usaha) : null));
+
+        $waRedirectUrl = $isWithdrawn
+            ? null
+            : route('umkm.smart_link.wa', array_filter([
+                'slug' => $umkm->slug ?: $umkm->id,
+                'c' => $campaign?->id,
+                'src' => $source,
+            ]));
 
         return view('public.umkm.smart_landing', compact(
             'umkm',
@@ -53,22 +60,30 @@ class UmkmSmartLinkController extends Controller
             'region',
             'ogImage',
             'source',
-            'waRedirectUrl'
+            'waRedirectUrl',
+            'isWithdrawn'
         ));
     }
 
     public function redirectWhatsapp(Request $request, string $slug)
     {
         $umkm = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->limit(1)])
-            ->whereIn('status', [Umkm::STATUS_AKTIF, Umkm::STATUS_PENDING])
             ->where(function ($q) use ($slug) {
                 $q->where('slug', $slug)->orWhere('id', $slug);
             })
             ->firstOrFail();
 
         $campaignId = $request->integer('c') ?: null;
-        $campaign = $campaignId ? UmkmBlastCampaign::where('umkm_id', $umkm->id)->find($campaignId) : null;
+        $campaign = $campaignId ? UmkmBlastCampaign::with('product')->where('umkm_id', $umkm->id)->find($campaignId) : null;
         $source = $this->normalizeSource((string) $request->query('src', 'direct'));
+
+        if ($this->isPromotionUnavailable($umkm, $campaign, $campaign?->product)) {
+            return redirect()->route('umkm.smart_link', array_filter([
+                'slug' => $umkm->slug ?: $umkm->id,
+                'c' => $campaign?->id,
+                'src' => $source,
+            ]));
+        }
 
         UmkmBlastClick::create([
             'campaign_id' => $campaign?->id,
@@ -97,6 +112,27 @@ class UmkmSmartLinkController extends Controller
         $msg = "Halo {$umkm->nama_usaha}, saya melihat promosi *{$itemLabel}* dari {$region}. Apakah masih tersedia?";
 
         return redirect()->away('https://wa.me/'.$digits.'?text='.urlencode($msg));
+    }
+
+    protected function isPromotionUnavailable(Umkm $umkm, ?UmkmBlastCampaign $campaign, ?\App\Models\UmkmProduct $product): bool
+    {
+        if (! in_array($umkm->status, [Umkm::STATUS_AKTIF, Umkm::STATUS_PENDING], true)) {
+            return true;
+        }
+
+        if ($campaign && in_array($campaign->status, ['withdrawn', 'cancelled'], true)) {
+            return true;
+        }
+
+        if ($campaign?->product && ! (bool) $campaign->product->is_available) {
+            return true;
+        }
+
+        if ($product && ! (bool) $product->is_available) {
+            return true;
+        }
+
+        return false;
     }
 
     protected function normalizeSource(string $src): string

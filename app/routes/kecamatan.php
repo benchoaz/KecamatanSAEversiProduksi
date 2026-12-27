@@ -145,6 +145,12 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::post('/{id}/publish-meta', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'publishMetaNow'])->middleware('throttle:10,1')->name('publish-meta');
             Route::post('/{id}/mark-published', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'markPublished'])->name('mark-published');
             Route::post('/{id}/activate-umkm', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'activateUmkm'])->whereNumber('id')->name('activate-umkm');
+            Route::post('/{id}/withdraw', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'withdraw'])->whereNumber('id')->middleware('throttle:15,1')->name('withdraw');
+            Route::post('/{id}/takedown-target/{targetId}/confirm', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'confirmManualTakedown'])->whereNumber('id')->whereNumber('targetId')->name('takedown.confirm');
+            Route::post('/{id}/video-studio/vo-preview', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'videoStudioVoPreview'])->whereNumber('id')->middleware('throttle:15,1')->name('video-studio.vo-preview');
+            Route::post('/{id}/video-studio/render', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'videoStudioRender'])->whereNumber('id')->middleware('throttle:10,1')->name('video-studio.render');
+            Route::get('/{id}/video-studio/status', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'videoStudioStatus'])->whereNumber('id')->name('video-studio.status');
+            Route::post('/{id}/video-studio/reset-raw', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'videoStudioResetRaw'])->whereNumber('id')->name('video-studio.reset-raw');
             Route::delete('/{id}', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'destroy'])->name('destroy');
         });
 

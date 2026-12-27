@@ -27,6 +27,10 @@ class UmkmBlastCampaign extends Model
         'ai_source',
         'approved_by',
         'approved_at',
+        'withdrawn_at',
+        'withdrawn_by',
+        'withdrawn_reason',
+        'takedown_completed_at',
     ];
 
     protected $casts = [
@@ -34,7 +38,23 @@ class UmkmBlastCampaign extends Model
         'scheduled_at' => 'datetime',
         'approved_at' => 'datetime',
         'social_video_delete_at' => 'datetime',
+        'withdrawn_at' => 'datetime',
+        'takedown_completed_at' => 'datetime',
     ];
+
+    public function isWithdrawn(): bool
+    {
+        return $this->status === 'withdrawn';
+    }
+
+    public function hasPendingManualTakedown(): bool
+    {
+        if ($this->relationLoaded('targets')) {
+            return $this->targets->contains(fn ($t) => $t->status === 'manual_takedown_required');
+        }
+
+        return $this->targets()->where('status', 'manual_takedown_required')->exists();
+    }
 
     public function umkm(): BelongsTo
     {

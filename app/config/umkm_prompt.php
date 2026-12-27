@@ -188,4 +188,37 @@ return [
         'promo price', 'sale', '% off', 'free shipping', 'gratis ongkir', 'testimonial', 'doctor',
         'dokter', 'cure', 'cures', 'heals', 'menyembuhkan', 'best seller', 'no.1', 'number one',
     ],
+
+    // Studio Voice Over & Text Overlay Video (Tahap 1 & Tahap 2)
+    'video_studio' => [
+        'enabled' => env('UMKM_VIDEO_STUDIO_ENABLED', true),
+        'tts_model' => env('UMKM_TTS_MODEL', 'gemini-2.5-flash-preview-tts'),
+        'queue_name' => 'video_render',
+        'max_duration_sec' => 20,
+        'output_width' => 720,
+        'output_height' => 1280,
+        'render_timeout_sec' => 90,
+        'tts_voices' => [
+            'ceria_kuliner' => [
+                'label' => 'Ceria & Menggugah (Kuliner)',
+                'voice_name' => 'Aoede',
+                'direction' => 'Bacakan dengan nada ceria, hangat, bersemangat, dan menggugah selera dalam Bahasa Indonesia alami:',
+            ],
+            'ramah_jelas' => [
+                'label' => 'Ramah & Jelas (Produk Harian)',
+                'voice_name' => 'Kore',
+                'direction' => 'Bacakan dengan nada ramah, tempo sedang, dan artikulasi sangat jelas dalam Bahasa Indonesia alami:',
+            ],
+            'tegas_percaya' => [
+                'label' => 'Tegas & Terpercaya (Jasa / Kerajinan)',
+                'voice_name' => 'Charon',
+                'direction' => 'Bacakan dengan nada profesional, mantap, dan meyakinkan dalam Bahasa Indonesia alami:',
+            ],
+        ],
+        'text_styles' => [
+            'besuk_emerald' => 'Khas Besuk (Emerald & Emas)',
+            'kuliner_warm' => 'Kuliner Hangat (Gelap Kontras)',
+            'minimal_clean' => 'Minimalis Bersih (Putih)',
+        ],
+    ],
 ];

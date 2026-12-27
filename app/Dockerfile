@@ -16,6 +16,8 @@ RUN apk add --no-cache \
     libpq \
     libwebp \
     imagemagick \
+    ffmpeg \
+    ttf-dejavu \
     shadow \
     poppler-utils \
     mysql-client \

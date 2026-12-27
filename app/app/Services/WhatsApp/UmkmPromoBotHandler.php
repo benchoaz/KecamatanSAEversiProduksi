@@ -53,7 +53,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         }
 
         $trimmed = trim($message);
-        $isPromoCommand = (bool) preg_match('/^(\/promo|!promo|buat\s+promo|promosi\s+umkm|setuju\s+promo\s+#?\d+|tolak\s+promo\s+#?\d+)/i', $trimmed);
+        $isPromoCommand = (bool) preg_match('/^(\/promo|!promo|buat\s+promo|promosi\s+umkm|setuju\s+promo\s+#?\d+|tolak\s+promo\s+#?\d+|tarik\s+promo\s+#?\d+|selesai\s+tarik\s+#?\d+)/i', $trimmed);
         $hasActiveSession = WaUmkmPromoSession::where('phone', $phone)
             ->whereIn('state', WaUmkmPromoSession::activeStates())
             ->exists();
@@ -81,7 +81,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         }
         $upper = strtoupper($trimmed);
 
-        // 1. Perintah Approval Editor/Admin: SETUJU PROMO #ID atau TOLAK PROMO #ID <alasan>
+        // 1. Perintah Approval & Takedown Editor/Admin: SETUJU / TOLAK / TARIK / SELESAI TARIK
         if ($trusted->canAutoPublishUmkmPromo()) {
             if (preg_match('/^SETUJU\s+PROMO\s+#?(\d+)$/i', $trimmed, $m)) {
                 return $this->handleApprovePromo($trusted, (int) $m[1]);
@@ -89,6 +89,14 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
 
             if (preg_match('/^TOLAK\s+PROMO\s+#?(\d+)\s+(.+)$/is', $trimmed, $m)) {
                 return $this->handleRejectPromo($trusted, (int) $m[1], trim($m[2]));
+            }
+
+            if (preg_match('/^TARIK\s+PROMO\s+#?(\d+)(?:\s+(.+))?$/is', $trimmed, $m)) {
+                return $this->handleWithdrawPromo($trusted, (int) $m[1], trim((string) ($m[2] ?? '')));
+            }
+
+            if (preg_match('/^SELESAI\s+TARIK\s+#?(\d+)$/i', $trimmed, $m)) {
+                return $this->handleCompleteManualTakedown($trusted, (int) $m[1]);
             }
         }
 
@@ -820,6 +828,73 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         foreach ($editors as $editor) {
             WhatsAppManager::send($editor->phone_number, $msg);
         }
+    }
+
+    protected function handleWithdrawPromo(AiTrustedNumber $trusted, int $campaignId, string $reason): array
+    {
+        $campaign = UmkmBlastCampaign::with(['umkm', 'targets'])->find($campaignId);
+        if (! $campaign) {
+            return $this->reply('umkm_promo_not_found', "Kampanye promosi #{$campaignId} tidak ditemukan.");
+        }
+
+        $finalReason = $reason !== '' ? $reason : 'Penarikan promosi via WA Admin ('.$trusted->name.')';
+        $res = app(\App\Services\UmkmTakedownService::class)->withdrawCampaign(
+            $campaign,
+            'wa_admin:'.$trusted->name,
+            $finalReason,
+            [
+                'attempt_api_delete' => true,
+                'notify_admin' => false,
+            ]
+        );
+
+        $this->logCommand($trusted, $trusted->phone_number, 'umkm_promo_withdraw', "Tarik promo #{$campaignId}: {$finalReason}");
+
+        $lines = [
+            "🛑 *PENARIKAN PROMOSI DIPROSES (#{$campaign->id})*",
+            "• Kampanye: *{$campaign->title}*",
+            "• Alasan: {$res['reason']}",
+            '• Smart Link & Tombol WA: *Dimatikan otomatis ✓*',
+        ];
+        if (! empty($res['auto_deleted'])) {
+            $lines[] = '• Dihapus otomatis via API: *'.implode(', ', $res['auto_deleted']).' ✓*';
+        }
+        if (! empty($res['manual_required'])) {
+            $lines[] = '';
+            $lines[] = '*Masih Perlu Hapus Manual di Aplikasi:*';
+            foreach ($res['manual_required'] as $m) {
+                $url = $m['url'] ? " ({$m['url']})" : '';
+                $lines[] = "• {$m['platform']}{$url}";
+            }
+            $lines[] = '';
+            $lines[] = "Setelah dihapus manual, balas:\n`SELESAI TARIK #{$campaign->id}`";
+        } else {
+            $lines[] = '• Status: *Tuntas 100% ✓* (pemilik UMKM sudah dikabari via WA).';
+        }
+
+        return $this->reply('umkm_promo_withdrawn', implode("\n", $lines));
+    }
+
+    protected function handleCompleteManualTakedown(AiTrustedNumber $trusted, int $campaignId): array
+    {
+        $campaign = UmkmBlastCampaign::with(['umkm', 'targets'])->find($campaignId);
+        if (! $campaign) {
+            return $this->reply('umkm_promo_not_found', "Kampanye promosi #{$campaignId} tidak ditemukan.");
+        }
+
+        $res = app(\App\Services\UmkmTakedownService::class)->completeAllManualTakedown(
+            $campaign,
+            'wa_admin:'.$trusted->name
+        );
+
+        $this->logCommand($trusted, $trusted->phone_number, 'umkm_promo_takedown_complete', "Selesai tarik manual #{$campaignId} ({$res['updated_targets']} kanal)");
+
+        return $this->reply(
+            'umkm_promo_takedown_completed',
+            "✅ *PENARIKAN MANUAL SELESAI (#{$campaign->id})*\n\n"
+            ."Kampanye *{$campaign->title}* telah ditandai tuntas 100% ({$res['updated_targets']} kanal manual dikonfirmasi).\n"
+            .'Notifikasi penyelesaian otomatis telah dikirim ke pemilik UMKM via WhatsApp.'
+        );
     }
 
     protected function storeIncomingImage(string $mediaInput): ?string

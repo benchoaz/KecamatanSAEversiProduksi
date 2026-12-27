@@ -556,12 +556,18 @@
                                 'draft' => 'Draf',
                                 'scheduled' => 'Dijadwalkan',
                                 'published' => 'Tayang',
+                                'takedown_pending' => 'Perlu Takedown',
+                                'withdrawn' => 'Ditarik',
                             ] as $sKey => $sLabel)
-                                @php $isCur = ($filterStatus ?? 'all') === $sKey; @endphp
+                                @php
+                                    $isCur = ($filterStatus ?? 'all') === $sKey;
+                                    $cnt = $statusCounts[$sKey] ?? 0;
+                                    $isUrgent = $sKey === 'takedown_pending' && $cnt > 0;
+                                @endphp
                                 <a href="{{ route('kecamatan.umkm.blasting.index', array_filter(['status' => $sKey === 'all' ? null : $sKey, 'q' => $filterSearch ?: null])) }}"
                                    class="btn btn-sm rounded-pill py-0 px-3 fw-semibold text-decoration-none"
-                                   style="font-size:0.74rem;background:{{ $isCur ? '#0f5c4d' : '#f8fafc' }};color:{{ $isCur ? '#fff' : '#475569' }};border:1px solid {{ $isCur ? '#0f5c4d' : '#e2e8f0' }};">
-                                    {{ $sLabel }} <span class="ms-1 opacity-75">{{ $statusCounts[$sKey] ?? 0 }}</span>
+                                   style="font-size:0.74rem;background:{{ $isCur ? ($isUrgent ? '#b91c1c' : '#0f5c4d') : ($isUrgent ? '#fef2f2' : '#f8fafc') }};color:{{ $isCur ? '#fff' : ($isUrgent ? '#b91c1c' : '#475569') }};border:1px solid {{ $isCur ? ($isUrgent ? '#b91c1c' : '#0f5c4d') : ($isUrgent ? '#fecaca' : '#e2e8f0') }};">
+                                    {{ $sLabel }} <span class="ms-1 opacity-75">{{ $cnt }}</span>
                                 </a>
                             @endforeach
                         </div>
@@ -591,10 +597,13 @@
                                 'local_enhanced' => ['Banner Lokal', '#f1f5f9', '#334155'],
                                 default => null,
                             };
+                            $hasManualPending = $camp->targets->contains(fn ($t) => $t->status === 'manual_takedown_required');
                             $statusBadge = match($camp->status) {
                                 'published' => ['#dcfce7', '#166534', 'Tayang'],
                                 'ready_manual' => ['#dbeafe', '#1e40af', 'Siap Posting (WA)'],
                                 'scheduled' => ['#fef3c7', '#92400e', 'Dijadwalkan'],
+                                'withdrawn' => $hasManualPending ? ['#fef2f2', '#991b1b', 'Perlu Hapus Manual'] : ['#f1f5f9', '#475569', 'Ditarik'],
+                                'cancelled' => ['#f1f5f9', '#64748b', 'Dibatalkan'],
                                 default => ['#f1f5f9', '#334155', 'Draf'],
                             };
                             // Deduplicate legacy "X — X" titles cleanly on display
@@ -690,6 +699,37 @@
                                         @csrf
                                         <button type="submit" class="btn btn-success btn-sm rounded-3" style="font-size:0.74rem;"><i class="fab fa-whatsapp me-1"></i>WA</button>
                                     </form>
+                                    @if(config('umkm_prompt.video_studio.enabled', true) && ! in_array($camp->status, ['withdrawn', 'cancelled'], true))
+                                        @php
+                                            $vsData = is_array($caps['_video_studio'] ?? null) ? $caps['_video_studio'] : [];
+                                            $voSvc = app(\App\Services\UmkmVoiceOverService::class);
+                                            $defTexts = $voSvc->buildDefaultOverlayTexts($camp);
+                                            $vsPayload = [
+                                                'title' => $displayTitle,
+                                                'vo_url' => route('kecamatan.umkm.blasting.video-studio.vo-preview', $camp->id),
+                                                'render_url' => route('kecamatan.umkm.blasting.video-studio.render', $camp->id),
+                                                'status_url' => route('kecamatan.umkm.blasting.video-studio.status', $camp->id),
+                                                'hook_text' => (string) ($vsData['hook_text'] ?? $defTexts['hook']),
+                                                'info_text' => (string) ($vsData['info_text'] ?? $defTexts['info']),
+                                                'cta_text' => (string) ($vsData['cta_text'] ?? $defTexts['cta']),
+                                                'vo_script' => (string) ($vsData['vo_script'] ?? $voSvc->buildDefaultScript($camp, 10)),
+                                                'vo_source' => (string) ($vsData['vo_source'] ?? 'gemini_tts'),
+                                                'vo_style' => (string) ($vsData['vo_style'] ?? 'ceria_kuliner'),
+                                                'text_style' => (string) ($vsData['text_style'] ?? 'besuk_emerald'),
+                                                'render_status' => (string) ($vsData['render_status'] ?? 'idle'),
+                                                'video_url' => $camp->social_video_path ? asset('storage/'.$camp->social_video_path).'?v='.$cacheVer : null,
+                                                'raw_video_url' => ! empty($vsData['raw_video_path']) ? asset('storage/'.$vsData['raw_video_path']) : null,
+                                                'vo_audio_url' => ! empty($vsData['vo_audio_path']) ? asset('storage/'.$vsData['vo_audio_path']) : null,
+                                            ];
+                                        @endphp
+                                        <button type="button"
+                                            class="btn btn-outline-success btn-sm rounded-3 fw-semibold js-open-video-studio"
+                                            style="font-size:0.74rem;"
+                                            data-studio="{{ json_encode($vsPayload, JSON_UNESCAPED_UNICODE) }}"
+                                            title="Tambahkan Voice Over &amp; Teks Overlay Safe-Zone ke Video Promosi">
+                                            <i class="fas fa-microphone-alt me-1"></i>VO &amp; Teks
+                                        </button>
+                                    @endif
                                     @if($camp->umkm && $camp->umkm->status !== \App\Models\Umkm::STATUS_AKTIF)
                                         <form action="{{ route('kecamatan.umkm.blasting.activate-umkm', $camp->id) }}" method="POST">
                                             @csrf
@@ -698,16 +738,28 @@
                                             </button>
                                         </form>
                                     @endif
-                                    @if($camp->status !== 'published')
+                                    @if(! in_array($camp->status, ['published', 'withdrawn', 'cancelled'], true))
                                         <form action="{{ route('kecamatan.umkm.blasting.mark-published', $camp->id) }}" method="POST">
                                             @csrf
                                             <button type="submit" class="btn btn-outline-primary btn-sm rounded-3" style="font-size:0.74rem;" title="Tandai kampanye sudah tayang manual">Tandai Tayang</button>
                                         </form>
                                     @endif
-                                    <form action="{{ route('kecamatan.umkm.blasting.destroy', $camp->id) }}" method="POST" onsubmit="return confirm('Hapus kampanye ini beserta posternya?')">
-                                        @csrf @method('DELETE')
-                                        <button type="submit" class="btn btn-outline-danger btn-sm rounded-3" title="Hapus kampanye"><i class="fas fa-trash"></i></button>
-                                    </form>
+                                    @if(in_array($camp->status, ['published', 'partial', 'scheduled', 'ready_manual'], true))
+                                        <button type="button"
+                                            class="btn btn-outline-danger btn-sm rounded-3 fw-semibold js-open-withdraw-modal"
+                                            style="font-size:0.74rem;"
+                                            data-withdraw-url="{{ route('kecamatan.umkm.blasting.withdraw', $camp->id) }}"
+                                            data-withdraw-title="{{ $displayTitle }}"
+                                            data-has-product="{{ $camp->umkm_product_id ? '1' : '0' }}"
+                                            title="Matikan Smart Link & tarik promosi dari media sosial">
+                                            <i class="fas fa-ban me-1"></i>Tarik Promosi
+                                        </button>
+                                    @elseif(! in_array($camp->status, ['withdrawn'], true))
+                                        <form action="{{ route('kecamatan.umkm.blasting.destroy', $camp->id) }}" method="POST" onsubmit="return confirm('Hapus draf kampanye ini beserta posternya?')">
+                                            @csrf @method('DELETE')
+                                            <button type="submit" class="btn btn-outline-danger btn-sm rounded-3" title="Hapus draf kampanye"><i class="fas fa-trash"></i></button>
+                                        </form>
+                                    @endif
                                 </div>
                             </div>
 
@@ -727,14 +779,21 @@
                                                     'published', 'sent' => ['#dcfce7', '#166534', 'Tayang'],
                                                     'failed' => ['#fef2f2', '#991b1b', 'Gagal'],
                                                     'inbox_sent', 'ready_manual' => ['#dbeafe', '#1e40af', 'Terkirim'],
+                                                    'deleted_api' => ['#f1f5f9', '#475569', 'Dihapus API ✓'],
+                                                    'deleted_manual' => ['#f1f5f9', '#475569', 'Dihapus Manual ✓'],
+                                                    'manual_takedown_required' => ['#fef2f2', '#b91c1c', 'Perlu Hapus Manual'],
+                                                    'cancelled' => ['#f8fafc', '#64748b', 'Dibatalkan'],
                                                     default => ['#f8fafc', '#64748b', 'Menunggu'],
                                                 };
                                                 $tTooltip = $t->error_message
-                                                    ? 'Gagal: '.$t->error_message
+                                                    ? $t->error_message
                                                     : ($t->published_at ? 'Terbit '.$t->published_at->format('d M Y H:i') : $tStyle[2]);
                                             @endphp
-                                            @if($t->permalink_url)
-                                                <a href="{{ $t->permalink_url }}" target="_blank" rel="noopener"
+                                            @php
+                                                $safeLink = ($t->permalink_url && str_starts_with(strtolower((string) $t->permalink_url), 'https://')) ? $t->permalink_url : null;
+                                            @endphp
+                                            @if($safeLink)
+                                                <a href="{{ $safeLink }}" target="_blank" rel="noopener noreferrer"
                                                    class="badge text-decoration-none fw-semibold"
                                                    style="background:{{ $tStyle[0] }};color:{{ $tStyle[1] }};border:1px solid rgba(15,23,42,0.08);font-size:0.69rem;"
                                                    title="{{ $tTooltip }}">
@@ -749,6 +808,76 @@
                                             @endif
                                         @endif
                                     @endforeach
+                                </div>
+                            @endif
+
+                            {{-- Panel Checklist Penarikan Promosi (hanya muncul bila ditarik / ada tugas manual) --}}
+                            @if($camp->status === 'withdrawn' || $hasManualPending)
+                                <div class="rounded-3 p-3 mb-3 border" style="background:{{ $hasManualPending ? '#fef2f2' : '#f8fafc' }};border-color:{{ $hasManualPending ? '#fecaca' : '#e2e8f0' }};">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                        <div class="fw-bold small" style="color:{{ $hasManualPending ? '#991b1b' : '#334155' }};">
+                                            <i class="fas {{ $hasManualPending ? 'fa-exclamation-triangle' : 'fa-check-circle text-success' }} me-1"></i>
+                                            {{ $hasManualPending ? 'Checklist Penarikan Manual Diperlukan' : 'Penarikan Promosi Tuntas 100%' }}
+                                        </div>
+                                        <div class="text-slate-500" style="font-size:0.71rem;">
+                                            @if($camp->withdrawn_at)
+                                                Ditarik {{ $camp->withdrawn_at->format('d M Y H:i') }}
+                                            @endif
+                                            @if($camp->withdrawn_by)
+                                                · oleh {{ $camp->withdrawn_by }}
+                                            @endif
+                                        </div>
+                                    </div>
+                                    @if($camp->withdrawn_reason)
+                                        <div class="small text-slate-600 mb-2">Alasan: <strong>{{ $camp->withdrawn_reason }}</strong></div>
+                                    @endif
+                                    <div class="d-flex flex-column gap-1">
+                                        <div class="d-flex justify-content-between align-items-center bg-white rounded-2 px-2 py-1 border small">
+                                            <span><i class="fas fa-link me-1 text-slate-500"></i>Smart Link &amp; Tombol WA</span>
+                                            <span class="badge bg-success-subtle text-success">Dimatikan ✓</span>
+                                        </div>
+                                        @foreach($camp->targets as $t)
+                                            @php
+                                                $tSafeUrl = ($t->permalink_url && str_starts_with(strtolower((string) $t->permalink_url), 'https://')) ? $t->permalink_url : null;
+                                                if (! $tSafeUrl && $t->platform === 'instagram') {
+                                                    $tSafeUrl = 'https://www.instagram.com/kecamatanbesukofficial/';
+                                                } elseif (! $tSafeUrl && $t->platform === 'tiktok') {
+                                                    $tSafeUrl = 'https://www.tiktok.com/@officialkecamatanbesuk';
+                                                }
+                                            @endphp
+                                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 bg-white rounded-2 px-2 py-1 border small">
+                                                <div>
+                                                    <span class="fw-semibold text-uppercase">{{ $t->platform }}</span>
+                                                    @if($t->error_message && $t->status === 'manual_takedown_required')
+                                                        <span class="text-slate-500 ms-1" style="font-size:0.72rem;">— {{ \Illuminate\Support\Str::limit($t->error_message, 90) }}</span>
+                                                    @endif
+                                                </div>
+                                                <div class="d-flex align-items-center gap-1">
+                                                    @if($t->status === 'manual_takedown_required')
+                                                        @if($tSafeUrl)
+                                                            <a href="{{ $tSafeUrl }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary btn-sm py-0 px-2 rounded-2" style="font-size:0.71rem;">
+                                                                Buka Post <i class="fas fa-external-link-alt ms-1"></i>
+                                                            </a>
+                                                        @endif
+                                                        <form action="{{ route('kecamatan.umkm.blasting.takedown.confirm', [$camp->id, $t->id]) }}" method="POST" class="d-inline">
+                                                            @csrf
+                                                            <button type="submit" class="btn btn-success btn-sm py-0 px-2 rounded-2 fw-semibold" style="font-size:0.71rem;">
+                                                                Tandai Sudah Dihapus ✓
+                                                            </button>
+                                                        </form>
+                                                    @elseif($t->status === 'deleted_api')
+                                                        <span class="badge bg-success-subtle text-success">Dihapus Otomatis via API ✓</span>
+                                                    @elseif($t->status === 'deleted_manual')
+                                                        <span class="badge bg-success-subtle text-success">Sudah Dihapus Manual ✓</span>
+                                                    @elseif($t->status === 'cancelled')
+                                                        <span class="badge bg-light text-slate-600 border">Dibatalkan ✓</span>
+                                                    @else
+                                                        <span class="badge bg-light text-slate-600 border">{{ $t->status }}</span>
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        @endforeach
+                                    </div>
                                 </div>
                             @endif
 
@@ -1064,4 +1193,81 @@ document.querySelectorAll('.btn-test-social').forEach(btn => {
 @if(!empty($promptStudio['enabled']))
     @include('kecamatan.layanan.umkm.partials.prompt-studio')
 @endif
+
+@if(config('umkm_prompt.video_studio.enabled', true))
+    @include('kecamatan.layanan.umkm.partials.video-studio-modal')
+@endif
+
+{{-- Modal Penarikan / Takedown Promosi --}}
+<div class="modal fade" id="withdrawCampaignModal" tabindex="-1" aria-labelledby="withdrawCampaignTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form id="withdrawCampaignForm" method="POST" action="#" class="modal-content rounded-4 border-0 shadow">
+            @csrf
+            <div class="modal-header py-3 px-4 border-bottom">
+                <div>
+                    <h6 class="modal-title fw-bold text-slate-900 mb-0" id="withdrawCampaignTitle">Tarik / Cabut Promosi Medsos</h6>
+                    <div class="text-slate-500 small" id="withdrawCampaignSubtitle">-</div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="alert alert-warning py-2 px-3 small rounded-3 mb-3">
+                    <strong>Efek instan (&lt; 1 detik):</strong> Tautan Smart Link &amp; tombol pesan WhatsApp langsung dimatikan. Postingan Facebook (&amp; Instagram bila token berizin) akan dicoba hapus otomatis via API; TikTok / IG fallback masuk daftar hapus manual.
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label fw-semibold small text-slate-700">Alasan Penarikan</label>
+                    <select name="reason_preset" class="form-select form-select-sm rounded-3 mb-2">
+                        @foreach(\App\Services\UmkmTakedownService::REASON_PRESETS as $rKey => $rLabel)
+                            <option value="{{ $rKey }}">{{ $rLabel }}</option>
+                        @endforeach
+                        <option value="custom">Alasan lainnya (tulis di bawah)</option>
+                    </select>
+                    <input type="text" name="reason_note" maxlength="200" class="form-control form-control-sm rounded-3" placeholder="Catatan tambahan (opsional)...">
+                </div>
+
+                <div class="d-flex flex-column gap-2 small">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="attempt_api_delete" value="1" id="wdApiDelete" checked>
+                        <label class="form-check-label text-slate-700" for="wdApiDelete">Coba hapus otomatis postingan Facebook &amp; Instagram via API</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="opt_out_umkm" value="1" id="wdOptOut">
+                        <label class="form-check-label text-slate-700" for="wdOptOut">Sekalian nonaktifkan izin promosi medsos UMKM ini (keluar dari Giliran Adil)</label>
+                    </div>
+                    <div class="form-check" id="wdProductWrap">
+                        <input class="form-check-input" type="checkbox" name="deactivate_product" value="1" id="wdDeactivateProduct">
+                        <label class="form-check-label text-slate-700" for="wdDeactivateProduct">Sekalian tandai produk terkait sebagai <strong>Stok Habis</strong></label>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer py-2 px-4 border-top">
+                <button type="button" class="btn btn-outline-secondary btn-sm rounded-3" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-danger btn-sm fw-semibold rounded-3 px-3">
+                    <i class="fas fa-ban me-1"></i>Jalankan Penarikan Sekarang
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const modalEl = document.getElementById('withdrawCampaignModal');
+    if (!modalEl) return;
+    const formEl = document.getElementById('withdrawCampaignForm');
+    const subEl = document.getElementById('withdrawCampaignSubtitle');
+    const prodWrap = document.getElementById('wdProductWrap');
+    document.querySelectorAll('.js-open-withdraw-modal').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            formEl.setAttribute('action', btn.getAttribute('data-withdraw-url') || '#');
+            subEl.textContent = btn.getAttribute('data-withdraw-title') || '';
+            if (prodWrap) {
+                prodWrap.style.display = btn.getAttribute('data-has-product') === '1' ? '' : 'none';
+            }
+            const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            bsModal.show();
+        });
+    });
+});
+</script>
 @endsection
