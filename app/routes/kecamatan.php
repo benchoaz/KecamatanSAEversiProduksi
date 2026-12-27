@@ -130,6 +130,7 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         Route::prefix('blasting')->name('blasting.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'index'])->name('index');
             Route::post('/generate', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'generate'])->middleware('throttle:10,1')->name('generate');
+            Route::post('/compilation', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'generateCompilation'])->middleware('throttle:10,1')->name('compilation');
             Route::put('/settings/ai', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'updateSettings'])->name('settings.update');
             Route::put('/accounts', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'updateSocialAccounts'])->name('accounts.update');
             Route::post('/accounts/{platform}/test', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'testSocialAccount'])->middleware('throttle:30,1')->name('accounts.test');

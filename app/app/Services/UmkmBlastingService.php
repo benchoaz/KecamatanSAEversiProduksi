@@ -78,6 +78,12 @@ class UmkmBlastingService
         $smartUrl = $this->buildSmartUrl($umkm, $campaign->id, 'facebook');
         $copy = $this->aiService->generateCampaignCopy($umkm, $product, $smartUrl);
         $posters = $this->posterService->generatePosters($umkm, $product, $campaign->id, $posterStyle);
+        $carouselSlides = [];
+        try {
+            $carouselSlides = $this->posterService->generateCarouselSlides($umkm, $product, $campaign->id, $smartUrl);
+        } catch (\Throwable $e) {
+            Log::warning("[UMKM Carousel] Gagal buat 3 slide kampanye #{$campaign->id}: ".$e->getMessage());
+        }
 
         $campaign->update([
             'poster_square_path' => $posters['square'],
@@ -89,6 +95,7 @@ class UmkmBlastingService
                 'whatsapp' => $copy['whatsapp'],
                 '_poster_style' => $posters['preset'],
                 '_image_engine' => $posters['image_engine'],
+                '_carousel_slides' => $carouselSlides,
             ],
             'tiktok_video_script' => $copy['tiktok_video_script'],
             'ai_source' => $copy['ai_source'],
@@ -115,6 +122,12 @@ class UmkmBlastingService
         $smartUrl = $this->buildSmartUrl($campaign->umkm, $campaign->id, 'facebook');
         $copy = $this->aiService->generateCampaignCopy($campaign->umkm, $campaign->product, $smartUrl);
         $posters = $this->posterService->generatePosters($campaign->umkm, $campaign->product, $campaign->id, $style);
+        $carouselSlides = [];
+        try {
+            $carouselSlides = $this->posterService->generateCarouselSlides($campaign->umkm, $campaign->product, $campaign->id, $smartUrl);
+        } catch (\Throwable $e) {
+            Log::warning("[UMKM Carousel] Gagal regenerasi 3 slide kampanye #{$campaign->id}: ".$e->getMessage());
+        }
 
         // Pertahankan metadata internal lain (mis. _media_prompts dari Prompt Studio, _ai_media)
         $preservedMeta = array_filter(
@@ -133,6 +146,7 @@ class UmkmBlastingService
                 'whatsapp' => $copy['whatsapp'],
                 '_poster_style' => $posters['preset'],
                 '_image_engine' => $posters['image_engine'],
+                '_carousel_slides' => $carouselSlides,
             ]),
             'tiktok_video_script' => $copy['tiktok_video_script'],
             'ai_source' => $copy['ai_source'],
@@ -288,6 +302,145 @@ class UmkmBlastingService
 
             return ['success' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    /**
+     * F4: Buat 1 kampanye Kompilasi Mingguan (gabungkan hingga 3 UMKM dari 3 desa berbeda menjadi 4-slide Carousel).
+     */
+    public function createWeeklyCompilationCampaign(int $count = 3): ?UmkmBlastCampaign
+    {
+        $pool = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->limit(1)])
+            ->where('status', Umkm::STATUS_AKTIF)
+            ->where('allow_social_promo', true)
+            ->orderByRaw('last_blasted_at IS NULL DESC')
+            ->orderBy('last_blasted_at')
+            ->orderBy('blast_count')
+            ->limit(25)
+            ->get();
+
+        if ($pool->count() < 2) {
+            return null;
+        }
+
+        // Prioritaskan desa berbeda agar jangkauan menyentuh 3 komunitas desa sekaligus
+        $picked = collect();
+        $seenDesa = [];
+        foreach ($pool as $u) {
+            $dKey = strtolower((string) preg_replace('/\s+/', '', trim((string) $u->desa)));
+            if (! isset($seenDesa[$dKey])) {
+                $seenDesa[$dKey] = true;
+                $picked->push($u);
+                if ($picked->count() >= $count) {
+                    break;
+                }
+            }
+        }
+        if ($picked->count() < $count) {
+            foreach ($pool as $u) {
+                if (! $picked->contains('id', $u->id)) {
+                    $picked->push($u);
+                    if ($picked->count() >= $count) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        $primary = $picked->first();
+        $profile = AppProfile::first();
+        $rawRegion = trim((string) ($profile?->region_name ?: 'Besuk'));
+        $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
+        $n = $picked->count();
+
+        $campaign = UmkmBlastCampaign::create([
+            'umkm_id' => $primary->id,
+            'umkm_product_id' => $primary->products->first()?->id,
+            'title' => "Kompilasi Mingguan: {$n} UMKM Pilihan Kecamatan {$region}",
+            'status' => 'draft',
+            'approved_by' => auth()->id(),
+        ]);
+
+        $items = [];
+        $listLinesFb = [];
+        $listLinesIg = [];
+        $desaTags = [];
+        $mentions = [];
+        $hashtagSvc = app(UmkmHashtagService::class);
+
+        foreach ($picked->values() as $idx => $u) {
+            $num = $idx + 1;
+            $prod = $u->products->first();
+            $pName = $prod?->nama_produk ?: $u->nama_usaha;
+            $priceNum = $prod?->discount_price ?: $prod?->harga;
+            $priceStr = $priceNum ? 'Rp '.number_format((float) $priceNum, 0, ',', '.') : 'Harga via WA';
+            $smartUrl = $this->buildSmartUrl($u, $campaign->id, 'instagram');
+            $desaClean = trim((string) ($u->desa ?: $region));
+            $items[] = ['umkm' => $u, 'product' => $prod, 'smart_url' => $smartUrl];
+
+            $listLinesFb[] = "{$num}. {$pName} ({$u->nama_usaha} · Desa {$desaClean}) — {$priceStr}\n   WA: ".($u->no_wa ?: '-');
+            $listLinesIg[] = "{$num}. {$pName} · Desa {$desaClean} ({$priceStr})";
+
+            $desaToken = preg_replace('/[^a-zA-Z0-9]/', '', ucwords(strtolower($desaClean)));
+            if ($desaToken !== '') {
+                $desaTags[] = "#Desa{$desaToken}";
+            }
+            if ($igH = UmkmHashtagService::normalizeHandle($u->instagram_handle ?? null)) {
+                $mentions[] = '@'.$igH;
+            }
+        }
+
+        $compiled = $this->posterService->generateCompilationSlides($items, $campaign->id, $region);
+        $baseTag = '#UMKM'.preg_replace('/[^a-zA-Z0-9]/', '', $region);
+        $fbTagStr = implode(' ', array_slice(array_values(array_unique(array_merge([$baseTag, '#ProbolinggoSAE'], $desaTags))), 0, 4));
+        $igTagStr = implode(' ', array_slice(array_values(array_unique(array_merge([$baseTag, '#ProbolinggoSAE', '#BeliProdukLokal'], $desaTags))), 0, 7));
+        $ttTagStr = implode(' ', array_slice(array_values(array_unique(array_merge([$baseTag, '#ProbolinggoSAE'], $desaTags))), 0, 5));
+        $defaultMentions = trim((string) ($profile?->social_default_mentions ?? ''));
+        $allMentions = trim($defaultMentions.' '.implode(' ', array_unique($mentions)));
+
+        $fbCap = "Rekomendasi {$n} Produk UMKM Pilihan Kecamatan {$region}, Kabupaten Probolinggo Minggu Ini!\n\n"
+            .implode("\n\n", $listLinesFb)."\n\n"
+            ."Simpan postingan ini untuk referensi belanja akhir pekan, atau bagikan ke keluarga & tetangga!\n\n"
+            .$fbTagStr;
+
+        $igCap = "{$n} UMKM asli Kecamatan {$region} wajib coba minggu ini — geser slide untuk lihat foto & kontak WA penjual!\n\n"
+            .implode("\n", $listLinesIg)."\n\n"
+            ."Simpan postingan ini biar nggak lupa saat cari produk lokal warga.\n\n"
+            .$igTagStr.($allMentions !== '' ? "\n{$allMentions}" : '');
+
+        $ttCap = "{$n} UMKM pilihan Kecamatan {$region} minggu ini! Geser foto untuk cek harga & WA penjual. {$ttTagStr}";
+
+        $waCap = "📣 *KOMPILASI {$n} UMKM PILIHAN KECAMATAN {$region}*\n\n"
+            .implode("\n\n", $listLinesFb)."\n\n"
+            .'Yuk dukung & lariskan produk lokal warga sekitar!';
+
+        $campaign->update([
+            'poster_square_path' => $compiled['square'],
+            'poster_vertical_path' => $compiled['vertical'],
+            'captions' => [
+                'facebook' => $fbCap,
+                'instagram' => $igCap,
+                'tiktok' => $ttCap,
+                'whatsapp' => $waCap,
+                '_poster_style' => 'compilation',
+                '_image_engine' => 'local_enhanced',
+                '_campaign_type' => 'weekly_compilation',
+                '_carousel_slides' => $compiled['slides'],
+                '_compilation_umkm_ids' => $picked->pluck('id')->values()->all(),
+            ],
+            'tiktok_video_script' => "Gunakan mode TikTok Photo Mode (4 slide) yang sudah siap di Draf Inbox TikTok, tambahkan musik ceria dari Commercial Music Library.",
+            'ai_source' => 'compilation_local',
+        ]);
+
+        foreach (['facebook', 'instagram', 'tiktok'] as $platform) {
+            UmkmBlastTarget::create([
+                'campaign_id' => $campaign->id,
+                'platform' => $platform,
+                'mode' => 'manual_pack',
+                'status' => 'pending',
+            ]);
+        }
+
+        return $campaign->fresh(['umkm', 'product', 'targets']);
     }
 
     public function deleteCampaign(UmkmBlastCampaign $campaign): void

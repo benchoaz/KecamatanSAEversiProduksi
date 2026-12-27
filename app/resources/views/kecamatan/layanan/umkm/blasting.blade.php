@@ -100,6 +100,12 @@
                     <i class="fas fa-sliders-h me-1"></i> Prompt Studio (Foto/Video)
                 </button>
             @endif
+            <form action="{{ route('kecamatan.umkm.blasting.compilation') }}" method="POST">
+                @csrf
+                <button type="submit" class="btn btn-outline-secondary btn-sm fw-semibold rounded-3 px-3" title="Gabungkan 3 UMKM dari 3 desa berbeda menjadi Carousel 4 slide">
+                    <i class="fas fa-layer-group me-1"></i> Kompilasi Mingguan (3 Desa)
+                </button>
+            </form>
             <form action="{{ route('kecamatan.umkm.blasting.generate') }}" method="POST">
                 @csrf
                 <button type="submit" class="btn btn-sm text-white fw-semibold rounded-3 px-3" style="background:#0f5c4d;">
@@ -621,6 +627,9 @@
                                             <span class="badge" style="background:{{ $engineBadge[1] }};color:{{ $engineBadge[2] }};">{{ $engineBadge[0] }}</span>
                                         @endif
                                         <span class="badge bg-light text-slate-600 border" title="{{ $copyBadgeTitle }}">{{ $copyBadgeLabel }}</span>
+                                        @if(($caps['_campaign_type'] ?? '') === 'weekly_compilation')
+                                            <span class="badge" style="background:#ede9fe;color:#5b21b6;border:1px solid #ddd6fe;">Kompilasi 3 Desa</span>
+                                        @endif
                                         @if($camp->umkm && $camp->umkm->status !== \App\Models\Umkm::STATUS_AKTIF)
                                             <span class="badge" style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;" title="UMKM belum aktif di Etalase & Giliran Adil">UMKM Pending</span>
                                         @endif
@@ -771,6 +780,30 @@
                                             </div>
                                         @endif
                                     </div>
+                                    @php
+                                        $carouselRels = is_array($caps['_carousel_slides'] ?? null) ? $caps['_carousel_slides'] : [];
+                                    @endphp
+                                    @if(count($carouselRels) >= 2)
+                                        <div class="mt-2 pt-2 border-top">
+                                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                                <span class="fw-semibold text-slate-700" style="font-size:0.69rem;">
+                                                    <i class="fas fa-images me-1" style="color:#0f5c4d;"></i>Carousel {{ count($carouselRels) }} Slide
+                                                </span>
+                                                <span class="text-slate-400" style="font-size:0.65rem;">IG &amp; TikTok</span>
+                                            </div>
+                                            <div class="d-flex gap-1 overflow-auto pb-1">
+                                                @foreach($carouselRels as $sIdx => $sRel)
+                                                    @php $sUrl = asset('storage/'.$sRel).'?v='.$cacheVer; @endphp
+                                                    <button type="button" class="btn p-0 border rounded-2 overflow-hidden flex-shrink-0"
+                                                            style="width:52px;background:#f8fafc;"
+                                                            onclick="window.openPosterLightbox('{{ $sUrl }}', '{{ e($displayTitle) }} — Slide {{ $sIdx + 1 }}/{{ count($carouselRels) }}')"
+                                                            title="Klik perbesar Slide {{ $sIdx + 1 }}">
+                                                        <img src="{{ $sUrl }}" class="w-100 d-block" style="aspect-ratio:4/5;object-fit:cover;" alt="Slide {{ $sIdx + 1 }}">
+                                                    </button>
+                                                @endforeach
+                                            </div>
+                                        </div>
+                                    @endif
                                 </div>
                                 <div class="col-md-8">
                                     <form action="{{ route('kecamatan.umkm.blasting.update', $camp->id) }}" method="POST">

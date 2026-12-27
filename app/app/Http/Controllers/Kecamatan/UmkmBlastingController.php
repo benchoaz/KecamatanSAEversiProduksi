@@ -295,6 +295,17 @@ class UmkmBlastingController extends Controller
         return redirect()->back()->with('success', "Poster & caption untuk \"{$updated->title}\" berhasil dibuat ulang ({$engineLabel}).");
     }
 
+    public function generateCompilation(UmkmBlastingService $blastingService)
+    {
+        $campaign = $blastingService->createWeeklyCompilationCampaign(3);
+        if (! $campaign) {
+            return redirect()->back()->with('error', 'Minimal diperlukan 2 UMKM aktif dengan izin promosi untuk membuat Kompilasi Mingguan.');
+        }
+
+        return redirect()->route('kecamatan.umkm.blasting.index')
+            ->with('success', "Draf \"{$campaign->title}\" (Carousel 4 slide) berhasil dibuat dan siap ditinjau.");
+    }
+
     public function sendWaPack(Request $request, int $id, UmkmBlastingService $blastingService)
     {
         $campaign = UmkmBlastCampaign::findOrFail($id);
@@ -313,13 +324,23 @@ class UmkmBlastingController extends Controller
         }
 
         $baseUrl = rtrim((string) (AppProfile::first()?->public_url ?: config('app.url')), '/');
-        $posterRel = $campaign->poster_vertical_path ?: $campaign->poster_square_path;
-        if (! $posterRel) {
-            return redirect()->back()->with('error', 'Poster kampanye belum tersedia. Klik tombol Regenerasi terlebih dahulu.');
-        }
+        $caps = is_array($campaign->captions) ? $campaign->captions : [];
+        $carouselRels = array_values(array_filter(
+            is_array($caps['_carousel_slides'] ?? null) ? $caps['_carousel_slides'] : [],
+            fn ($rel) => is_string($rel) && Storage::disk('public')->exists($rel)
+        ));
 
-        $imageUrl = "{$baseUrl}/storage/{$posterRel}";
-        $res = $tiktok->uploadPhotoToInbox($account, [$imageUrl], $campaign->title);
+        if (count($carouselRels) >= 2) {
+            $imageUrls = array_map(fn ($rel) => "{$baseUrl}/storage/{$rel}", $carouselRels);
+            $res = $tiktok->uploadPhotoToInbox($account, $imageUrls, $campaign->title);
+        } else {
+            $posterRel = $campaign->poster_vertical_path ?: $campaign->poster_square_path;
+            if (! $posterRel) {
+                return redirect()->back()->with('error', 'Poster kampanye belum tersedia. Klik tombol Regenerasi terlebih dahulu.');
+            }
+            $imageUrl = "{$baseUrl}/storage/{$posterRel}";
+            $res = $tiktok->uploadPhotoToInbox($account, [$imageUrl], $campaign->title);
+        }
 
         if ($res['success'] ?? false) {
             $campaign->targets()->updateOrCreate(
@@ -368,6 +389,13 @@ class UmkmBlastingController extends Controller
         $fbFirstCommentEnabled = (bool) app(ModuleSettingsService::class)->get('umkm', 'fb_first_comment_enabled', true);
         $hashtagSvc = app(UmkmHashtagService::class);
         $blastingSvc = app(UmkmBlastingService::class);
+        $carouselUrls = array_values(array_map(
+            fn ($rel) => "{$baseUrl}/storage/{$rel}",
+            array_filter(
+                is_array($caps['_carousel_slides'] ?? null) ? $caps['_carousel_slides'] : [],
+                fn ($rel) => is_string($rel) && Storage::disk('public')->exists($rel)
+            )
+        ));
 
         foreach (['facebook', 'instagram'] as $platform) {
             $acc = $accounts->get($platform);
@@ -384,9 +412,13 @@ class UmkmBlastingController extends Controller
                 $fbFirstCommentText = $prepared['first_comment'];
             }
 
-            $res = $platform === 'facebook'
-                ? $meta->publishFacebookPhoto((string) $acc->external_account_id, (string) $acc->access_token, $imageUrl, $caption)
-                : $meta->publishInstagramPhoto((string) $acc->external_account_id, (string) $acc->access_token, $imageUrl, $caption);
+            if ($platform === 'facebook') {
+                $res = $meta->publishFacebookPhoto((string) $acc->external_account_id, (string) $acc->access_token, $imageUrl, $caption);
+            } elseif (count($carouselUrls) >= 2) {
+                $res = $meta->publishInstagramCarousel((string) $acc->external_account_id, (string) $acc->access_token, $carouselUrls, $caption);
+            } else {
+                $res = $meta->publishInstagramPhoto((string) $acc->external_account_id, (string) $acc->access_token, $imageUrl, $caption);
+            }
 
             if ($res['success'] ?? false) {
                 if ($platform === 'facebook' && $fbFirstCommentText && ! empty($res['external_post_id'])) {

@@ -59,6 +59,13 @@ class PublishScheduledUmkmBlasts extends Command
                 $caps = $campaign->captions ?? [];
                 $sqUrl = $campaign->poster_square_path ? "{$baseUrl}/storage/{$campaign->poster_square_path}" : null;
                 $vtUrl = $campaign->poster_vertical_path ? "{$baseUrl}/storage/{$campaign->poster_vertical_path}" : null;
+                $carouselUrls = array_values(array_map(
+                    fn ($rel) => "{$baseUrl}/storage/{$rel}",
+                    array_filter(
+                        is_array($caps['_carousel_slides'] ?? null) ? $caps['_carousel_slides'] : [],
+                        fn ($rel) => is_string($rel) && \Illuminate\Support\Facades\Storage::disk('public')->exists($rel)
+                    )
+                ));
                 $videoUrl = (! empty($campaign->social_video_path) && \Illuminate\Support\Facades\Storage::disk('public')->exists($campaign->social_video_path))
                     ? "{$baseUrl}/storage/{$campaign->social_video_path}"
                     : null;
@@ -117,25 +124,38 @@ class PublishScheduledUmkmBlasts extends Command
                                 $campaign->update(['captions' => $caps]);
                             }
                         }
-                    } elseif ($platform === 'instagram' && ! empty($account->external_account_id) && ($videoUrl || $sqUrl)) {
-                        $res = $videoUrl
-                            ? $meta->publishInstagramReel(
+                    } elseif ($platform === 'instagram' && ! empty($account->external_account_id) && ($videoUrl || count($carouselUrls) >= 2 || $sqUrl)) {
+                        if ($videoUrl) {
+                            $res = $meta->publishInstagramReel(
                                 $account->external_account_id,
                                 (string) $account->access_token,
                                 $videoUrl,
                                 (string) ($caps['instagram'] ?? $campaign->title)
-                            )
-                            : $meta->publishInstagramPhoto(
+                            );
+                        } elseif (count($carouselUrls) >= 2) {
+                            $res = $meta->publishInstagramCarousel(
+                                $account->external_account_id,
+                                (string) $account->access_token,
+                                $carouselUrls,
+                                (string) ($caps['instagram'] ?? $campaign->title)
+                            );
+                        } else {
+                            $res = $meta->publishInstagramPhoto(
                                 $account->external_account_id,
                                 (string) $account->access_token,
                                 $sqUrl,
                                 (string) ($caps['instagram'] ?? $campaign->title),
                                 false
                             );
-                    } elseif ($platform === 'tiktok' && ($videoUrl || $vtUrl) && ($account->audit_status === 'inbox_draft' || $account->audit_status === 'approved')) {
-                        $res = $videoUrl
-                            ? $tiktok->uploadVideoToInbox($account, $videoUrl, $campaign->title)
-                            : $tiktok->uploadPhotoToInbox($account, [$vtUrl], $campaign->title);
+                        }
+                    } elseif ($platform === 'tiktok' && ($videoUrl || count($carouselUrls) >= 2 || $vtUrl) && ($account->audit_status === 'inbox_draft' || $account->audit_status === 'approved')) {
+                        if ($videoUrl) {
+                            $res = $tiktok->uploadVideoToInbox($account, $videoUrl, $campaign->title);
+                        } elseif (count($carouselUrls) >= 2) {
+                            $res = $tiktok->uploadPhotoToInbox($account, $carouselUrls, $campaign->title);
+                        } else {
+                            $res = $tiktok->uploadPhotoToInbox($account, [$vtUrl], $campaign->title);
+                        }
                     }
 
                     if ($res['success'] ?? false) {

@@ -219,6 +219,82 @@ class MetaGraphService
     }
 
     /**
+     * Publish a multi-slide Instagram Carousel (2–10 public HTTPS image URLs).
+     *
+     * @param  array<int, string>  $imageUrls
+     */
+    public function publishInstagramCarousel(string $igId, string $token, array $imageUrls, string $caption): array
+    {
+        $urls = array_values(array_slice(array_filter($imageUrls), 0, 10));
+        if (count($urls) < 2) {
+            return ['success' => false, 'message' => 'IG Carousel memerlukan minimal 2 gambar.'];
+        }
+
+        try {
+            $childIds = [];
+            foreach ($urls as $url) {
+                $childResp = $this->client(30)->post("https://graph.facebook.com/{$this->graphVersion}/{$igId}/media", [
+                    'image_url' => $url,
+                    'is_carousel_item' => 'true',
+                    'access_token' => $token,
+                ]);
+                if (! $childResp->successful()) {
+                    $errMsg = $childResp->json('error.message') ?? ('HTTP '.$childResp->status());
+
+                    return ['success' => false, 'message' => "IG Carousel item gagal: {$errMsg}"];
+                }
+                $cid = (string) ($childResp->json('id') ?? '');
+                if ($cid !== '') {
+                    $childIds[] = $cid;
+                }
+            }
+
+            if (count($childIds) < 2) {
+                return ['success' => false, 'message' => 'IG Carousel gagal membuat child container.'];
+            }
+
+            $parentResp = $this->client(30)->post("https://graph.facebook.com/{$this->graphVersion}/{$igId}/media", [
+                'media_type' => 'CAROUSEL',
+                'children' => implode(',', $childIds),
+                'caption' => $caption,
+                'access_token' => $token,
+            ]);
+            if (! $parentResp->successful()) {
+                $errMsg = $parentResp->json('error.message') ?? ('HTTP '.$parentResp->status());
+
+                return ['success' => false, 'message' => "IG Carousel container gagal: {$errMsg}"];
+            }
+
+            $parentId = (string) ($parentResp->json('id') ?? '');
+            if ($parentId === '') {
+                return ['success' => false, 'message' => 'IG Carousel parent ID kosong.'];
+            }
+
+            $pubResp = $this->client(30)->post("https://graph.facebook.com/{$this->graphVersion}/{$igId}/media_publish", [
+                'creation_id' => $parentId,
+                'access_token' => $token,
+            ]);
+            if (! $pubResp->successful()) {
+                $errMsg = $pubResp->json('error.message') ?? ('HTTP '.$pubResp->status());
+
+                return ['success' => false, 'message' => "IG Carousel publish gagal: {$errMsg}"];
+            }
+
+            $mediaId = (string) ($pubResp->json('id') ?? '');
+
+            return [
+                'success' => true,
+                'external_post_id' => $mediaId,
+                'permalink_url' => $mediaId !== '' ? 'https://www.instagram.com/kecamatanbesukofficial/' : null,
+            ];
+        } catch (\Throwable $e) {
+            Log::error('[MetaGraph] IG Carousel exception', ['error' => $e->getMessage()]);
+
+            return ['success' => false, 'message' => 'Exception IG Carousel: '.$e->getMessage()];
+        }
+    }
+
+    /**
      * Publish a short video (MP4 <= 20MB) to a Facebook Page via public HTTPS file_url.
      */
     public function publishFacebookVideo(string $pageId, string $token, string $videoUrl, string $description): array

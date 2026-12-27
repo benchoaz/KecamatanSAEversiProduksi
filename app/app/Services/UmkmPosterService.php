@@ -531,4 +531,387 @@ class UmkmPosterService
 
         return $lines;
     }
+
+    /**
+     * F3: Generate 3-slide 4:5 (1080x1350) Carousel for Instagram Carousel & TikTok Photo Mode.
+     * Slide 1: Visual Hook | Slide 2: Detail & Price | Slide 3: QR Smart Link, WA & Save/Share CTA.
+     *
+     * @return array<int, string> Relative paths on `public` disk
+     */
+    public function generateCarouselSlides(
+        Umkm $umkm,
+        ?UmkmProduct $product,
+        int $campaignId,
+        string $smartUrl
+    ): array {
+        $dir = "umkm_blasts/{$campaignId}";
+        Storage::disk('public')->makeDirectory($dir);
+
+        [$sourcePath] = $this->resolveSourceImage($umkm, $product);
+        $rawRegion = trim((string) (appProfile()?->region_name ?: 'Besuk'));
+        $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
+        $cleanDesa = trim((string) preg_replace('/^desa\s+/iu', '', (string) ($umkm->desa ?: $region)));
+        $title = (string) ($product?->nama_produk ?: $umkm->nama_usaha);
+        $store = (string) $umkm->nama_usaha;
+        $category = $this->resolveDisplayCategory($umkm, $product);
+        $price = $this->formatPrice($product) ?: 'Tanya Harga via WA';
+        $desc = trim((string) ($product?->deskripsi ?: $umkm->deskripsi ?: "Produk lokal buatan warga Desa {$cleanDesa}, Kecamatan {$region}."));
+        $wa = trim((string) ($umkm->no_wa ?: '-'));
+
+        $s1Rel = "{$dir}/carousel_1.jpg";
+        $s2Rel = "{$dir}/carousel_2.jpg";
+        $s3Rel = "{$dir}/carousel_3.jpg";
+
+        $this->renderCarouselSlide1(Storage::disk('public')->path($s1Rel), $sourcePath, $title, $cleanDesa, $region, $category);
+        $this->renderCarouselSlide2(Storage::disk('public')->path($s2Rel), $sourcePath, $title, $store, $price, $cleanDesa, $desc);
+        $this->renderCarouselSlide3(Storage::disk('public')->path($s3Rel), $title, $store, $cleanDesa, $region, $wa, $smartUrl);
+
+        return [$s1Rel, $s2Rel, $s3Rel];
+    }
+
+    /**
+     * F4: Generate Weekly Compilation Carousel (Cover + up to 3 UMKM slides from distinct villages).
+     *
+     * @param  array<int, array{umkm: Umkm, product: ?UmkmProduct, smart_url: string}>  $items
+     * @return array{slides: array<int, string>, square: string, vertical: string}
+     */
+    public function generateCompilationSlides(array $items, int $campaignId, string $region): array
+    {
+        $dir = "umkm_blasts/{$campaignId}";
+        Storage::disk('public')->makeDirectory($dir);
+
+        $slides = [];
+        $coverRel = "{$dir}/compilation_cover.jpg";
+        $desas = array_values(array_unique(array_filter(array_map(
+            fn ($it) => trim((string) preg_replace('/^desa\s+/iu', '', (string) ($it['umkm']->desa ?: ''))),
+            $items
+        ))));
+        $this->renderCompilationCover(Storage::disk('public')->path($coverRel), count($items), $region, $desas);
+        $slides[] = $coverRel;
+
+        foreach (array_values($items) as $idx => $item) {
+            $num = $idx + 1;
+            $rel = "{$dir}/compilation_{$num}.jpg";
+            $umkm = $item['umkm'];
+            $product = $item['product'];
+            [$srcPath] = $this->resolveSourceImage($umkm, $product);
+            $cleanDesa = trim((string) preg_replace('/^desa\s+/iu', '', (string) ($umkm->desa ?: $region)));
+            $this->renderCompilationItemSlide(
+                Storage::disk('public')->path($rel),
+                $num,
+                count($items),
+                $srcPath,
+                (string) ($product?->nama_produk ?: $umkm->nama_usaha),
+                (string) $umkm->nama_usaha,
+                $cleanDesa,
+                $this->formatPrice($product) ?: 'Harga via WA',
+                (string) ($umkm->no_wa ?: '-')
+            );
+            $slides[] = $rel;
+        }
+
+        // Also provide 1:1 & 9:16 thumbnails derived from the cover for FB/WA preview slots
+        $sqRel = "{$dir}/poster_square.jpg";
+        $vtRel = "{$dir}/poster_vertical.jpg";
+        $coverAbs = Storage::disk('public')->path($coverRel);
+        $this->renderRawFitCanvas(1080, 1080, $coverAbs, Storage::disk('public')->path($sqRel));
+        $this->renderRawFitCanvas(1080, 1920, $coverAbs, Storage::disk('public')->path($vtRel));
+
+        return [
+            'slides' => $slides,
+            'square' => $sqRel,
+            'vertical' => $vtRel,
+        ];
+    }
+
+    protected function renderCarouselSlide1(string $outPath, ?string $sourcePath, string $title, string $desa, string $region, string $category): void
+    {
+        $w = 1080;
+        $h = 1350;
+        $img = imagecreatetruecolor($w, $h);
+        imagealphablending($img, true);
+
+        $civicDark = imagecolorallocate($img, 10, 42, 36);
+        $white = imagecolorallocate($img, 255, 255, 255);
+        $mint = imagecolorallocate($img, 167, 243, 208);
+        $amber = imagecolorallocate($img, 245, 158, 11);
+        $ink = imagecolorallocate($img, 15, 23, 42);
+        $pillBg = imagecolorallocatealpha($img, 15, 92, 77, 15);
+
+        $src = ($sourcePath && is_file($sourcePath)) ? $this->loadNormalizedImage($sourcePath, false) : null;
+        if ($src) {
+            $this->drawCoverImage($img, $src, 0, 0, $w, $h);
+            imagedestroy($src);
+        } else {
+            imagefilledrectangle($img, 0, 0, $w, $h, $civicDark);
+            $this->drawVerticalGradient($img, 0, $h, [15, 92, 77], [10, 32, 28], 0, 0);
+        }
+
+        // Top & bottom scrim
+        for ($yy = 0; $yy < 190; $yy++) {
+            $alpha = (int) round(65 + (($yy / 190) * 62));
+            imageline($img, 0, $yy, $w, $yy, imagecolorallocatealpha($img, 8, 24, 21, min(127, $alpha)));
+        }
+        $scrimStart = (int) round($h * 0.52);
+        for ($yy = $scrimStart; $yy < $h; $yy++) {
+            $curve = pow(($yy - $scrimStart) / max(1, $h - $scrimStart), 1.3);
+            $alpha = (int) round(127 - ($curve * 116));
+            imageline($img, 0, $yy, $w, $yy, imagecolorallocatealpha($img, 9, 28, 25, max(10, $alpha)));
+        }
+
+        imagefilledrectangle($img, 0, 0, $w, 12, $amber);
+        imagefilledrectangle($img, 56, 56, 660, 114, $pillBg);
+        $this->drawText($img, 20, 76, 94, $mint, mb_strtoupper("ASLI DESA {$desa} · {$category}"), 'bold');
+        $this->drawText($img, 18, 920, 94, $white, '1 / 3', 'semibold');
+
+        $titleLines = $this->wrapText($title, 20, 2);
+        $y = 970;
+        foreach ($titleLines as $line) {
+            $this->drawText($img, 52, 56, $y, $white, $line, 'bold');
+            $y += 68;
+        }
+        $this->drawText($img, 24, 56, $y + 12, $mint, "Produk pilihan warga Kecamatan {$region}", 'medium');
+
+        // Swipe cue pill
+        imagefilledrectangle($img, 56, 1210, 560, 1280, $amber);
+        $this->drawText($img, 24, 82, 1255, $ink, 'Geser untuk harga & detail  ->', 'bold');
+
+        imagejpeg($img, $outPath, 90);
+        imagedestroy($img);
+    }
+
+    protected function renderCarouselSlide2(string $outPath, ?string $sourcePath, string $title, string $store, string $price, string $desa, string $desc): void
+    {
+        $w = 1080;
+        $h = 1350;
+        $img = imagecreatetruecolor($w, $h);
+        imagealphablending($img, true);
+
+        $bg = imagecolorallocate($img, 248, 250, 252);
+        $teal = imagecolorallocate($img, 15, 92, 77);
+        $dark = imagecolorallocate($img, 15, 23, 42);
+        $muted = imagecolorallocate($img, 71, 85, 105);
+        $white = imagecolorallocate($img, 255, 255, 255);
+        $amber = imagecolorallocate($img, 245, 158, 11);
+        $border = imagecolorallocate($img, 226, 232, 240);
+
+        imagefilledrectangle($img, 0, 0, $w, $h, $bg);
+        imagefilledrectangle($img, 0, 0, $w, 12, $teal);
+
+        // Top image frame (1080 x 560)
+        $src = ($sourcePath && is_file($sourcePath)) ? $this->loadNormalizedImage($sourcePath, false) : null;
+        if ($src) {
+            $this->drawCoverImage($img, $src, 0, 12, $w, 560);
+            imagedestroy($src);
+        } else {
+            $this->drawVerticalGradient($img, 12, 572, [15, 92, 77], [10, 32, 28], 0, 0);
+        }
+
+        // Slide badge
+        imagefilledrectangle($img, 900, 44, 1024, 96, $teal);
+        $this->drawText($img, 20, 932, 78, $white, '2 / 3', 'bold');
+
+        // Content card
+        imagefilledrectangle($img, 48, 608, 1032, 1290, $white);
+        imagerectangle($img, 48, 608, 1032, 1290, $border);
+
+        // Price pill
+        imagefilledrectangle($img, 84, 650, 560, 722, $amber);
+        $this->drawText($img, 30, 108, 698, $dark, $price, 'bold');
+
+        $this->drawText($img, 36, 84, 792, $dark, mb_substr($title, 0, 32), 'bold');
+        $this->drawText($img, 22, 84, 836, $teal, "{$store} · Desa {$desa}", 'semibold');
+
+        $descLines = $this->wrapText($desc, 42, 4);
+        $y = 910;
+        foreach ($descLines as $line) {
+            $this->drawText($img, 23, 84, $y, $muted, $line, 'medium');
+            $y += 42;
+        }
+
+        $this->drawText($img, 22, 84, 1140, $dark, '• 100% Produk Lokal Warga Desa '.$desa, 'semibold');
+        $this->drawText($img, 22, 84, 1184, $dark, '• Pesan langsung ke penjual tanpa perantara', 'semibold');
+        $this->drawText($img, 22, 650, 1254, $teal, 'Geser untuk cara pesan ->', 'bold');
+
+        imagejpeg($img, $outPath, 90);
+        imagedestroy($img);
+    }
+
+    protected function renderCarouselSlide3(string $outPath, string $title, string $store, string $desa, string $region, string $wa, string $smartUrl): void
+    {
+        $w = 1080;
+        $h = 1350;
+        $img = imagecreatetruecolor($w, $h);
+        imagealphablending($img, true);
+
+        $bg = imagecolorallocate($img, 248, 250, 252);
+        $teal = imagecolorallocate($img, 15, 92, 77);
+        $softTeal = imagecolorallocate($img, 238, 246, 244);
+        $dark = imagecolorallocate($img, 15, 23, 42);
+        $muted = imagecolorallocate($img, 71, 85, 105);
+        $white = imagecolorallocate($img, 255, 255, 255);
+        $amber = imagecolorallocate($img, 245, 158, 11);
+
+        imagefilledrectangle($img, 0, 0, $w, $h, $bg);
+        imagefilledrectangle($img, 0, 0, $w, 260, $teal);
+        imagefilledrectangle($img, 0, 0, $w, 12, $amber);
+
+        $this->drawText($img, 20, 932, 74, $white, '3 / 3', 'bold');
+        $this->drawText($img, 40, 64, 130, $white, 'Pesan Langsung Penjual', 'bold');
+        $this->drawText($img, 24, 64, 184, $softTeal, mb_substr("{$title} · {$store}", 0, 44), 'medium');
+
+        // QR Code Box (centered)
+        $qrSize = 380;
+        $qrX = (int) round(($w - $qrSize) / 2);
+        $qrY = 320;
+        imagefilledrectangle($img, $qrX - 24, $qrY - 24, $qrX + $qrSize + 24, $qrY + $qrSize + 24, $white);
+        $this->drawQrMatrixOnGd($img, $smartUrl, $qrX, $qrY, $qrSize, $dark, $white);
+
+        $this->drawText($img, 22, 0, 0, $muted, 'Scan QR atau klik tautan di bio / komentar pertama', 'semibold', true, $w, 770);
+
+        // Contact card
+        imagefilledrectangle($img, 64, 820, 1016, 1030, $white);
+        $this->drawText($img, 24, 104, 886, $muted, 'WhatsApp Penjual:', 'medium');
+        $this->drawText($img, 36, 104, 940, $teal, $wa, 'bold');
+        $this->drawText($img, 22, 104, 994, $dark, "Lokasi: Desa {$desa}, Kecamatan {$region}, Probolinggo", 'medium');
+
+        // Organic Save/Share CTA box
+        imagefilledrectangle($img, 64, 1076, 1016, 1264, $softTeal);
+        $this->drawText($img, 26, 0, 0, $teal, 'Simpan & Bagikan Postingan Ini', 'bold', true, $w, 1146);
+        $this->drawText($img, 21, 0, 0, $dark, 'Bantu lariskan UMKM tetangga & keluarga di Kecamatan '.$region, 'medium', true, $w, 1200);
+
+        imagejpeg($img, $outPath, 90);
+        imagedestroy($img);
+    }
+
+    protected function renderCompilationCover(string $outPath, int $count, string $region, array $desas): void
+    {
+        $w = 1080;
+        $h = 1350;
+        $img = imagecreatetruecolor($w, $h);
+        imagealphablending($img, true);
+
+        $this->drawVerticalGradient($img, 0, $h, [15, 92, 77], [10, 32, 28], 0, 0);
+        $white = imagecolorallocate($img, 255, 255, 255);
+        $mint = imagecolorallocate($img, 167, 243, 208);
+        $amber = imagecolorallocate($img, 245, 158, 11);
+        $ink = imagecolorallocate($img, 15, 23, 42);
+
+        imagefilledrectangle($img, 0, 0, $w, 16, $amber);
+        $this->drawText($img, 24, 72, 140, $mint, mb_strtoupper("KOMPILASI MINGGUAN · KECAMATAN {$region}"), 'bold');
+        $this->drawText($img, 64, 72, 340, $white, "{$count} Produk UMKM", 'bold');
+        $this->drawText($img, 64, 72, 425, $white, 'Pilihan Minggu Ini', 'bold');
+
+        $desaLine = ! empty($desas) ? 'Desa '.implode(' · Desa ', array_slice($desas, 0, 3)) : "17 Desa Kecamatan {$region}";
+        $desaWrapped = $this->wrapText($desaLine, 34, 2);
+        $y = 540;
+        foreach ($desaWrapped as $dl) {
+            $this->drawText($img, 28, 72, $y, $mint, $dl, 'semibold');
+            $y += 48;
+        }
+
+        $this->drawText($img, 24, 72, 920, $white, '• 100% buatan pelaku usaha lokal warga desa', 'medium');
+        $this->drawText($img, 24, 72, 972, $white, '• Pesan langsung via WhatsApp penjual', 'medium');
+        $this->drawText($img, 24, 72, 1024, $white, '• Simpan postingan ini untuk referensi belanja', 'medium');
+
+        imagefilledrectangle($img, 72, 1150, 620, 1230, $amber);
+        $this->drawText($img, 26, 104, 1200, $ink, 'Geser untuk lihat daftarnya  ->', 'bold');
+
+        imagejpeg($img, $outPath, 90);
+        imagedestroy($img);
+    }
+
+    protected function renderCompilationItemSlide(
+        string $outPath,
+        int $num,
+        int $total,
+        ?string $sourcePath,
+        string $title,
+        string $store,
+        string $desa,
+        string $price,
+        string $wa
+    ): void {
+        $w = 1080;
+        $h = 1350;
+        $img = imagecreatetruecolor($w, $h);
+        imagealphablending($img, true);
+
+        $civicDark = imagecolorallocate($img, 10, 42, 36);
+        $white = imagecolorallocate($img, 255, 255, 255);
+        $mint = imagecolorallocate($img, 167, 243, 208);
+        $amber = imagecolorallocate($img, 245, 158, 11);
+        $ink = imagecolorallocate($img, 15, 23, 42);
+        $pillBg = imagecolorallocatealpha($img, 15, 92, 77, 12);
+
+        $src = ($sourcePath && is_file($sourcePath)) ? $this->loadNormalizedImage($sourcePath, false) : null;
+        if ($src) {
+            $this->drawCoverImage($img, $src, 0, 0, $w, $h);
+            imagedestroy($src);
+        } else {
+            imagefilledrectangle($img, 0, 0, $w, $h, $civicDark);
+            $this->drawVerticalGradient($img, 0, $h, [15, 92, 77], [10, 32, 28], 0, 0);
+        }
+
+        $scrimStart = (int) round($h * 0.48);
+        for ($yy = $scrimStart; $yy < $h; $yy++) {
+            $curve = pow(($yy - $scrimStart) / max(1, $h - $scrimStart), 1.3);
+            $alpha = (int) round(127 - ($curve * 116));
+            imageline($img, 0, $yy, $w, $yy, imagecolorallocatealpha($img, 9, 28, 25, max(10, $alpha)));
+        }
+
+        imagefilledrectangle($img, 0, 0, $w, 12, $amber);
+        imagefilledrectangle($img, 56, 52, 240, 118, $amber);
+        $this->drawText($img, 28, 84, 96, $ink, "#{$num} / {$total}", 'bold');
+        imagefilledrectangle($img, 260, 52, 680, 118, $pillBg);
+        $this->drawText($img, 22, 284, 94, $mint, mb_strtoupper("DESA {$desa}"), 'bold');
+
+        $this->drawText($img, 48, 56, 980, $white, mb_substr($title, 0, 26), 'bold');
+        $this->drawText($img, 26, 56, 1036, $mint, $store, 'semibold');
+
+        imagefilledrectangle($img, 56, 1074, 480, 1144, $amber);
+        $this->drawText($img, 28, 80, 1120, $ink, $price, 'bold');
+
+        $this->drawText($img, 24, 56, 1212, $white, "WA Penjual: {$wa}", 'semibold');
+        $footer = $num < $total ? 'Geser untuk UMKM berikutnya ->' : 'Simpan & bagikan ke kerabat!';
+        $this->drawText($img, 22, 56, 1270, $mint, $footer, 'medium');
+
+        imagejpeg($img, $outPath, 90);
+        imagedestroy($img);
+    }
+
+    /**
+     * Draw a crisp QR code directly onto a GD canvas using BaconQrCode (pure PHP, no Imagick).
+     */
+    protected function drawQrMatrixOnGd($img, string $url, int $x, int $y, int $size, int $fgColor, int $bgColor): void
+    {
+        imagefilledrectangle($img, $x, $y, $x + $size, $y + $size, $bgColor);
+        try {
+            $qrCode = \BaconQrCode\Encoder\Encoder::encode(
+                $url,
+                \BaconQrCode\Common\ErrorCorrectionLevel::M()
+            );
+            $matrix = $qrCode->getMatrix();
+            $mWidth = $matrix->getWidth();
+            $mHeight = $matrix->getHeight();
+            if ($mWidth <= 0 || $mHeight <= 0) {
+                return;
+            }
+            $cell = (int) floor($size / max($mWidth, $mHeight));
+            $offsetX = $x + (int) floor(($size - ($cell * $mWidth)) / 2);
+            $offsetY = $y + (int) floor(($size - ($cell * $mHeight)) / 2);
+
+            for ($row = 0; $row < $mHeight; $row++) {
+                for ($col = 0; $col < $mWidth; $col++) {
+                    if ($matrix->get($col, $row) === 1) {
+                        $rx = $offsetX + ($col * $cell);
+                        $ry = $offsetY + ($row * $cell);
+                        imagefilledrectangle($img, $rx, $ry, $rx + $cell - 1, $ry + $cell - 1, $fgColor);
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // Leave clean white box if QR generation fails
+        }
+    }
 }
