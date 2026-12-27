@@ -738,6 +738,7 @@
 @push('scripts')
 <script>
 (function () {
+    function initPromptStudio() {
     const CONFIG = @json($promptStudio);
     const GENERATE_URL = @json(route('kecamatan.umkm.blasting.prompt.generate'));
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || @json(csrf_token());
@@ -1373,6 +1374,13 @@
 
         bootstrap.Offcanvas.getOrCreateInstance(offcanvasEl).show();
     };
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initPromptStudio);
+    } else {
+        initPromptStudio();
+    }
 })();
 </script>
 @endpush
