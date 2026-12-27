@@ -39,6 +39,8 @@ class UmkmPromoRegistrationHandler
 
     private const MAX_VIDEO_BYTES = 15728640; // 15 MB
 
+    private const MAX_PHOTOS = 5;
+
     public static function isPromoState(?string $state): bool
     {
         return is_string($state) && str_starts_with($state, 'UMKM_PROMO_');
@@ -136,7 +138,7 @@ class UmkmPromoRegistrationHandler
             self::STATE_NAMA_DESA => $this->handleNamaDesa($session, $trimmed),
             self::STATE_PRODUK_HARGA => $this->handleProdukHarga($session, $trimmed),
             self::STATE_FOTO => $this->handleFoto($session, $trimmed, $lower, $mediaPath, $hasMedia),
-            self::STATE_CONFIRM => $this->handleConfirm($session, $lower),
+            self::STATE_CONFIRM => $this->handleConfirm($session, $lower, $mediaPath, $hasMedia),
             default => $this->initiate($session->phone, $session),
         };
     }
@@ -595,27 +597,37 @@ class UmkmPromoRegistrationHandler
         }
 
         if ($mediaPath !== null && trim($mediaPath) !== '') {
-            $saved = $this->downloadAndStoreGowaMedia($mediaPath);
-            if ($saved !== null) {
-                if ($saved['type'] === 'video') {
-                    $temp['video_path'] = $saved['path'];
-                    $temp['foto_path'] = $saved['thumb_path'] ?? null;
-                } else {
-                    $temp['foto_path'] = $saved['path'];
-                    $temp['video_path'] = null;
+            return \Illuminate\Support\Facades\Cache::lock('wa_promo_media:'.$session->phone, 12)->block(8, function () use ($session, $mediaPath) {
+                $session->refresh();
+                $temp = $session->temp_data ?? [];
+                $saved = $this->downloadAndStoreGowaMedia($mediaPath);
+                if ($saved !== null) {
+                    if ($saved['type'] === 'video') {
+                        $temp['video_path'] = $saved['path'];
+                        $temp['foto_path'] = $saved['thumb_path'] ?? null;
+                        $temp['foto_paths'] = $temp['foto_path'] ? [$temp['foto_path']] : [];
+                    } else {
+                        $paths = is_array($temp['foto_paths'] ?? null) ? $temp['foto_paths'] : [];
+                        if (count($paths) < self::MAX_PHOTOS) {
+                            $paths[] = $saved['path'];
+                        }
+                        $temp['foto_paths'] = $paths;
+                        $temp['foto_path'] = $paths[0] ?? $saved['path'];
+                        $temp['video_path'] = null;
+                    }
+                    $session->updateState(self::STATE_CONFIRM, $temp);
+
+                    return $this->buildConfirmPrompt($session, $temp);
                 }
-                $session->updateState(self::STATE_CONFIRM, $temp);
 
-                return $this->buildConfirmPrompt($session, $temp);
-            }
-
-            return [
-                'success' => true,
-                'intent' => 'umkm_promo_photo_failed',
-                'reply' => "Media sudah diterima, namun belum dapat disimpan otomatis (format foto JPG/PNG/WEBP maks. 5 MB atau video MP4/MOV maks. 15 MB).\n\n".
-                    "Silakan coba kirim ulang foto/video produk, atau ketik *LEWATI* untuk melanjutkan — media bisa ditambahkan menyusul lewat Portal Warga.",
-                'state_update' => self::STATE_FOTO,
-            ];
+                return [
+                    'success' => true,
+                    'intent' => 'umkm_promo_photo_failed',
+                    'reply' => "Media sudah diterima, namun belum dapat disimpan otomatis (format foto JPG/PNG/WEBP maks. 5 MB atau video MP4/MOV maks. 15 MB).\n\n".
+                        "Silakan coba kirim ulang foto/video produk, atau ketik *LEWATI* untuk melanjutkan — media bisa ditambahkan menyusul lewat Portal Warga.",
+                    'state_update' => self::STATE_FOTO,
+                ];
+            });
         }
 
         if ($hasMedia) {
@@ -641,9 +653,10 @@ class UmkmPromoRegistrationHandler
         $hargaLabel = ($temp['harga'] ?? 0) > 0
             ? 'Rp '.number_format((float) $temp['harga'], 0, ',', '.')
             : 'Tanya Penjual';
+        $photoCount = is_array($temp['foto_paths'] ?? null) ? count($temp['foto_paths']) : (! empty($temp['foto_path']) ? 1 : 0);
         $fotoLabel = ! empty($temp['video_path'])
             ? ('Video pendek tersimpan'.(! empty($temp['foto_path']) ? ' + foto thumbnail otomatis ✓' : ''))
-            : (! empty($temp['foto_path']) ? 'Tersimpan' : 'Belum ada (dapat dilengkapi nanti)');
+            : ($photoCount > 1 ? "{$photoCount} foto produk tersimpan (Carousel siap!)" : ($photoCount === 1 ? '1 foto tersimpan (bisa kirim tambahan maks. 5 foto)' : 'Belum ada (dapat dilengkapi nanti)'));
         $desk = ! empty($temp['deskripsi']) ? $temp['deskripsi'] : '-';
 
         return [
@@ -656,16 +669,63 @@ class UmkmPromoRegistrationHandler
                 "• Produk: *{$temp['nama_produk']}*\n".
                 "• Harga: *{$hargaLabel}*\n".
                 "• Keunggulan: {$desk}\n".
-                "• Foto Produk: *{$fotoLabel}*\n".
+                "• Media Produk: *{$fotoLabel}*\n".
                 "• Kontak WA: *{$session->phone}*\n\n".
                 "Apakah data di atas benar dan Anda *setuju* produk ini dipromosikan di *Facebook, Instagram, TikTok & Website Resmi Kecamatan Besuk*?\n\n".
-                'Balas *YA* untuk mengirim, atau *BATAL* untuk membatalkan.',
+                'Kirim foto tambahan (maks. 5 foto) jika ada, atau balas *YA* untuk mengirim (*BATAL* untuk membatalkan).',
             'state_update' => self::STATE_CONFIRM,
         ];
     }
 
-    protected function handleConfirm(WhatsappSession $session, string $lower): array
-    {
+    protected function handleConfirm(
+        WhatsappSession $session,
+        string $lower,
+        ?string $mediaPath = null,
+        bool $hasMedia = false
+    ): array {
+        // Accept additional photos (#2..#5) sent as an album or follow-up during confirmation
+        if ($mediaPath !== null && trim($mediaPath) !== '') {
+            return \Illuminate\Support\Facades\Cache::lock('wa_promo_media:'.$session->phone, 12)->block(8, function () use ($session, $mediaPath) {
+                $session->refresh();
+                $temp = $session->temp_data ?? [];
+                $paths = is_array($temp['foto_paths'] ?? null)
+                    ? $temp['foto_paths']
+                    : (! empty($temp['foto_path']) ? [$temp['foto_path']] : []);
+
+                if (count($paths) >= self::MAX_PHOTOS) {
+                    return [
+                        'success' => true,
+                        'intent' => 'umkm_promo_photo_limit',
+                        'reply' => '✅ Maksimal *'.self::MAX_PHOTOS.' foto* sudah tersimpan. Balas *YA* untuk mengirim promosi sekarang, atau *BATAL* untuk membatalkan.',
+                        'state_update' => self::STATE_CONFIRM,
+                    ];
+                }
+
+                $saved = $this->downloadAndStoreGowaMedia($mediaPath);
+                if ($saved !== null && $saved['type'] === 'image') {
+                    $paths[] = $saved['path'];
+                    $temp['foto_paths'] = $paths;
+                    $temp['foto_path'] = $paths[0];
+                    $session->updateState(self::STATE_CONFIRM, $temp);
+                    $cnt = count($paths);
+
+                    return [
+                        'success' => true,
+                        'intent' => 'umkm_promo_photo_added',
+                        'reply' => "✅ Foto #{$cnt} tersimpan (total *{$cnt}/".self::MAX_PHOTOS."* foto — otomatis jadi Carousel IG & Slide TikTok).\n\nKirim foto lagi jika ada, atau balas *YA* untuk selesai.",
+                        'state_update' => self::STATE_CONFIRM,
+                    ];
+                }
+
+                return [
+                    'success' => true,
+                    'intent' => 'umkm_promo_confirm_retry',
+                    'reply' => 'Balas *YA* untuk menyimpan & mengajukan promosi, atau *BATAL* untuk membatalkan.',
+                    'state_update' => self::STATE_CONFIRM,
+                ];
+            });
+        }
+
         if (! in_array($lower, ['ya', 'iya', 'yes', 'setuju', 'oke', 'ok', 'kirim', 'benar', 'siap'], true)) {
             return [
                 'success' => true,
@@ -676,7 +736,17 @@ class UmkmPromoRegistrationHandler
         }
 
         $temp = $session->temp_data ?? [];
-        $fotoPath = $temp['foto_path'] ?? null;
+        $fotoPaths = is_array($temp['foto_paths'] ?? null) ? array_values(array_filter($temp['foto_paths'])) : [];
+        $fotoPath = $fotoPaths[0] ?? ($temp['foto_path'] ?? null);
+        $extraPhotoAbs = [];
+        foreach (array_slice($fotoPaths, 1, self::MAX_PHOTOS - 1) as $rel) {
+            if (Storage::disk('public')->exists($rel)) {
+                $extraPhotoAbs[] = Storage::disk('public')->path($rel);
+            }
+        }
+        $firstPhotoAbs = ($fotoPath && Storage::disk('public')->exists($fotoPath))
+            ? Storage::disk('public')->path($fotoPath)
+            : null;
         $harga = max(0, (float) ($temp['harga'] ?? 0));
         $baseUrl = $this->getPublicUrl();
 
@@ -693,9 +763,16 @@ class UmkmPromoRegistrationHandler
                     'is_available' => true,
                 ]);
 
-                // Automatically create a ready-to-review blasting draft (1:1 & 9:16 posters + AI captions)
+                // Automatically create a ready-to-review blasting draft (Clean Photo Fit + Carousel if >=2 photos + AI captions)
                 try {
-                    $draft = app(\App\Services\UmkmBlastingService::class)->createDraftCampaign($umkm, $product);
+                    $draft = app(\App\Services\UmkmBlastingService::class)->createDraftCampaign(
+                        $umkm,
+                        $product,
+                        ['facebook', 'instagram', 'tiktok'],
+                        \App\Services\UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
+                        $firstPhotoAbs,
+                        $extraPhotoAbs
+                    );
                     if (! empty($temp['video_path'])) {
                         $caps = is_array($draft->captions) ? $draft->captions : [];
                         $caps['_video_studio'] = array_merge(is_array($caps['_video_studio'] ?? null) ? $caps['_video_studio'] : [], [
@@ -771,9 +848,16 @@ class UmkmPromoRegistrationHandler
             'is_available' => true,
         ]);
 
-        // Automatically create a ready-to-review blasting draft (1:1 & 9:16 posters + AI captions)
+        // Automatically create a ready-to-review blasting draft (Clean Photo Fit + Carousel if >=2 photos + AI captions)
         try {
-            $draft = app(\App\Services\UmkmBlastingService::class)->createDraftCampaign($umkm, $product);
+            $draft = app(\App\Services\UmkmBlastingService::class)->createDraftCampaign(
+                $umkm,
+                $product,
+                ['facebook', 'instagram', 'tiktok'],
+                \App\Services\UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
+                $firstPhotoAbs,
+                $extraPhotoAbs
+            );
             if (! empty($temp['video_path'])) {
                 $caps = is_array($draft->captions) ? $draft->captions : [];
                 $caps['_video_studio'] = array_merge(is_array($caps['_video_studio'] ?? null) ? $caps['_video_studio'] : [], [

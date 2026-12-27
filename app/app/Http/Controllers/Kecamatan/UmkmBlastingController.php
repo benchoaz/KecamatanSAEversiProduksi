@@ -176,6 +176,8 @@ class UmkmBlastingController extends Controller
             'platforms' => 'nullable|array',
             'platforms.*' => 'in:facebook,instagram,tiktok,whatsapp_group',
             'custom_photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:8192',
+            'custom_photos' => 'nullable|array|max:5',
+            'custom_photos.*' => 'image|mimes:jpg,jpeg,png,webp|max:8192',
             'youtube_url' => 'nullable|url|max:255',
             'social_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
         ]);
@@ -184,15 +186,28 @@ class UmkmBlastingController extends Controller
             return redirect()->back()->withErrors(['youtube_url' => 'Tautan YouTube tidak valid.']);
         }
 
-        $customPhotoAbs = null;
-        if ($request->hasFile('custom_photo')) {
-            $realPath = $request->file('custom_photo')->getRealPath();
+        $uploadedPhotos = [];
+        if ($request->hasFile('custom_photos')) {
+            foreach (array_slice((array) $request->file('custom_photos'), 0, 5) as $f) {
+                if ($f && $f->isValid()) {
+                    $uploadedPhotos[] = $f;
+                }
+            }
+        } elseif ($request->hasFile('custom_photo')) {
+            $uploadedPhotos[] = $request->file('custom_photo');
+        }
+
+        $photoAbsList = [];
+        foreach ($uploadedPhotos as $f) {
+            $realPath = $f->getRealPath();
             $dim = @getimagesize($realPath);
             if (! $dim || ($dim[0] ?? 0) <= 0 || ($dim[1] ?? 0) <= 0 || ($dim[0] ?? 0) > 6000 || ($dim[1] ?? 0) > 6000) {
-                return redirect()->back()->withErrors(['custom_photo' => 'Dimensi foto maksimal 6000×6000 piksel.']);
+                return redirect()->back()->withErrors(['custom_photos' => 'Dimensi setiap foto maksimal 6000×6000 piksel.']);
             }
-            $customPhotoAbs = $realPath;
+            $photoAbsList[] = $realPath;
         }
+        $customPhotoAbs = $photoAbsList[0] ?? null;
+        $extraPhotoAbs = array_slice($photoAbsList, 1);
 
         if (! empty($validated['umkm_id'])) {
             $umkm = Umkm::findOrFail($validated['umkm_id']);
@@ -206,7 +221,7 @@ class UmkmBlastingController extends Controller
         }
 
         $platforms = ! empty($validated['platforms']) ? $validated['platforms'] : ['facebook', 'instagram', 'tiktok'];
-        $campaign = $blastingService->createDraftCampaign($umkm, null, $platforms, UmkmPhotoStudioService::PRESET_ORIGINAL_RAW, $customPhotoAbs);
+        $campaign = $blastingService->createDraftCampaign($umkm, null, $platforms, UmkmPhotoStudioService::PRESET_ORIGINAL_RAW, $customPhotoAbs, $extraPhotoAbs);
         $extraVideo = [];
         if (! empty($validated['youtube_url'])) {
             $extraVideo['youtube_url'] = $validated['youtube_url'];

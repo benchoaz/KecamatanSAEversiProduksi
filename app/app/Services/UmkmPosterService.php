@@ -105,6 +105,40 @@ class UmkmPosterService
     }
 
     /**
+     * Generate 2-5 clean 1080x1080 JPEG slides (zero text banners) for Instagram Carousel & TikTok Photo Mode.
+     *
+     * @param  array<int, string>  $sourceAbsPaths
+     * @return array<int, string> Relative paths on `public` disk
+     */
+    public function generateCleanPhotoSlides(array $sourceAbsPaths, int $campaignId): array
+    {
+        $valid = array_values(array_slice(
+            array_filter($sourceAbsPaths, fn ($p) => is_string($p) && $p !== '' && is_file($p)),
+            0,
+            5
+        ));
+
+        if (count($valid) < 2) {
+            return [];
+        }
+
+        $dir = "umkm_blasts/{$campaignId}";
+        Storage::disk('public')->makeDirectory($dir);
+
+        $slides = [];
+        foreach ($valid as $idx => $absPath) {
+            $rel = "{$dir}/clean_slide_".($idx + 1).'.jpg';
+            $out = Storage::disk('public')->path($rel);
+            $this->renderCleanPhotoCanvas(1080, 1080, $absPath, $out, true);
+            if (is_file($out) && filesize($out) > 512) {
+                $slides[] = $rel;
+            }
+        }
+
+        return count($slides) >= 2 ? $slides : [];
+    }
+
+    /**
      * Render a clean product photo (EXIF auto-oriented, JPEG q92) without any text banner.
      * - Square (1:1): clean full-bleed center fit over soft blurred ambient edges if non-square.
      * - Vertical (9:16): product centered intact over soft Gaussian-blurred ambient backdrop (Instagram Story style).

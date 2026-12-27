@@ -105,4 +105,37 @@ class UmkmFiveAnglePromptServiceTest extends TestCase
             \Illuminate\Support\Facades\Storage::disk('public')->deleteDirectory('umkm_blasts/999992');
         }
     }
+
+    public function test_generate_clean_photo_slides_creates_carousel_jpegs_and_caps_at_five(): void
+    {
+        $tmpFiles = [];
+        for ($i = 0; $i < 6; $i++) {
+            $f = sys_get_temp_dir()."/multi_slide_{$i}_".uniqid().'.jpg';
+            $im = imagecreatetruecolor(640, 480);
+            imagefill($im, 0, 0, imagecolorallocate($im, 50 + ($i * 30), 120, 90));
+            imagejpeg($im, $f, 88);
+            imagedestroy($im);
+            $tmpFiles[] = $f;
+        }
+
+        try {
+            $posterSvc = app(\App\Services\UmkmPosterService::class);
+            $this->assertSame([], $posterSvc->generateCleanPhotoSlides([$tmpFiles[0]], 999993));
+
+            $slides = $posterSvc->generateCleanPhotoSlides($tmpFiles, 999993);
+            $this->assertCount(5, $slides);
+            foreach ($slides as $rel) {
+                $abs = \Illuminate\Support\Facades\Storage::disk('public')->path($rel);
+                $this->assertFileExists($abs);
+                $dim = getimagesize($abs);
+                $this->assertSame(1080, $dim[0]);
+                $this->assertSame(1080, $dim[1]);
+            }
+        } finally {
+            foreach ($tmpFiles as $f) {
+                @unlink($f);
+            }
+            \Illuminate\Support\Facades\Storage::disk('public')->deleteDirectory('umkm_blasts/999993');
+        }
+    }
 }

@@ -56,7 +56,8 @@ class UmkmBlastingService
         ?UmkmProduct $product = null,
         array $platforms = ['facebook', 'instagram', 'tiktok'],
         string $posterStyle = UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
-        ?string $customPhotoAbs = null
+        ?string $customPhotoAbs = null,
+        array $extraPhotoAbsList = []
     ): UmkmBlastCampaign {
         if (! $product) {
             $product = $umkm->products()->where('is_available', true)->first();
@@ -80,6 +81,14 @@ class UmkmBlastingService
         $copy = $this->aiService->generateCampaignCopy($umkm, $product, $smartUrl);
         $posters = $this->posterService->generatePosters($umkm, $product, $campaign->id, UmkmPhotoStudioService::PRESET_ORIGINAL_RAW, $customPhotoAbs);
 
+        $allPhotoAbs = array_values(array_filter(array_merge(
+            $customPhotoAbs ? [$customPhotoAbs] : [],
+            $extraPhotoAbsList
+        ), fn ($p) => is_string($p) && $p !== '' && is_file($p)));
+        $cleanSlides = count($allPhotoAbs) >= 2
+            ? $this->posterService->generateCleanPhotoSlides($allPhotoAbs, $campaign->id)
+            : [];
+
         $campaign->update([
             'poster_square_path' => $posters['square'],
             'poster_vertical_path' => $posters['vertical'],
@@ -90,7 +99,7 @@ class UmkmBlastingService
                 'whatsapp' => $copy['whatsapp'],
                 '_poster_style' => $posters['preset'],
                 '_image_engine' => $posters['image_engine'],
-                '_carousel_slides' => [],
+                '_carousel_slides' => $cleanSlides,
             ],
             'tiktok_video_script' => $copy['tiktok_video_script'],
             'ai_source' => $copy['ai_source'],

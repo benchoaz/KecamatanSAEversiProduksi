@@ -450,13 +450,13 @@
                             </select>
                         </div>
                         <div class="mb-2">
-                            <label class="form-label small fw-semibold text-slate-700 mb-1">Foto Produk / Hasil Prompt Studio (opsional)</label>
-                            <input type="file" name="custom_photo" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm"
-                                onchange="if(this.files[0] && this.files[0].size > 8*1024*1024){ alert('Ukuran foto maksimal 8 MB.'); this.value=''; }">
+                            <label class="form-label small fw-semibold text-slate-700 mb-1">Foto Produk / Hasil Prompt Studio (opsional · maks. 5 foto)</label>
+                            <input type="file" name="custom_photos[]" accept="image/jpeg,image/png,image/webp" multiple class="form-control form-control-sm"
+                                onchange="if(this.files.length > 5){ alert('Maksimal 5 foto sekaligus (otomatis jadi Carousel IG & Slide TikTok).'); this.value=''; return; } for(const f of this.files){ if(f.size > 8*1024*1024){ alert('Ukuran tiap foto maksimal 8 MB.'); this.value=''; return; } }">
                             <div class="text-slate-500 mt-1" style="font-size:0.7rem;">
-                                Kosongkan untuk memakai <strong>Foto Asli Polos</strong> dari Etalase (tanpa bingkai kaku).
+                                Pilih 1 foto untuk posting tunggal atau <strong>2–5 foto</strong> untuk otomatis jadi Carousel IG &amp; Slide TikTok bersih. Kosongkan untuk memakai <strong>Foto Asli Polos</strong> dari Etalase.
                                 @if(!empty($promptStudio['enabled']))
-                                    Belum punya foto bagus? <a href="javascript:void(0)" onclick="window.openPromptStudio && window.openPromptStudio()" class="fw-semibold text-decoration-none" style="color:#0f5c4d;">Buka Prompt Studio</a>.
+                                    <a href="javascript:void(0)" onclick="window.openPromptStudio && window.openPromptStudio()" class="fw-semibold text-decoration-none" style="color:#0f5c4d;">Buka Prompt Studio</a>.
                                 @endif
                             </div>
                         </div>
