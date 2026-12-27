@@ -959,6 +959,27 @@ class UmkmBlastingController extends Controller
     }
 
     /**
+     * 5-Angle Product Image & Video Prompt Generator (5 scenes x 3s = 15s promo pack).
+     */
+    public function generateFiveAnglePrompt(Request $request, \App\Services\UmkmFiveAnglePromptService $service)
+    {
+        if (! config('umkm_prompt.enabled', true)) {
+            return response()->json(['success' => false, 'message' => 'Prompt Studio sedang dinonaktifkan.'], 403);
+        }
+
+        $validated = $request->validate([
+            'product_name' => 'required|string|max:80',
+            'category' => 'required|in:'.implode(',', array_keys(\App\Services\UmkmFiveAnglePromptService::CATEGORIES)),
+            'advantage' => 'nullable|string|max:140',
+            'theme' => 'required|in:'.implode(',', array_keys(\App\Services\UmkmFiveAnglePromptService::THEMES)),
+        ], [
+            'product_name.required' => 'Isi nama produk terlebih dahulu.',
+        ]);
+
+        return response()->json($service->generate($validated));
+    }
+
+    /**
      * Langkah 3 Prompt Studio: unggah hasil dari aplikasi AI (video MP4 atau gambar poster) ke kampanye
      * tanpa membuat ulang caption.
      */

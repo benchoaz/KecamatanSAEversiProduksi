@@ -450,6 +450,82 @@
     white-space: nowrap;
     border: 0;
 }
+.ps-studio .ps-mode-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding: 10px 20px;
+    background: var(--ps-bg);
+    border-bottom: 1px solid var(--ps-border);
+}
+.ps-studio .ps-mode-tab {
+    border: 1px solid var(--ps-border-strong);
+    background: var(--ps-surface);
+    color: var(--ps-muted);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 0.77rem;
+    font-weight: 700;
+    text-align: center;
+    cursor: pointer;
+    transition: all .15s ease;
+}
+.ps-studio .ps-mode-tab.is-active {
+    background: var(--ps-accent);
+    border-color: var(--ps-accent);
+    color: #fff;
+}
+.ps-studio .fa-guide {
+    background: var(--ps-accent-soft);
+    border: 1px solid #cce3dd;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 0.76rem;
+    color: #0f3d33;
+    line-height: 1.45;
+}
+.ps-studio .fa-scene-card {
+    border: 1px solid var(--ps-border);
+    border-radius: 10px;
+    background: var(--ps-bg);
+    padding: 12px;
+    margin-bottom: 12px;
+}
+.ps-studio .fa-scene-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--ps-border);
+}
+.ps-studio .fa-overlay-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fde68a;
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+.ps-studio .fa-prompt-box {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.74rem;
+    line-height: 1.5;
+    background: var(--ps-surface);
+    border: 1px solid var(--ps-border);
+    border-radius: 7px;
+    padding: 8px 10px;
+    color: var(--ps-text);
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin-bottom: 6px;
+}
 </style>
 @endpush
 
@@ -462,7 +538,17 @@
         <button type="button" class="btn-close mt-1" data-bs-dismiss="offcanvas" aria-label="Tutup Prompt Studio"></button>
     </div>
 
-    <div class="ps-stepper" aria-label="Alur penggunaan">
+    {{-- Mode Switcher: Prompt Cepat vs Paket 5-Angle (Video 15 Detik) --}}
+    <div class="ps-mode-tabs" role="tablist" aria-label="Pilih mode Prompt Studio">
+        <button type="button" class="ps-mode-tab is-active" id="psTabSingle" role="tab" aria-selected="true">
+            <i class="fas fa-bolt me-1"></i> Prompt Cepat (1 Klip)
+        </button>
+        <button type="button" class="ps-mode-tab" id="psTabFiveAngle" role="tab" aria-selected="false">
+            <i class="fas fa-layer-group me-1"></i> Paket 5-Angle (15 dtk)
+        </button>
+    </div>
+
+    <div class="ps-stepper" id="psStepperBar" aria-label="Alur penggunaan">
         <div class="ps-step is-active" id="psStep1">
             <span class="ps-step-num">1</span>
             <span>Atur</span>
@@ -480,6 +566,7 @@
     <div class="offcanvas-body ps-body">
         <div id="psLiveStatus" class="ps-sr-only" aria-live="polite"></div>
 
+        <div id="psSingleFlowWrap">
         {{-- Langkah 1: Konfigurasi --}}
         <section class="ps-section" aria-labelledby="psSec1Title">
             <div class="ps-section-head">
@@ -764,6 +851,84 @@
                 </button>
             </form>
         </section>
+        </div>{{-- /psSingleFlowWrap --}}
+
+        {{-- ============================================================ --}}
+        {{-- TAB 2: 5-Angle Product Image & Video Prompt Generator (15s)  --}}
+        {{-- ============================================================ --}}
+        <div id="psFiveAngleWrap" class="d-none">
+            <div class="fa-guide mb-3">
+                <div class="fw-bold mb-1"><i class="fas fa-route me-1"></i>Alur Mudah 3 Langkah (1 Foto Asli → Video Promo 15 Detik)</div>
+                <div><strong>1.</strong> Isi 4 info produk di bawah lalu klik <strong>Generate 5 Paket Prompt</strong>.</div>
+                <div><strong>2.</strong> Buat 5 gambar sudut berbeda di <strong>Dreamina / FLUX</strong> memakai 1 foto produk asli yang sama.</div>
+                <div><strong>3.</strong> Gerakkan tiap gambar (3 dtk × 5 = 15 dtk) di <strong>Seedance / Kling</strong>, lalu gabungkan di CapCut atau <strong>VO &amp; Teks</strong>.</div>
+            </div>
+
+            <div id="faFormError" class="ps-alert-err d-none mb-3" role="alert"></div>
+
+            <section class="ps-section mb-3" aria-labelledby="faSec1Title">
+                <div class="ps-section-head">
+                    <span class="ps-section-tag">01</span>
+                    <h3 class="ps-section-title" id="faSec1Title">Data Produk &amp; Tema Visual</h3>
+                </div>
+
+                <div class="mb-2">
+                    <label class="ps-label" for="faProductName">Nama Produk <span class="text-danger">*</span></label>
+                    <input type="text" id="faProductName" class="form-control form-control-sm" maxlength="80" placeholder="Contoh: Cangkarok Renyah Bu Sri 200gr">
+                </div>
+
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="ps-label" for="faCategory">Kategori Produk</label>
+                        <select id="faCategory" class="form-select form-select-sm">
+                            @foreach(\App\Services\UmkmFiveAnglePromptService::categoryOptions() as $cKey => $cLabel)
+                                <option value="{{ $cKey }}">{{ $cLabel }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="ps-label" for="faTheme">Tema Visual</label>
+                        <select id="faTheme" class="form-select form-select-sm">
+                            @foreach(\App\Services\UmkmFiveAnglePromptService::themeOptions() as $tKey => $tLabel)
+                                <option value="{{ $tKey }}">{{ $tLabel }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="ps-label" for="faAdvantage">Keunggulan Utama Produk (singkat)</label>
+                    <input type="text" id="faAdvantage" class="form-control form-control-sm" maxlength="140" placeholder="Contoh: Renyah gurih tanpa pengawet, kemasan higienis">
+                </div>
+
+                <button type="button" id="faGenerateBtn" class="ps-btn-primary w-100">
+                    <i class="fas fa-magic me-1"></i> Generate 5 Paket Prompt
+                </button>
+            </section>
+
+            {{-- Hasil 5 Kartu Scene --}}
+            <section id="faResultSection" class="ps-section d-none" aria-labelledby="faSec2Title">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <div class="ps-section-head mb-0">
+                            <span class="ps-section-tag">02</span>
+                            <h3 class="ps-section-title" id="faSec2Title">5 Paket Scene (Total 15 Detik)</h3>
+                        </div>
+                        <div class="small text-muted" id="faResultSummary">-</div>
+                    </div>
+                    <div class="d-flex flex-wrap gap-1">
+                        <button type="button" id="faCopyAllTextBtn" class="btn btn-sm text-white fw-semibold rounded-3" style="background:#0f5c4d;font-size:0.74rem;">
+                            <i class="fas fa-copy me-1"></i> Copy Semua Paket (Teks)
+                        </button>
+                        <button type="button" id="faCopyAllJsonBtn" class="btn btn-sm btn-outline-secondary fw-semibold rounded-3" style="font-size:0.74rem;">
+                            <i class="fas fa-code me-1"></i> Copy JSON
+                        </button>
+                    </div>
+                </div>
+
+                <div id="faCardsContainer"></div>
+            </section>
+        </div>{{-- /psFiveAngleWrap --}}
     </div>
 </div>
 
@@ -773,6 +938,7 @@
     function initPromptStudio() {
     const CONFIG = @json($promptStudio);
     const GENERATE_URL = @json(route('kecamatan.umkm.blasting.prompt.generate'));
+    const FIVE_ANGLE_URL = @json(route('kecamatan.umkm.blasting.prompt.five-angle'));
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || @json(csrf_token());
 
     const offcanvasEl = document.getElementById('promptStudioOffcanvas');
@@ -1550,6 +1716,13 @@
         }
         if (manualPhotoEl) manualPhotoEl.value = '';
         if (manualThumbEl) manualThumbEl.classList.add('d-none');
+
+        // Switch mode tab (Prompt Cepat vs Paket 5-Angle)
+        setStudioTab(opts.tab === 'five_angle' ? 'five_angle' : 'single');
+        if (opts.productName && el('faProductName')) {
+            el('faProductName').value = opts.productName;
+        }
+
         el('psFormError').classList.add('d-none');
         el('psResultSection').classList.add('d-none');
         if (state.attachUrl) {
@@ -1561,6 +1734,216 @@
 
         bootstrap.Offcanvas.getOrCreateInstance(offcanvasEl).show();
     };
+
+    // ================================================================
+    // 5-Angle Product Image & Video Prompt Generator (15-Second Pack)
+    // ================================================================
+    let faLastResult = null;
+
+    function setStudioTab(tab) {
+        const isFive = tab === 'five_angle';
+        el('psTabSingle')?.classList.toggle('is-active', !isFive);
+        el('psTabFiveAngle')?.classList.toggle('is-active', isFive);
+        el('psTabSingle')?.setAttribute('aria-selected', !isFive ? 'true' : 'false');
+        el('psTabFiveAngle')?.setAttribute('aria-selected', isFive ? 'true' : 'false');
+        el('psStepperBar')?.classList.toggle('d-none', isFive);
+        el('psSingleFlowWrap')?.classList.toggle('d-none', isFive);
+        el('psFiveAngleWrap')?.classList.toggle('d-none', !isFive);
+    }
+
+    el('psTabSingle')?.addEventListener('click', () => setStudioTab('single'));
+    el('psTabFiveAngle')?.addEventListener('click', () => setStudioTab('five_angle'));
+
+    async function copyWithFeedback(text, btn, defaultHtml) {
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            }
+            btn.textContent = 'Tersalin! ✓';
+            announce('Prompt tersalin ke clipboard.');
+            setTimeout(() => { btn.innerHTML = defaultHtml; }, 1800);
+        } catch (e) {
+            btn.textContent = 'Gagal salin';
+            setTimeout(() => { btn.innerHTML = defaultHtml; }, 1800);
+        }
+    }
+
+    function renderFiveAngleCards(data) {
+        faLastResult = data;
+        const container = el('faCardsContainer');
+        const sec = el('faResultSection');
+        const summary = el('faResultSummary');
+        if (!container || !sec) return;
+
+        clear(container);
+        summary.textContent = (data.product_name || '') + ' · ' + (data.category_label || '') + ' · ' + (data.theme_label || '');
+
+        (data.scenes || []).forEach((sc) => {
+            const card = document.createElement('div');
+            card.className = 'fa-scene-card';
+
+            // Header: Scene Number + Angle Name + Suggested Overlay
+            const head = document.createElement('div');
+            head.className = 'fa-scene-head';
+
+            const titleWrap = document.createElement('div');
+            const numBadge = document.createElement('span');
+            numBadge.className = 'badge me-1';
+            numBadge.style.background = '#0f5c4d';
+            numBadge.style.color = '#fff';
+            numBadge.textContent = 'Scene ' + sc.scene_number + ' · ' + sc.duration_sec + ' dtk';
+
+            const angleTitle = document.createElement('span');
+            angleTitle.className = 'fw-bold small text-slate-900';
+            angleTitle.textContent = sc.angle_name;
+
+            titleWrap.appendChild(numBadge);
+            titleWrap.appendChild(angleTitle);
+
+            const overlayPill = document.createElement('span');
+            overlayPill.className = 'fa-overlay-pill';
+            overlayPill.title = 'Saran teks overlay singkat untuk klip ini';
+            overlayPill.textContent = 'Teks Overlay: "' + sc.suggested_caption_overlay + '"';
+
+            head.appendChild(titleWrap);
+            head.appendChild(overlayPill);
+            card.appendChild(head);
+
+            // Image Prompt Block (Dreamina / FLUX)
+            const imgLabelRow = document.createElement('div');
+            imgLabelRow.className = 'd-flex justify-content-between align-items-center mb-1';
+            const imgLabel = document.createElement('span');
+            imgLabel.className = 'ps-label mb-0';
+            imgLabel.textContent = 'Prompt Gambar (Dreamina / FLUX)';
+            const imgCopyBtn = document.createElement('button');
+            imgCopyBtn.type = 'button';
+            imgCopyBtn.className = 'btn btn-outline-success btn-sm py-0 px-2 rounded-2 fw-semibold';
+            imgCopyBtn.style.fontSize = '0.72rem';
+            const imgBtnHtml = '<i class="fas fa-copy me-1"></i>Copy Image Prompt';
+            imgCopyBtn.innerHTML = imgBtnHtml;
+            imgCopyBtn.addEventListener('click', () => copyWithFeedback(sc.image_prompt, imgCopyBtn, imgBtnHtml));
+            imgLabelRow.appendChild(imgLabel);
+            imgLabelRow.appendChild(imgCopyBtn);
+
+            const imgBox = document.createElement('div');
+            imgBox.className = 'fa-prompt-box';
+            imgBox.textContent = sc.image_prompt;
+
+            card.appendChild(imgLabelRow);
+            card.appendChild(imgBox);
+
+            // Video Prompt Block (Seedance / Kling)
+            const vidLabelRow = document.createElement('div');
+            vidLabelRow.className = 'd-flex justify-content-between align-items-center mb-1 mt-2';
+            const vidLabel = document.createElement('span');
+            vidLabel.className = 'ps-label mb-0';
+            vidLabel.textContent = 'Prompt Video (Seedance / Kling)';
+            const vidCopyBtn = document.createElement('button');
+            vidCopyBtn.type = 'button';
+            vidCopyBtn.className = 'btn btn-outline-primary btn-sm py-0 px-2 rounded-2 fw-semibold';
+            vidCopyBtn.style.fontSize = '0.72rem';
+            const vidBtnHtml = '<i class="fas fa-copy me-1"></i>Copy Video Prompt';
+            vidCopyBtn.innerHTML = vidBtnHtml;
+            vidCopyBtn.addEventListener('click', () => copyWithFeedback(sc.video_prompt, vidCopyBtn, vidBtnHtml));
+            vidLabelRow.appendChild(vidLabel);
+            vidLabelRow.appendChild(vidCopyBtn);
+
+            const vidBox = document.createElement('div');
+            vidBox.className = 'fa-prompt-box mb-0';
+            vidBox.textContent = sc.video_prompt;
+
+            card.appendChild(vidLabelRow);
+            card.appendChild(vidBox);
+
+            container.appendChild(card);
+        });
+
+        sec.classList.remove('d-none');
+        sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    el('faGenerateBtn')?.addEventListener('click', async function () {
+        const errBox = el('faFormError');
+        const btn = el('faGenerateBtn');
+        const productName = (el('faProductName')?.value || '').trim();
+        errBox.classList.add('d-none');
+
+        if (!productName) {
+            errBox.textContent = 'Isi Nama Produk terlebih dahulu sebelum membuat 5 paket prompt.';
+            errBox.classList.remove('d-none');
+            el('faProductName')?.focus();
+            return;
+        }
+
+        btn.disabled = true;
+        const origHtml = '<i class="fas fa-magic me-1"></i> Generate 5 Paket Prompt';
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Merakit 5 Paket Prompt...';
+
+        try {
+            const resp = await fetch(FIVE_ANGLE_URL, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': CSRF,
+                },
+                body: JSON.stringify({
+                    product_name: productName,
+                    category: el('faCategory')?.value || 'kuliner',
+                    advantage: (el('faAdvantage')?.value || '').trim(),
+                    theme: el('faTheme')?.value || 'minimalis',
+                }),
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                errBox.textContent = data.message || 'Gagal merakit 5 paket prompt. Periksa input Anda.';
+                errBox.classList.remove('d-none');
+                return;
+            }
+            renderFiveAngleCards(data);
+        } catch (e) {
+            errBox.textContent = 'Gagal menghubungi server. Periksa koneksi lalu coba lagi.';
+            errBox.classList.remove('d-none');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+        }
+    });
+
+    el('faCopyAllTextBtn')?.addEventListener('click', function () {
+        if (!faLastResult || !faLastResult.scenes) return;
+        const lines = [
+            'PAKET 5-ANGLE PROMPT PRODUK UMKM (VIDEO 15 DETIK)',
+            'Produk: ' + faLastResult.product_name,
+            'Kategori: ' + faLastResult.category_label + ' | Tema: ' + faLastResult.theme_label,
+            '========================================',
+            '',
+        ];
+        faLastResult.scenes.forEach((sc) => {
+            lines.push('SCENE ' + sc.scene_number + ' (' + sc.duration_sec + ' dtk) — ' + sc.angle_name);
+            lines.push('Teks Overlay: ' + sc.suggested_caption_overlay);
+            lines.push('[Prompt Gambar - Dreamina/FLUX]:');
+            lines.push(sc.image_prompt);
+            lines.push('[Prompt Video - Seedance/Kling]:');
+            lines.push(sc.video_prompt);
+            lines.push('');
+        });
+        copyWithFeedback(lines.join('\n'), this, '<i class="fas fa-copy me-1"></i> Copy Semua Paket (Teks)');
+    });
+
+    el('faCopyAllJsonBtn')?.addEventListener('click', function () {
+        if (!faLastResult || !faLastResult.scenes) return;
+        copyWithFeedback(JSON.stringify(faLastResult.scenes, null, 2), this, '<i class="fas fa-code me-1"></i> Copy JSON');
+    });
     }
 
     if (document.readyState === 'loading') {
