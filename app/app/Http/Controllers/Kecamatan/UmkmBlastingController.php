@@ -1387,4 +1387,119 @@ class UmkmBlastingController extends Controller
 
         return response()->json(['success' => true]);
     }
+
+    /**
+     * Curate multi-photo campaign: promote chosen slide to primary (FB, Slide #1 IG/TikTok & Etalase product photo).
+     */
+    public function selectPrimarySlide(int $id, int $index, \App\Services\UmkmPosterService $posterService)
+    {
+        $campaign = UmkmBlastCampaign::with(['umkm', 'product'])->findOrFail($id);
+        if (in_array($campaign->status, ['withdrawn', 'cancelled'], true)) {
+            return redirect()->back()->with('error', 'Kampanye yang sudah ditarik tidak dapat diubah.');
+        }
+
+        $caps = is_array($campaign->captions) ? $campaign->captions : [];
+        if (($caps['_campaign_type'] ?? '') === 'weekly_compilation') {
+            return redirect()->back()->with('error', 'Urutan slide Kompilasi Mingguan bersifat tetap.');
+        }
+
+        $slides = array_values(is_array($caps['_carousel_slides'] ?? null) ? $caps['_carousel_slides'] : []);
+        if (! isset($slides[$index])) {
+            return redirect()->back()->with('error', 'Slide foto tidak ditemukan.');
+        }
+
+        $chosenRel = ltrim(str_replace('\\', '/', (string) $slides[$index]), '/');
+        $allowedPrefix = "umkm_blasts/{$campaign->id}/";
+        if (! str_starts_with($chosenRel, $allowedPrefix) || str_contains($chosenRel, '..') || ! Storage::disk('public')->exists($chosenRel)) {
+            return redirect()->back()->with('error', 'File foto slide tidak valid.');
+        }
+
+        // Move chosen slide to index 0
+        unset($slides[$index]);
+        array_unshift($slides, $chosenRel);
+        $caps['_carousel_slides'] = array_values($slides);
+
+        $chosenAbs = Storage::disk('public')->path($chosenRel);
+        if ($campaign->umkm) {
+            $posters = $posterService->generatePosters(
+                $campaign->umkm,
+                $campaign->product,
+                $campaign->id,
+                UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
+                $chosenAbs
+            );
+            $campaign->poster_square_path = $posters['square'];
+            $campaign->poster_vertical_path = $posters['vertical'];
+
+            // Sync curated best photo to Etalase product so Etalase matches the promoted primary photo
+            if ($campaign->product) {
+                $prevFoto = ltrim(str_replace('\\', '/', (string) ($campaign->product->foto_produk ?? '')), '/');
+                $etalaseRel = "umkm/usaha/curated_{$campaign->product->id}_".now()->format('YmdHis').'.jpg';
+                Storage::disk('public')->makeDirectory('umkm/usaha');
+                Storage::disk('public')->put($etalaseRel, (string) file_get_contents($chosenAbs));
+                $campaign->product->update(['foto_produk' => $etalaseRel]);
+                if (str_starts_with($prevFoto, "umkm/usaha/curated_{$campaign->product->id}_") && ! str_contains($prevFoto, '..') && Storage::disk('public')->exists($prevFoto)) {
+                    Storage::disk('public')->delete($prevFoto);
+                }
+            }
+        }
+
+        $campaign->captions = $caps;
+        $campaign->save();
+
+        return redirect()->back()->with('success', 'Foto terpilih berhasil dijadikan Foto Utama (FB, Slide #1 IG/TikTok & Etalase UMKM).');
+    }
+
+    /**
+     * Curate multi-photo campaign: remove an unwanted/blurry slide from the carousel.
+     */
+    public function removeSlide(int $id, int $index, \App\Services\UmkmPosterService $posterService)
+    {
+        $campaign = UmkmBlastCampaign::with(['umkm', 'product'])->findOrFail($id);
+        if (in_array($campaign->status, ['withdrawn', 'cancelled'], true)) {
+            return redirect()->back()->with('error', 'Kampanye yang sudah ditarik tidak dapat diubah.');
+        }
+
+        $caps = is_array($campaign->captions) ? $campaign->captions : [];
+        if (($caps['_campaign_type'] ?? '') === 'weekly_compilation') {
+            return redirect()->back()->with('error', 'Slide Kompilasi Mingguan tidak dapat dihapus satuan.');
+        }
+
+        $slides = array_values(is_array($caps['_carousel_slides'] ?? null) ? $caps['_carousel_slides'] : []);
+        if (! isset($slides[$index])) {
+            return redirect()->back()->with('error', 'Slide foto tidak ditemukan.');
+        }
+
+        $removedRel = ltrim(str_replace('\\', '/', (string) $slides[$index]), '/');
+        $allowedPrefix = "umkm_blasts/{$campaign->id}/";
+        if (str_starts_with($removedRel, $allowedPrefix) && ! str_contains($removedRel, '..') && Storage::disk('public')->exists($removedRel)) {
+            Storage::disk('public')->delete($removedRel);
+        }
+
+        unset($slides[$index]);
+        $slides = array_values($slides);
+
+        // If primary slide was removed and another slide remains, promote new slide #0
+        if ($index === 0 && ! empty($slides) && $campaign->umkm) {
+            $nextRel = ltrim(str_replace('\\', '/', (string) $slides[0]), '/');
+            if (str_starts_with($nextRel, $allowedPrefix) && ! str_contains($nextRel, '..') && Storage::disk('public')->exists($nextRel)) {
+                $posters = $posterService->generatePosters(
+                    $campaign->umkm,
+                    $campaign->product,
+                    $campaign->id,
+                    UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
+                    Storage::disk('public')->path($nextRel)
+                );
+                $campaign->poster_square_path = $posters['square'];
+                $campaign->poster_vertical_path = $posters['vertical'];
+            }
+        }
+
+        // Carousel requires >= 2 slides; if only 1 remains, collapse back to clean single photo
+        $caps['_carousel_slides'] = count($slides) >= 2 ? $slides : [];
+        $campaign->captions = $caps;
+        $campaign->save();
+
+        return redirect()->back()->with('success', 'Foto berhasil dihapus dari rangkaian slide kampanye.');
+    }
 }

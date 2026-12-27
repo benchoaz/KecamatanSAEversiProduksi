@@ -946,17 +946,36 @@
                                                 </span>
                                                 <span class="text-slate-400" style="font-size:0.65rem;">IG &amp; TikTok</span>
                                             </div>
-                                            <div class="d-flex gap-1 overflow-auto pb-1">
+                                            @php $canCurateSlides = ($caps['_campaign_type'] ?? '') !== 'weekly_compilation' && ! in_array($camp->status, ['withdrawn', 'cancelled'], true); @endphp
+                                            <div class="d-flex gap-2 overflow-auto pb-1">
                                                 @foreach($carouselRels as $sIdx => $sRel)
                                                     @php $sUrl = asset('storage/'.$sRel).'?v='.$cacheVer; @endphp
-                                                    <button type="button" class="btn p-0 border rounded-2 overflow-hidden flex-shrink-0"
-                                                            style="width:52px;background:#f8fafc;"
-                                                            data-url="{{ $sUrl }}"
-                                                            data-title="{{ $displayTitle }} — Slide {{ $sIdx + 1 }}/{{ count($carouselRels) }}"
-                                                            onclick="window.openPosterLightbox(this.dataset.url, this.dataset.title)"
-                                                            title="Klik perbesar Slide {{ $sIdx + 1 }}">
-                                                        <img src="{{ $sUrl }}" class="w-100 d-block" style="aspect-ratio:4/5;object-fit:cover;" alt="Slide {{ $sIdx + 1 }}">
-                                                    </button>
+                                                    <div class="border rounded-2 overflow-hidden flex-shrink-0 bg-white d-flex flex-column" style="width:74px;border-color:{{ $sIdx === 0 ? '#0f5c4d' : '#e2e8f0' }} !important;">
+                                                        <button type="button" class="btn p-0 border-0 w-100 d-block"
+                                                                style="background:#f8fafc;"
+                                                                data-url="{{ $sUrl }}"
+                                                                data-title="{{ $displayTitle }} — Slide {{ $sIdx + 1 }}/{{ count($carouselRels) }}"
+                                                                onclick="window.openPosterLightbox(this.dataset.url, this.dataset.title)"
+                                                                title="Klik perbesar Slide {{ $sIdx + 1 }}">
+                                                            <img src="{{ $sUrl }}" class="w-100 d-block" style="aspect-ratio:1/1;object-fit:cover;" alt="Slide {{ $sIdx + 1 }}">
+                                                        </button>
+                                                        @if($canCurateSlides)
+                                                            <div class="d-flex align-items-center justify-content-between px-1 py-1 border-top" style="font-size:0.62rem;gap:2px;">
+                                                                @if($sIdx === 0)
+                                                                    <span class="fw-bold text-truncate" style="color:#0f5c4d;" title="Foto Utama (FB &amp; Etalase)">★ Utama</span>
+                                                                @else
+                                                                    <form action="{{ route('kecamatan.umkm.blasting.slides.primary', [$camp->id, $sIdx]) }}" method="POST" class="m-0">
+                                                                        @csrf
+                                                                        <button type="submit" class="btn btn-link p-0 text-decoration-none fw-semibold" style="font-size:0.62rem;color:#0f5c4d;" title="Jadikan Foto Utama (FB, Slide #1 &amp; Etalase)">★ Utama</button>
+                                                                    </form>
+                                                                @endif
+                                                                <form action="{{ route('kecamatan.umkm.blasting.slides.remove', [$camp->id, $sIdx]) }}" method="POST" class="m-0" onsubmit="return confirm('Hapus foto ini dari rangkaian slide?')">
+                                                                    @csrf @method('DELETE')
+                                                                    <button type="submit" class="btn btn-link p-0 text-danger text-decoration-none fw-bold" style="font-size:0.65rem;line-height:1;" title="Hapus foto ini">✕</button>
+                                                                </form>
+                                                            </div>
+                                                        @endif
+                                                    </div>
                                                 @endforeach
                                             </div>
                                         </div>
