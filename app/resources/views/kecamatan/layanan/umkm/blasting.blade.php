@@ -612,6 +612,12 @@
                                             <span class="badge" style="background:{{ $engineBadge[1] }};color:{{ $engineBadge[2] }};">{{ $engineBadge[0] }}</span>
                                         @endif
                                         <span class="badge bg-light text-slate-600 border" title="{{ $copyBadgeTitle }}">{{ $copyBadgeLabel }}</span>
+                                        @if($camp->umkm && $camp->umkm->status !== \App\Models\Umkm::STATUS_AKTIF)
+                                            <span class="badge" style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;" title="UMKM belum aktif di Etalase & Giliran Adil">UMKM Pending</span>
+                                        @endif
+                                        @if(!empty($caps['_owner_notified_at']))
+                                            <span class="badge" style="background:#f0fdf4;color:#166534;border:1px solid #bbf7d0;" title="Pemilik UMKM sudah dikabari via WhatsApp">WA Pemilik ✓</span>
+                                        @endif
                                         @if($camp->social_video_path)
                                             <span class="badge" style="background:#eef6f4;color:#0f5c4d;border:1px solid #cce3dd;">Video Siap</span>
                                         @endif
@@ -659,6 +665,14 @@
                                         @csrf
                                         <button type="submit" class="btn btn-success btn-sm rounded-3" style="font-size:0.74rem;"><i class="fab fa-whatsapp me-1"></i>WA</button>
                                     </form>
+                                    @if($camp->umkm && $camp->umkm->status !== \App\Models\Umkm::STATUS_AKTIF)
+                                        <form action="{{ route('kecamatan.umkm.blasting.activate-umkm', $camp->id) }}" method="POST">
+                                            @csrf
+                                            <button type="submit" class="btn btn-warning btn-sm rounded-3 fw-semibold" style="font-size:0.74rem;" title="Verifikasi & aktifkan UMKM agar tampil di Etalase dan masuk Giliran Adil">
+                                                <i class="fas fa-check-circle me-1"></i>Aktifkan UMKM
+                                            </button>
+                                        </form>
+                                    @endif
                                     @if($camp->status !== 'published')
                                         <form action="{{ route('kecamatan.umkm.blasting.mark-published', $camp->id) }}" method="POST">
                                             @csrf

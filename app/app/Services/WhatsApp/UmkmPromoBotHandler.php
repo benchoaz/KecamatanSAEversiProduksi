@@ -743,14 +743,28 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             ]);
         }
 
+        $wasDraftOrManual = in_array($campaign->status, ['draft', 'ready_manual'], true);
+
         $this->blastingService->sendManualPackToAdminWa($campaign, $approver->phone_number);
+
+        $scheduledNote = '';
+        if ($wasDraftOrManual) {
+            $scheduledAt = now()->addMinutes(5);
+            $campaign->update([
+                'status' => 'scheduled',
+                'scheduled_at' => $scheduledAt,
+                'approved_at' => $campaign->approved_at ?: now(),
+            ]);
+            $campaign->targets()->where('status', 'ready_manual')->update(['status' => 'pending']);
+            $scheduledNote = "\n⏰ Otomatis dijadwalkan tayang ke FB/IG/TikTok sekitar *{$scheduledAt->format('H:i')} WIB* (bisa diedit di /kecamatan/umkm/blasting).";
+        }
 
         $session = WaUmkmPromoSession::where('campaign_id', $campaign->id)->latest()->first();
         if ($session && $session->phone && $session->phone !== $approver->phone_number) {
             $smartUrl = $campaign->umkm ? $this->blastingService->buildSmartUrl($campaign->umkm, $campaign->id, 'whatsapp') : '';
             WhatsAppManager::send(
                 $session->phone,
-                "✅ Promosi UMKM *#{$campaign->id} ({$campaign->title})* telah *DISETUJUI* oleh {$approver->name} dan siap tayang!\nLink: {$smartUrl}"
+                "✅ Promosi UMKM *#{$campaign->id} ({$campaign->title})* telah *DISETUJUI* oleh {$approver->name} dan dijadwalkan tayang otomatis!{$scheduledNote}\nLink: {$smartUrl}"
             );
         }
 
@@ -758,7 +772,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
 
         return $this->reply(
             'umkm_promo_approved',
-            "✅ *Promosi UMKM #{$campaign->id} Disetujui*\nKampanye: {$campaign->title}\nPaket siap posting telah dikirim ke WhatsApp Anda."
+            "✅ *Promosi UMKM #{$campaign->id} Disetujui*\nKampanye: {$campaign->title}{$scheduledNote}\nPaket cadangan siap posting juga telah dikirim ke WhatsApp Anda."
         );
     }
 

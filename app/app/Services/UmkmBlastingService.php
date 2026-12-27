@@ -10,6 +10,7 @@ use App\Models\UmkmProduct;
 use App\Models\WahaN8nSetting;
 use App\Services\WhatsApp\WhatsAppManager;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 class UmkmBlastingService
@@ -197,16 +198,26 @@ class UmkmBlastingService
             'approved_at' => $campaign->approved_at ?: now(),
         ]);
 
-        $campaign->targets()->update([
-            'status' => 'published',
-            'permalink_url' => $permalink ?: null,
-            'published_at' => now(),
-        ]);
+        if ($permalink) {
+            $campaign->targets()->update([
+                'status' => 'published',
+                'permalink_url' => $permalink,
+                'published_at' => now(),
+            ]);
+        } else {
+            $campaign->targets()
+                ->where('status', '!=', 'published')
+                ->update([
+                    'status' => 'published',
+                    'published_at' => now(),
+                ]);
+        }
 
         if ($campaign->umkm) {
             $umkmUpdates = [];
             if ($campaign->umkm->status === Umkm::STATUS_PENDING) {
                 $umkmUpdates['status'] = Umkm::STATUS_AKTIF;
+                $umkmUpdates['is_verified'] = true;
             }
             if (! $campaign->umkm->last_blasted_at?->isToday()) {
                 $umkmUpdates['last_blasted_at'] = now();
@@ -215,6 +226,67 @@ class UmkmBlastingService
             if (! empty($umkmUpdates)) {
                 $campaign->umkm->update($umkmUpdates);
             }
+        }
+
+        $this->notifyOwnerPublished($campaign);
+    }
+
+    /**
+     * Kirim notifikasi WhatsApp otomatis ke pemilik UMKM saat produknya tayang di media sosial (idempoten).
+     */
+    public function notifyOwnerPublished(UmkmBlastCampaign $campaign): array
+    {
+        try {
+            $campaign->loadMissing(['umkm', 'product', 'targets']);
+            $caps = is_array($campaign->captions) ? $campaign->captions : [];
+            if (! empty($caps['_owner_notified_at'])) {
+                return ['success' => true, 'skipped' => true, 'message' => 'Pemilik sudah pernah diberitahu.'];
+            }
+
+            $umkm = $campaign->umkm;
+            $phone = trim((string) ($umkm?->no_wa ?? ''));
+            if (! $umkm || $phone === '' || $phone === '-') {
+                return ['success' => false, 'skipped' => true, 'message' => 'Nomor WA pemilik UMKM tidak tersedia.'];
+            }
+
+            $profile = AppProfile::first();
+            $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', (string) ($profile?->region_name ?: 'Besuk'))) ?: 'Besuk';
+            $smartUrl = $this->buildSmartUrl($umkm, $campaign->id, 'whatsapp');
+
+            $links = [];
+            foreach ($campaign->targets as $t) {
+                if (! empty($t->permalink_url)) {
+                    $label = match ($t->platform) {
+                        'facebook' => 'Facebook',
+                        'instagram' => 'Instagram',
+                        'tiktok' => 'TikTok',
+                        default => ucfirst((string) $t->platform),
+                    };
+                    $links[] = "• {$label}: {$t->permalink_url}";
+                }
+            }
+
+            $msg = "🎉 *KABAR BAIK — PRODUK ANDA SUDAH TAYANG!*\n\n"
+                ."Promosi *{$campaign->title}* (Desa {$umkm->desa}) sudah ditayangkan di media sosial resmi *Kecamatan {$region}*.\n\n";
+            if (! empty($links)) {
+                $msg .= "🔗 *Tautan Postingan:*\n".implode("\n", $links)."\n\n";
+            }
+            $msg .= "🛒 *Link Etalase & Pesan WA:*\n{$smartUrl}\n\n"
+                .'Yuk bantu bagikan link di atas ke status WA dan keluarga agar semakin banyak pembeli!';
+
+            $res = WhatsAppManager::send($phone, $msg);
+            if ($res['success'] ?? false) {
+                $caps['_owner_notified_at'] = now()->toIso8601String();
+                $campaign->update(['captions' => $caps]);
+
+                return ['success' => true, 'message' => 'Notifikasi tayang terkirim ke pemilik UMKM.'];
+            }
+
+            return ['success' => false, 'message' => (string) ($res['message'] ?? 'Gagal kirim WA pemilik.')];
+        } catch (\Throwable $e) {
+            Log::warning("[UMKM Owner Notify] Gagal kirim notifikasi tayang untuk kampanye #{$campaign->id}: ".$e->getMessage());
+
+            return ['success' => false, 'message' => $e->getMessage()];
         }
     }
 

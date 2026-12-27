@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AppProfile;
 use App\Models\SocialMediaAccount;
 use App\Models\Umkm;
+use App\Models\UmkmAdminLog;
 use App\Models\UmkmBlastCampaign;
 use App\Models\UmkmBlastClick;
 use App\Models\UmkmProduct;
@@ -417,6 +418,7 @@ class UmkmBlastingController extends Controller
                     $campaign->umkm->update($umkmUpdates);
                 }
             }
+            app(UmkmBlastingService::class)->notifyOwnerPublished($campaign);
         }
 
         if (! empty($okList) && empty($errList)) {
@@ -436,6 +438,30 @@ class UmkmBlastingController extends Controller
         $blastingService->markPublished($campaign, $request->input('permalink_url'));
 
         return redirect()->back()->with('success', "Kampanye \"{$campaign->title}\" ditandai sudah tayang.");
+    }
+
+    public function activateUmkm(int $id)
+    {
+        $campaign = UmkmBlastCampaign::with('umkm')->findOrFail($id);
+        $umkm = $campaign->umkm;
+        if (! $umkm) {
+            return redirect()->back()->with('error', 'Data UMKM untuk kampanye ini tidak ditemukan.');
+        }
+
+        $umkm->update([
+            'status' => Umkm::STATUS_AKTIF,
+            'is_verified' => true,
+            'allow_social_promo' => true,
+        ]);
+
+        UmkmAdminLog::create([
+            'umkm_id' => $umkm->id,
+            'action' => 'activate',
+            'actor' => auth()->user()?->name ?? 'admin',
+            'notes' => "Diaktifkan 1-klik dari kartu kampanye Blasting #{$campaign->id}.",
+        ]);
+
+        return redirect()->back()->with('success', "UMKM \"{$umkm->nama_usaha}\" berhasil diaktifkan dan masuk antrean Giliran Adil.");
     }
 
     public function updateSettings(Request $request, UmkmMarketingAiService $aiService)
