@@ -151,6 +151,10 @@ class UmkmBlastingService
             return $campaign->fresh(['umkm', 'product', 'targets']);
         }
 
+        if (! $campaign->umkm) {
+            throw new \RuntimeException('Data UMKM untuk kampanye ini tidak ditemukan atau sudah dihapus.');
+        }
+
         $style = $posterStyle ?: (string) ($caps['_poster_style'] ?? UmkmPhotoStudioService::PRESET_AUTO);
         $smartUrl = $this->buildSmartUrl($campaign->umkm, $campaign->id, 'facebook');
         $copy = $this->aiService->generateCampaignCopy($campaign->umkm, $campaign->product, $smartUrl);

@@ -667,38 +667,40 @@
 
                                 {{-- Compact Action Toolbar --}}
                                 <div class="d-flex flex-wrap gap-1 align-items-center">
-                                    @if(($caps['_campaign_type'] ?? '') === 'weekly_compilation')
-                                        <form action="{{ route('kecamatan.umkm.blasting.regenerate', $camp->id) }}" method="POST" class="d-flex gap-1 align-items-center">
+                                    @if(! in_array($camp->status, ['withdrawn', 'cancelled'], true))
+                                        @if(($caps['_campaign_type'] ?? '') === 'weekly_compilation')
+                                            <form action="{{ route('kecamatan.umkm.blasting.regenerate', $camp->id) }}" method="POST" class="d-flex gap-1 align-items-center">
+                                                @csrf
+                                                <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi ulang 4 slide Kompilasi Mingguan"><i class="fas fa-sync-alt"></i></button>
+                                            </form>
+                                        @elseif($camp->umkm)
+                                            <form action="{{ route('kecamatan.umkm.blasting.regenerate', $camp->id) }}" method="POST" class="d-flex gap-1 align-items-center">
+                                                @csrf
+                                                <select name="poster_style" class="form-select form-select-sm rounded-3" style="max-width:165px;font-size:0.73rem;" title="Pilih gaya foto/banner lalu klik Regenerasi">
+                                                    @foreach($posterPresets ?? [] as $pKey => $pLabel)
+                                                        <option value="{{ $pKey }}" {{ $activeStyle === $pKey ? 'selected' : '' }}>{{ $pLabel }}</option>
+                                                    @endforeach
+                                                </select>
+                                                <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi Poster & Caption dengan gaya terpilih"><i class="fas fa-sync-alt"></i></button>
+                                            </form>
+                                        @endif
+                                        <form action="{{ route('kecamatan.umkm.blasting.publish-meta', $camp->id) }}" method="POST" onsubmit="return confirm('Publikasikan poster 1:1 & caption ini langsung ke Facebook Page dan/atau Instagram aktif?')">
                                             @csrf
-                                            <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi ulang 4 slide Kompilasi Mingguan"><i class="fas fa-sync-alt"></i></button>
+                                            <button type="submit" class="btn btn-primary btn-sm rounded-3" style="font-size:0.74rem;" title="Posting langsung ke Facebook Page & Instagram aktif via Meta Graph API">
+                                                <i class="fab fa-facebook me-1"></i>FB &amp; IG
+                                            </button>
                                         </form>
-                                    @else
-                                        <form action="{{ route('kecamatan.umkm.blasting.regenerate', $camp->id) }}" method="POST" class="d-flex gap-1 align-items-center">
+                                        <form action="{{ route('kecamatan.umkm.blasting.send-tiktok-inbox', $camp->id) }}" method="POST">
                                             @csrf
-                                            <select name="poster_style" class="form-select form-select-sm rounded-3" style="max-width:165px;font-size:0.73rem;" title="Pilih gaya foto/banner lalu klik Regenerasi">
-                                                @foreach($posterPresets ?? [] as $pKey => $pLabel)
-                                                    <option value="{{ $pKey }}" {{ $activeStyle === $pKey ? 'selected' : '' }}>{{ $pLabel }}</option>
-                                                @endforeach
-                                            </select>
-                                            <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi Poster & Caption dengan gaya terpilih"><i class="fas fa-sync-alt"></i></button>
+                                            <button type="submit" class="btn btn-dark btn-sm rounded-3" style="font-size:0.74rem;" title="Kirim poster 9:16 langsung ke Draf Kotak Masuk TikTok">
+                                                <i class="fab fa-tiktok me-1"></i>TikTok
+                                            </button>
+                                        </form>
+                                        <form action="{{ route('kecamatan.umkm.blasting.send-wa-pack', $camp->id) }}" method="POST">
+                                            @csrf
+                                            <button type="submit" class="btn btn-success btn-sm rounded-3" style="font-size:0.74rem;"><i class="fab fa-whatsapp me-1"></i>WA</button>
                                         </form>
                                     @endif
-                                    <form action="{{ route('kecamatan.umkm.blasting.publish-meta', $camp->id) }}" method="POST" onsubmit="return confirm('Publikasikan poster 1:1 & caption ini langsung ke Facebook Page dan/atau Instagram aktif?')">
-                                        @csrf
-                                        <button type="submit" class="btn btn-primary btn-sm rounded-3" style="font-size:0.74rem;" title="Posting langsung ke Facebook Page & Instagram aktif via Meta Graph API">
-                                            <i class="fab fa-facebook me-1"></i>FB &amp; IG
-                                        </button>
-                                    </form>
-                                    <form action="{{ route('kecamatan.umkm.blasting.send-tiktok-inbox', $camp->id) }}" method="POST">
-                                        @csrf
-                                        <button type="submit" class="btn btn-dark btn-sm rounded-3" style="font-size:0.74rem;" title="Kirim poster 9:16 langsung ke Draf Kotak Masuk TikTok">
-                                            <i class="fab fa-tiktok me-1"></i>TikTok
-                                        </button>
-                                    </form>
-                                    <form action="{{ route('kecamatan.umkm.blasting.send-wa-pack', $camp->id) }}" method="POST">
-                                        @csrf
-                                        <button type="submit" class="btn btn-success btn-sm rounded-3" style="font-size:0.74rem;"><i class="fab fa-whatsapp me-1"></i>WA</button>
-                                    </form>
                                     @if(config('umkm_prompt.video_studio.enabled', true) && ! in_array($camp->status, ['withdrawn', 'cancelled'], true))
                                         @php
                                             $vsData = is_array($caps['_video_studio'] ?? null) ? $caps['_video_studio'] : [];

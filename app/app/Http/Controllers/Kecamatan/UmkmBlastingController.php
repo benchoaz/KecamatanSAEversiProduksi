@@ -274,8 +274,16 @@ class UmkmBlastingController extends Controller
             return redirect()->back()->withErrors(['youtube_url' => 'Tautan YouTube tidak valid.']);
         }
 
-        $campaign = UmkmBlastCampaign::findOrFail($id);
-        $updated = $blastingService->regenerateCampaign($campaign, $validated['poster_style'] ?? null);
+        $campaign = UmkmBlastCampaign::with('umkm')->findOrFail($id);
+        if (in_array($campaign->status, ['withdrawn', 'cancelled'], true)) {
+            return redirect()->back()->with('error', 'Kampanye yang sudah ditarik/dibatalkan tidak dapat diregenerasi.');
+        }
+
+        try {
+            $updated = $blastingService->regenerateCampaign($campaign, $validated['poster_style'] ?? null);
+        } catch (\RuntimeException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
 
         // Simpan video/YouTube yang ikut dikirim (sebelumnya divalidasi tetapi tidak disimpan)
         $extraVideo = [];
