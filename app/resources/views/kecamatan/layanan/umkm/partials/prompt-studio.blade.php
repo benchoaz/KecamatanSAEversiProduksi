@@ -872,6 +872,11 @@
                     <h3 class="ps-section-title" id="faSec1Title">Data Produk &amp; Tema Visual</h3>
                 </div>
 
+                <div class="mb-2 d-none" id="faEtalaseWrap">
+                    <label class="ps-label" for="faEtalaseSelect">Isi Cepat dari Etalase UMKM (opsional)</label>
+                    <select id="faEtalaseSelect" class="form-select form-select-sm"></select>
+                </div>
+
                 <div class="mb-2">
                     <label class="ps-label" for="faProductName">Nama Produk <span class="text-danger">*</span></label>
                     <input type="text" id="faProductName" class="form-control form-control-sm" maxlength="80" placeholder="Contoh: Cangkarok Renyah Bu Sri 200gr">
@@ -1753,6 +1758,39 @@
 
     el('psTabSingle')?.addEventListener('click', () => setStudioTab('single'));
     el('psTabFiveAngle')?.addEventListener('click', () => setStudioTab('five_angle'));
+
+    // Populate optional "Isi Cepat dari Etalase UMKM" shortcut for 5-Angle tab
+    (function populateFiveAngleEtalase() {
+        const wrap = el('faEtalaseWrap');
+        const sel = el('faEtalaseSelect');
+        if (!wrap || !sel || !CONFIG.umkms || !CONFIG.umkms.length) return;
+        clear(sel);
+        const defOpt = document.createElement('option');
+        defOpt.value = '';
+        defOpt.textContent = '— Ketik manual di bawah atau pilih dari Etalase —';
+        sel.appendChild(defOpt);
+        CONFIG.umkms.forEach((u) => {
+            if (u.products && u.products.length) {
+                u.products.forEach((p) => {
+                    const opt = document.createElement('option');
+                    opt.value = p.name;
+                    opt.textContent = p.name + ' — ' + u.name + (u.desa ? ' (Desa ' + u.desa + ')' : '');
+                    sel.appendChild(opt);
+                });
+            } else {
+                const opt = document.createElement('option');
+                opt.value = u.name;
+                opt.textContent = u.name + (u.desa ? ' (Desa ' + u.desa + ')' : '');
+                sel.appendChild(opt);
+            }
+        });
+        wrap.classList.remove('d-none');
+        sel.addEventListener('change', function () {
+            if (sel.value && el('faProductName')) {
+                el('faProductName').value = sel.value;
+            }
+        });
+    })();
 
     async function copyWithFeedback(text, btn, defaultHtml) {
         try {

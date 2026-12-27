@@ -65,4 +65,15 @@ class UmkmFiveAnglePromptServiceTest extends TestCase
             }
         }
     }
+
+    public function test_photo_studio_defaults_to_original_banner_without_pollinations(): void
+    {
+        $svc = new \App\Services\UmkmPhotoStudioService;
+        $options = \App\Services\UmkmPhotoStudioService::presetOptions();
+
+        $this->assertSame(['original_banner', 'original_raw'], array_keys($options));
+        $umkm = new \App\Models\Umkm(['nama_usaha' => 'Cangkarok Bu Sri', 'jenis_usaha' => 'kuliner']);
+        $this->assertSame('original_banner', $svc->resolvePreset('auto', $umkm));
+        $this->assertSame('original_raw', $svc->resolvePreset('original_raw', $umkm));
+    }
 }

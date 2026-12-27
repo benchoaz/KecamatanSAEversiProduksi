@@ -457,7 +457,7 @@
                                 @endforeach
                             </select>
                             <div class="text-slate-500 mt-1" style="font-size:0.7rem;">
-                                Pilih <strong>Gambar Asli Polos</strong> jika foto/desain sudah diedit oleh warga.
+                                Memakai foto asli warga agar kemasan 100% akurat (&lt; 1 dtk). Ingin foto/video kelas studio AI? Klik <strong>Prompt Studio</strong> di atas.
                             </div>
                         </div>
                         <details class="border rounded-3 px-3 py-2 mb-2" style="border-color:#e2e8f0;background:#f8fafc;">
@@ -546,6 +546,16 @@
                         <span class="small text-slate-500">
                             Scheduler otomatis: tiap 5 menit · TikTok: <strong>{{ $ttModeLabel }}</strong>
                         </span>
+                    </div>
+
+                    {{-- Strip Panduan Alur 3 Langkah --}}
+                    <div class="rounded-3 px-3 py-2 mb-2 border d-flex flex-wrap align-items-center gap-2" style="background:#eef6f4;border-color:#cce3dd;font-size:0.73rem;color:#0f3d33;">
+                        <span class="fw-bold"><i class="fas fa-route me-1"></i>Alur Cepat:</span>
+                        <span><strong>1.</strong> Buat Draf (foto asli)</span>
+                        <span class="opacity-50">→</span>
+                        <span><strong>2.</strong> Percantik via <strong>Prompt Studio / VO &amp; Teks</strong> <em>(opsional)</em></span>
+                        <span class="opacity-50">→</span>
+                        <span><strong>3.</strong> Posting <strong>FB &amp; IG / TikTok</strong></span>
                     </div>
 
                     {{-- Filter Pills + Search --}}

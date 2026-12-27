@@ -35,14 +35,8 @@ class UmkmPhotoStudioService
     public static function presetOptions(): array
     {
         return [
-            self::PRESET_AUTO => 'Otomatis Sesuai Kategori (AI Studio Gratis)',
-            self::PRESET_ORIGINAL_RAW => 'Gambar Asli Polos (Sudah Diedit User — Tanpa AI & Overlay)',
-            self::PRESET_ORIGINAL_BANNER => 'Foto Asli + Banner Promosi (Tanpa AI)',
-            self::PRESET_CLEAN_CATALOG => 'AI #1: Katalog Clean & Minimalis (Marketplace)',
-            self::PRESET_HERO_STUDIO => 'AI #2: Hero Shot Premium / Studio Estetik',
-            self::PRESET_KULINER_LIFESTYLE => 'AI #3: Lifestyle Kuliner & Minuman',
-            self::PRESET_LOKAL_KERAJINAN => 'AI #4: Sentuhan Lokal & Kerajinan (Rotan/Linen)',
-            self::PRESET_FLAT_LAY => 'AI #5: Flat Lay untuk TikTok / Reels',
+            self::PRESET_ORIGINAL_BANNER => 'Foto Asli + Banner Promosi (Rekomendasi — Cepat & Akurat)',
+            self::PRESET_ORIGINAL_RAW => 'Gambar Asli Polos (Sudah Diedit / Desain Sendiri)',
         ];
     }
 
@@ -56,32 +50,12 @@ class UmkmPhotoStudioService
      */
     public function resolvePreset(string $requestedPreset, Umkm $umkm, ?UmkmProduct $product = null): string
     {
-        $valid = array_keys(self::presetOptions());
-        if (! in_array($requestedPreset, $valid, true)) {
-            $requestedPreset = self::PRESET_AUTO;
+        if ($requestedPreset === self::PRESET_ORIGINAL_RAW) {
+            return self::PRESET_ORIGINAL_RAW;
         }
 
-        if ($requestedPreset !== self::PRESET_AUTO) {
-            return $requestedPreset;
-        }
-
-        $haystack = mb_strtolower(trim(
-            ($umkm->jenis_usaha ?? '').' '.($product?->nama_produk ?? '').' '.($product?->deskripsi ?? '').' '.($umkm->nama_usaha ?? '')
-        ));
-
-        if (preg_match('/kuliner|makanan|minuman|cangkarok|kerupuk|kripik|kue|roti|kopi|sambal|nasi|gorengan|lontong|soto|ayam|ikan|peyek|jamu|cemilan|camilan|jajanan|snack|gurih|renyah|pedas|manis|rengginang|opak|tape|madu/iu', $haystack)) {
-            return self::PRESET_KULINER_LIFESTYLE;
-        }
-
-        if (preg_match('/kerajinan|batik|anyaman|rotan|tenun|kayu|gerabah|rajut|souvenir|kriya/iu', $haystack)) {
-            return self::PRESET_LOKAL_KERAJINAN;
-        }
-
-        if (preg_match('/fashion|baju|busana|hijab|skincare|herbal|botol|parfum|aksesoris/iu', $haystack)) {
-            return self::PRESET_HERO_STUDIO;
-        }
-
-        return self::PRESET_LOKAL_KERAJINAN;
+        // Always default to crisp original photo + clean promo banner (never unstable free Pollinations).
+        return self::PRESET_ORIGINAL_BANNER;
     }
 
     /**

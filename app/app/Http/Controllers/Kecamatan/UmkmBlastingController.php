@@ -197,7 +197,7 @@ class UmkmBlastingController extends Controller
         }
 
         $platforms = ! empty($validated['platforms']) ? $validated['platforms'] : ['facebook', 'instagram', 'tiktok'];
-        $posterStyle = (string) ($validated['poster_style'] ?? UmkmPhotoStudioService::PRESET_AUTO);
+        $posterStyle = (string) ($validated['poster_style'] ?? UmkmPhotoStudioService::PRESET_ORIGINAL_BANNER);
         $campaign = $blastingService->createDraftCampaign($umkm, null, $platforms, $posterStyle);
         $extraVideo = [];
         if (! empty($validated['youtube_url'])) {

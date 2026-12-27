@@ -353,6 +353,17 @@ class UmkmPromptGeneratorService
         if (! empty($opts['refine_with_ai'])) {
             [$refined, $tierLabel, $aiWarning, $vision] = $this->tryRefineWithAi($ctx, $variants, $product, $umkm);
             if ($refined !== null) {
+                // Preserve EDIT SECTION header when Poster Promo + Harga is refined by AI
+                if ($ctx['style'] === 'promo_poster_price' && $ctx['media_type'] === 'image') {
+                    $editHeader = $this->buildPromoPosterHeader($ctx);
+                    foreach ($refined as $rIdx => $rv) {
+                        if (! str_contains((string) ($rv['prompt'] ?? ''), 'EDIT SECTION')) {
+                            $merged = $editHeader."\n\n".trim((string) ($rv['prompt'] ?? ''));
+                            $refined[$rIdx]['prompt'] = $merged;
+                            $refined[$rIdx]['char_count'] = mb_strlen($merged);
+                        }
+                    }
+                }
                 $variants = $refined;
                 $tier = $tierLabel;
                 if ($twoStage !== null && ! empty($variants[0]['prompt'])) {

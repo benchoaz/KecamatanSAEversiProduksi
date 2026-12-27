@@ -659,6 +659,11 @@ class UmkmMarketingAiService
         if (! is_file($path) || ! function_exists('imagecreatefromstring')) {
             return null;
         }
+        // Anti decompression-bomb guard (max 6000x6000 px) before decoding into RAM
+        $dim = @getimagesize($path);
+        if (! $dim || ($dim[0] ?? 0) <= 0 || ($dim[1] ?? 0) <= 0 || ($dim[0] ?? 0) > 6000 || ($dim[1] ?? 0) > 6000) {
+            return null;
+        }
         $raw = @file_get_contents($path);
         if ($raw === false || $raw === '') {
             return null;
