@@ -136,10 +136,10 @@ class UmkmMarketingAiService
             $mentionRule = $defaultMentions !== '' ? " + sertakan mention {$defaultMentions}" : '';
 
             $prompt .= "FORMAT TIAP PLATFORM:\n"
-            ."- facebook: 2-3 paragraf informatif + harga + lokasi desa + WA + link + 3-5 tagar ({$defaultTags}). Jangan spam @mention di Facebook.\n"
-            ."- instagram: 1 hook baris pertama + poin singkat + CTA link di bio/WA + tagar ({$defaultTags}){$mentionRule}.\n"
+            ."- facebook: 2-3 paragraf informatif + harga + lokasi desa + WA + link + 3-5 tagar ({$defaultTags}). Jangan spam @mention dan jangan gunakan tanda bintang (*tebal*) di Facebook.\n"
+            ."- instagram: 1 hook baris pertama + poin singkat + CTA link di bio/WA + tagar ({$defaultTags}){$mentionRule}. Jangan gunakan tanda bintang (*tebal*) di Instagram.\n"
             ."- tiktok: caption singkat maks 150 karakter + 3-5 tagar ({$defaultTags}){$mentionRule}.\n"
-            ."- whatsapp: pesan ringkas siap kirim ke grup Pasar {$regionClean}.\n"
+            ."- whatsapp: pesan ringkas siap kirim ke grup Pasar {$regionClean} (boleh memakai *tebal* khas WhatsApp).\n"
             .'- tiktok_video_script: panduan 3 shot video 15 detik sederhana untuk HP penjual.';
 
         $text = null;
@@ -241,8 +241,13 @@ class UmkmMarketingAiService
             : "• Info & pemesanan via Portal UMKM Kecamatan {$region}";
         $ttContactLine = $hasWa ? "Order WA: {$wa}" : "Info: {$portalHost}";
 
+        $sameName = mb_strtolower(trim($namaUsaha)) === mb_strtolower(trim($namaProduk));
+        $fbIntro = $sameName
+            ? "Kenalkan {$namaUsaha}, produk lokal warga Desa {$desa}."
+            : "Kenalkan {$namaUsaha} dari Desa {$desa}, menyediakan {$namaProduk}.";
+
         $facebook = "Dukung Produk Lokal Kecamatan {$region}!\n\n"
-            ."Kenalkan {$namaUsaha} dari Desa {$desa}, menyediakan {$namaProduk}.\n"
+            ."{$fbIntro}\n"
             ."{$desc}\n\n"
             ."Harga: {$hargaStr}\n"
             ."{$fbContactLine}\n"
@@ -257,7 +262,9 @@ class UmkmMarketingAiService
             ."Klik tautan di bio atau buka: {$igUrl}\n\n"
             ."{$igTags}{$igMentionLine}";
 
-        $tiktok = "{$namaProduk} dari {$namaUsaha}, Desa {$desa}! {$ttContactLine} {$ttTags}{$ttMentionSuffix}";
+        $tiktok = $sameName
+            ? "{$namaProduk} asli Desa {$desa}! {$ttContactLine} {$ttTags}{$ttMentionSuffix}"
+            : "{$namaProduk} dari {$namaUsaha}, Desa {$desa}! {$ttContactLine} {$ttTags}{$ttMentionSuffix}";
 
         $whatsapp = "🛍️ *PROMO UMKM PILIHAN — KEC. {$region}*\n"
             ."*{$namaUsaha}* (Desa {$desa})\n"

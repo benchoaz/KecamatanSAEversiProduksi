@@ -60,7 +60,11 @@ class UmkmBlastingService
             $product = $umkm->products()->where('is_available', true)->first();
         }
 
-        $title = $product ? "{$product->nama_produk} — {$umkm->nama_usaha}" : $umkm->nama_usaha;
+        $productName = trim((string) ($product?->nama_produk ?? ''));
+        $businessName = trim((string) $umkm->nama_usaha);
+        $title = ($productName !== '' && mb_strtolower($productName) !== mb_strtolower($businessName))
+            ? "{$productName} — {$businessName}"
+            : ($businessName ?: $productName);
 
         $campaign = UmkmBlastCampaign::create([
             'umkm_id' => $umkm->id,

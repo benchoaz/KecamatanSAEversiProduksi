@@ -22,7 +22,7 @@ use Illuminate\Support\Str;
 
 class UmkmBlastingController extends Controller
 {
-    public function index(UmkmBlastingService $blastingService)
+    public function index(Request $request, UmkmBlastingService $blastingService)
     {
         $profile = AppProfile::first();
         $candidates = $blastingService->getFairRotationCandidates(10);
@@ -30,13 +30,46 @@ class UmkmBlastingController extends Controller
             ->where('status', Umkm::STATUS_AKTIF)
             ->orderBy('nama_usaha')
             ->get();
-        $campaigns = UmkmBlastCampaign::with(['umkm', 'product', 'targets'])
+
+        $filterStatus = (string) $request->query('status', 'all');
+        $filterSearch = trim((string) $request->query('q', ''));
+        $allowedStatuses = ['draft', 'scheduled', 'published', 'ready_manual'];
+
+        $campaignsQuery = UmkmBlastCampaign::with(['umkm', 'product', 'targets'])
             ->withCount([
                 'clicks as view_clicks_count' => fn ($q) => $q->where('event_type', 'view_product'),
                 'clicks as wa_clicks_count' => fn ($q) => $q->where('event_type', 'click_whatsapp'),
-            ])
-            ->latest()
-            ->paginate(12);
+            ]);
+
+        if (in_array($filterStatus, $allowedStatuses, true)) {
+            $campaignsQuery->where('status', $filterStatus);
+        } else {
+            $filterStatus = 'all';
+        }
+
+        if ($filterSearch !== '') {
+            $like = '%'.addcslashes($filterSearch, '%_\\').'%';
+            $campaignsQuery->where(function ($q) use ($like) {
+                $q->where('title', 'like', $like)
+                    ->orWhereHas('umkm', function ($uq) use ($like) {
+                        $uq->where('nama_usaha', 'like', $like)
+                            ->orWhere('desa', 'like', $like);
+                    });
+            });
+        }
+
+        $campaigns = $campaignsQuery->latest()->paginate(12)->withQueryString();
+
+        $rawStatusCounts = UmkmBlastCampaign::selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+        $statusCounts = [
+            'all' => (int) $rawStatusCounts->sum(),
+            'draft' => (int) ($rawStatusCounts['draft'] ?? 0),
+            'scheduled' => (int) ($rawStatusCounts['scheduled'] ?? 0),
+            'published' => (int) ($rawStatusCounts['published'] ?? 0),
+            'ready_manual' => (int) ($rawStatusCounts['ready_manual'] ?? 0),
+        ];
 
         $stats = [
             'ready_queue' => $candidates->count(),
@@ -48,6 +81,26 @@ class UmkmBlastingController extends Controller
         $platformClicks = UmkmBlastClick::selectRaw('source_platform, event_type, COUNT(*) as total')
             ->groupBy('source_platform', 'event_type')
             ->get();
+        $platformBreakdown = [
+            'facebook' => ['label' => 'Facebook', 'icon' => 'fab fa-facebook', 'color' => '#1877f2', 'views' => 0, 'wa' => 0],
+            'instagram' => ['label' => 'Instagram', 'icon' => 'fab fa-instagram', 'color' => '#c13584', 'views' => 0, 'wa' => 0],
+            'tiktok' => ['label' => 'TikTok', 'icon' => 'fab fa-tiktok', 'color' => '#0f172a', 'views' => 0, 'wa' => 0],
+            'whatsapp' => ['label' => 'WhatsApp', 'icon' => 'fab fa-whatsapp', 'color' => '#15803d', 'views' => 0, 'wa' => 0],
+        ];
+        foreach ($platformClicks as $pc) {
+            $key = strtolower((string) ($pc->source_platform ?? ''));
+            if ($key === 'whatsapp_group') {
+                $key = 'whatsapp';
+            }
+            if (! isset($platformBreakdown[$key])) {
+                continue;
+            }
+            if ($pc->event_type === 'view_product') {
+                $platformBreakdown[$key]['views'] += (int) $pc->total;
+            } elseif ($pc->event_type === 'click_whatsapp') {
+                $platformBreakdown[$key]['wa'] += (int) $pc->total;
+            }
+        }
 
         $socialAccounts = SocialMediaAccount::orderBy('platform')->get()->keyBy('platform');
         $posterPresets = UmkmPhotoStudioService::presetOptions();
@@ -90,8 +143,12 @@ class UmkmBlastingController extends Controller
             'candidates',
             'allUmkms',
             'campaigns',
+            'statusCounts',
+            'filterStatus',
+            'filterSearch',
             'stats',
             'platformClicks',
+            'platformBreakdown',
             'socialAccounts',
             'posterPresets',
             'promptStudio'

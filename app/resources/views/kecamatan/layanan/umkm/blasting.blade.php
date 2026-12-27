@@ -3,8 +3,88 @@
 @section('title', 'Media Sosial Product Blasting UMKM')
 
 @section('content')
+@php
+    $fbAcc = $socialAccounts->get('facebook');
+    $igAcc = $socialAccounts->get('instagram');
+    $ttAcc = $socialAccounts->get('tiktok');
+
+    $tokenHealth = function ($acc) {
+        if (! $acc || empty($acc->access_token)) {
+            return ['state' => 'missing', 'label' => 'Belum Konek', 'bg' => '#f1f5f9', 'color' => '#475569', 'warn' => null];
+        }
+        $exp = $acc->token_expires_at ?? null;
+        if ($exp && $exp->isPast()) {
+            return ['state' => 'expired', 'label' => 'Token Kedaluwarsa', 'bg' => '#fef2f2', 'color' => '#991b1b', 'warn' => 'Kedaluwarsa '.$exp->diffForHumans()];
+        }
+        if ($exp && $exp->diffInDays(now(), false) >= -7) {
+            return ['state' => 'expiring', 'label' => 'Segera Habis', 'bg' => '#fffbeb', 'color' => '#92400e', 'warn' => 'Berakhir '.$exp->format('d M Y')];
+        }
+        if ($acc->is_active) {
+            return ['state' => 'active', 'label' => 'Aktif', 'bg' => '#dcfce7', 'color' => '#166534', 'warn' => null];
+        }
+
+        return ['state' => 'ready', 'label' => 'Token Siap', 'bg' => '#e0f2fe', 'color' => '#075985', 'warn' => null];
+    };
+
+    $fbHealth = $tokenHealth($fbAcc);
+    $igHealth = $tokenHealth($igAcc);
+    $ttModeLabel = match($ttAcc?->audit_status ?? 'manual_pack') {
+        'approved' => 'Direct Post',
+        'inbox_draft' => 'Draf Inbox',
+        default => 'Mode WA',
+    };
+    $ttHealth = ($ttAcc?->audit_status ?? 'manual_pack') === 'manual_pack'
+        ? ['state' => 'manual', 'label' => 'Mode WA', 'bg' => '#f1f5f9', 'color' => '#334155', 'warn' => null]
+        : $tokenHealth($ttAcc);
+    $aiActive = (bool) ($profile?->is_umkm_ai_active && ! empty($profile?->umkm_ai_key));
+    $hasTokenWarning = ! empty($fbHealth['warn']) || ! empty($igHealth['warn']) || ! empty($ttHealth['warn']);
+
+    $socialRows = [
+        [
+            'key' => 'facebook',
+            'label' => 'Facebook Page',
+            'icon' => 'fab fa-facebook',
+            'color' => '#1877f2',
+            'acc' => $fbAcc,
+            'health' => $fbHealth,
+            'url' => $fbAcc?->meta['url'] ?? 'https://www.facebook.com/profile.php?id=61597927284187',
+            'handle' => 'Page ID: '.($fbAcc?->external_account_id ?: '1584280064762430'),
+            'id_label' => 'Page ID Facebook',
+            'id_placeholder' => '1584280064762430',
+            'token_placeholder' => 'Meta System User Token (EAAG...)',
+        ],
+        [
+            'key' => 'instagram',
+            'label' => 'Instagram Profesional',
+            'icon' => 'fab fa-instagram',
+            'color' => '#c13584',
+            'acc' => $igAcc,
+            'health' => $igHealth,
+            'url' => $igAcc?->meta['url'] ?? 'https://www.instagram.com/kecamatanbesukofficial/',
+            'handle' => $igAcc?->account_name ?: '@kecamatanbesukofficial',
+            'id_label' => 'IG Business Account ID',
+            'id_placeholder' => '17841431194164264',
+            'token_placeholder' => 'Meta System User Token (sama / terpisah)',
+        ],
+        [
+            'key' => 'tiktok',
+            'label' => 'TikTok Resmi',
+            'icon' => 'fab fa-tiktok',
+            'color' => '#0f172a',
+            'acc' => $ttAcc,
+            'health' => $ttHealth,
+            'url' => $ttAcc?->meta['url'] ?? 'https://www.tiktok.com/@officialkecamatanbesuk',
+            'handle' => '@officialkecamatanbesuk',
+            'id_label' => 'Username TikTok',
+            'id_placeholder' => 'officialkecamatanbesuk',
+            'token_placeholder' => 'Token OAuth TikTok (opsional bila mode WA)',
+        ],
+    ];
+@endphp
+
 <div class="container-fluid px-4 py-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    {{-- Page Header --}}
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
         <div>
             <h1 class="fw-bold fs-3 text-slate-900 mb-1">Media Sosial Product Blasting UMKM</h1>
             <p class="text-slate-500 small mb-0">Promosi bergiliran 17 desa ke <strong>Facebook, Instagram, TikTok, dan WhatsApp</strong> dengan AI copywriter terisolasi, poster otomatis (1:1 &amp; 9:16), dan pelacak klik WA.</p>
@@ -36,7 +116,7 @@
     @endif
 
     {{-- 4 KPI Cards --}}
-    <div class="row g-3 mb-4">
+    <div class="row g-3 mb-3">
         @foreach([
             ['label' => 'Antrean Giliran Adil', 'value' => $stats['ready_queue'], 'sub' => 'UMKM siap dipromosikan', 'accent' => '#0f5c4d'],
             ['label' => 'Tayang Bulan Ini', 'value' => $stats['published_month'], 'sub' => 'Kampanye terpublikasi', 'accent' => '#1d4ed8'],
@@ -53,326 +133,385 @@
         @endforeach
     </div>
 
-    {{-- Official Social Media Accounts Connection Panel (Fase 2A & 2B) --}}
-    @php
-        $fbAcc = $socialAccounts->get('facebook');
-        $igAcc = $socialAccounts->get('instagram');
-        $ttAcc = $socialAccounts->get('tiktok');
-        $socialRows = [
-            [
-                'key' => 'facebook',
-                'label' => 'Facebook Page',
-                'icon' => 'fab fa-facebook',
-                'color' => '#1877f2',
-                'acc' => $fbAcc,
-                'url' => $fbAcc?->meta['url'] ?? 'https://www.facebook.com/profile.php?id=61597927284187',
-                'handle' => 'Page ID: '.($fbAcc?->external_account_id ?: '1584280064762430'),
-                'id_label' => 'Page ID Facebook',
-                'id_placeholder' => '1584280064762430',
-                'token_placeholder' => 'Meta System User Token (EAAG...)',
-            ],
-            [
-                'key' => 'instagram',
-                'label' => 'Instagram Profesional',
-                'icon' => 'fab fa-instagram',
-                'color' => '#c13584',
-                'acc' => $igAcc,
-                'url' => $igAcc?->meta['url'] ?? 'https://www.instagram.com/kecamatanbesukofficial/',
-                'handle' => $igAcc?->account_name ?: '@kecamatanbesukofficial',
-                'id_label' => 'IG Business Account ID',
-                'id_placeholder' => '17841431194164264',
-                'token_placeholder' => 'Meta System User Token (sama / terpisah)',
-            ],
-            [
-                'key' => 'tiktok',
-                'label' => 'TikTok Resmi',
-                'icon' => 'fab fa-tiktok',
-                'color' => '#0f172a',
-                'acc' => $ttAcc,
-                'url' => $ttAcc?->meta['url'] ?? 'https://www.tiktok.com/@officialkecamatanbesuk',
-                'handle' => '@officialkecamatanbesuk',
-                'id_label' => 'Username TikTok',
-                'id_placeholder' => 'officialkecamatanbesuk',
-                'token_placeholder' => 'Token OAuth TikTok (opsional bila mode WA)',
-            ],
-        ];
-    @endphp
-    <div class="card border shadow-sm rounded-4 mb-4" style="border-color:#e2e8f0;">
-        <div class="card-header bg-white border-bottom py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <div>
-                <h6 class="fw-bold text-slate-800 mb-0"><i class="fas fa-share-alt me-2" style="color:#0f5c4d;"></i>Akun Media Sosial Resmi Kecamatan Besuk</h6>
-                <div class="text-slate-500" style="font-size:0.75rem;">Token disimpan <strong>terenkripsi</strong> di database. Scheduler otomatis berjalan tiap 5 menit untuk kampanye berstatus <em>Dijadwalkan</em>.</div>
+    {{-- Compact 1-Line Connection & AI Status Bar (Buffer/Metricool Pattern) --}}
+    <div class="bg-white border rounded-4 px-3 py-2 mb-3 shadow-sm" style="border-color:{{ $hasTokenWarning ? '#fde68a' : '#e2e8f0' }};">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-2 small">
+                <span class="fw-semibold text-slate-600 me-1" style="font-size:0.76rem;"><i class="fas fa-plug me-1 text-slate-400"></i>Status Koneksi:</span>
+
+                <span class="badge rounded-pill fw-semibold d-inline-flex align-items-center gap-1 py-1 px-2"
+                      style="background:{{ $fbHealth['bg'] }};color:{{ $fbHealth['color'] }};font-size:0.72rem;"
+                      title="{{ $fbHealth['warn'] ?? ($fbAcc?->updated_at ? 'Diperbarui '.$fbAcc->updated_at->diffForHumans() : 'Facebook Page') }}">
+                    <i class="fab fa-facebook"></i> FB: {{ $fbHealth['label'] }}
+                </span>
+
+                <span class="badge rounded-pill fw-semibold d-inline-flex align-items-center gap-1 py-1 px-2"
+                      style="background:{{ $igHealth['bg'] }};color:{{ $igHealth['color'] }};font-size:0.72rem;"
+                      title="{{ $igHealth['warn'] ?? ($igAcc?->updated_at ? 'Diperbarui '.$igAcc->updated_at->diffForHumans() : 'Instagram Profesional') }}">
+                    <i class="fab fa-instagram"></i> IG: {{ $igHealth['label'] }}
+                </span>
+
+                <span class="badge rounded-pill fw-semibold d-inline-flex align-items-center gap-1 py-1 px-2"
+                      style="background:{{ $ttHealth['bg'] }};color:{{ $ttHealth['color'] }};font-size:0.72rem;"
+                      title="{{ $ttHealth['warn'] ?? 'TikTok '.$ttModeLabel }}">
+                    <i class="fab fa-tiktok"></i> TikTok: {{ $ttModeLabel }}
+                </span>
+
+                <span class="badge rounded-pill fw-semibold d-inline-flex align-items-center gap-1 py-1 px-2"
+                      style="background:{{ $aiActive ? '#dcfce7' : '#f1f5f9' }};color:{{ $aiActive ? '#166534' : '#475569' }};font-size:0.72rem;">
+                    <i class="fas fa-key"></i> AI: {{ $aiActive ? strtoupper((string) ($profile?->umkm_ai_provider ?: 'gemini')).' Aktif' : 'Template Lokal' }}
+                </span>
+
+                @if($hasTokenWarning)
+                    <span class="badge rounded-pill fw-semibold py-1 px-2" style="background:#fef2f2;color:#991b1b;font-size:0.71rem;">
+                        <i class="fas fa-exclamation-triangle me-1"></i>Periksa masa berlaku token
+                    </span>
+                @endif
             </div>
-            <button class="btn btn-outline-secondary btn-sm rounded-3" type="button" data-bs-toggle="collapse" data-bs-target="#guideMetaToken">
-                <i class="fas fa-question-circle me-1"></i> Panduan Ambil Token Meta
+
+            <button class="btn btn-outline-secondary btn-sm rounded-3 py-1 px-3 fw-semibold"
+                    type="button"
+                    data-bs-toggle="collapse"
+                    data-bs-target="#blastingSettingsPanel"
+                    aria-expanded="false"
+                    aria-controls="blastingSettingsPanel"
+                    style="font-size:0.76rem;">
+                <i class="fas fa-cog me-1"></i> Kelola Akun &amp; AI
             </button>
         </div>
+    </div>
 
-        <div class="collapse border-bottom" id="guideMetaToken" style="background:#f8fafc;">
-            <div class="px-4 py-3 small text-slate-700">
-                <div class="fw-bold mb-1">4 Langkah Token Permanen (System User Meta Business):</div>
-                <ol class="mb-0 ps-3">
-                    <li>Buka <strong>business.facebook.com</strong> → <em>Pengaturan Bisnis</em> → <em>Pengguna Sistem (System Users)</em> → pilih <strong>Pengelola Publikasi Besuk</strong>.</li>
-                    <li>Pastikan aset <strong>Halaman Facebook Pemerintah Kecamatan Besuk</strong> (<code>1584280064762430</code>), akun <strong>Instagram @kecamatanbesukofficial</strong> (<code>17841431194164264</code>), dan aplikasi <strong>BesukSAE Promosi UMKM</strong> (<code>1696358175536756</code>) sudah ditetapkan.</li>
-                    <li>Klik <em>Buat Token Baru (Generate token)</em>, pilih aplikasi <strong>BesukSAE Promosi UMKM</strong>, masa berlaku <strong>Never</strong>, lalu centang izin <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_manage_posts</code>, <code>instagram_basic</code>, dan <code>instagram_content_publish</code>.</li>
-                    <li>Tempelkan token ke kolom di bawah lalu klik <strong>Simpan Konfigurasi Akun</strong> dan <strong>Uji Koneksi</strong>. (Jangan kirim token di chat.)</li>
-                </ol>
+    {{-- Collapsible Setup-Once Settings Panel (Social Accounts + Isolated AI) --}}
+    <div class="collapse mb-4" id="blastingSettingsPanel">
+        <div class="card border shadow-sm rounded-4" style="border-color:#e2e8f0;">
+            <div class="card-header bg-white border-bottom py-2 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <ul class="nav nav-pills nav-sm gap-1" role="tablist">
+                    <li class="nav-item">
+                        <button class="nav-link active py-1 px-3 small fw-semibold" data-bs-toggle="tab" data-bs-target="#settings-social-tab" type="button">
+                            <i class="fas fa-share-alt me-1"></i> Akun Media Sosial (FB / IG / TikTok)
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link py-1 px-3 small fw-semibold" data-bs-toggle="tab" data-bs-target="#settings-ai-tab" type="button">
+                            <i class="fas fa-key me-1"></i> AI Copywriter, Tagar &amp; Rotasi
+                        </button>
+                    </li>
+                </ul>
+                <button class="btn btn-outline-secondary btn-sm rounded-3 py-1" type="button" data-bs-toggle="collapse" data-bs-target="#guideMetaToken" style="font-size:0.74rem;">
+                    <i class="fas fa-question-circle me-1"></i> Panduan Token Meta
+                </button>
             </div>
-        </div>
 
-        <form action="{{ route('kecamatan.umkm.blasting.accounts.update') }}" method="POST">
-            @csrf @method('PUT')
-            <div class="card-body p-3">
-                <div id="socialTestAlert" class="d-none alert small rounded-3 py-2 px-3 mb-3"></div>
-                <div class="row g-3">
-                    @foreach($socialRows as $row)
-                        @php
-                            $acc = $row['acc'];
-                            $hasToken = !empty($acc?->access_token);
-                            $isActive = (bool) ($acc?->is_active ?? false);
-                        @endphp
-                        <div class="col-lg-4">
-                            <div class="border rounded-3 p-3 h-100" style="border-color:#e2e8f0;background:#fff;">
-                                <div class="d-flex justify-content-between align-items-start mb-2">
-                                    <div>
-                                        <div class="fw-bold text-slate-900 small">
-                                            <i class="{{ $row['icon'] }} me-1" style="color:{{ $row['color'] }};"></i> {{ $row['label'] }}
-                                        </div>
-                                        <a href="{{ $row['url'] }}" target="_blank" rel="noopener" class="text-decoration-none" style="font-size:0.74rem;color:#0f5c4d;">
-                                            {{ $row['handle'] }} <i class="fas fa-external-link-alt ms-1" style="font-size:0.65rem;"></i>
-                                        </a>
-                                    </div>
-                                    <span class="badge" style="background:{{ $isActive && $hasToken ? '#dcfce7' : '#f1f5f9' }};color:{{ $isActive && $hasToken ? '#166534' : '#475569' }};font-size:0.7rem;">
-                                        @if($row['key'] === 'tiktok' && ($acc?->audit_status ?? 'manual_pack') === 'manual_pack')
-                                            Mode WA
-                                        @elseif($isActive && $hasToken)
-                                            Aktif
-                                        @elseif($hasToken)
-                                            Token Siap
-                                        @else
-                                            Belum Konek
-                                        @endif
-                                    </span>
-                                </div>
+            <div class="collapse border-bottom" id="guideMetaToken" style="background:#f8fafc;">
+                <div class="px-4 py-3 small text-slate-700">
+                    <div class="fw-bold mb-1">4 Langkah Token Permanen (System User Meta Business):</div>
+                    <ol class="mb-0 ps-3">
+                        <li>Buka <strong>business.facebook.com</strong> → <em>Pengaturan Bisnis</em> → <em>Pengguna Sistem (System Users)</em> → pilih <strong>Pengelola Publikasi Besuk</strong>.</li>
+                        <li>Pastikan aset <strong>Halaman Facebook Pemerintah Kecamatan Besuk</strong> (<code>1584280064762430</code>), akun <strong>Instagram @kecamatanbesukofficial</strong> (<code>17841431194164264</code>), dan aplikasi <strong>BesukSAE Promosi UMKM</strong> (<code>1696358175536756</code>) sudah ditetapkan.</li>
+                        <li>Klik <em>Buat Token Baru (Generate token)</em>, pilih aplikasi <strong>BesukSAE Promosi UMKM</strong>, masa berlaku <strong>Never</strong>, lalu centang izin <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_manage_posts</code>, <code>instagram_basic</code>, dan <code>instagram_content_publish</code>.</li>
+                        <li>Tempelkan token ke kolom di bawah lalu klik <strong>Simpan Konfigurasi Akun</strong> dan <strong>Uji Koneksi</strong>. (Jangan kirim token di chat.)</li>
+                    </ol>
+                </div>
+            </div>
 
-                                <div class="mb-2">
-                                    <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">{{ $row['id_label'] }}</label>
-                                    <input type="text"
-                                           name="accounts[{{ $row['key'] }}][external_account_id]"
-                                           value="{{ $acc?->external_account_id }}"
-                                           placeholder="{{ $row['id_placeholder'] }}"
-                                           class="form-control form-control-sm">
-                                </div>
-
-                                <div class="mb-2">
-                                    <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">Access Token (Terenkripsi)</label>
-                                    <input type="password"
-                                           name="accounts[{{ $row['key'] }}][access_token]"
-                                           placeholder="{{ $hasToken ? '•••••••• (tersimpan, isi untuk ganti)' : $row['token_placeholder'] }}"
-                                           autocomplete="new-password"
-                                           class="form-control form-control-sm">
-                                </div>
-
-                                @if($row['key'] === 'tiktok')
+            <div class="tab-content">
+                {{-- Tab 1: Social Accounts --}}
+                <div class="tab-pane fade show active" id="settings-social-tab">
+                    <form action="{{ route('kecamatan.umkm.blasting.accounts.update') }}" method="POST">
+                        @csrf @method('PUT')
+                        <div class="card-body p-3">
+                            <div id="socialTestAlert" class="d-none alert small rounded-3 py-2 px-3 mb-3"></div>
+                            <div class="row g-3 align-items-stretch">
+                                @foreach($socialRows as $row)
                                     @php
-                                        $ttMeta = is_array($acc?->meta) ? $acc->meta : [];
-                                        $hasTtSecret = ! empty($ttMeta['client_secret_enc']);
+                                        $acc = $row['acc'];
+                                        $hasToken = !empty($acc?->access_token);
+                                        $isActive = (bool) ($acc?->is_active ?? false);
+                                        $h = $row['health'];
                                     @endphp
-                                    <div class="mb-2">
-                                        <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">TikTok Client Key (Sandbox / Production)</label>
-                                        <input type="text"
-                                               name="accounts[tiktok][client_key]"
-                                               value="{{ $ttMeta['client_key'] ?? '' }}"
-                                               placeholder="Dari developers.tiktok.com"
-                                               class="form-control form-control-sm">
-                                    </div>
-                                    <div class="mb-2">
-                                        <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">
-                                            TikTok Client Secret
-                                            @if($hasTtSecret)
-                                                <span class="text-success fw-normal">(Tersimpan terenkripsi)</span>
+                                    <div class="col-lg-4 d-flex">
+                                        <div class="border rounded-3 p-3 w-100 d-flex flex-column" style="border-color:#e2e8f0;background:#fff;">
+                                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                                <div>
+                                                    <div class="fw-bold text-slate-900 small">
+                                                        <i class="{{ $row['icon'] }} me-1" style="color:{{ $row['color'] }};"></i> {{ $row['label'] }}
+                                                    </div>
+                                                    <a href="{{ $row['url'] }}" target="_blank" rel="noopener" class="text-decoration-none" style="font-size:0.74rem;color:#0f5c4d;">
+                                                        {{ $row['handle'] }} <i class="fas fa-external-link-alt ms-1" style="font-size:0.65rem;"></i>
+                                                    </a>
+                                                </div>
+                                                <span class="badge" style="background:{{ $h['bg'] }};color:{{ $h['color'] }};font-size:0.7rem;">
+                                                    {{ $h['label'] }}
+                                                </span>
+                                            </div>
+
+                                            <div class="mb-2">
+                                                <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">{{ $row['id_label'] }}</label>
+                                                <input type="text"
+                                                       name="accounts[{{ $row['key'] }}][external_account_id]"
+                                                       value="{{ $acc?->external_account_id }}"
+                                                       placeholder="{{ $row['id_placeholder'] }}"
+                                                       class="form-control form-control-sm">
+                                            </div>
+
+                                            <div class="mb-2">
+                                                <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">Access Token (Terenkripsi)</label>
+                                                <input type="password"
+                                                       name="accounts[{{ $row['key'] }}][access_token]"
+                                                       placeholder="{{ $hasToken ? '•••••••• (tersimpan, isi untuk ganti)' : $row['token_placeholder'] }}"
+                                                       autocomplete="new-password"
+                                                       class="form-control form-control-sm">
+                                            </div>
+
+                                            @if($row['key'] === 'tiktok')
+                                                @php
+                                                    $ttMeta = is_array($acc?->meta) ? $acc->meta : [];
+                                                    $hasTtSecret = ! empty($ttMeta['client_secret_enc']);
+                                                @endphp
+                                                <div class="mb-2">
+                                                    <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">Mode Posting TikTok</label>
+                                                    <select name="accounts[tiktok][audit_status]" class="form-select form-select-sm">
+                                                        <option value="manual_pack" {{ ($acc?->audit_status ?? 'manual_pack') === 'manual_pack' ? 'selected' : '' }}>Paket 1-Klik WA Admin</option>
+                                                        <option value="inbox_draft" {{ ($acc?->audit_status ?? '') === 'inbox_draft' ? 'selected' : '' }}>Upload ke Draf TikTok (Inbox)</option>
+                                                        <option value="approved" {{ ($acc?->audit_status ?? '') === 'approved' ? 'selected' : '' }}>Direct Post (Lolos Audit)</option>
+                                                    </select>
+                                                </div>
+                                                <details class="border rounded-3 px-2 py-1 mb-2" style="border-color:#e2e8f0;background:#f8fafc;">
+                                                    <summary class="fw-semibold text-slate-700" style="font-size:0.72rem;cursor:pointer;">Pengaturan OAuth TikTok (Client Key &amp; Secret)</summary>
+                                                    <div class="pt-2">
+                                                        <div class="mb-2">
+                                                            <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.71rem;">TikTok Client Key</label>
+                                                            <input type="text"
+                                                                   name="accounts[tiktok][client_key]"
+                                                                   value="{{ $ttMeta['client_key'] ?? '' }}"
+                                                                   placeholder="Dari developers.tiktok.com"
+                                                                   class="form-control form-control-sm">
+                                                        </div>
+                                                        <div class="mb-2">
+                                                            <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.71rem;">
+                                                                TikTok Client Secret
+                                                                @if($hasTtSecret)
+                                                                    <span class="text-success fw-normal">(Tersimpan)</span>
+                                                                @endif
+                                                            </label>
+                                                            <input type="password"
+                                                                   name="accounts[tiktok][client_secret]"
+                                                                   placeholder="{{ $hasTtSecret ? 'Kosongkan jika tidak diganti' : 'Client Secret dari portal TikTok' }}"
+                                                                   autocomplete="new-password"
+                                                                   class="form-control form-control-sm">
+                                                        </div>
+                                                        <div class="mb-2 d-grid">
+                                                            <a href="{{ route('kecamatan.umkm.blasting.tiktok.connect') }}" class="btn btn-sm btn-outline-dark rounded-3 fw-semibold" style="font-size:0.72rem;">
+                                                                <i class="fab fa-tiktok me-1"></i> Hubungkan TikTok via OAuth
+                                                            </a>
+                                                        </div>
+                                                        <div class="text-slate-500" style="font-size:0.67rem;line-height:1.35;">
+                                                            Redirect URI: <code class="text-slate-700">{{ route('kecamatan.umkm.blasting.tiktok.callback') }}</code><br>
+                                                            Privasi: <a href="{{ route('legal.privacy') }}" target="_blank">/kebijakan-privasi</a> · Ketentuan: <a href="{{ route('legal.terms') }}" target="_blank">/ketentuan-layanan</a>
+                                                        </div>
+                                                    </div>
+                                                </details>
+                                            @else
+                                                <input type="hidden" name="accounts[{{ $row['key'] }}][audit_status]" value="{{ $acc?->audit_status ?? 'ready' }}">
                                             @endif
-                                        </label>
-                                        <input type="password"
-                                               name="accounts[tiktok][client_secret]"
-                                               placeholder="{{ $hasTtSecret ? 'Kosongkan jika tidak diganti' : 'Client Secret dari portal TikTok' }}"
-                                               autocomplete="new-password"
-                                               class="form-control form-control-sm">
+
+                                            @if($acc?->updated_at || $h['warn'])
+                                                <div class="text-slate-500 mt-auto pb-1" style="font-size:0.7rem;">
+                                                    @if($h['warn'])
+                                                        <span class="text-danger fw-semibold"><i class="fas fa-exclamation-circle me-1"></i>{{ $h['warn'] }}</span>
+                                                    @elseif($acc?->updated_at)
+                                                        Diperbarui: {{ $acc->updated_at->format('d M Y H:i') }}
+                                                    @endif
+                                                </div>
+                                            @endif
+
+                                            <div class="d-flex justify-content-between align-items-center pt-2 mt-auto border-top">
+                                                <div class="form-check form-switch mb-0">
+                                                    <input class="form-check-input" type="checkbox" role="switch" id="switch_{{ $row['key'] }}" name="accounts[{{ $row['key'] }}][is_active]" value="1" {{ $isActive ? 'checked' : '' }}>
+                                                    <label class="form-check-label text-slate-700" for="switch_{{ $row['key'] }}" style="font-size:0.74rem;">Auto-Post</label>
+                                                </div>
+                                                <button type="button"
+                                                        class="btn btn-outline-secondary btn-sm rounded-3 py-0 px-2 btn-test-social"
+                                                        style="font-size:0.74rem;"
+                                                        data-platform="{{ $row['key'] }}"
+                                                        data-url="{{ route('kecamatan.umkm.blasting.accounts.test', $row['key']) }}">
+                                                    <i class="fas fa-plug me-1"></i> Uji Koneksi
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                        <div class="card-footer bg-white border-top py-2 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <span class="text-slate-500" style="font-size:0.74rem;">Token disimpan <strong>terenkripsi</strong>. FB/IG auto-post memerlukan <strong>URL Publik HTTPS</strong>.</span>
+                            <button type="submit" class="btn btn-sm text-white fw-semibold rounded-3 px-3" style="background:#0f5c4d;">
+                                <i class="fas fa-save me-1"></i> Simpan Konfigurasi Akun
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                {{-- Tab 2: Isolated UMKM AI & Rotation Settings --}}
+                <div class="tab-pane fade" id="settings-ai-tab">
+                    <form action="{{ route('kecamatan.umkm.blasting.settings.update') }}" method="POST">
+                        @csrf @method('PUT')
+                        <div class="card-body p-4">
+                            <div class="p-2 rounded-3 small mb-3" style="background:#f8fafc;border:1px solid #e2e8f0;color:#475569;font-size:0.76rem;">
+                                <i class="fas fa-shield-alt me-1 text-primary"></i>
+                                API key di bawah <strong>wajib terpisah</strong> dari AI Bot WhatsApp dan AI Pemeriksa Dokumen. Bila nonaktif/limit, sistem otomatis memakai template lokal anti-slop.
+                            </div>
+                            <div class="row g-3">
+                                <div class="col-md-4">
+                                    <div class="form-check form-switch mb-3">
+                                        <input type="checkbox" class="form-check-input" id="is_umkm_ai_active" name="is_umkm_ai_active" value="1" {{ $profile?->is_umkm_ai_active ? 'checked' : '' }}>
+                                        <label class="form-check-label small fw-semibold" for="is_umkm_ai_active">Aktifkan AI Copywriter Khusus</label>
                                     </div>
                                     <div class="mb-2">
-                                        <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">Mode Posting TikTok</label>
-                                        <select name="accounts[tiktok][audit_status]" class="form-select form-select-sm">
-                                            <option value="manual_pack" {{ ($acc?->audit_status ?? 'manual_pack') === 'manual_pack' ? 'selected' : '' }}>Paket 1-Klik WA Admin</option>
-                                            <option value="inbox_draft" {{ ($acc?->audit_status ?? '') === 'inbox_draft' ? 'selected' : '' }}>Upload ke Draf TikTok (Inbox)</option>
-                                            <option value="approved" {{ ($acc?->audit_status ?? '') === 'approved' ? 'selected' : '' }}>Direct Post (Lolos Audit)</option>
+                                        <label class="form-label small fw-semibold">Provider AI</label>
+                                        <select name="umkm_ai_provider" class="form-select form-select-sm">
+                                            <option value="gemini" {{ ($profile?->umkm_ai_provider ?? 'gemini') === 'gemini' ? 'selected' : '' }}>Google Gemini (2.5 Flash)</option>
+                                            <option value="openai" {{ ($profile?->umkm_ai_provider ?? '') === 'openai' ? 'selected' : '' }}>OpenAI (GPT-4o mini)</option>
+                                            <option value="deepseek" {{ ($profile?->umkm_ai_provider ?? '') === 'deepseek' ? 'selected' : '' }}>DeepSeek Chat</option>
                                         </select>
                                     </div>
-                                    <div class="mb-2 d-grid">
-                                        <a href="{{ route('kecamatan.umkm.blasting.tiktok.connect') }}" class="btn btn-sm btn-outline-dark rounded-3 fw-semibold" style="font-size:0.74rem;">
-                                            <i class="fab fa-tiktok me-1"></i> Hubungkan TikTok via OAuth
-                                        </a>
+                                    <div>
+                                        <label class="form-label small fw-semibold">API Key Khusus Promosi UMKM</label>
+                                        <input type="password" name="umkm_ai_key" class="form-control form-control-sm" placeholder="{{ !empty($profile?->umkm_ai_key) ? '•••••••• (tersimpan, isi untuk ganti)' : 'Masukkan API key baru terpisah...' }}">
                                     </div>
-                                    <div class="text-slate-500" style="font-size:0.68rem;line-height:1.4;">
-                                        Redirect URI: <code class="text-slate-700">{{ route('kecamatan.umkm.blasting.tiktok.callback') }}</code><br>
-                                        Privasi: <a href="{{ route('legal.privacy') }}" target="_blank">/kebijakan-privasi</a> · Ketentuan: <a href="{{ route('legal.terms') }}" target="_blank">/ketentuan-layanan</a>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="mb-2">
+                                        <label class="form-label small fw-semibold">Cooldown Rotasi Adil (Hari)</label>
+                                        <input type="number" min="1" max="60" name="umkm_blast_cooldown_days" value="{{ $profile?->umkm_blast_cooldown_days ?? 7 }}" class="form-control form-control-sm">
                                     </div>
-                                @else
-                                    <input type="hidden" name="accounts[{{ $row['key'] }}][audit_status]" value="{{ $acc?->audit_status ?? 'ready' }}">
-                                @endif
-
-                                <div class="d-flex justify-content-between align-items-center pt-2 mt-2 border-top">
-                                    <div class="form-check form-switch mb-0">
-                                        <input class="form-check-input" type="checkbox" role="switch" id="switch_{{ $row['key'] }}" name="accounts[{{ $row['key'] }}][is_active]" value="1" {{ $isActive ? 'checked' : '' }}>
-                                        <label class="form-check-label text-slate-700" for="switch_{{ $row['key'] }}" style="font-size:0.74rem;">Auto-Post</label>
+                                    <div>
+                                        <label class="form-label small fw-semibold">WA Admin Humas (Paket 1-Klik)</label>
+                                        <input type="text" name="umkm_blast_admin_wa" value="{{ $profile?->umkm_blast_admin_wa }}" class="form-control form-control-sm" placeholder="0812xxxx">
                                     </div>
-                                    <button type="button"
-                                            class="btn btn-outline-secondary btn-sm rounded-3 py-0 px-2 btn-test-social"
-                                            style="font-size:0.74rem;"
-                                            data-platform="{{ $row['key'] }}"
-                                            data-url="{{ route('kecamatan.umkm.blasting.accounts.test', $row['key']) }}">
-                                        <i class="fas fa-plug me-1"></i> Uji Koneksi
-                                    </button>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="mb-2">
+                                        <label class="form-label small fw-semibold">Tagar Wajib Wilayah (<code>#</code>)</label>
+                                        <input type="text" name="social_default_hashtags" value="{{ $profile?->social_default_hashtags }}" class="form-control form-control-sm" placeholder="#UMKM{{ preg_replace('/[^a-zA-Z0-9]/', '', $profile?->region_name ?? 'Besuk') }} #ProbolinggoSAE #BeliProdukLokal">
+                                        <div class="text-slate-500 mt-1" style="font-size:0.7rem;">Otomatis dipasang di FB, IG, &amp; TikTok.</div>
+                                    </div>
+                                    <div>
+                                        <label class="form-label small fw-semibold">Mention Mitra (<code>@</code> — IG &amp; TikTok)</label>
+                                        <input type="text" name="social_default_mentions" value="{{ $profile?->social_default_mentions }}" class="form-control form-control-sm" placeholder="@pemkabprobolinggo @kecamatanbesukofficial">
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                    @endforeach
+                        <div class="card-footer bg-white border-top py-2 px-4 d-flex justify-content-end">
+                            <button type="submit" class="btn btn-sm text-white fw-semibold rounded-3 px-3" style="background:#0f5c4d;">
+                                <i class="fas fa-save me-1"></i> Simpan Pengaturan AI, Tagar &amp; Rotasi
+                            </button>
+                        </div>
+                    </form>
                 </div>
             </div>
-            <div class="card-footer bg-white border-top py-2 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <span class="text-slate-500" style="font-size:0.74rem;">Catatan: FB/IG auto-post memerlukan <strong>URL Publik HTTPS</strong> agar server Meta dapat mengunduh poster.</span>
-                <button type="submit" class="btn btn-sm text-white fw-semibold rounded-3 px-3" style="background:#0f5c4d;">
-                    <i class="fas fa-save me-1"></i> Simpan Konfigurasi Akun
-                </button>
-            </div>
-        </form>
+        </div>
     </div>
 
+    {{-- Main Daily Workspace (Above the Fold!) --}}
     <div class="row g-4">
-        {{-- Left Column: Manual Pick + Isolated AI Settings --}}
+        {{-- Left Column: Create Draft + Channel Performance + Fair-Rotation Queue --}}
         <div class="col-lg-4">
-            <div class="card border shadow-sm rounded-4 mb-4" style="border-color:#e2e8f0;">
+            <div class="card border shadow-sm rounded-4 mb-3" style="border-color:#e2e8f0;">
                 <div class="card-header bg-white border-bottom py-3 px-4">
                     <h6 class="fw-bold text-slate-800 mb-0"><i class="fas fa-plus-circle me-2" style="color:#0f5c4d;"></i>Buat Draf Kampanye</h6>
                 </div>
-                <div class="card-body p-4">
+                <div class="card-body p-3">
                     <form action="{{ route('kecamatan.umkm.blasting.generate') }}" method="POST" enctype="multipart/form-data">
                         @csrf
-                        <div class="mb-3">
-                            <label class="form-label small fw-semibold text-slate-700">Pilih UMKM</label>
-                            <select name="umkm_id" class="form-select">
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold text-slate-700 mb-1">Pilih UMKM</label>
+                            <select name="umkm_id" class="form-select form-select-sm">
                                 <option value="">— Otomatis Giliran Adil Berikutnya —</option>
                                 @foreach($allUmkms as $u)
                                     <option value="{{ $u->id }}">{{ $u->nama_usaha }} (Desa {{ $u->desa }})</option>
                                 @endforeach
                             </select>
                         </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-semibold text-slate-700">Gaya Visual &amp; Foto Studio</label>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold text-slate-700 mb-1">Gaya Visual &amp; Foto Studio</label>
                             <select name="poster_style" class="form-select form-select-sm">
                                 @foreach($posterPresets ?? [] as $pKey => $pLabel)
                                     <option value="{{ $pKey }}">{{ $pLabel }}</option>
                                 @endforeach
                             </select>
-                            <div class="text-slate-500 mt-1" style="font-size:0.71rem;">
-                                Pilih <strong>Gambar Asli Polos</strong> jika foto/desain sudah diedit oleh warga. Mode AI memakai studio gratis (fallback lokal otomatis bila sibuk).
+                            <div class="text-slate-500 mt-1" style="font-size:0.7rem;">
+                                Pilih <strong>Gambar Asli Polos</strong> jika foto/desain sudah diedit oleh warga.
                             </div>
                         </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-semibold text-slate-700">Video Pendek Medsos (Opsional, MP4 ≤ 20 MB)</label>
-                            <input type="file" name="social_video" accept="video/mp4,video/quicktime" class="form-control form-control-sm"
-                                onchange="if(this.files[0] && this.files[0].size > 20*1024*1024){ alert('Ukuran video maksimal 20 MB agar cepat & hemat server.'); this.value=''; }">
-                            <div class="text-slate-500 mt-1" style="font-size:0.71rem;">
-                                Jika diisi, otomatis dikirim sebagai <strong>FB Video, IG Reels, &amp; Draf TikTok</strong> lalu <strong>terhapus otomatis</strong> dari server 30 menit setelah terbit.
+                        <details class="border rounded-3 px-3 py-2 mb-2" style="border-color:#e2e8f0;background:#f8fafc;">
+                            <summary class="small fw-semibold text-slate-700" style="cursor:pointer;">Lampiran Video / YouTube (opsional)</summary>
+                            <div class="pt-2">
+                                <div class="mb-2">
+                                    <label class="form-label fw-semibold text-slate-600 mb-1" style="font-size:0.72rem;">Video Pendek (MP4/MOV ≤ 20 MB)</label>
+                                    <input type="file" name="social_video" accept="video/mp4,video/quicktime" class="form-control form-control-sm"
+                                        onchange="if(this.files[0] && this.files[0].size > 20*1024*1024){ alert('Ukuran video maksimal 20 MB agar cepat & hemat server.'); this.value=''; }">
+                                    <div class="text-slate-500 mt-1" style="font-size:0.69rem;">
+                                        Otomatis jadi FB Video, IG Reels, &amp; Draf TikTok lalu terhapus 30 menit setelah terbit.
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="form-label fw-semibold text-slate-600 mb-1" style="font-size:0.72rem;">Link YouTube (untuk Web)</label>
+                                    <input type="url" name="youtube_url" class="form-control form-control-sm" placeholder="https://youtu.be/...">
+                                </div>
                             </div>
-                        </div>
+                        </details>
                         <div class="mb-3">
-                            <label class="form-label small fw-semibold text-slate-700">Link Video YouTube (Opsional — untuk Web)</label>
-                            <input type="url" name="youtube_url" class="form-control form-control-sm" placeholder="https://youtu.be/... atau https://youtube.com/shorts/...">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-semibold text-slate-700 d-block">Target Platform</label>
-                            <div class="d-flex flex-wrap gap-3 small">
-                                <label class="form-check-label"><input type="checkbox" name="platforms[]" value="facebook" class="form-check-input me-1" checked>Facebook</label>
-                                <label class="form-check-label"><input type="checkbox" name="platforms[]" value="instagram" class="form-check-input me-1" checked>Instagram</label>
+                            <label class="form-label small fw-semibold text-slate-700 d-block mb-1">Target Platform</label>
+                            <div class="d-flex flex-wrap gap-2 small">
+                                <label class="form-check-label"><input type="checkbox" name="platforms[]" value="facebook" class="form-check-input me-1" checked>FB</label>
+                                <label class="form-check-label"><input type="checkbox" name="platforms[]" value="instagram" class="form-check-input me-1" checked>IG</label>
                                 <label class="form-check-label"><input type="checkbox" name="platforms[]" value="tiktok" class="form-check-input me-1" checked>TikTok</label>
-                                <label class="form-check-label"><input type="checkbox" name="platforms[]" value="whatsapp_group" class="form-check-input me-1">Grup Pasar WA</label>
+                                <label class="form-check-label"><input type="checkbox" name="platforms[]" value="whatsapp_group" class="form-check-input me-1">Grup WA</label>
                             </div>
                         </div>
-                        <button type="submit" class="btn w-100 text-white fw-semibold rounded-3" style="background:#0f5c4d;">
-                            <i class="fas fa-palette me-1"></i> Generate Poster &amp; Caption AI
+                        <button type="submit" class="btn btn-sm w-100 text-white fw-semibold rounded-3 py-2" style="background:#0f5c4d;">
+                            <i class="fas fa-palette me-1"></i> Generate Poster &amp; Caption
                         </button>
                     </form>
                 </div>
             </div>
 
-            {{-- Isolated UMKM Marketing AI Panel --}}
-            <div class="card border shadow-sm rounded-4 mb-4" style="border-color:#e2e8f0;">
-                <div class="card-header bg-white border-bottom py-3 px-4 d-flex justify-content-between align-items-center">
-                    <h6 class="fw-bold text-slate-800 mb-0"><i class="fas fa-key me-2 text-primary"></i>AI Promosi UMKM (Terisolasi)</h6>
-                    <span class="badge" style="background:{{ $profile?->is_umkm_ai_active ? '#dcfce7' : '#f1f5f9' }};color:{{ $profile?->is_umkm_ai_active ? '#166534' : '#475569' }};">
-                        {{ $profile?->is_umkm_ai_active ? 'AI Aktif' : 'Mode Template' }}
-                    </span>
+            {{-- Per-Channel Click Analytics (Tahap 2) --}}
+            <div class="card border shadow-sm rounded-4 mb-3" style="border-color:#e2e8f0;">
+                <div class="card-header bg-white border-bottom py-2 px-4 d-flex justify-content-between align-items-center">
+                    <h6 class="fw-bold text-slate-800 mb-0 small"><i class="fas fa-chart-bar me-2" style="color:#0f5c4d;"></i>Performa Klik per Kanal</h6>
+                    <span class="text-slate-400" style="font-size:0.7rem;">UTM Tracking</span>
                 </div>
-                <div class="card-body p-4">
-                    <div class="p-2 rounded-3 small mb-3" style="background:#f8fafc;border:1px solid #e2e8f0;color:#475569;font-size:0.75rem;">
-                        API key di bawah <strong>wajib terpisah</strong> dari AI Bot WhatsApp dan AI Pemeriksa Dokumen. Bila nonaktif/limit, sistem otomatis memakai template lokal anti-slop.
-                    </div>
-                    <form action="{{ route('kecamatan.umkm.blasting.settings.update') }}" method="POST">
-                        @csrf @method('PUT')
-                        <div class="form-check form-switch mb-3">
-                            <input type="checkbox" class="form-check-input" id="is_umkm_ai_active" name="is_umkm_ai_active" value="1" {{ $profile?->is_umkm_ai_active ? 'checked' : '' }}>
-                            <label class="form-check-label small fw-semibold" for="is_umkm_ai_active">Aktifkan AI Copywriter Khusus</label>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-semibold">Provider AI</label>
-                            <select name="umkm_ai_provider" class="form-select form-select-sm">
-                                <option value="gemini" {{ ($profile?->umkm_ai_provider ?? 'gemini') === 'gemini' ? 'selected' : '' }}>Google Gemini (2.5 Flash)</option>
-                                <option value="openai" {{ ($profile?->umkm_ai_provider ?? '') === 'openai' ? 'selected' : '' }}>OpenAI (GPT-4o mini)</option>
-                                <option value="deepseek" {{ ($profile?->umkm_ai_provider ?? '') === 'deepseek' ? 'selected' : '' }}>DeepSeek Chat</option>
-                            </select>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-semibold">API Key Khusus Promosi UMKM</label>
-                            <input type="password" name="umkm_ai_key" class="form-control form-control-sm" placeholder="{{ !empty($profile?->umkm_ai_key) ? '•••••••• (tersimpan, isi untuk ganti)' : 'Masukkan API key baru terpisah...' }}">
-                        </div>
-                        <div class="row g-2 mb-3">
-                            <div class="col-6">
-                                <label class="form-label small fw-semibold">Cooldown (Hari)</label>
-                                <input type="number" min="1" max="60" name="umkm_blast_cooldown_days" value="{{ $profile?->umkm_blast_cooldown_days ?? 7 }}" class="form-control form-control-sm">
-                            </div>
-                            <div class="col-6">
-                                <label class="form-label small fw-semibold">WA Admin Humas</label>
-                                <input type="text" name="umkm_blast_admin_wa" value="{{ $profile?->umkm_blast_admin_wa }}" class="form-control form-control-sm" placeholder="0812xxxx">
+                <div class="list-group list-group-flush small">
+                    @foreach($platformBreakdown ?? [] as $ch)
+                        <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-4">
+                            <span class="fw-semibold text-slate-700" style="font-size:0.78rem;">
+                                <i class="{{ $ch['icon'] }} me-2" style="color:{{ $ch['color'] }};width:14px;"></i>{{ $ch['label'] }}
+                            </span>
+                            <div class="d-flex align-items-center gap-2" style="font-variant-numeric:tabular-nums;font-size:0.74rem;">
+                                <span class="badge bg-light text-slate-700 border">{{ $ch['views'] }} klik</span>
+                                <span class="badge" style="background:{{ $ch['wa'] > 0 ? '#dcfce7' : '#f8fafc' }};color:{{ $ch['wa'] > 0 ? '#166534' : '#64748b' }};border:1px solid #e2e8f0;">
+                                    <i class="fab fa-whatsapp me-1"></i>{{ $ch['wa'] }}
+                                </span>
                             </div>
                         </div>
-                        <div class="mb-2">
-                            <label class="form-label small fw-semibold">Tagar Wajib Wilayah (<code>#</code>)</label>
-                            <input type="text" name="social_default_hashtags" value="{{ $profile?->social_default_hashtags }}" class="form-control form-control-sm" placeholder="#UMKM{{ preg_replace('/[^a-zA-Z0-9]/', '', $profile?->region_name ?? 'Besuk') }} #ProbolinggoSAE #BeliProdukLokal">
-                            <div class="text-slate-500 mt-1" style="font-size:0.7rem;">Otomatis dipasang di FB, IG, &amp; TikTok (Berita &amp; UMKM).</div>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-semibold">Mention Akun Mitra (<code>@</code> — IG &amp; TikTok)</label>
-                            <input type="text" name="social_default_mentions" value="{{ $profile?->social_default_mentions }}" class="form-control form-control-sm" placeholder="@pemkabprobolinggo @kecamatanbesukofficial">
-                            <div class="text-slate-500 mt-1" style="font-size:0.7rem;">Dipasang otomatis di IG &amp; TikTok (tidak menumpuk di FB).</div>
-                        </div>
-                        <button type="submit" class="btn btn-outline-primary btn-sm w-100 fw-semibold rounded-3">
-                            <i class="fas fa-save me-1"></i> Simpan Pengaturan AI, Tagar &amp; Rotasi
-                        </button>
-                    </form>
+                    @endforeach
                 </div>
             </div>
 
             {{-- Fair-Rotation Preview --}}
             <div class="card border shadow-sm rounded-4" style="border-color:#e2e8f0;">
-                <div class="card-header bg-white border-bottom py-3 px-4">
-                    <h6 class="fw-bold text-slate-800 mb-0">Urutan Giliran Adil Berikutnya</h6>
+                <div class="card-header bg-white border-bottom py-2 px-4">
+                    <h6 class="fw-bold text-slate-800 mb-0 small"><i class="fas fa-list-ol me-2 text-slate-400"></i>Urutan Giliran Adil Berikutnya</h6>
                 </div>
                 <div class="list-group list-group-flush small">
                     @forelse($candidates->take(5) as $idx => $cand)
                         <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-4">
                             <div>
                                 <div class="fw-semibold text-slate-800">{{ $idx + 1 }}. {{ $cand->nama_usaha }}</div>
-                                <div class="text-slate-500" style="font-size:0.74rem;">Desa {{ $cand->desa }} · {{ $cand->jenis_usaha }}</div>
+                                <div class="text-slate-500" style="font-size:0.72rem;">Desa {{ $cand->desa }} · {{ $cand->jenis_usaha }}</div>
                             </div>
                             <span class="badge bg-light text-slate-700 border">{{ $cand->blast_count }}× tayang</span>
                         </div>
@@ -383,22 +522,45 @@
             </div>
         </div>
 
-        {{-- Right Column: Campaigns Studio --}}
+        {{-- Right Column: Campaigns Studio + Filter & Search --}}
         <div class="col-lg-8">
             <div class="card border shadow-sm rounded-4" style="border-color:#e2e8f0;">
-                <div class="card-header bg-white border-bottom py-3 px-4 d-flex justify-content-between align-items-center">
-                    <h6 class="fw-bold text-slate-800 mb-0">Daftar Kampanye &amp; Studio Preview (FB / IG / TikTok)</h6>
-                    <span class="small text-slate-500">
-                        TikTok:
-                        @if(($ttAcc?->audit_status ?? 'manual_pack') === 'approved')
-                            Direct Post Aktif
-                        @elseif(($ttAcc?->audit_status ?? 'manual_pack') === 'inbox_draft')
-                            Upload Draf Inbox
-                        @else
-                            Paket 1-Klik WA Admin
-                        @endif
-                    </span>
+                <div class="card-header bg-white border-bottom py-3 px-4">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <h6 class="fw-bold text-slate-800 mb-0">Daftar Kampanye &amp; Studio Preview</h6>
+                        <span class="small text-slate-500">
+                            Scheduler otomatis: tiap 5 menit · TikTok: <strong>{{ $ttModeLabel }}</strong>
+                        </span>
+                    </div>
+
+                    {{-- Filter Pills + Search --}}
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="d-flex flex-wrap gap-1">
+                            @foreach([
+                                'all' => 'Semua',
+                                'draft' => 'Draf',
+                                'scheduled' => 'Dijadwalkan',
+                                'published' => 'Tayang',
+                            ] as $sKey => $sLabel)
+                                @php $isCur = ($filterStatus ?? 'all') === $sKey; @endphp
+                                <a href="{{ route('kecamatan.umkm.blasting.index', array_filter(['status' => $sKey === 'all' ? null : $sKey, 'q' => $filterSearch ?: null])) }}"
+                                   class="btn btn-sm rounded-pill py-0 px-3 fw-semibold text-decoration-none"
+                                   style="font-size:0.74rem;background:{{ $isCur ? '#0f5c4d' : '#f8fafc' }};color:{{ $isCur ? '#fff' : '#475569' }};border:1px solid {{ $isCur ? '#0f5c4d' : '#e2e8f0' }};">
+                                    {{ $sLabel }} <span class="ms-1 opacity-75">{{ $statusCounts[$sKey] ?? 0 }}</span>
+                                </a>
+                            @endforeach
+                        </div>
+
+                        <form action="{{ route('kecamatan.umkm.blasting.index') }}" method="GET" class="d-flex gap-1">
+                            @if(($filterStatus ?? 'all') !== 'all')
+                                <input type="hidden" name="status" value="{{ $filterStatus }}">
+                            @endif
+                            <input type="search" name="q" value="{{ $filterSearch ?? '' }}" class="form-control form-control-sm rounded-3" placeholder="Cari UMKM / desa..." style="max-width:190px;font-size:0.75rem;">
+                            <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3 py-0 px-2" title="Cari"><i class="fas fa-search"></i></button>
+                        </form>
+                    </div>
                 </div>
+
                 <div class="card-body p-3">
                     @forelse($campaigns as $camp)
                         @php
@@ -420,17 +582,36 @@
                                 'scheduled' => ['#fef3c7', '#92400e', 'Dijadwalkan'],
                                 default => ['#f1f5f9', '#334155', 'Draf'],
                             };
+                            // Deduplicate legacy "X — X" titles cleanly on display
+                            $displayTitle = (string) $camp->title;
+                            if (str_contains($displayTitle, ' — ')) {
+                                [$tLeft, $tRight] = explode(' — ', $displayTitle, 2);
+                                if (mb_strtolower(trim($tLeft)) === mb_strtolower(trim($tRight))) {
+                                    $displayTitle = trim($tLeft);
+                                }
+                            }
+                            // Human-readable AI source badge (never raw "template_fallback")
+                            $rawAiSrc = (string) ($camp->ai_source ?? '');
+                            $isAiCopy = str_starts_with($rawAiSrc, 'umkm_ai:');
+                            $copyBadgeLabel = $isAiCopy
+                                ? 'Teks AI ('.strtoupper(str_replace('umkm_ai:', '', $rawAiSrc)).')'
+                                : 'Template Lokal';
+                            $copyBadgeTitle = $isAiCopy
+                                ? 'Caption dibuat otomatis oleh AI Promosi UMKM terisolasi'
+                                : 'Caption dibuat dari template lokal anti-slop (AI nonaktif atau sedang limit)';
+                            $targetsByPlatform = $camp->targets->keyBy('platform');
                         @endphp
                         <div class="border rounded-4 p-3 mb-3 bg-white" style="border-color:#e2e8f0;">
-                            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                            {{-- Card Header: Title + Status + Per-Platform Status Pills --}}
+                            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
                                 <div>
                                     <div class="d-flex align-items-center gap-2 flex-wrap">
-                                        <span class="fw-bold text-slate-900">{{ $camp->title }}</span>
+                                        <span class="fw-bold text-slate-900">{{ $displayTitle }}</span>
                                         <span class="badge" style="background:{{ $statusBadge[0] }};color:{{ $statusBadge[1] }};">{{ $statusBadge[2] }}</span>
                                         @if($engineBadge)
                                             <span class="badge" style="background:{{ $engineBadge[1] }};color:{{ $engineBadge[2] }};">{{ $engineBadge[0] }}</span>
                                         @endif
-                                        <span class="badge bg-light text-slate-600 border">{{ $camp->ai_source ?: 'template' }}</span>
+                                        <span class="badge bg-light text-slate-600 border" title="{{ $copyBadgeTitle }}">{{ $copyBadgeLabel }}</span>
                                         @if($camp->social_video_path)
                                             <span class="badge" style="background:#eef6f4;color:#0f5c4d;border:1px solid #cce3dd;">Video Siap</span>
                                         @endif
@@ -438,19 +619,24 @@
                                             <span class="badge" style="background:#fffbeb;color:#92400e;border:1px solid #fde68a;" title="Aktifkan label Konten AI saat posting di IG/TikTok">Media AI</span>
                                         @endif
                                     </div>
-                                    <div class="text-slate-500 small mt-1">
-                                        Desa {{ $camp->umkm?->desa ?? '-' }} ·
-                                        <i class="fas fa-eye ms-1 me-1"></i>{{ $camp->view_clicks_count }} klik ·
-                                        <i class="fab fa-whatsapp ms-1 me-1 text-success"></i>{{ $camp->wa_clicks_count }} klik beli
+                                    <div class="text-slate-500 small mt-1 d-flex flex-wrap align-items-center gap-2">
+                                        <span>Desa {{ $camp->umkm?->desa ?? '-' }}</span>
+                                        <span>· <i class="fas fa-eye me-1"></i>{{ $camp->view_clicks_count }} klik</span>
+                                        <span>· <i class="fab fa-whatsapp me-1 text-success"></i>{{ $camp->wa_clicks_count }} klik beli</span>
+                                        @if($camp->scheduled_at && $camp->status === 'scheduled')
+                                            <span class="text-warning-emphasis fw-semibold">· <i class="far fa-clock me-1"></i>{{ $camp->scheduled_at->format('d M H:i') }}</span>
+                                        @endif
                                         @if($camp->umkm?->slug)
                                             · <a href="{{ route('umkm.smart_link', ['slug' => $camp->umkm->slug, 'c' => $camp->id, 'src' => 'tiktok']) }}" target="_blank" class="text-decoration-none">Preview Landing</a>
                                         @endif
                                     </div>
                                 </div>
+
+                                {{-- Compact Action Toolbar --}}
                                 <div class="d-flex flex-wrap gap-1 align-items-center">
                                     <form action="{{ route('kecamatan.umkm.blasting.regenerate', $camp->id) }}" method="POST" class="d-flex gap-1 align-items-center">
                                         @csrf
-                                        <select name="poster_style" class="form-select form-select-sm rounded-3" style="max-width:175px;font-size:0.74rem;" title="Pilih gaya foto/banner lalu klik Regenerasi">
+                                        <select name="poster_style" class="form-select form-select-sm rounded-3" style="max-width:165px;font-size:0.73rem;" title="Pilih gaya foto/banner lalu klik Regenerasi">
                                             @foreach($posterPresets ?? [] as $pKey => $pLabel)
                                                 <option value="{{ $pKey }}" {{ $activeStyle === $pKey ? 'selected' : '' }}>{{ $pLabel }}</option>
                                             @endforeach
@@ -459,50 +645,106 @@
                                     </form>
                                     <form action="{{ route('kecamatan.umkm.blasting.publish-meta', $camp->id) }}" method="POST" onsubmit="return confirm('Publikasikan poster 1:1 & caption ini langsung ke Facebook Page dan/atau Instagram aktif?')">
                                         @csrf
-                                        <button type="submit" class="btn btn-primary btn-sm rounded-3" title="Posting langsung ke Facebook Page & Instagram aktif via Meta Graph API">
-                                            <i class="fab fa-facebook me-1"></i>Posting FB &amp; IG
+                                        <button type="submit" class="btn btn-primary btn-sm rounded-3" style="font-size:0.74rem;" title="Posting langsung ke Facebook Page & Instagram aktif via Meta Graph API">
+                                            <i class="fab fa-facebook me-1"></i>FB &amp; IG
                                         </button>
                                     </form>
                                     <form action="{{ route('kecamatan.umkm.blasting.send-tiktok-inbox', $camp->id) }}" method="POST">
                                         @csrf
-                                        <button type="submit" class="btn btn-dark btn-sm rounded-3" title="Kirim poster 9:16 langsung ke Draf Kotak Masuk TikTok">
-                                            <i class="fab fa-tiktok me-1"></i>Kirim ke TikTok Inbox
+                                        <button type="submit" class="btn btn-dark btn-sm rounded-3" style="font-size:0.74rem;" title="Kirim poster 9:16 langsung ke Draf Kotak Masuk TikTok">
+                                            <i class="fab fa-tiktok me-1"></i>TikTok
                                         </button>
                                     </form>
                                     <form action="{{ route('kecamatan.umkm.blasting.send-wa-pack', $camp->id) }}" method="POST">
                                         @csrf
-                                        <button type="submit" class="btn btn-success btn-sm rounded-3"><i class="fab fa-whatsapp me-1"></i>Kirim Paket WA</button>
+                                        <button type="submit" class="btn btn-success btn-sm rounded-3" style="font-size:0.74rem;"><i class="fab fa-whatsapp me-1"></i>WA</button>
                                     </form>
                                     @if($camp->status !== 'published')
                                         <form action="{{ route('kecamatan.umkm.blasting.mark-published', $camp->id) }}" method="POST">
                                             @csrf
-                                            <button type="submit" class="btn btn-outline-primary btn-sm rounded-3">Tandai Tayang</button>
+                                            <button type="submit" class="btn btn-outline-primary btn-sm rounded-3" style="font-size:0.74rem;" title="Tandai kampanye sudah tayang manual">Tandai Tayang</button>
                                         </form>
                                     @endif
                                     <form action="{{ route('kecamatan.umkm.blasting.destroy', $camp->id) }}" method="POST" onsubmit="return confirm('Hapus kampanye ini beserta posternya?')">
                                         @csrf @method('DELETE')
-                                        <button type="submit" class="btn btn-outline-danger btn-sm rounded-3"><i class="fas fa-trash"></i></button>
+                                        <button type="submit" class="btn btn-outline-danger btn-sm rounded-3" title="Hapus kampanye"><i class="fas fa-trash"></i></button>
                                     </form>
                                 </div>
                             </div>
 
+                            {{-- Per-Platform Target Publish Status Strip --}}
+                            @if($camp->targets->isNotEmpty())
+                                <div class="d-flex flex-wrap gap-1 mb-3">
+                                    @foreach([
+                                        'facebook' => ['FB', 'fab fa-facebook'],
+                                        'instagram' => ['IG', 'fab fa-instagram'],
+                                        'tiktok' => ['TikTok', 'fab fa-tiktok'],
+                                        'whatsapp_group' => ['WA', 'fab fa-whatsapp'],
+                                    ] as $pKey => [$pShort, $pIcon])
+                                        @php $t = $targetsByPlatform->get($pKey); @endphp
+                                        @if($t)
+                                            @php
+                                                $tStyle = match($t->status) {
+                                                    'published', 'sent' => ['#dcfce7', '#166534', 'Tayang'],
+                                                    'failed' => ['#fef2f2', '#991b1b', 'Gagal'],
+                                                    'inbox_sent', 'ready_manual' => ['#dbeafe', '#1e40af', 'Terkirim'],
+                                                    default => ['#f8fafc', '#64748b', 'Menunggu'],
+                                                };
+                                                $tTooltip = $t->error_message
+                                                    ? 'Gagal: '.$t->error_message
+                                                    : ($t->published_at ? 'Terbit '.$t->published_at->format('d M Y H:i') : $tStyle[2]);
+                                            @endphp
+                                            @if($t->permalink_url)
+                                                <a href="{{ $t->permalink_url }}" target="_blank" rel="noopener"
+                                                   class="badge text-decoration-none fw-semibold"
+                                                   style="background:{{ $tStyle[0] }};color:{{ $tStyle[1] }};border:1px solid rgba(15,23,42,0.08);font-size:0.69rem;"
+                                                   title="{{ $tTooltip }}">
+                                                    <i class="{{ $pIcon }} me-1"></i>{{ $pShort }}: {{ $tStyle[2] }} <i class="fas fa-external-link-alt ms-1" style="font-size:0.6rem;"></i>
+                                                </a>
+                                            @else
+                                                <span class="badge fw-semibold"
+                                                      style="background:{{ $tStyle[0] }};color:{{ $tStyle[1] }};border:1px solid rgba(15,23,42,0.08);font-size:0.69rem;"
+                                                      title="{{ $tTooltip }}">
+                                                    <i class="{{ $pIcon }} me-1"></i>{{ $pShort }}: {{ $tStyle[2] }}
+                                                </span>
+                                            @endif
+                                        @endif
+                                    @endforeach
+                                </div>
+                            @endif
+
+                            {{-- Card Body: Posters (with Lightbox) + Single-Row Caption Tabs --}}
                             <div class="row g-3">
                                 <div class="col-md-4">
                                     <div class="row g-2 align-items-start">
                                         @if($sqUrl)
                                             <div class="col-7">
-                                                <a href="{{ $sqUrl }}" download class="d-block border rounded-3 overflow-hidden text-decoration-none" title="Download Poster 1:1 (FB/IG)">
-                                                    <img src="{{ $sqUrl }}" class="w-100 d-block" style="aspect-ratio:1/1;object-fit:contain;background:#f8fafc;" alt="Poster 1:1">
-                                                    <div class="text-center bg-light py-1 text-slate-700 fw-semibold" style="font-size:0.7rem;">1:1 FB/IG</div>
-                                                </a>
+                                                <div class="border rounded-3 overflow-hidden bg-light">
+                                                    <button type="button" class="btn p-0 border-0 w-100 d-block position-relative"
+                                                            onclick="window.openPosterLightbox('{{ $sqUrl }}', '{{ e($displayTitle) }} — Poster 1:1 (FB/IG)')"
+                                                            title="Klik untuk perbesar pratinjau">
+                                                        <img src="{{ $sqUrl }}" class="w-100 d-block" style="aspect-ratio:1/1;object-fit:contain;background:#f8fafc;" alt="Poster 1:1">
+                                                    </button>
+                                                    <div class="d-flex justify-content-between align-items-center px-2 py-1 border-top bg-white" style="font-size:0.69rem;">
+                                                        <span class="fw-semibold text-slate-700">1:1 FB/IG</span>
+                                                        <a href="{{ $sqUrl }}" download class="text-decoration-none fw-semibold" style="color:#0f5c4d;" title="Unduh Poster 1:1"><i class="fas fa-download"></i></a>
+                                                    </div>
+                                                </div>
                                             </div>
                                         @endif
                                         @if($vtUrl)
                                             <div class="col-5">
-                                                <a href="{{ $vtUrl }}" download class="d-block border rounded-3 overflow-hidden text-decoration-none" title="Download Poster 9:16 (TikTok/Story)">
-                                                    <img src="{{ $vtUrl }}" class="w-100 d-block" style="aspect-ratio:9/16;object-fit:contain;background:#f8fafc;" alt="Poster 9:16">
-                                                    <div class="text-center bg-light py-1 text-slate-700 fw-semibold" style="font-size:0.7rem;">9:16 TikTok</div>
-                                                </a>
+                                                <div class="border rounded-3 overflow-hidden bg-light">
+                                                    <button type="button" class="btn p-0 border-0 w-100 d-block position-relative"
+                                                            onclick="window.openPosterLightbox('{{ $vtUrl }}', '{{ e($displayTitle) }} — Poster 9:16 (TikTok/Story)')"
+                                                            title="Klik untuk perbesar pratinjau">
+                                                        <img src="{{ $vtUrl }}" class="w-100 d-block" style="aspect-ratio:9/16;object-fit:contain;background:#f8fafc;" alt="Poster 9:16">
+                                                    </button>
+                                                    <div class="d-flex justify-content-between align-items-center px-2 py-1 border-top bg-white" style="font-size:0.69rem;">
+                                                        <span class="fw-semibold text-slate-700">9:16</span>
+                                                        <a href="{{ $vtUrl }}" download class="text-decoration-none fw-semibold" style="color:#0f5c4d;" title="Unduh Poster 9:16"><i class="fas fa-download"></i></a>
+                                                    </div>
+                                                </div>
                                             </div>
                                         @endif
                                     </div>
@@ -510,12 +752,12 @@
                                 <div class="col-md-8">
                                     <form action="{{ route('kecamatan.umkm.blasting.update', $camp->id) }}" method="POST">
                                         @csrf @method('PUT')
-                                        <ul class="nav nav-tabs nav-tabs-sm mb-2 small" role="tablist">
+                                        <ul class="nav nav-tabs nav-tabs-sm mb-2 small flex-nowrap overflow-auto" role="tablist" style="white-space:nowrap;">
                                             <li class="nav-item"><button class="nav-link active py-1 px-2" data-bs-toggle="tab" data-bs-target="#tab-fb-{{ $camp->id }}" type="button">Facebook</button></li>
                                             <li class="nav-item"><button class="nav-link py-1 px-2" data-bs-toggle="tab" data-bs-target="#tab-ig-{{ $camp->id }}" type="button">Instagram</button></li>
-                                            <li class="nav-item"><button class="nav-link py-1 px-2" data-bs-toggle="tab" data-bs-target="#tab-tt-{{ $camp->id }}" type="button">TikTok &amp; Skrip</button></li>
+                                            <li class="nav-item"><button class="nav-link py-1 px-2" data-bs-toggle="tab" data-bs-target="#tab-tt-{{ $camp->id }}" type="button">TikTok</button></li>
                                             @if(!empty($promptStudio['enabled']))
-                                                <li class="nav-item"><button class="nav-link py-1 px-2" data-bs-toggle="tab" data-bs-target="#tab-prompt-{{ $camp->id }}" type="button">Prompt AI</button></li>
+                                                <li class="nav-item"><button class="nav-link py-1 px-2" data-bs-toggle="tab" data-bs-target="#tab-prompt-{{ $camp->id }}" type="button"><i class="fas fa-sliders-h me-1"></i>Prompt AI</button></li>
                                             @endif
                                         </ul>
                                         <div class="tab-content">
@@ -546,7 +788,7 @@
                                                                 data-campaign-id="{{ $camp->id }}"
                                                                 data-umkm-id="{{ $camp->umkm_id }}"
                                                                 data-product-id="{{ $camp->umkm_product_id }}"
-                                                                data-title="{{ $camp->title }}"
+                                                                data-title="{{ $displayTitle }}"
                                                                 data-attach-url="{{ route('kecamatan.umkm.blasting.attach-media', $camp->id) }}"
                                                                 onclick="window.openPromptStudio({ campaignId: Number(this.dataset.campaignId), umkmId: this.dataset.umkmId, productId: this.dataset.productId ? Number(this.dataset.productId) : null, title: this.dataset.title, attachUrl: this.dataset.attachUrl })">
                                                             <i class="fas fa-sliders-h me-1"></i> Buka Prompt Studio untuk Kampanye Ini
@@ -576,9 +818,16 @@
                                                 </div>
                                             @endif
                                         </div>
-                                        <div class="d-flex justify-content-between align-items-center gap-2 mt-2">
-                                            <input type="datetime-local" name="scheduled_at" value="{{ $camp->scheduled_at?->format('Y-m-d\TH:i') }}" class="form-control form-control-sm" style="max-width:210px;">
-                                            <button type="submit" class="btn btn-sm btn-outline-secondary rounded-3 px-3">Simpan Caption/Jadwal</button>
+
+                                        {{-- Quick Schedule + Save --}}
+                                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+                                            <div class="d-flex flex-wrap align-items-center gap-1">
+                                                <input type="datetime-local" id="sched-{{ $camp->id }}" name="scheduled_at" value="{{ $camp->scheduled_at?->format('Y-m-d\TH:i') }}" class="form-control form-control-sm" style="max-width:190px;font-size:0.74rem;">
+                                                <button type="button" class="btn btn-light border btn-sm py-0 px-2 rounded-2" style="font-size:0.69rem;" onclick="window.setQuickSchedule('sched-{{ $camp->id }}', 0, 17, 0)">Hari ini 17:00</button>
+                                                <button type="button" class="btn btn-light border btn-sm py-0 px-2 rounded-2" style="font-size:0.69rem;" onclick="window.setQuickSchedule('sched-{{ $camp->id }}', 1, 8, 0)">Besok 08:00</button>
+                                                <button type="button" class="btn btn-light border btn-sm py-0 px-2 rounded-2" style="font-size:0.69rem;" onclick="window.setQuickSchedule('sched-{{ $camp->id }}', 1, 12, 0)">Besok 12:00</button>
+                                            </div>
+                                            <button type="submit" class="btn btn-sm btn-outline-secondary rounded-3 px-3 fw-semibold" style="font-size:0.74rem;">Simpan Caption/Jadwal</button>
                                         </div>
                                     </form>
                                     @if(!empty($promptStudio['enabled']))
@@ -624,8 +873,18 @@
                     @empty
                         <div class="text-center py-5 text-slate-500">
                             <i class="fas fa-bullhorn fa-2x mb-2 opacity-50"></i>
-                            <p class="small mb-2">Belum ada kampanye blasting UMKM.</p>
-                            <p class="small text-slate-400">Klik <strong>Auto-Buat Draf (Giliran Adil)</strong> di kanan atas untuk langsung membuat poster 1:1 / 9:16 dan caption siap tayang.</p>
+                            <p class="small mb-2">
+                                @if(!empty($filterSearch) || ($filterStatus ?? 'all') !== 'all')
+                                    Tidak ada kampanye yang cocok dengan filter saat ini.
+                                @else
+                                    Belum ada kampanye blasting UMKM.
+                                @endif
+                            </p>
+                            @if(!empty($filterSearch) || ($filterStatus ?? 'all') !== 'all')
+                                <a href="{{ route('kecamatan.umkm.blasting.index') }}" class="btn btn-outline-secondary btn-sm rounded-3">Reset Filter</a>
+                            @else
+                                <p class="small text-slate-400">Klik <strong>Auto-Buat Draf (Giliran Adil)</strong> di kanan atas untuk langsung membuat poster 1:1 / 9:16 dan caption siap tayang.</p>
+                            @endif
                         </div>
                     @endforelse
                 </div>
@@ -639,6 +898,26 @@
 
 @push('scripts')
 <script>
+window.openPosterLightbox = function (url, title) {
+    const modalEl = document.getElementById('posterLightboxModal');
+    if (!modalEl) return;
+    document.getElementById('posterLightboxTitle').textContent = title || 'Pratinjau Poster';
+    document.getElementById('posterLightboxImg').src = url;
+    document.getElementById('posterLightboxDownload').href = url;
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+};
+
+window.setQuickSchedule = function (inputId, addDays, hour, minute) {
+    const input = document.getElementById(inputId);
+    if (!input) return;
+    const d = new Date();
+    d.setDate(d.getDate() + addDays);
+    d.setHours(hour, minute, 0, 0);
+    const pad = (n) => String(n).padStart(2, '0');
+    input.value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    input.focus();
+};
+
 document.querySelectorAll('.btn-test-social').forEach(btn => {
     btn.addEventListener('click', async () => {
         const url = btn.dataset.url;
@@ -692,6 +971,27 @@ document.querySelectorAll('.btn-test-social').forEach(btn => {
 @endsection
 
 @section('modal')
+{{-- Poster Lightbox Modal --}}
+<div class="modal fade" id="posterLightboxModal" tabindex="-1" aria-labelledby="posterLightboxTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header py-2 px-3 border-bottom">
+                <h6 class="modal-title fw-bold small text-slate-900" id="posterLightboxTitle">Pratinjau Poster</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body p-3 text-center" style="background:#f8fafc;">
+                <img id="posterLightboxImg" src="" alt="Pratinjau poster ukuran penuh" class="img-fluid rounded-3 border" style="max-height:75vh;object-fit:contain;background:#fff;">
+            </div>
+            <div class="modal-footer py-2 px-3 border-top">
+                <a id="posterLightboxDownload" href="#" download class="btn btn-sm text-white fw-semibold rounded-3 px-3" style="background:#0f5c4d;">
+                    <i class="fas fa-download me-1"></i> Unduh Poster
+                </a>
+                <button type="button" class="btn btn-sm btn-outline-secondary rounded-3" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 @if(!empty($promptStudio['enabled']))
     @include('kecamatan.layanan.umkm.partials.prompt-studio')
 @endif
