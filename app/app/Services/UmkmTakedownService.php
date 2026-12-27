@@ -249,14 +249,14 @@ class UmkmTakedownService
         }
 
         if ($campaign->umkm) {
-            UmkmAdminLog::create([
-                'umkm_id' => $campaign->umkm->id,
-                'action' => 'withdraw_promo',
-                'actor' => Str::limit($actor, 100, ''),
-                'notes' => "Penarikan kampanye #{$campaign->id} ({$campaign->title}). Alasan: {$cleanReason}. "
+            $this->recordAuditLog(
+                $campaign->umkm->id,
+                'withdraw_promo',
+                $actor,
+                "Penarikan kampanye #{$campaign->id} ({$campaign->title}). Alasan: {$cleanReason}. "
                     .'Auto-hapus: '.(empty($autoDeleted) ? '-' : implode(', ', $autoDeleted)).'; '
-                    .'Manual: '.(empty($manualRequired) ? 'Tidak ada' : implode(', ', array_column($manualRequired, 'platform'))).'.',
-            ]);
+                    .'Manual: '.(empty($manualRequired) ? 'Tidak ada' : implode(', ', array_column($manualRequired, 'platform'))).'.'
+            );
         }
 
         if ($notifyAdmin && ! empty($manualRequired)) {
@@ -299,12 +299,12 @@ class UmkmTakedownService
         if ($remaining === 0) {
             $campaign->update(['takedown_completed_at' => now()]);
             if ($campaign->umkm) {
-                UmkmAdminLog::create([
-                    'umkm_id' => $campaign->umkm->id,
-                    'action' => 'takedown_completed',
-                    'actor' => Str::limit($actor, 100, ''),
-                    'notes' => "Penarikan manual kampanye #{$campaign->id} selesai 100%.",
-                ]);
+                $this->recordAuditLog(
+                    $campaign->umkm->id,
+                    'takedown_completed',
+                    $actor,
+                    "Penarikan manual kampanye #{$campaign->id} selesai 100%."
+                );
                 $this->notifyOwnerTakedownCompleted($campaign);
             }
         }
@@ -342,12 +342,12 @@ class UmkmTakedownService
         ]);
 
         if ($campaign->umkm) {
-            UmkmAdminLog::create([
-                'umkm_id' => $campaign->umkm->id,
-                'action' => 'takedown_completed',
-                'actor' => Str::limit($actor, 100, ''),
-                'notes' => "Seluruh takedown manual kampanye #{$campaign->id} dikonfirmasi selesai ({$updatedCount} kanal).",
-            ]);
+            $this->recordAuditLog(
+                $campaign->umkm->id,
+                'takedown_completed',
+                $actor,
+                "Seluruh takedown manual kampanye #{$campaign->id} dikonfirmasi selesai ({$updatedCount} kanal)."
+            );
             $this->notifyOwnerTakedownCompleted($campaign);
         }
 
@@ -389,12 +389,12 @@ class UmkmTakedownService
             ]);
         }
 
-        UmkmAdminLog::create([
-            'umkm_id' => $umkm->id,
-            'action' => 'deactivate_product',
-            'actor' => Str::limit($actor, 100, ''),
-            'notes' => "Produk \"{$product->nama_produk}\" dinonaktifkan. Alasan: ".Str::limit($reason, 200, '').'.',
-        ]);
+        $this->recordAuditLog(
+            $umkm->id,
+            'deactivate_product',
+            $actor,
+            "Produk \"{$product->nama_produk}\" dinonaktifkan. Alasan: ".Str::limit($reason, 200, '').'.'
+        );
 
         return [
             'product_name' => $product->nama_produk,
@@ -435,13 +435,13 @@ class UmkmTakedownService
             }
         }
 
-        UmkmAdminLog::create([
-            'umkm_id' => $umkm->id,
-            'action' => 'opt_out_promo',
-            'actor' => Str::limit($actor, 100, ''),
-            'notes' => 'Izin promosi medsos dinonaktifkan. Alasan: '.Str::limit($reason, 200, '')
-                .". Draf/jadwal dibatalkan: {$cancelledPending}; Kampanye tayang ditarik: ".count($withdrawnResults).'.',
-        ]);
+        $this->recordAuditLog(
+            $umkm->id,
+            'opt_out_promo',
+            $actor,
+            'Izin promosi medsos dinonaktifkan. Alasan: '.Str::limit($reason, 200, '')
+                .". Draf/jadwal dibatalkan: {$cancelledPending}; Kampanye tayang ditarik: ".count($withdrawnResults).'.'
+        );
 
         return [
             'cancelled_pending' => $cancelledPending,
@@ -564,6 +564,24 @@ class UmkmTakedownService
             ]);
 
             return false;
+        }
+    }
+
+    protected function recordAuditLog(string $umkmId, string $action, string $actor, string $notes): void
+    {
+        try {
+            UmkmAdminLog::create([
+                'umkm_id' => $umkmId,
+                'action' => Str::limit($action, 50, ''),
+                'actor' => Str::limit($actor, 100, ''),
+                'notes' => $notes,
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('[UmkmTakedown] Gagal mencatat UmkmAdminLog', [
+                'umkm_id' => $umkmId,
+                'action' => $action,
+                'error' => $e->getMessage(),
+            ]);
         }
     }
 
