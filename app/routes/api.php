@@ -66,19 +66,51 @@ Route::get('/reply/status', [\App\Http\Controllers\WhatsAppReplyController::clas
     ->middleware('api.token')
     ->name('api.reply.status');
 
-// External API for WhatsApp Bot (UMKM & Jasa)
-// Rate limited: 60 requests per minute
-Route::prefix('v1/external')->middleware(['api.token', 'throttle:60,1'])->group(function () {
-    Route::get('/umkm/search', [\App\Http\Controllers\ExternalApiController::class, 'searchUmkm']);
-    Route::get('/jasa/search', [\App\Http\Controllers\ExternalApiController::class, 'searchJasa']);
+// Open Data Public API v1 (SPBE / Satu Data Indonesia - Read-Only, Cached, Zero PII)
+Route::prefix('v1/open')->middleware(['throttle:60,1'])->group(function () {
+    Route::get('/berita', [\App\Http\Controllers\Api\OpenDataController::class, 'beritaIndex'])->name('api.open.berita.index');
+    Route::get('/berita/{slug}', [\App\Http\Controllers\Api\OpenDataController::class, 'beritaShow'])->name('api.open.berita.show');
+    Route::get('/rss/berita', [\App\Http\Controllers\Api\OpenDataController::class, 'beritaRss'])->name('api.open.berita.rss');
+    Route::get('/layanan', [\App\Http\Controllers\Api\OpenDataController::class, 'layananIndex'])->name('api.open.layanan');
+    Route::get('/umkm', [\App\Http\Controllers\Api\OpenDataController::class, 'umkmIndex'])->name('api.open.umkm');
+    Route::get('/loker', [\App\Http\Controllers\Api\OpenDataController::class, 'lokerIndex'])->name('api.open.loker');
+    Route::get('/desa', [\App\Http\Controllers\Api\OpenDataController::class, 'desaIndex'])->name('api.open.desa');
+    Route::get('/faq', [\App\Http\Controllers\Api\OpenDataController::class, 'faqIndex'])->name('api.open.faq');
+});
 
-    Route::get('/faq/search', [\App\Http\Controllers\ExternalApiController::class, 'searchFaq']);
-    Route::get('/config', [\App\Http\Controllers\ExternalApiController::class, 'getConfig']);
+// Partner API v1 (Authenticated via Prefixed Scoped API Key)
+Route::prefix('v1/partner')->group(function () {
+    Route::get('/statistik/pelayanan', [\App\Http\Controllers\Api\PartnerStatsController::class, 'pelayanan'])
+        ->middleware('api.token:stats-read')
+        ->name('api.partner.stats.pelayanan');
+    Route::get('/statistik/pengaduan', [\App\Http\Controllers\Api\PartnerStatsController::class, 'pengaduan'])
+        ->middleware('api.token:stats-read')
+        ->name('api.partner.stats.pengaduan');
+    Route::get('/statistik/umkm', [\App\Http\Controllers\Api\PartnerStatsController::class, 'umkm'])
+        ->middleware('api.token:stats-read')
+        ->name('api.partner.stats.umkm');
+});
+
+// External API for WhatsApp Bot & Partner Integrations (UMKM, Jasa, FAQ)
+// Rate limited: 60 requests per minute (plus per-token rate limit in ApiTokenMiddleware)
+Route::prefix('v1/external')->middleware(['throttle:60,1'])->group(function () {
+    Route::get('/umkm/search', [\App\Http\Controllers\ExternalApiController::class, 'searchUmkm'])
+        ->middleware('api.token:umkm-read');
+    Route::get('/jasa/search', [\App\Http\Controllers\ExternalApiController::class, 'searchJasa'])
+        ->middleware('api.token:umkm-read');
+
+    Route::get('/faq/search', [\App\Http\Controllers\ExternalApiController::class, 'searchFaq'])
+        ->middleware('api.token:faq-read');
+    Route::get('/config', [\App\Http\Controllers\ExternalApiController::class, 'getConfig'])
+        ->middleware('api.token');
 
     // Owner endpoints (require PIN verification)
-    Route::post('/owner/verify-pin', [\App\Http\Controllers\ExternalApiController::class, 'verifyOwnerPin']);
-    Route::get('/owner/listings', [\App\Http\Controllers\ExternalApiController::class, 'getOwnerListings']);
-    Route::post('/owner/toggle-listing', [\App\Http\Controllers\ExternalApiController::class, 'toggleListing']);
+    Route::post('/owner/verify-pin', [\App\Http\Controllers\ExternalApiController::class, 'verifyOwnerPin'])
+        ->middleware('api.token:owner-verify');
+    Route::get('/owner/listings', [\App\Http\Controllers\ExternalApiController::class, 'getOwnerListings'])
+        ->middleware('api.token:owner-verify');
+    Route::post('/owner/toggle-listing', [\App\Http\Controllers\ExternalApiController::class, 'toggleListing'])
+        ->middleware('api.token:owner-toggle');
 });
 
 // WhatsApp Bot API (Dashboard as Brain)

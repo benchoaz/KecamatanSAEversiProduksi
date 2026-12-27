@@ -4,26 +4,52 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Str;
 
 class ApiToken extends Model
 {
     use HasFactory;
 
+    public const TOKEN_PREFIX = 'bsk_live_';
+
     /**
-     * Available token abilities with descriptions
+     * Available token abilities with clear Indonesian descriptions.
      */
-    const ABILITIES = [
-        'umkm-read' => 'Read UMKM data',
-        'umkm-write' => 'Create/Update UMKM data',
-        'loker-read' => 'Read job vacancies',
-        'loker-write' => 'Create/Update job vacancies',
-        'faq-read' => 'Read FAQ data',
-        'faq-write' => 'Create/Update FAQ data',
-        'complaint-read' => 'Read complaints',
-        'complaint-write' => 'Create complaints',
-        'owner-verify' => 'Verify owner PIN',
-        'owner-toggle' => 'Toggle listing status',
+    public const ABILITIES = [
+        'berita-read' => 'Baca berita & pengumuman resmi kecamatan',
+        'layanan-read' => 'Baca katalog layanan, SOP & persyaratan',
+        'desa-read' => 'Baca profil & daftar desa wilayah kecamatan',
+        'stats-read' => 'Baca statistik agregat pelayanan & pengaduan (non-PII)',
+        'umkm-read' => 'Baca direktori UMKM & Jasa terverifikasi',
+        'umkm-write' => 'Tambah atau ubah data UMKM',
+        'loker-read' => 'Baca lowongan kerja aktif & terverifikasi',
+        'loker-write' => 'Tambah atau ubah lowongan kerja',
+        'faq-read' => 'Baca data FAQ pelayanan',
+        'faq-write' => 'Tambah atau ubah data FAQ',
+        'complaint-read' => 'Baca status tiket pengaduan masyarakat',
+        'complaint-write' => 'Kirim pengaduan baru dari kanal mitra',
+        'owner-verify' => 'Verifikasi PIN pemilik lapak (Bot WA)',
+        'owner-toggle' => 'Buka/tutup status lapak via Bot WA',
+    ];
+
+    /**
+     * User-friendly role presets so non-technical admins don't have to memorize scopes.
+     */
+    public const PRESETS = [
+        'website-desa' => [
+            'label' => 'Website Desa / Media Lokal',
+            'summary' => 'Membaca berita, pengumuman, layanan, UMKM, loker, dan profil desa.',
+            'abilities' => ['berita-read', 'layanan-read', 'umkm-read', 'loker-read', 'desa-read'],
+        ],
+        'portal-kabupaten' => [
+            'label' => 'Portal Kabupaten / Satu Data (SPBE)',
+            'summary' => 'Membaca statistik agregat (tanpa data pribadi), berita, layanan, dan UMKM.',
+            'abilities' => ['stats-read', 'berita-read', 'layanan-read', 'umkm-read', 'desa-read'],
+        ],
+        'bot-wa' => [
+            'label' => 'Bot WhatsApp / Automasi n8n',
+            'summary' => 'Akses penuh kebutuhan bot layanan: FAQ, UMKM, loker, pengaduan, dan verifikasi pemilik.',
+            'abilities' => ['faq-read', 'umkm-read', 'loker-read', 'complaint-read', 'complaint-write', 'owner-verify', 'owner-toggle'],
+        ],
     ];
 
     /**
@@ -32,9 +58,13 @@ class ApiToken extends Model
     protected $fillable = [
         'user_id',
         'name',
+        'description',
         'token',
-        'plain_token',
+        'token_prefix',
+        'token_last4',
         'abilities',
+        'rate_limit_per_minute',
+        'rotated_from_id',
         'last_used_at',
         'expires_at',
         'revoked_at',
@@ -52,6 +82,7 @@ class ApiToken extends Model
      */
     protected $casts = [
         'abilities' => 'array',
+        'rate_limit_per_minute' => 'integer',
         'last_used_at' => 'datetime',
         'expires_at' => 'datetime',
         'revoked_at' => 'datetime',
@@ -63,6 +94,14 @@ class ApiToken extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Get the previous token if this token was created via rotation.
+     */
+    public function rotatedFrom()
+    {
+        return $this->belongsTo(self::class, 'rotated_from_id');
     }
 
     /**
@@ -94,19 +133,63 @@ class ApiToken extends Model
      */
     public function can(string $ability): bool
     {
+        // Backward compatibility for legacy tokens created before granular scopes were mandatory
         if (is_null($this->abilities)) {
-            return true; // No restrictions = full access
+            return true;
         }
 
-        return in_array($ability, $this->abilities) || in_array('*', $this->abilities);
+        if (in_array('*', $this->abilities, true)) {
+            return true;
+        }
+
+        $normalizedTarget = str_replace(':', '-', $ability);
+        foreach ($this->abilities as $granted) {
+            if ($granted === $ability || str_replace(':', '-', (string) $granted) === $normalizedTarget) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
-     * Generate a new random token string.
+     * Generate a cryptographically secure prefixed token string.
      */
     public static function generateTokenString(): string
     {
-        return Str::random(64);
+        return self::TOKEN_PREFIX.bin2hex(random_bytes(24));
+    }
+
+    /**
+     * Extract a safe display prefix (e.g., bsk_live_a4f9).
+     */
+    public static function extractPrefix(string $plainToken): string
+    {
+        return substr($plainToken, 0, min(13, strlen($plainToken)));
+    }
+
+    /**
+     * Extract last 4 characters for visual confirmation.
+     */
+    public static function extractLast4(string $plainToken): string
+    {
+        return substr($plainToken, -4);
+    }
+
+    /**
+     * Masked token representation safe for UI display.
+     */
+    public function maskedToken(): string
+    {
+        if ($this->token_prefix && $this->token_last4) {
+            return $this->token_prefix.'••••'.$this->token_last4;
+        }
+
+        if ($this->token_prefix) {
+            return $this->token_prefix.'••••';
+        }
+
+        return 'bsk_legacy_••••';
     }
 
     /**
@@ -165,10 +248,14 @@ class ApiToken extends Model
     }
 
     /**
-     * Update the last used timestamp.
+     * Update the last used timestamp (throttled to once per minute to avoid write contention).
      */
     public function markAsUsed(): bool
     {
+        if ($this->last_used_at && $this->last_used_at->gt(now()->subMinute())) {
+            return true;
+        }
+
         return $this->update(['last_used_at' => now()]);
     }
 

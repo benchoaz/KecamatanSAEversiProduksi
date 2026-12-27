@@ -171,5 +171,70 @@ class AppServiceProvider extends ServiceProvider
                 $view->with('dynamicMenus', $navService->getMenus($dashboard));
             }
         });
+
+        // Outbound Webhook Domain Events (Async Queue, Thin Payload, Zero PII)
+        $this->registerOutboundWebhookHooks();
+    }
+
+    /**
+     * Register lightweight model hooks to dispatch outbound webhooks.
+     */
+    private function registerOutboundWebhookHooks(): void
+    {
+        \App\Models\Berita::saved(function (\App\Models\Berita $berita) {
+            if ($berita->status === 'published' && ($berita->wasRecentlyCreated || $berita->wasChanged('status'))) {
+                app(\App\Services\WebhookDispatcherService::class)->dispatch('berita.published', [
+                    'id' => $berita->id,
+                    'judul' => $berita->judul,
+                    'slug' => $berita->slug,
+                    'kategori' => $berita->kategori,
+                    'published_at' => $berita->published_at?->toIso8601String(),
+                ]);
+            }
+        });
+
+        \App\Models\UmkmLocal::saved(function (\App\Models\UmkmLocal $umkm) {
+            if ($umkm->is_verified && $umkm->is_active && ($umkm->wasRecentlyCreated || $umkm->wasChanged('is_verified'))) {
+                app(\App\Services\WebhookDispatcherService::class)->dispatch('umkm.verified', [
+                    'id' => $umkm->id,
+                    'jenis' => $umkm->module ?? 'umkm',
+                    'nama_usaha' => $umkm->name,
+                    'produk_jasa' => $umkm->product,
+                ]);
+            }
+        });
+
+        \App\Models\Loker::saved(function (\App\Models\Loker $loker) {
+            if ($loker->is_verified && $loker->status === \App\Models\Loker::STATUS_AKTIF
+                && ($loker->wasRecentlyCreated || $loker->wasChanged('is_verified'))) {
+                app(\App\Services\WebhookDispatcherService::class)->dispatch('loker.published', [
+                    'id' => $loker->id,
+                    'judul' => $loker->title,
+                    'kategori' => $loker->job_category,
+                ]);
+            }
+        });
+
+        \App\Models\PublicService::created(function (\App\Models\PublicService $service) {
+            if ($service->category === \App\Models\PublicService::CATEGORY_PENGADUAN) {
+                app(\App\Services\WebhookDispatcherService::class)->dispatch('pengaduan.created', [
+                    'tracking_code' => $service->tracking_code ?? $service->uuid,
+                    'category' => $service->category,
+                    'desa_id' => $service->desa_id,
+                    'status' => $service->status,
+                    'created_at' => $service->created_at?->toIso8601String(),
+                ]);
+            }
+        });
+
+        \App\Models\PublicService::updated(function (\App\Models\PublicService $service) {
+            if ($service->category === \App\Models\PublicService::CATEGORY_PENGADUAN && $service->wasChanged('status')) {
+                app(\App\Services\WebhookDispatcherService::class)->dispatch('pengaduan.status_changed', [
+                    'tracking_code' => $service->tracking_code ?? $service->uuid,
+                    'status' => $service->status,
+                    'updated_at' => $service->updated_at?->toIso8601String(),
+                ]);
+            }
+        });
     }
 }

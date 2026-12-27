@@ -219,14 +219,23 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             ->middleware('throttle:10,1')
             ->name('settings.pelayanan.test-document-ai');
 
-        // API Token Management (Super Admin only)
+        // API Token Management & Data Sharing Center (Super Admin only)
         Route::prefix('settings/api-tokens')->name('settings.api-tokens.')->group(function () {
             Route::get('/', [\App\Http\Controllers\ApiTokenController::class, 'index'])->name('index');
             Route::get('/create', [\App\Http\Controllers\ApiTokenController::class, 'create'])->name('create');
             Route::post('/', [\App\Http\Controllers\ApiTokenController::class, 'store'])->name('store');
             Route::get('/{apiToken}', [\App\Http\Controllers\ApiTokenController::class, 'show'])->name('show');
+            Route::post('/{apiToken}/rotate', [\App\Http\Controllers\ApiTokenController::class, 'rotate'])->name('rotate');
             Route::put('/{apiToken}/revoke', [\App\Http\Controllers\ApiTokenController::class, 'revoke'])->name('revoke');
             Route::delete('/{apiToken}', [\App\Http\Controllers\ApiTokenController::class, 'destroy'])->name('destroy');
+        });
+
+        // Outbound Webhooks Management (Super Admin only)
+        Route::prefix('settings/webhooks')->name('settings.webhooks.')->group(function () {
+            Route::post('/', [\App\Http\Controllers\WebhookEndpointController::class, 'store'])->name('store');
+            Route::patch('/{webhook}/toggle', [\App\Http\Controllers\WebhookEndpointController::class, 'toggle'])->name('toggle');
+            Route::post('/{webhook}/test', [\App\Http\Controllers\WebhookEndpointController::class, 'test'])->name('test');
+            Route::delete('/{webhook}', [\App\Http\Controllers\WebhookEndpointController::class, 'destroy'])->name('destroy');
         });
 
         // Backup & Recovery

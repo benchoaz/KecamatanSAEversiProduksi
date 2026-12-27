@@ -114,6 +114,17 @@ Route::middleware(['signed', 'throttle:30,1'])->group(function () {
     Route::get('/konfirmasi-old/berkas/{token}/file/{attachmentId}', [\App\Http\Controllers\Desa\OperatorLayananController::class, 'streamSignedAttachment'])->name('old.berkas.file');
 });
 
+// Interactive API Documentation (OpenAPI 3.1 + Scalar)
+Route::get('/docs/api', [\App\Http\Controllers\ApiDocsController::class, 'index'])->name('docs.api');
+Route::get('/docs/api.json', [\App\Http\Controllers\ApiDocsController::class, 'spec'])->name('docs.api.spec');
+
+// No-Code Embed Widgets for Website Desa & External Portals
+Route::prefix('embed')->middleware('throttle:120,1')->name('embed.')->group(function () {
+    Route::get('/berita', [\App\Http\Controllers\EmbedWidgetController::class, 'berita'])->name('berita');
+    Route::get('/layanan', [\App\Http\Controllers\EmbedWidgetController::class, 'layanan'])->name('layanan');
+    Route::get('/umkm', [\App\Http\Controllers\EmbedWidgetController::class, 'umkm'])->name('umkm');
+});
+
 // Auth Routes
 Route::get('/login', [AuthController::class, 'login'])->name('login')->middleware('guest');
 Route::post('/login', [AuthController::class, 'authenticate'])->name('authenticate');
