@@ -5,9 +5,11 @@ namespace App\Filament\Admin\Resources;
 use App\Filament\Admin\Resources\UmkmResource\Pages;
 use App\Filament\Admin\Resources\UmkmResource\RelationManagers;
 use App\Models\Umkm;
+use Filament\Actions;
 use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -37,7 +39,7 @@ class UmkmResource extends Resource
 
     protected static ?string $model = Umkm::class;
 
-    protected static ?string $navigationIcon = 'heroicon-o-building-storefront';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-building-storefront';
 
     protected static ?string $navigationLabel = 'UMKM Rakyat';
 
@@ -45,13 +47,13 @@ class UmkmResource extends Resource
 
     protected static ?string $pluralModelLabel = 'UMKM Rakyat';
 
-    protected static ?string $navigationGroup = null; // Top level as requested
+    protected static string|\UnitEnum|null $navigationGroup = null; // Top level as requested
 
-    public static function form(Form $form): Form
+    public static function form(Schema $schema): Schema
     {
-        return $form
-            ->schema([
-                Forms\Components\Section::make('Identitas Usaha')
+        return $schema
+            ->components([
+                Section::make('Identitas Usaha')
                     ->schema([
                         Forms\Components\TextInput::make('nama_usaha')
                             ->required()
@@ -75,7 +77,7 @@ class UmkmResource extends Resource
                             ->columnSpanFull(),
                     ])->columns(2),
 
-                Forms\Components\Section::make('Status & Teknis')
+                Section::make('Status & Teknis')
                     ->schema([
                         Forms\Components\Select::make('status')
                             ->options([
@@ -143,8 +145,8 @@ class UmkmResource extends Resource
                 Tables\Filters\SelectFilter::make('desa')
                     ->options(\App\Models\Desa::pluck('nama_desa', 'nama_desa')),
             ])
-            ->actions([
-                Tables\Actions\Action::make('suspend')
+            ->recordActions([
+                Actions\Action::make('suspend')
                     ->label('Suspend')
                     ->icon('heroicon-o-x-circle')
                     ->color('danger')
@@ -161,7 +163,7 @@ class UmkmResource extends Resource
                             'notes' => 'Suspended by admin due to violation',
                         ]);
                     }),
-                Tables\Actions\Action::make('reactivate')
+                Actions\Action::make('reactivate')
                     ->label('Aktifkan')
                     ->icon('heroicon-o-arrow-path')
                     ->color('success')
@@ -175,7 +177,7 @@ class UmkmResource extends Resource
                             'notes' => 'Reactivated by admin',
                         ]);
                     }),
-                Tables\Actions\Action::make('verify')
+                Actions\Action::make('verify')
                     ->label('Verifikasi')
                     ->icon('heroicon-o-check-badge')
                     ->color('success')
@@ -189,12 +191,12 @@ class UmkmResource extends Resource
                             'notes' => 'Verified by admin via dashboard',
                         ]);
                     }),
-                Tables\Actions\EditAction::make(),
-                Tables\Actions\DeleteAction::make(),
+                Actions\EditAction::make(),
+                Actions\DeleteAction::make(),
             ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+            ->toolbarActions([
+                Actions\BulkActionGroup::make([
+                    Actions\DeleteBulkAction::make(),
                 ]),
             ]);
     }

@@ -461,7 +461,7 @@ class DesaConfirmationService
         foreach ($pending as $service) {
             $master = $this->resolveMasterLayanan($service);
             $reminderHours = max(1, (int) ($master?->desa_sla_hours ?? 2));
-            $hoursElapsed = $service->created_at->diffInHours(now());
+            $hoursElapsed = (int) $service->created_at->diffInHours(now(), true);
 
             $operators = $service->desa_id
                 ? DesaServiceOperator::active()->where('desa_id', $service->desa_id)->get()

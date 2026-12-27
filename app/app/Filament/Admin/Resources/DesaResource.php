@@ -4,28 +4,30 @@ namespace App\Filament\Admin\Resources;
 
 use App\Filament\Admin\Resources\DesaResource\Pages;
 use App\Models\Desa;
+use Filament\Actions;
 use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 
 class DesaResource extends Resource
 {
-    protected static ?string $navigationIcon = 'heroicon-o-home-modern';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-home-modern';
 
-    protected static ?string $navigationGroup = 'MASTER DATA';
+    protected static string|\UnitEnum|null $navigationGroup = 'MASTER DATA';
 
     public static function canViewAny(): bool
     {
         return auth()->user()->isSuperAdmin() || auth()->user()->isOperatorKecamatan();
     }
 
-    public static function form(Form $form): Form
+    public static function form(Schema $schema): Schema
     {
-        return $form
-            ->schema([
-                Forms\Components\Section::make('Informasi Desa')
+        return $schema
+            ->components([
+                Section::make('Informasi Desa')
                     ->schema([
                         Forms\Components\TextInput::make('kode_desa')
                             ->required()
@@ -103,13 +105,13 @@ class DesaResource extends Resource
                         Desa::STATUS_TIDAK_AKTIF => 'Tidak Aktif',
                     ]),
             ])
-            ->actions([
-                Tables\Actions\EditAction::make(),
-                Tables\Actions\DeleteAction::make(),
+            ->recordActions([
+                Actions\EditAction::make(),
+                Actions\DeleteAction::make(),
             ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+            ->toolbarActions([
+                Actions\BulkActionGroup::make([
+                    Actions\DeleteBulkAction::make(),
                 ]),
             ]);
     }

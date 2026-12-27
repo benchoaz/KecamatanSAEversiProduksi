@@ -4,9 +4,10 @@ namespace App\Filament\Admin\Resources;
 
 use App\Filament\Admin\Resources\DokumenPencairanDesaResource\Pages;
 use App\Models\DokumenPencairanDesa;
+use Filament\Actions;
 use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,9 +16,9 @@ class DokumenPencairanDesaResource extends Resource
 {
     protected static ?string $model = DokumenPencairanDesa::class;
 
-    protected static ?string $navigationIcon = 'heroicon-o-document-plus';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-document-plus';
 
-    protected static ?string $navigationGroup = 'EKONOMI & PEMBANGUNAN';
+    protected static string|\UnitEnum|null $navigationGroup = 'EKONOMI & PEMBANGUNAN';
 
     protected static ?string $navigationLabel = 'Syarat Pencairan DD';
 
@@ -41,12 +42,12 @@ class DokumenPencairanDesaResource extends Resource
         return $query;
     }
 
-    public static function form(Form $form): Form
+    public static function form(Schema $schema): Schema
     {
         $user = auth()->user();
 
-        return $form
-            ->schema([
+        return $schema
+            ->components([
                 Forms\Components\Select::make('desa_id')
                     ->label('Desa')
                     ->relationship('desa', 'nama_desa')
@@ -119,18 +120,18 @@ class DokumenPencairanDesaResource extends Resource
                         'laporan_realisasi_tahap_sebelumnya' => 'Realisasi Tahap Lalu',
                     ]),
             ])
-            ->actions([
-                Tables\Actions\Action::make('download')
+            ->recordActions([
+                Actions\Action::make('download')
                     ->label('Download PDF')
                     ->icon('heroicon-o-arrow-down-tray')
                     ->url(fn (DokumenPencairanDesa $record): string => asset('storage/'.$record->file_path))
                     ->openUrlInNewTab(),
-                Tables\Actions\EditAction::make(),
-                Tables\Actions\DeleteAction::make(),
+                Actions\EditAction::make(),
+                Actions\DeleteAction::make(),
             ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+            ->toolbarActions([
+                Actions\BulkActionGroup::make([
+                    Actions\DeleteBulkAction::make(),
                 ]),
             ]);
     }

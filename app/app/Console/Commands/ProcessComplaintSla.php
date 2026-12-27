@@ -47,7 +47,7 @@ class ProcessComplaintSla extends Command
         $breached = 0;
 
         foreach ($openComplaints as $item) {
-            $ageMinutes = $item->created_at ? $item->created_at->diffInMinutes($now) : 0;
+            $ageMinutes = $item->created_at ? (int) $item->created_at->diffInMinutes($now, true) : 0;
             $thresholds = $item->slaThresholdsMinutes();
             $isDarurat = ($item->urgency === PublicService::URGENCY_DARURAT);
 

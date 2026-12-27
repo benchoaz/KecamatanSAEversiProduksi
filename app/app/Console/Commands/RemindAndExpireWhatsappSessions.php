@@ -47,7 +47,7 @@ class RemindAndExpireWhatsappSessions extends Command
                 continue;
             }
 
-            $idleHours = $session->updated_at->diffInHours($now);
+            $idleHours = (int) $session->updated_at->diffInHours($now, true);
             $temp = is_array($session->temp_data) ? $session->temp_data : [];
 
             // Case A: >= 12 hours idle -> clear session & send 1 polite expiry notice
@@ -88,7 +88,7 @@ class RemindAndExpireWhatsappSessions extends Command
                 ->get();
 
             foreach ($newsSessions as $ns) {
-                $idleHours = $ns->updated_at->diffInHours($now);
+                $idleHours = (int) $ns->updated_at->diffInHours($now, true);
                 $meta = is_array($ns->extracted_5w1h) ? $ns->extracted_5w1h : [];
 
                 if ($idleHours >= 12 || ($ns->expires_at && $ns->expires_at->isPast())) {

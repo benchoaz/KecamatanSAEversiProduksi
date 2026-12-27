@@ -4,9 +4,12 @@ namespace App\Filament\Admin\Resources;
 
 use App\Filament\Admin\Resources\AnnouncementResource\Pages;
 use App\Models\Announcement;
+use Filament\Actions;
 use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 
@@ -14,18 +17,18 @@ class AnnouncementResource extends Resource
 {
     protected static ?string $model = Announcement::class;
 
-    protected static ?string $navigationIcon = 'heroicon-o-megaphone';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-megaphone';
 
     public static function canViewAny(): bool
     {
         return auth()->user()->isSuperAdmin() || auth()->user()->isOperatorKecamatan();
     }
 
-    public static function form(Form $form): Form
+    public static function form(Schema $schema): Schema
     {
-        return $form
-            ->schema([
-                Forms\Components\Section::make('Detail Pengumuman')
+        return $schema
+            ->components([
+                Section::make('Detail Pengumuman')
                     ->schema([
                         Forms\Components\TextInput::make('title')
                             ->required()
@@ -58,7 +61,7 @@ class AnnouncementResource extends Resource
                             ->options(fn () => \App\Models\Desa::pluck('nama_desa', 'id')->toArray())
                             ->searchable()
                             ->preload()
-                            ->visible(fn (Forms\Get $get) => $get('target_type') === 'specific_desa'),
+                            ->visible(fn (Get $get) => $get('target_type') === 'specific_desa'),
                         Forms\Components\Select::make('display_mode')
                             ->label('Mode Tampilan')
                             ->options([
@@ -73,7 +76,7 @@ class AnnouncementResource extends Resource
                             ->label('Kecepatan Tulisan Berjalan')
                             ->options(Announcement::tickerSpeedOptions())
                             ->default(Announcement::SPEED_SLOW)
-                            ->visible(fn (Forms\Get $get) => ($get('display_mode') ?? 'ticker') === 'ticker'),
+                            ->visible(fn (Get $get) => ($get('display_mode') ?? 'ticker') === 'ticker'),
                         Forms\Components\Select::make('priority')
                             ->label('Prioritas')
                             ->options([
@@ -140,13 +143,13 @@ class AnnouncementResource extends Resource
                     ]),
                 Tables\Filters\TernaryFilter::make('is_active'),
             ])
-            ->actions([
-                Tables\Actions\EditAction::make(),
-                Tables\Actions\DeleteAction::make(),
+            ->recordActions([
+                Actions\EditAction::make(),
+                Actions\DeleteAction::make(),
             ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+            ->toolbarActions([
+                Actions\BulkActionGroup::make([
+                    Actions\DeleteBulkAction::make(),
                 ]),
             ]);
     }

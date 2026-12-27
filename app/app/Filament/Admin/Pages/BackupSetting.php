@@ -4,23 +4,23 @@ namespace App\Filament\Admin\Pages;
 
 use App\Models\BackupLog;
 use App\Models\ModuleSetting;
-use Filament\Forms\Components\Section;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
-use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 
 class BackupSetting extends Page implements HasForms
 {
     use InteractsWithForms;
 
-    protected static ?string $navigationIcon = 'heroicon-o-cloud';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-cloud';
 
-    protected static string $view = 'filament.admin.pages.backup-setting';
+    protected string $view = 'filament.admin.pages.backup-setting';
 
-    protected static ?string $navigationGroup = 'Konfigurasi Sistem';
+    protected static string|\UnitEnum|null $navigationGroup = 'Konfigurasi Sistem';
 
     protected static ?string $navigationLabel = 'Pengaturan Backup';
 
@@ -43,10 +43,10 @@ class BackupSetting extends Page implements HasForms
         ]);
     }
 
-    public function form(Form $form): Form
+    public function form(Schema $schema): Schema
     {
-        return $form
-            ->schema([
+        return $schema
+            ->components([
                 Section::make('Konfigurasi Rclone (Google Drive / Cloudflare R2)')
                     ->description('Tentukan lokasi folder cloud tempat file backup akan disimpan secara otomatis.')
                     ->schema([
