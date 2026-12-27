@@ -35,7 +35,7 @@ RUN apk add --no-cache --virtual .build-deps \
     && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j$(nproc) \
         pdo pdo_mysql pdo_pgsql mbstring exif pcntl bcmath opcache zip intl gd \
-    && pecl install redis-6.0.2 \
+    && pecl install redis-6.2.0 \
     && docker-php-ext-enable redis \
     && apk del .build-deps
 

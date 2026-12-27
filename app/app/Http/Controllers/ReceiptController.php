@@ -3,11 +3,28 @@
 namespace App\Http\Controllers;
 
 use App\Models\PublicService;
+use BaconQrCode\Common\ErrorCorrectionLevel;
+use BaconQrCode\Renderer\Image\SvgImageBackEnd;
+use BaconQrCode\Renderer\ImageRenderer;
+use BaconQrCode\Renderer\RendererStyle\RendererStyle;
+use BaconQrCode\Writer;
 use Barryvdh\DomPDF\Facade\Pdf;
-use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 class ReceiptController extends Controller
 {
+    /**
+     * Build SVG QR code directly with bacon/bacon-qr-code (replaces abandoned simple-qrcode).
+     */
+    protected function buildSvgQr(string $content, int $size = 200): string
+    {
+        $renderer = new ImageRenderer(
+            new RendererStyle($size),
+            new SvgImageBackEnd()
+        );
+
+        return (new Writer($renderer))->writeString($content, 'UTF-8', ErrorCorrectionLevel::H());
+    }
+
     /**
      * Generate PDF Receipt with QR Code
      */
@@ -19,10 +36,7 @@ class ReceiptController extends Controller
 
         // Generate QR Code as SVG instead of PNG (removes imagick dependency)
         $trackingUrl = route('public.tracking').'?q='.$service->uuid;
-        $qrCode = base64_encode(QrCode::format('svg')
-            ->size(200)
-            ->errorCorrection('H')
-            ->generate($trackingUrl));
+        $qrCode = base64_encode($this->buildSvgQr($trackingUrl, 200));
 
         // Prepare data for PDF
         $data = [
@@ -52,10 +66,7 @@ class ReceiptController extends Controller
             ->firstOrFail();
 
         $trackingUrl = route('public.tracking').'?q='.$service->uuid;
-        $qrCode = base64_encode(QrCode::format('svg')
-            ->size(200)
-            ->errorCorrection('H')
-            ->generate($trackingUrl));
+        $qrCode = base64_encode($this->buildSvgQr($trackingUrl, 200));
 
         $data = [
             'service' => $service,
@@ -75,9 +86,8 @@ class ReceiptController extends Controller
         $service = PublicService::where('uuid', $uuid)->firstOrFail();
         $trackingUrl = route('public.tracking').'?q='.$service->uuid;
 
-        return QrCode::format('svg')
-            ->size(300)
-            ->errorCorrection('H')
-            ->generate($trackingUrl);
+        return response($this->buildSvgQr($trackingUrl, 300), 200, [
+            'Content-Type' => 'image/svg+xml',
+        ]);
     }
 }

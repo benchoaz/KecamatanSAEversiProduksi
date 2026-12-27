@@ -1,6 +1,6 @@
 # Simplified PHP FPM Dockerfile for Cloud Shell
 
-FROM php:8.1-fpm-alpine
+FROM php:8.3-fpm-alpine
 
 # Install system dependencies
 RUN apk add --no-cache \
