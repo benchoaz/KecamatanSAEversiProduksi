@@ -35,8 +35,7 @@ class UmkmPhotoStudioService
     public static function presetOptions(): array
     {
         return [
-            self::PRESET_ORIGINAL_BANNER => 'Foto Asli + Banner Promosi (Rekomendasi — Cepat & Akurat)',
-            self::PRESET_ORIGINAL_RAW => 'Gambar Asli Polos (Sudah Diedit / Desain Sendiri)',
+            self::PRESET_ORIGINAL_RAW => 'Foto Asli Polos (Bersih Tanpa Bingkai Teks)',
         ];
     }
 
@@ -50,12 +49,8 @@ class UmkmPhotoStudioService
      */
     public function resolvePreset(string $requestedPreset, Umkm $umkm, ?UmkmProduct $product = null): string
     {
-        if ($requestedPreset === self::PRESET_ORIGINAL_RAW) {
-            return self::PRESET_ORIGINAL_RAW;
-        }
-
-        // Always default to crisp original photo + clean promo banner (never unstable free Pollinations).
-        return self::PRESET_ORIGINAL_BANNER;
+        // Opsi 2 (Clean Media-First): always use clean original/uploaded photo without rigid PHP GD text banners.
+        return self::PRESET_ORIGINAL_RAW;
     }
 
     /**

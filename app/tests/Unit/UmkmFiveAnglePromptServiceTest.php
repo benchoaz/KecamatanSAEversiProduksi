@@ -66,14 +66,43 @@ class UmkmFiveAnglePromptServiceTest extends TestCase
         }
     }
 
-    public function test_photo_studio_defaults_to_original_banner_without_pollinations(): void
+    public function test_photo_studio_defaults_to_clean_original_raw_without_banners(): void
     {
         $svc = new \App\Services\UmkmPhotoStudioService;
         $options = \App\Services\UmkmPhotoStudioService::presetOptions();
 
-        $this->assertSame(['original_banner', 'original_raw'], array_keys($options));
+        $this->assertSame(['original_raw'], array_keys($options));
         $umkm = new \App\Models\Umkm(['nama_usaha' => 'Cangkarok Bu Sri', 'jenis_usaha' => 'kuliner']);
-        $this->assertSame('original_banner', $svc->resolvePreset('auto', $umkm));
-        $this->assertSame('original_raw', $svc->resolvePreset('original_raw', $umkm));
+        $this->assertSame('original_raw', $svc->resolvePreset('auto', $umkm));
+        $this->assertSame('original_raw', $svc->resolvePreset('original_banner', $umkm));
+
+        $posterSvc = app(\App\Services\UmkmPosterService::class);
+        $noPhoto = $posterSvc->generatePosters($umkm, null, 999991);
+        $this->assertNull($noPhoto['square']);
+        $this->assertNull($noPhoto['vertical']);
+        $this->assertSame('no_photo', $noPhoto['image_engine']);
+
+        $tmpSrc = sys_get_temp_dir().'/clean_photo_test_'.uniqid().'.jpg';
+        $im = imagecreatetruecolor(800, 600);
+        imagefill($im, 0, 0, imagecolorallocate($im, 210, 140, 60));
+        imagejpeg($im, $tmpSrc, 90);
+        imagedestroy($im);
+
+        try {
+            $res = $posterSvc->generatePosters($umkm, null, 999992, 'original_raw', $tmpSrc);
+            $this->assertSame('custom_upload', $res['image_engine']);
+            $this->assertNotNull($res['square']);
+            $this->assertNotNull($res['vertical']);
+            $sqDim = getimagesize(\Illuminate\Support\Facades\Storage::disk('public')->path($res['square']));
+            $vtDim = getimagesize(\Illuminate\Support\Facades\Storage::disk('public')->path($res['vertical']));
+            $this->assertSame(1080, $sqDim[0]);
+            $this->assertSame(1080, $sqDim[1]);
+            $this->assertSame(1080, $vtDim[0]);
+            $this->assertSame(1920, $vtDim[1]);
+        } finally {
+            @unlink($tmpSrc);
+            \Illuminate\Support\Facades\Storage::disk('public')->deleteDirectory('umkm_blasts/999991');
+            \Illuminate\Support\Facades\Storage::disk('public')->deleteDirectory('umkm_blasts/999992');
+        }
     }
 }

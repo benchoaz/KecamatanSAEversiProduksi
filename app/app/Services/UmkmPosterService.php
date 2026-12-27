@@ -45,16 +45,18 @@ class UmkmPosterService
     }
 
     /**
-     * Generate 1:1 (1080x1080 FB/IG) and 9:16 (1080x1920 TikTok/Story) commercial banners
-     * via free AI Photo Studio + local bundled Plus Jakarta Sans TTF (~8 MB RAM).
+     * Prepare clean 1:1 (1080x1080 FB/IG) and 9:16 (1080x1920 TikTok/Reels) product photos
+     * with EXIF auto-orientation and soft-blur ambient fill (zero rigid PHP GD text banners).
+     * Returns null paths when the UMKM has no photo yet (no ugly green placeholder box).
      *
-     * @return array{square: string, vertical: string, preset: string, image_engine: string}
+     * @return array{square: ?string, vertical: ?string, preset: string, image_engine: string}
      */
     public function generatePosters(
         Umkm $umkm,
         ?UmkmProduct $product,
         int $campaignId,
-        string $requestedPreset = UmkmPhotoStudioService::PRESET_AUTO
+        string $requestedPreset = UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
+        ?string $customSourcePath = null
     ): array {
         $dir = "umkm_blasts/{$campaignId}";
         Storage::disk('public')->makeDirectory($dir);
@@ -62,59 +64,118 @@ class UmkmPosterService
         $squareRel = "{$dir}/poster_square.jpg";
         $verticalRel = "{$dir}/poster_vertical.jpg";
 
-        [$sourcePath, $sourceRel] = $this->resolveSourceImage($umkm, $product);
+        if ($customSourcePath && is_file($customSourcePath)) {
+            $effectivePath = $customSourcePath;
+            $engine = 'custom_upload';
+        } else {
+            [$sourcePath, $sourceRel] = $this->resolveSourceImage($umkm, $product);
+            $prepared = $this->photoStudio->prepareProductImage(
+                $sourcePath,
+                $sourceRel,
+                $umkm,
+                $product,
+                $campaignId,
+                UmkmPhotoStudioService::PRESET_ORIGINAL_RAW
+            );
+            $effectivePath = $prepared['path'];
+            $engine = $prepared['engine'];
+        }
 
-        $prepared = $this->photoStudio->prepareProductImage(
-            $sourcePath,
-            $sourceRel,
-            $umkm,
-            $product,
-            $campaignId,
-            $requestedPreset
-        );
-
-        $effectivePath = $prepared['path'];
-        $preset = $prepared['preset'];
-        $engine = $prepared['engine'];
-
-        $rawRegion = trim((string) (appProfile()?->region_name ?: 'Besuk'));
-        $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
-        $cleanDesa = trim((string) preg_replace('/^desa\s+/iu', '', (string) ($umkm->desa ?: $region)));
-
-        $category = $this->resolveDisplayCategory($umkm, $product);
-        $rawDesc = trim((string) ($product?->deskripsi ?: $umkm->deskripsi ?: ''));
-        $tagline = $rawDesc !== '' ? mb_substr(preg_replace('/\s+/', ' ', $rawDesc), 0, 72) : '';
-
-        $data = [
-            'title' => (string) ($product?->nama_produk ?: $umkm->nama_usaha),
-            'store' => (string) $umkm->nama_usaha,
-            'tagline' => $tagline,
-            'category' => $category,
-            'desa_short' => 'DESA '.mb_strtoupper($cleanDesa),
-            'desa' => 'Desa '.$cleanDesa.', Kec. '.$region,
-            'region' => $region,
-            'price' => $this->formatPrice($product),
-            'wa' => (string) ($umkm->no_wa ?: '-'),
-            'polish_local' => ($engine === 'local_enhanced'),
-        ];
+        if (! $effectivePath || ! is_file($effectivePath)) {
+            return [
+                'square' => null,
+                'vertical' => null,
+                'preset' => UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
+                'image_engine' => 'no_photo',
+            ];
+        }
 
         $squareOut = Storage::disk('public')->path($squareRel);
         $verticalOut = Storage::disk('public')->path($verticalRel);
 
-        if ($preset === UmkmPhotoStudioService::PRESET_ORIGINAL_RAW && $effectivePath && is_file($effectivePath)) {
-            $this->renderRawFitCanvas(1080, 1080, $effectivePath, $squareOut);
-            $this->renderRawFitCanvas(1080, 1920, $effectivePath, $verticalOut);
-        } else {
-            $this->renderEditorialBanner(1080, 1080, $effectivePath, $data, $squareOut, false);
-            $this->renderEditorialBanner(1080, 1920, $effectivePath, $data, $verticalOut, true);
-        }
+        $this->renderCleanPhotoCanvas(1080, 1080, $effectivePath, $squareOut, true);
+        $this->renderCleanPhotoCanvas(1080, 1920, $effectivePath, $verticalOut, false);
 
         return [
             'square' => $squareRel,
             'vertical' => $verticalRel,
-            'preset' => $preset,
+            'preset' => UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
             'image_engine' => $engine,
         ];
+    }
+
+    /**
+     * Render a clean product photo (EXIF auto-oriented, JPEG q92) without any text banner.
+     * - Square (1:1): clean full-bleed center fit over soft blurred ambient edges if non-square.
+     * - Vertical (9:16): product centered intact over soft Gaussian-blurred ambient backdrop (Instagram Story style).
+     */
+    protected function renderCleanPhotoCanvas(int $w, int $h, string $sourcePath, string $outPath, bool $preferCover): void
+    {
+        $bytes = @file_get_contents($sourcePath);
+        $src = $bytes ? @imagecreatefromstring($bytes) : false;
+        if (! $src) {
+            return;
+        }
+
+        // Auto-orient EXIF for mobile JPEG uploads
+        if (function_exists('exif_read_data')) {
+            $exif = @exif_read_data($sourcePath);
+            $orientation = (int) ($exif['Orientation'] ?? 1);
+            $rotated = match ($orientation) {
+                3 => imagerotate($src, 180, 0),
+                6 => imagerotate($src, -90, 0),
+                8 => imagerotate($src, 90, 0),
+                default => false,
+            };
+            if ($rotated !== false) {
+                imagedestroy($src);
+                $src = $rotated;
+            }
+        }
+
+        $sw = imagesx($src);
+        $sh = imagesy($src);
+
+        $canvas = imagecreatetruecolor($w, $h);
+        imagealphablending($canvas, true);
+
+        // 1. Soft Gaussian-blurred ambient background from the photo itself (zero black bars, zero rigid banners)
+        $bgSmallW = max(32, (int) round($w / 12));
+        $bgSmallH = max(32, (int) round($h / 12));
+        $bgSmall = imagecreatetruecolor($bgSmallW, $bgSmallH);
+        $coverScaleBg = max($bgSmallW / max(1, $sw), $bgSmallH / max(1, $sh));
+        $bgW = (int) round($sw * $coverScaleBg);
+        $bgH = (int) round($sh * $coverScaleBg);
+        $bgX = (int) round(($bgSmallW - $bgW) / 2);
+        $bgY = (int) round(($bgSmallH - $bgH) / 2);
+        imagecopyresampled($bgSmall, $src, $bgX, $bgY, 0, 0, $bgW, $bgH, $sw, $sh);
+        for ($b = 0; $b < 6; $b++) {
+            @imagefilter($bgSmall, IMG_FILTER_GAUSSIAN_BLUR);
+        }
+        @imagefilter($bgSmall, IMG_FILTER_BRIGHTNESS, -12);
+        imagecopyresampled($canvas, $bgSmall, 0, 0, 0, 0, $w, $h, $bgSmallW, $bgSmallH);
+        imagedestroy($bgSmall);
+
+        // 2. Main product image crisp & centered
+        $ratio = $sw / max(1, $sh);
+        $targetRatio = $w / max(1, $h);
+        if ($preferCover && abs($ratio - $targetRatio) <= 0.35) {
+            // Nearly matching aspect ratio -> crisp full-bleed center crop
+            $scale = max($w / max(1, $sw), $h / max(1, $sh));
+        } else {
+            // Keep entire product packaging 100% intact (contain)
+            $scale = min($w / max(1, $sw), $h / max(1, $sh));
+        }
+        $dw = (int) round($sw * $scale);
+        $dh = (int) round($sh * $scale);
+        $dx = (int) round(($w - $dw) / 2);
+        $dy = (int) round(($h - $dh) / 2);
+
+        imagecopyresampled($canvas, $src, $dx, $dy, 0, 0, $dw, $dh, $sw, $sh);
+
+        imagejpeg($canvas, $outPath, 92);
+        imagedestroy($src);
+        imagedestroy($canvas);
     }
 
     /**

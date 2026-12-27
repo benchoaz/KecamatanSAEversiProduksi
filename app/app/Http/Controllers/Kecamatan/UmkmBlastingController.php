@@ -171,18 +171,27 @@ class UmkmBlastingController extends Controller
 
     public function generate(Request $request, UmkmBlastingService $blastingService)
     {
-        $presetKeys = implode(',', array_keys(UmkmPhotoStudioService::presetOptions()));
         $validated = $request->validate([
             'umkm_id' => 'nullable|string|exists:umkm,id',
             'platforms' => 'nullable|array',
             'platforms.*' => 'in:facebook,instagram,tiktok,whatsapp_group',
-            'poster_style' => "nullable|in:{$presetKeys}",
+            'custom_photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:8192',
             'youtube_url' => 'nullable|url|max:255',
             'social_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
         ]);
 
         if (! empty($validated['youtube_url']) && ! \App\Helpers\YoutubeHelper::extractId($validated['youtube_url'])) {
             return redirect()->back()->withErrors(['youtube_url' => 'Tautan YouTube tidak valid.']);
+        }
+
+        $customPhotoAbs = null;
+        if ($request->hasFile('custom_photo')) {
+            $realPath = $request->file('custom_photo')->getRealPath();
+            $dim = @getimagesize($realPath);
+            if (! $dim || ($dim[0] ?? 0) <= 0 || ($dim[1] ?? 0) <= 0 || ($dim[0] ?? 0) > 6000 || ($dim[1] ?? 0) > 6000) {
+                return redirect()->back()->withErrors(['custom_photo' => 'Dimensi foto maksimal 6000×6000 piksel.']);
+            }
+            $customPhotoAbs = $realPath;
         }
 
         if (! empty($validated['umkm_id'])) {
@@ -197,8 +206,7 @@ class UmkmBlastingController extends Controller
         }
 
         $platforms = ! empty($validated['platforms']) ? $validated['platforms'] : ['facebook', 'instagram', 'tiktok'];
-        $posterStyle = (string) ($validated['poster_style'] ?? UmkmPhotoStudioService::PRESET_ORIGINAL_BANNER);
-        $campaign = $blastingService->createDraftCampaign($umkm, null, $platforms, $posterStyle);
+        $campaign = $blastingService->createDraftCampaign($umkm, null, $platforms, UmkmPhotoStudioService::PRESET_ORIGINAL_RAW, $customPhotoAbs);
         $extraVideo = [];
         if (! empty($validated['youtube_url'])) {
             $extraVideo['youtube_url'] = $validated['youtube_url'];
@@ -221,15 +229,15 @@ class UmkmBlastingController extends Controller
         if (! empty($extraVideo)) {
             $campaign->update($extraVideo);
         }
-        $engine = (string) (($campaign->captions ?? [])['_image_engine'] ?? 'local_enhanced');
+        $engine = (string) (($campaign->captions ?? [])['_image_engine'] ?? 'original');
         $engineLabel = match ($engine) {
-            'ai_pollinations_kontext' => 'AI Studio (Pollinations FLUX Kontext)',
-            'original' => 'Gambar Asli User',
-            default => 'Banner Studio Lokal',
+            'custom_upload' => 'Foto Custom / Hasil Prompt Studio',
+            'no_photo' => 'Belum Ada Foto (unggah atau buat via Prompt Studio)',
+            default => 'Foto Asli Polos',
         };
 
         return redirect()->route('kecamatan.umkm.blasting.index')
-            ->with('success', "Draf kampanye & poster 1:1 / 9:16 untuk \"{$campaign->title}\" berhasil dibuat (visual: {$engineLabel}, copy: {$campaign->ai_source}).");
+            ->with('success', "Draf kampanye & caption untuk \"{$campaign->title}\" berhasil dibuat (media: {$engineLabel}).");
     }
 
     public function update(Request $request, int $id)
@@ -421,7 +429,7 @@ class UmkmBlastingController extends Controller
             : null;
 
         if (! $videoUrl && ! $posterRel) {
-            return redirect()->back()->with('error', 'Poster atau video kampanye belum tersedia. Klik tombol Regenerasi terlebih dahulu.');
+            return redirect()->back()->with('error', 'Kampanye ini belum memiliki foto atau video. Unggah foto produk atau buat dulu lewat Prompt Studio sebelum mempublikasikan.');
         }
 
         $imageUrl = $posterRel ? "{$baseUrl}/storage/{$posterRel}" : null;

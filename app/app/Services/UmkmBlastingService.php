@@ -55,7 +55,8 @@ class UmkmBlastingService
         Umkm $umkm,
         ?UmkmProduct $product = null,
         array $platforms = ['facebook', 'instagram', 'tiktok'],
-        string $posterStyle = UmkmPhotoStudioService::PRESET_AUTO
+        string $posterStyle = UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
+        ?string $customPhotoAbs = null
     ): UmkmBlastCampaign {
         if (! $product) {
             $product = $umkm->products()->where('is_available', true)->first();
@@ -77,13 +78,7 @@ class UmkmBlastingService
 
         $smartUrl = $this->buildSmartUrl($umkm, $campaign->id, 'facebook');
         $copy = $this->aiService->generateCampaignCopy($umkm, $product, $smartUrl);
-        $posters = $this->posterService->generatePosters($umkm, $product, $campaign->id, $posterStyle);
-        $carouselSlides = [];
-        try {
-            $carouselSlides = $this->posterService->generateCarouselSlides($umkm, $product, $campaign->id, $smartUrl);
-        } catch (\Throwable $e) {
-            Log::warning("[UMKM Carousel] Gagal buat 3 slide kampanye #{$campaign->id}: ".$e->getMessage());
-        }
+        $posters = $this->posterService->generatePosters($umkm, $product, $campaign->id, UmkmPhotoStudioService::PRESET_ORIGINAL_RAW, $customPhotoAbs);
 
         $campaign->update([
             'poster_square_path' => $posters['square'],
@@ -95,7 +90,7 @@ class UmkmBlastingService
                 'whatsapp' => $copy['whatsapp'],
                 '_poster_style' => $posters['preset'],
                 '_image_engine' => $posters['image_engine'],
-                '_carousel_slides' => $carouselSlides,
+                '_carousel_slides' => [],
             ],
             'tiktok_video_script' => $copy['tiktok_video_script'],
             'ai_source' => $copy['ai_source'],
@@ -155,18 +150,11 @@ class UmkmBlastingService
             throw new \RuntimeException('Data UMKM untuk kampanye ini tidak ditemukan atau sudah dihapus.');
         }
 
-        $style = $posterStyle ?: (string) ($caps['_poster_style'] ?? UmkmPhotoStudioService::PRESET_AUTO);
         $smartUrl = $this->buildSmartUrl($campaign->umkm, $campaign->id, 'facebook');
         $copy = $this->aiService->generateCampaignCopy($campaign->umkm, $campaign->product, $smartUrl);
-        $posters = $this->posterService->generatePosters($campaign->umkm, $campaign->product, $campaign->id, $style);
-        $carouselSlides = [];
-        try {
-            $carouselSlides = $this->posterService->generateCarouselSlides($campaign->umkm, $campaign->product, $campaign->id, $smartUrl);
-        } catch (\Throwable $e) {
-            Log::warning("[UMKM Carousel] Gagal regenerasi 3 slide kampanye #{$campaign->id}: ".$e->getMessage());
-        }
+        $posters = $this->posterService->generatePosters($campaign->umkm, $campaign->product, $campaign->id, UmkmPhotoStudioService::PRESET_ORIGINAL_RAW);
 
-        // Pertahankan metadata internal lain (mis. _media_prompts dari Prompt Studio, _ai_media)
+        // Pertahankan metadata internal lain (mis. _media_prompts dari Prompt Studio, _ai_media, _video_studio)
         $preservedMeta = array_filter(
             $campaign->captions ?? [],
             fn ($v, $k) => is_string($k) && str_starts_with($k, '_'),
@@ -174,16 +162,16 @@ class UmkmBlastingService
         );
 
         $campaign->update([
-            'poster_square_path' => $posters['square'],
-            'poster_vertical_path' => $posters['vertical'],
+            'poster_square_path' => $campaign->poster_square_path ?: $posters['square'],
+            'poster_vertical_path' => $campaign->poster_vertical_path ?: $posters['vertical'],
             'captions' => array_merge($preservedMeta, [
                 'facebook' => $copy['facebook'],
                 'instagram' => $copy['instagram'],
                 'tiktok' => $copy['tiktok'],
                 'whatsapp' => $copy['whatsapp'],
                 '_poster_style' => $posters['preset'],
-                '_image_engine' => $posters['image_engine'],
-                '_carousel_slides' => $carouselSlides,
+                '_image_engine' => $preservedMeta['_image_engine'] ?? $posters['image_engine'],
+                '_carousel_slides' => [],
             ]),
             'tiktok_video_script' => $copy['tiktok_video_script'],
             'ai_source' => $copy['ai_source'],

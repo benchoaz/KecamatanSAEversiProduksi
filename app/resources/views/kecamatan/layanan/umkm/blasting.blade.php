@@ -450,14 +450,14 @@
                             </select>
                         </div>
                         <div class="mb-2">
-                            <label class="form-label small fw-semibold text-slate-700 mb-1">Gaya Visual &amp; Foto Studio</label>
-                            <select name="poster_style" class="form-select form-select-sm">
-                                @foreach($posterPresets ?? [] as $pKey => $pLabel)
-                                    <option value="{{ $pKey }}">{{ $pLabel }}</option>
-                                @endforeach
-                            </select>
+                            <label class="form-label small fw-semibold text-slate-700 mb-1">Foto Produk / Hasil Prompt Studio (opsional)</label>
+                            <input type="file" name="custom_photo" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm"
+                                onchange="if(this.files[0] && this.files[0].size > 8*1024*1024){ alert('Ukuran foto maksimal 8 MB.'); this.value=''; }">
                             <div class="text-slate-500 mt-1" style="font-size:0.7rem;">
-                                Memakai foto asli warga agar kemasan 100% akurat (&lt; 1 dtk). Ingin foto/video kelas studio AI? Klik <strong>Prompt Studio</strong> di atas.
+                                Kosongkan untuk memakai <strong>Foto Asli Polos</strong> dari Etalase (tanpa bingkai kaku).
+                                @if(!empty($promptStudio['enabled']))
+                                    Belum punya foto bagus? <a href="javascript:void(0)" onclick="window.openPromptStudio && window.openPromptStudio()" class="fw-semibold text-decoration-none" style="color:#0f5c4d;">Buka Prompt Studio</a>.
+                                @endif
                             </div>
                         </div>
                         <details class="border rounded-3 px-3 py-2 mb-2" style="border-color:#e2e8f0;background:#f8fafc;">
@@ -487,7 +487,7 @@
                             </div>
                         </div>
                         <button type="submit" class="btn btn-sm w-100 text-white fw-semibold rounded-3 py-2" style="background:#0f5c4d;">
-                            <i class="fas fa-palette me-1"></i> Generate Poster &amp; Caption
+                            <i class="fas fa-plus-circle me-1"></i> Buat Draf Kampanye &amp; Caption AI
                         </button>
                     </form>
                 </div>
@@ -602,9 +602,9 @@
                             $activeStyle = (string) ($caps['_poster_style'] ?? 'auto');
                             $activeEngine = (string) ($caps['_image_engine'] ?? '');
                             $engineBadge = match($activeEngine) {
-                                'ai_pollinations_kontext' => ['AI Studio', '#ede9fe', '#5b21b6'],
-                                'original' => ['Gambar Asli', '#e0f2fe', '#075985'],
-                                'local_enhanced' => ['Banner Lokal', '#f1f5f9', '#334155'],
+                                'custom_upload' => ['Foto Custom / AI', '#ede9fe', '#5b21b6'],
+                                'no_photo' => ['Belum Ada Foto', '#fef3c7', '#92400e'],
+                                'original', 'local_enhanced' => ['Foto Asli Polos', '#e0f2fe', '#075985'],
                                 default => null,
                             };
                             $hasManualPending = $camp->targets->contains(fn ($t) => $t->status === 'manual_takedown_required');
@@ -686,12 +686,7 @@
                                         @elseif($camp->umkm)
                                             <form action="{{ route('kecamatan.umkm.blasting.regenerate', $camp->id) }}" method="POST" class="d-flex gap-1 align-items-center">
                                                 @csrf
-                                                <select name="poster_style" class="form-select form-select-sm rounded-3" style="max-width:165px;font-size:0.73rem;" title="Pilih gaya foto/banner lalu klik Regenerasi">
-                                                    @foreach($posterPresets ?? [] as $pKey => $pLabel)
-                                                        <option value="{{ $pKey }}" {{ $activeStyle === $pKey ? 'selected' : '' }}>{{ $pLabel }}</option>
-                                                    @endforeach
-                                                </select>
-                                                <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi Poster & Caption dengan gaya terpilih"><i class="fas fa-sync-alt"></i></button>
+                                                <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi ulang Caption AI"><i class="fas fa-sync-alt"></i></button>
                                             </form>
                                         @endif
                                         <form action="{{ route('kecamatan.umkm.blasting.publish-meta', $camp->id) }}" method="POST" onsubmit="return confirm('Publikasikan poster 1:1 & caption ini langsung ke Facebook Page dan/atau Instagram aktif?')">
