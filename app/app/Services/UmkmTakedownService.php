@@ -264,7 +264,10 @@ class UmkmTakedownService
         }
 
         if ($isFullyCompleted && $campaign->umkm) {
+            $this->purgeCampaignPosters($campaign);
             $this->notifyOwnerTakedownCompleted($campaign);
+        } elseif ($isFullyCompleted) {
+            $this->purgeCampaignPosters($campaign);
         }
 
         return [
@@ -298,6 +301,7 @@ class UmkmTakedownService
 
         if ($remaining === 0) {
             $campaign->update(['takedown_completed_at' => now()]);
+            $this->purgeCampaignPosters($campaign);
             if ($campaign->umkm) {
                 $this->recordAuditLog(
                     $campaign->umkm->id,
@@ -340,6 +344,7 @@ class UmkmTakedownService
             'withdrawn_at' => $campaign->withdrawn_at ?: now(),
             'takedown_completed_at' => now(),
         ]);
+        $this->purgeCampaignPosters($campaign);
 
         if ($campaign->umkm) {
             $this->recordAuditLog(
@@ -583,6 +588,37 @@ class UmkmTakedownService
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    protected function purgeCampaignPosters(UmkmBlastCampaign $campaign): void
+    {
+        $paths = array_filter([
+            $campaign->poster_square_path,
+            $campaign->poster_vertical_path,
+        ]);
+
+        $caps = is_array($campaign->captions) ? $campaign->captions : [];
+        if (is_array($caps['_carousel_slides'] ?? null)) {
+            foreach ($caps['_carousel_slides'] as $slidePath) {
+                if (is_string($slidePath) && $slidePath !== '') {
+                    $paths[] = $slidePath;
+                }
+            }
+            $caps['_carousel_slides'] = [];
+        }
+
+        foreach ($paths as $rel) {
+            $norm = ltrim(str_replace('\\', '/', (string) $rel), '/');
+            if (str_starts_with($norm, 'umkm_blasts/') && ! str_contains($norm, '..') && Storage::disk('public')->exists($norm)) {
+                Storage::disk('public')->delete($norm);
+            }
+        }
+
+        $campaign->update([
+            'poster_square_path' => null,
+            'poster_vertical_path' => null,
+            'captions' => $caps,
+        ]);
     }
 
     protected function safeExternalUrl(?string $url): ?string

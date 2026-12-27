@@ -1125,15 +1125,18 @@ class UmkmBlastingController extends Controller
 
     public function destroy(int $id, UmkmBlastingService $blastingService)
     {
-        $campaign = UmkmBlastCampaign::findOrFail($id);
-        if (in_array($campaign->status, ['published', 'partial', 'withdrawn'], true)) {
-            return redirect()->back()->with('error', 'Kampanye yang pernah tayang tidak boleh dihapus permanen agar jejak audit & ID postingan tetap terjaga. Gunakan tombol "Tarik Promosi".');
+        $campaign = UmkmBlastCampaign::with('targets')->findOrFail($id);
+        if (in_array($campaign->status, ['published', 'partial'], true)) {
+            return redirect()->back()->with('error', 'Kampanye yang masih tayang tidak boleh dihapus permanen. Gunakan tombol "Tarik Promosi" terlebih dahulu.');
+        }
+        if ($campaign->status === 'withdrawn' && $campaign->hasPendingManualTakedown()) {
+            return redirect()->back()->with('error', 'Selesaikan dulu konfirmasi hapus manual pada semua kanal sebelum menghapus riwayat kampanye.');
         }
 
         $title = $campaign->title;
         $blastingService->deleteCampaign($campaign);
 
-        return redirect()->back()->with('success', "Draf kampanye \"{$title}\" beserta file posternya dihapus.");
+        return redirect()->back()->with('success', "Riwayat & file kampanye \"{$title}\" berhasil dihapus permanen.");
     }
 
     /**

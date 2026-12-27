@@ -756,6 +756,13 @@
                                             title="Matikan Smart Link & tarik promosi dari media sosial">
                                             <i class="fas fa-ban me-1"></i>Tarik Promosi
                                         </button>
+                                    @elseif($camp->status === 'withdrawn' && ! $hasManualPending)
+                                        <form action="{{ route('kecamatan.umkm.blasting.destroy', $camp->id) }}" method="POST" onsubmit="return confirm('Hapus permanen riwayat kampanye ini beserta seluruh file posternya?')">
+                                            @csrf @method('DELETE')
+                                            <button type="submit" class="btn btn-outline-danger btn-sm rounded-3 fw-semibold" style="font-size:0.74rem;" title="Hapus permanen riwayat & file poster">
+                                                <i class="fas fa-trash me-1"></i>Hapus Riwayat &amp; File
+                                            </button>
+                                        </form>
                                     @elseif(! in_array($camp->status, ['withdrawn'], true))
                                         <form action="{{ route('kecamatan.umkm.blasting.destroy', $camp->id) }}" method="POST" onsubmit="return confirm('Hapus draf kampanye ini beserta posternya?')">
                                             @csrf @method('DELETE')
@@ -883,7 +890,8 @@
                                 </div>
                             @endif
 
-                            {{-- Card Body: Posters (with Lightbox) + Single-Row Caption Tabs --}}
+                            {{-- Card Body: Posters (with Lightbox) + Single-Row Caption Tabs (disembunyikan bila sudah ditarik) --}}
+                            @if(! in_array($camp->status, ['withdrawn', 'cancelled'], true))
                             <div class="row g-3">
                                 <div class="col-md-4">
                                     <div class="row g-2 align-items-start">
@@ -1069,6 +1077,7 @@
                                     @endif
                                 </div>
                             </div>
+                            @endif
                         </div>
                     @empty
                         <div class="text-center py-5 text-slate-500">
