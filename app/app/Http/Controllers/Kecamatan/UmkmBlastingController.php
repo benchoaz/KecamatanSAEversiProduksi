@@ -325,12 +325,18 @@ class UmkmBlastingController extends Controller
 
         $baseUrl = rtrim((string) (AppProfile::first()?->public_url ?: config('app.url')), '/');
         $caps = is_array($campaign->captions) ? $campaign->captions : [];
+        $videoRel = (string) ($campaign->social_video_path ?? '');
+        $videoUrl = ($videoRel !== '' && ! str_contains($videoRel, '..') && Storage::disk('public')->exists($videoRel))
+            ? "{$baseUrl}/storage/{$videoRel}"
+            : null;
         $carouselRels = array_values(array_filter(
             is_array($caps['_carousel_slides'] ?? null) ? $caps['_carousel_slides'] : [],
-            fn ($rel) => is_string($rel) && Storage::disk('public')->exists($rel)
+            fn ($rel) => is_string($rel) && ! str_contains($rel, '..') && Storage::disk('public')->exists($rel)
         ));
 
-        if (count($carouselRels) >= 2) {
+        if ($videoUrl) {
+            $res = $tiktok->uploadVideoToInbox($account, $videoUrl, $campaign->title);
+        } elseif (count($carouselRels) >= 2) {
             $imageUrls = array_map(fn ($rel) => "{$baseUrl}/storage/{$rel}", $carouselRels);
             $res = $tiktok->uploadPhotoToInbox($account, $imageUrls, $campaign->title);
         } else {
@@ -352,7 +358,16 @@ class UmkmBlastingController extends Controller
                     'error_message' => null,
                 ]
             );
-            $campaign->update(['status' => 'ready_manual']);
+            $campUpdates = [];
+            if ($campaign->status !== 'published') {
+                $campUpdates['status'] = 'ready_manual';
+            }
+            if ($videoUrl && empty($campaign->social_video_delete_at)) {
+                $campUpdates['social_video_delete_at'] = now()->addMinutes(30);
+            }
+            if (! empty($campUpdates)) {
+                $campaign->update($campUpdates);
+            }
 
             return redirect()->back()->with('success', $res['message'].' (ID Draf: '.($res['external_post_id'] ?: '-').')');
         }
@@ -374,12 +389,16 @@ class UmkmBlastingController extends Controller
         $campaign = UmkmBlastCampaign::with(['umkm', 'targets'])->findOrFail($id);
         $baseUrl = rtrim((string) (AppProfile::first()?->public_url ?: config('app.url')), '/');
         $posterRel = $campaign->poster_square_path ?: $campaign->poster_vertical_path;
+        $videoRel = (string) ($campaign->social_video_path ?? '');
+        $videoUrl = ($videoRel !== '' && ! str_contains($videoRel, '..') && Storage::disk('public')->exists($videoRel))
+            ? "{$baseUrl}/storage/{$videoRel}"
+            : null;
 
-        if (! $posterRel) {
-            return redirect()->back()->with('error', 'Poster kampanye belum tersedia. Klik tombol Regenerasi terlebih dahulu.');
+        if (! $videoUrl && ! $posterRel) {
+            return redirect()->back()->with('error', 'Poster atau video kampanye belum tersedia. Klik tombol Regenerasi terlebih dahulu.');
         }
 
-        $imageUrl = "{$baseUrl}/storage/{$posterRel}";
+        $imageUrl = $posterRel ? "{$baseUrl}/storage/{$posterRel}" : null;
         $caps = $campaign->captions ?? [];
         $accounts = SocialMediaAccount::whereIn('platform', ['facebook', 'instagram'])->get()->keyBy('platform');
 
@@ -393,7 +412,7 @@ class UmkmBlastingController extends Controller
             fn ($rel) => "{$baseUrl}/storage/{$rel}",
             array_filter(
                 is_array($caps['_carousel_slides'] ?? null) ? $caps['_carousel_slides'] : [],
-                fn ($rel) => is_string($rel) && Storage::disk('public')->exists($rel)
+                fn ($rel) => is_string($rel) && ! str_contains($rel, '..') && Storage::disk('public')->exists($rel)
             )
         ));
 
@@ -413,11 +432,15 @@ class UmkmBlastingController extends Controller
             }
 
             if ($platform === 'facebook') {
-                $res = $meta->publishFacebookPhoto((string) $acc->external_account_id, (string) $acc->access_token, $imageUrl, $caption);
+                $res = $videoUrl
+                    ? $meta->publishFacebookVideo((string) $acc->external_account_id, (string) $acc->access_token, $videoUrl, $caption)
+                    : $meta->publishFacebookPhoto((string) $acc->external_account_id, (string) $acc->access_token, (string) $imageUrl, $caption);
+            } elseif ($videoUrl) {
+                $res = $meta->publishInstagramReel((string) $acc->external_account_id, (string) $acc->access_token, $videoUrl, $caption);
             } elseif (count($carouselUrls) >= 2) {
                 $res = $meta->publishInstagramCarousel((string) $acc->external_account_id, (string) $acc->access_token, $carouselUrls, $caption);
             } else {
-                $res = $meta->publishInstagramPhoto((string) $acc->external_account_id, (string) $acc->access_token, $imageUrl, $caption);
+                $res = $meta->publishInstagramPhoto((string) $acc->external_account_id, (string) $acc->access_token, (string) $imageUrl, $caption);
             }
 
             if ($res['success'] ?? false) {
@@ -459,11 +482,15 @@ class UmkmBlastingController extends Controller
         }
 
         if (! empty($okList)) {
-            $campaign->update([
+            $campUpdates = [
                 'status' => 'published',
                 'approved_by' => $campaign->approved_by ?: auth()->id(),
                 'approved_at' => $campaign->approved_at ?: now(),
-            ]);
+            ];
+            if ($videoUrl) {
+                $campUpdates['social_video_delete_at'] = now()->addMinutes(30);
+            }
+            $campaign->update($campUpdates);
             if ($campaign->umkm) {
                 $umkmUpdates = [];
                 if ($campaign->umkm->status === Umkm::STATUS_PENDING) {

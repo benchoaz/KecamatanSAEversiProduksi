@@ -63,11 +63,12 @@ class PublishScheduledUmkmBlasts extends Command
                     fn ($rel) => "{$baseUrl}/storage/{$rel}",
                     array_filter(
                         is_array($caps['_carousel_slides'] ?? null) ? $caps['_carousel_slides'] : [],
-                        fn ($rel) => is_string($rel) && \Illuminate\Support\Facades\Storage::disk('public')->exists($rel)
+                        fn ($rel) => is_string($rel) && ! str_contains($rel, '..') && \Illuminate\Support\Facades\Storage::disk('public')->exists($rel)
                     )
                 ));
-                $videoUrl = (! empty($campaign->social_video_path) && \Illuminate\Support\Facades\Storage::disk('public')->exists($campaign->social_video_path))
-                    ? "{$baseUrl}/storage/{$campaign->social_video_path}"
+                $videoRel = (string) ($campaign->social_video_path ?? '');
+                $videoUrl = ($videoRel !== '' && ! str_contains($videoRel, '..') && \Illuminate\Support\Facades\Storage::disk('public')->exists($videoRel))
+                    ? "{$baseUrl}/storage/{$videoRel}"
                     : null;
                 $anyPublished = false;
                 $anyFailed = false;

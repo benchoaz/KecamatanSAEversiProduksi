@@ -118,7 +118,40 @@ class UmkmBlastingService
         ?string $posterStyle = null
     ): UmkmBlastCampaign {
         $campaign->load(['umkm', 'product']);
-        $style = $posterStyle ?: (string) (($campaign->captions ?? [])['_poster_style'] ?? UmkmPhotoStudioService::PRESET_AUTO);
+        $caps = is_array($campaign->captions) ? $campaign->captions : [];
+
+        // Pertahankan format Kompilasi Mingguan (3 desa) bila diregenerasi
+        if (($caps['_campaign_type'] ?? '') === 'weekly_compilation') {
+            $ids = is_array($caps['_compilation_umkm_ids'] ?? null) ? $caps['_compilation_umkm_ids'] : [];
+            $umkms = ! empty($ids)
+                ? Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->limit(1)])->whereIn('id', $ids)->get()
+                : collect([$campaign->umkm])->filter();
+
+            if ($umkms->isNotEmpty()) {
+                $profile = AppProfile::first();
+                $rawRegion = trim((string) ($profile?->region_name ?: 'Besuk'));
+                $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
+                $items = [];
+                foreach ($umkms as $u) {
+                    $items[] = [
+                        'umkm' => $u,
+                        'product' => $u->products->first(),
+                        'smart_url' => $this->buildSmartUrl($u, $campaign->id, 'instagram'),
+                    ];
+                }
+                $compiled = $this->posterService->generateCompilationSlides($items, $campaign->id, $region);
+                $caps['_carousel_slides'] = $compiled['slides'];
+                $campaign->update([
+                    'poster_square_path' => $compiled['square'],
+                    'poster_vertical_path' => $compiled['vertical'],
+                    'captions' => $caps,
+                ]);
+            }
+
+            return $campaign->fresh(['umkm', 'product', 'targets']);
+        }
+
+        $style = $posterStyle ?: (string) ($caps['_poster_style'] ?? UmkmPhotoStudioService::PRESET_AUTO);
         $smartUrl = $this->buildSmartUrl($campaign->umkm, $campaign->id, 'facebook');
         $copy = $this->aiService->generateCampaignCopy($campaign->umkm, $campaign->product, $smartUrl);
         $posters = $this->posterService->generatePosters($campaign->umkm, $campaign->product, $campaign->id, $style);

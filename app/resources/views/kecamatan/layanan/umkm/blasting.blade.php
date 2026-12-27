@@ -658,15 +658,22 @@
 
                                 {{-- Compact Action Toolbar --}}
                                 <div class="d-flex flex-wrap gap-1 align-items-center">
-                                    <form action="{{ route('kecamatan.umkm.blasting.regenerate', $camp->id) }}" method="POST" class="d-flex gap-1 align-items-center">
-                                        @csrf
-                                        <select name="poster_style" class="form-select form-select-sm rounded-3" style="max-width:165px;font-size:0.73rem;" title="Pilih gaya foto/banner lalu klik Regenerasi">
-                                            @foreach($posterPresets ?? [] as $pKey => $pLabel)
-                                                <option value="{{ $pKey }}" {{ $activeStyle === $pKey ? 'selected' : '' }}>{{ $pLabel }}</option>
-                                            @endforeach
-                                        </select>
-                                        <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi Poster & Caption dengan gaya terpilih"><i class="fas fa-sync-alt"></i></button>
-                                    </form>
+                                    @if(($caps['_campaign_type'] ?? '') === 'weekly_compilation')
+                                        <form action="{{ route('kecamatan.umkm.blasting.regenerate', $camp->id) }}" method="POST" class="d-flex gap-1 align-items-center">
+                                            @csrf
+                                            <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi ulang 4 slide Kompilasi Mingguan"><i class="fas fa-sync-alt"></i></button>
+                                        </form>
+                                    @else
+                                        <form action="{{ route('kecamatan.umkm.blasting.regenerate', $camp->id) }}" method="POST" class="d-flex gap-1 align-items-center">
+                                            @csrf
+                                            <select name="poster_style" class="form-select form-select-sm rounded-3" style="max-width:165px;font-size:0.73rem;" title="Pilih gaya foto/banner lalu klik Regenerasi">
+                                                @foreach($posterPresets ?? [] as $pKey => $pLabel)
+                                                    <option value="{{ $pKey }}" {{ $activeStyle === $pKey ? 'selected' : '' }}>{{ $pLabel }}</option>
+                                                @endforeach
+                                            </select>
+                                            <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi Poster & Caption dengan gaya terpilih"><i class="fas fa-sync-alt"></i></button>
+                                        </form>
+                                    @endif
                                     <form action="{{ route('kecamatan.umkm.blasting.publish-meta', $camp->id) }}" method="POST" onsubmit="return confirm('Publikasikan poster 1:1 & caption ini langsung ke Facebook Page dan/atau Instagram aktif?')">
                                         @csrf
                                         <button type="submit" class="btn btn-primary btn-sm rounded-3" style="font-size:0.74rem;" title="Posting langsung ke Facebook Page & Instagram aktif via Meta Graph API">
@@ -753,7 +760,9 @@
                                             <div class="col-7">
                                                 <div class="border rounded-3 overflow-hidden bg-light">
                                                     <button type="button" class="btn p-0 border-0 w-100 d-block position-relative"
-                                                            onclick="window.openPosterLightbox('{{ $sqUrl }}', '{{ e($displayTitle) }} — Poster 1:1 (FB/IG)')"
+                                                            data-url="{{ $sqUrl }}"
+                                                            data-title="{{ $displayTitle }} — Poster 1:1 (FB/IG)"
+                                                            onclick="window.openPosterLightbox(this.dataset.url, this.dataset.title)"
                                                             title="Klik untuk perbesar pratinjau">
                                                         <img src="{{ $sqUrl }}" class="w-100 d-block" style="aspect-ratio:1/1;object-fit:contain;background:#f8fafc;" alt="Poster 1:1">
                                                     </button>
@@ -768,7 +777,9 @@
                                             <div class="col-5">
                                                 <div class="border rounded-3 overflow-hidden bg-light">
                                                     <button type="button" class="btn p-0 border-0 w-100 d-block position-relative"
-                                                            onclick="window.openPosterLightbox('{{ $vtUrl }}', '{{ e($displayTitle) }} — Poster 9:16 (TikTok/Story)')"
+                                                            data-url="{{ $vtUrl }}"
+                                                            data-title="{{ $displayTitle }} — Poster 9:16 (TikTok/Story)"
+                                                            onclick="window.openPosterLightbox(this.dataset.url, this.dataset.title)"
                                                             title="Klik untuk perbesar pratinjau">
                                                         <img src="{{ $vtUrl }}" class="w-100 d-block" style="aspect-ratio:9/16;object-fit:contain;background:#f8fafc;" alt="Poster 9:16">
                                                     </button>
@@ -796,7 +807,9 @@
                                                     @php $sUrl = asset('storage/'.$sRel).'?v='.$cacheVer; @endphp
                                                     <button type="button" class="btn p-0 border rounded-2 overflow-hidden flex-shrink-0"
                                                             style="width:52px;background:#f8fafc;"
-                                                            onclick="window.openPosterLightbox('{{ $sUrl }}', '{{ e($displayTitle) }} — Slide {{ $sIdx + 1 }}/{{ count($carouselRels) }}')"
+                                                            data-url="{{ $sUrl }}"
+                                                            data-title="{{ $displayTitle }} — Slide {{ $sIdx + 1 }}/{{ count($carouselRels) }}"
+                                                            onclick="window.openPosterLightbox(this.dataset.url, this.dataset.title)"
                                                             title="Klik perbesar Slide {{ $sIdx + 1 }}">
                                                         <img src="{{ $sUrl }}" class="w-100 d-block" style="aspect-ratio:4/5;object-fit:cover;" alt="Slide {{ $sIdx + 1 }}">
                                                     </button>

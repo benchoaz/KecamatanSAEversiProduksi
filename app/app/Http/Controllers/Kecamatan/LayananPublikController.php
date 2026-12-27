@@ -170,9 +170,9 @@ class LayananPublikController extends Controller
             'status' => 'nullable|in:aktif,pending,nonaktif',
             'is_verified' => 'nullable|boolean',
             'allow_social_promo' => 'nullable|boolean',
-            'tokopedia_url' => 'nullable|url|max:255',
-            'shopee_url' => 'nullable|url|max:255',
-            'tiktok_url' => 'nullable|url|max:255',
+            'tokopedia_url' => 'nullable|url:http,https|max:255',
+            'shopee_url' => 'nullable|url:http,https|max:255',
+            'tiktok_url' => 'nullable|url:http,https|max:255',
             'instagram_handle' => 'nullable|string|max:64',
             'tiktok_handle' => 'nullable|string|max:64',
         ]);
