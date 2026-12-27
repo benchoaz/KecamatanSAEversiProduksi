@@ -140,7 +140,7 @@
     {{-- JSON-LD Structured Data for Local SEO --}}
     <script type="application/ld+json">
     {
-      "@context": "https://schema.org",
+      "@@context": "https://schema.org",
       "@type": "GovernmentOrganization",
       "name": "{{ appProfile()->region_level }} {{ appProfile()->region_name }}",
       "description": "Pemerintah {{ appProfile()->region_level }} {{ appProfile()->region_name }} - Layanan Administrasi dan Informasi Publik",

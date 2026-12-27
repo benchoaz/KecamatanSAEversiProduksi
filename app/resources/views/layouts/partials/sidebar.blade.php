@@ -61,7 +61,7 @@
                             @endif
                         </a>
                     </li>
-                @endcanany
+                @endif
             </ul>
         </div>
 
@@ -191,7 +191,6 @@
                         </li>
                     </ul>
                 </div>
-            @endif
             @else
                 @if($isCoreAdmin || auth()->user()->canany(['dashboard.view_desa', 'dashboard.view_kecamatan']))
                     <div class="nav-section">
@@ -259,7 +258,7 @@
                             @endcan
                         </ul>
                     </div>
-                @endcanany
+                @endif
             @endif
         @endauth
 
