@@ -13,7 +13,8 @@ class TrantibumKejadianController extends Controller
     public function index()
     {
         $user = auth()->user();
-        $kejadians = TrantibumKejadian::where('desa_id', $user->desa_id)
+        $kejadians = TrantibumKejadian::query()
+            ->when(! $user->isSuperAdmin(), fn ($q) => $q->where('desa_id', $user->desa_id))
             ->latest()
             ->paginate(10);
 
@@ -61,7 +62,9 @@ class TrantibumKejadianController extends Controller
     public function show($id)
     {
         $user = auth()->user();
-        $kejadian = TrantibumKejadian::where('desa_id', $user->desa_id)->findOrFail($id);
+        $kejadian = TrantibumKejadian::query()
+            ->when(! $user->isSuperAdmin(), fn ($q) => $q->where('desa_id', $user->desa_id))
+            ->findOrFail($id);
 
         return view('desa.trantibum.kejadian.show', compact('kejadian'));
     }
@@ -69,7 +72,9 @@ class TrantibumKejadianController extends Controller
     public function destroy($id)
     {
         $user = auth()->user();
-        $kejadian = TrantibumKejadian::where('desa_id', $user->desa_id)->findOrFail($id);
+        $kejadian = TrantibumKejadian::query()
+            ->when(! $user->isSuperAdmin(), fn ($q) => $q->where('desa_id', $user->desa_id))
+            ->findOrFail($id);
 
         if ($kejadian->foto_kejadian) {
             Storage::disk('public')->delete($kejadian->foto_kejadian);

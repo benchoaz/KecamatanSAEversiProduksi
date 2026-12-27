@@ -264,9 +264,9 @@ class EconomyController extends Controller
 
         $workItem = WorkDirectory::findOrFail($id);
 
-        $request->validate([
+        $validated = $request->validate([
             'display_name' => 'required|string|max:255',
-            'job_category' => 'required|string',
+            'job_category' => 'required|string|max:120',
             'job_type' => 'required|string|in:umkm,jasa,transportasi,keliling,harian',
             'job_title' => 'required|string|max:255',
             'service_area' => 'nullable|string|max:255',
@@ -275,7 +275,14 @@ class EconomyController extends Controller
             'status' => 'required|in:active,inactive,pending',
         ]);
 
-        $workItem->update($request->all());
+        // Prevent self-activation before admin verification
+        if ($workItem->status === 'pending') {
+            $validated['status'] = 'pending';
+        } elseif (! in_array($validated['status'], ['active', 'inactive'], true)) {
+            $validated['status'] = $workItem->status;
+        }
+
+        $workItem->update($validated);
 
         return back()->with('success', 'Data berhasil diperbarui.');
     }

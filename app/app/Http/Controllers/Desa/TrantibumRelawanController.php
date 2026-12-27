@@ -12,7 +12,8 @@ class TrantibumRelawanController extends Controller
     public function index()
     {
         $user = auth()->user();
-        $relawans = TrantibumRelawan::where('desa_id', $user->desa_id)
+        $relawans = TrantibumRelawan::query()
+            ->when(! $user->isSuperAdmin(), fn ($q) => $q->where('desa_id', $user->desa_id))
             ->latest()
             ->paginate(12);
 
@@ -58,7 +59,9 @@ class TrantibumRelawanController extends Controller
     public function destroy($id)
     {
         $user = auth()->user();
-        $relawan = TrantibumRelawan::where('desa_id', $user->desa_id)->findOrFail($id);
+        $relawan = TrantibumRelawan::query()
+            ->when(! $user->isSuperAdmin(), fn ($q) => $q->where('desa_id', $user->desa_id))
+            ->findOrFail($id);
 
         if ($relawan->foto) {
             Storage::disk('public')->delete($relawan->foto);

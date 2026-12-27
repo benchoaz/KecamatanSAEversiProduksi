@@ -18,8 +18,8 @@ class FileController extends Controller
     {
         $personil = PersonilDesa::findOrFail($id);
 
-        // Security Check: Ensure user belongs to the same desa
-        if (auth()->user()->desa_id !== $personil->desa_id) {
+        // Security Check: Ensure user belongs to the same desa (or is Super Admin)
+        if (! auth()->user()->isSuperAdmin() && auth()->user()->desa_id !== $personil->desa_id) {
             abort(403, 'Unauthorized access to this file.');
         }
 
@@ -40,7 +40,7 @@ class FileController extends Controller
     {
         $lembaga = LembagaDesa::findOrFail($id);
 
-        if (auth()->user()->desa_id !== $lembaga->desa_id) {
+        if (! auth()->user()->isSuperAdmin() && auth()->user()->desa_id !== $lembaga->desa_id) {
             abort(403, 'Unauthorized access to this file.');
         }
 
@@ -58,7 +58,7 @@ class FileController extends Controller
     {
         $dokumen = DokumenDesa::findOrFail($id);
 
-        if (auth()->user()->desa_id !== $dokumen->desa_id) {
+        if (! auth()->user()->isSuperAdmin() && auth()->user()->desa_id !== $dokumen->desa_id) {
             abort(403, 'Unauthorized access to this file.');
         }
 

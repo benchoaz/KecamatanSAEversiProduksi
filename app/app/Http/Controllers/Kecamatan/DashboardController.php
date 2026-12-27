@@ -8,6 +8,7 @@ use App\Models\Desa;
 use App\Models\PengunjungKecamatan;
 use App\Models\Submission;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class DashboardController extends Controller
 {
@@ -16,13 +17,17 @@ class DashboardController extends Controller
         $currentUser = auth()->user();
         abort_unless($currentUser->desa_id === null, 403);
 
-        $desas = Desa::all();
+        $desaAgg = Cache::remember('kecamatan:dashboard:desa_agg', 300, function () {
+            return Desa::selectRaw('COUNT(*) as jumlah_desa, COALESCE(SUM(jumlah_penduduk), 0) as total_penduduk, MAX(updated_at) as last_updated')
+                ->first();
+        });
+
         $stats = [
-            'jumlah_desa' => $desas->count(),
+            'jumlah_desa' => (int) ($desaAgg->jumlah_desa ?? 0),
             'pengunjung_hari_ini' => PengunjungKecamatan::hariIni()->count(),
-            'total_penduduk' => $desas->sum('jumlah_penduduk'),
+            'total_penduduk' => (int) ($desaAgg->total_penduduk ?? 0),
             'surat_bulan_ini' => Submission::whereBetween('created_at', [now()->startOfMonth(), now()->endOfMonth()])->count(),
-            'last_updated' => $desas->max('updated_at'),
+            'last_updated' => $desaAgg->last_updated ?? null,
         ];
 
         $activities = AuditLog::with('user')
@@ -66,14 +71,18 @@ class DashboardController extends Controller
      */
     public function stats()
     {
-        $desas = Desa::all();
-        $totalPenduduk = $desas->sum('jumlah_penduduk');
+        $desaAgg = Cache::remember('kecamatan:dashboard:desa_agg', 300, function () {
+            return Desa::selectRaw('COUNT(*) as jumlah_desa, COALESCE(SUM(jumlah_penduduk), 0) as total_penduduk, MAX(updated_at) as last_updated')
+                ->first();
+        });
+
+        $totalPenduduk = (int) ($desaAgg->total_penduduk ?? 0);
         $suratBulanIni = Submission::whereBetween('created_at', [now()->startOfMonth(), now()->endOfMonth()])->count();
 
         return response()->json([
             'total_penduduk' => $totalPenduduk,
             'surat_bulan_ini' => $suratBulanIni,
-            'jumlah_desa' => $desas->count(),
+            'jumlah_desa' => (int) ($desaAgg->jumlah_desa ?? 0),
             'umkm_terdaftar' => \App\Models\UmkmLocal::count(),
             'trend' => [
                 'penduduk' => '+0.0%', // Bisa dikalkulasi jika ada data historis

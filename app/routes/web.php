@@ -29,11 +29,8 @@ Route::prefix('statistik')->group(function () {
     Route::get('/kesehatan', [LandingController::class, 'statKesehatan'])->name('landing.statistik.kesehatan');
     Route::get('/kesejahteraan', [LandingController::class, 'statKesejahteraan'])->name('landing.statistik.kesejahteraan');
 });
-Route::post('/logout', [\App\Http\Controllers\AuthController::class, 'logout'])
-    ->name('logout');
-
-// Fallback GET logout to prevent 405 errors and redirect to landing page
-Route::get('/logout', [\App\Http\Controllers\AuthController::class, 'logout']);
+// Prevent Logout CSRF on GET requests (safe redirect without terminating session)
+Route::get('/logout', fn () => redirect('/'));
 Route::get('/berita', [\App\Http\Controllers\PublicBeritaController::class, 'index'])->name('public.berita.index');
 Route::get('/berita/{slug}', [\App\Http\Controllers\PublicBeritaController::class, 'show'])->name('public.berita.show');
 
@@ -46,8 +43,8 @@ Route::prefix('hub')->name('hub.')->group(function () {
         ->middleware('throttle:5,1')
         ->name('login.post');
     Route::post('/logout', [App\Http\Controllers\Hub\Auth\LoginController::class, 'logout'])->name('logout');
-    // Fallback GET logout — cegah 405 jika user akses via URL langsung
-    Route::get('/logout', [App\Http\Controllers\Hub\Auth\LoginController::class, 'logout'])->name('logout.get');
+    // Prevent Logout CSRF on GET requests
+    Route::get('/logout', fn () => redirect()->route('hub.login'))->name('logout.get');
 
     Route::middleware(['auth', 'hub.admin'])->group(function () {
         // Dashboard Utama
@@ -98,9 +95,11 @@ Route::view('/privacy', 'public.legal_privacy');
 Route::view('/ketentuan-layanan', 'public.legal_terms')->name('legal.terms');
 Route::view('/terms', 'public.legal_terms');
 
-// Receipt Routes
-Route::get('/receipt/{uuid}/download', [\App\Http\Controllers\ReceiptController::class, 'generateReceipt'])->name('receipt.download');
-Route::get('/receipt/{uuid}/preview', [\App\Http\Controllers\ReceiptController::class, 'previewReceipt'])->name('receipt.preview');
+// Receipt Routes (rate-limited to protect DomPDF CPU/RAM)
+Route::middleware('throttle:15,1')->group(function () {
+    Route::get('/receipt/{uuid}/download', [\App\Http\Controllers\ReceiptController::class, 'generateReceipt'])->name('receipt.download');
+    Route::get('/receipt/{uuid}/preview', [\App\Http\Controllers\ReceiptController::class, 'previewReceipt'])->name('receipt.preview');
+});
 
 // Smart Redirect Tracking & OpenGraph Landing for UMKM Social Media Blasting
 Route::middleware('throttle:60,1')->prefix('go/umkm')->name('umkm.smart_link')->group(function () {

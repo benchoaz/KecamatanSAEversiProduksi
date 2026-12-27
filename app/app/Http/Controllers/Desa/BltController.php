@@ -12,7 +12,8 @@ class BltController extends Controller
 {
     public function index()
     {
-        $blt = BltDesa::where('desa_id', auth()->user()->desa_id)
+        $blt = BltDesa::query()
+            ->when(! auth()->user()->isSuperAdmin(), fn ($q) => $q->where('desa_id', auth()->user()->desa_id))
             ->latest()
             ->get();
 
@@ -28,11 +29,12 @@ class BltController extends Controller
     {
         $validated = $request->validate([
             'tahun_anggaran' => 'required|integer',
-            'jumlah_kpm' => 'required|integer',
-            'kpm_terealisasi' => 'required|integer',
-            'total_dana_tersalurkan' => 'required|numeric',
-            'status_penyaluran' => 'required|string',
+            'jumlah_kpm' => 'required|integer|min:0',
+            'kpm_terealisasi' => 'required|integer|min:0',
+            'total_dana_tersalurkan' => 'required|numeric|min:0',
+            'status_penyaluran' => 'required|string|max:100',
             'dokumen_ba' => 'nullable|file|mimes:pdf|max:5120',
+            'daftar_kpm_file' => 'nullable|file|mimes:pdf,xlsx,xls,csv|max:5120',
             'foto_penyaluran' => 'nullable|file|mimes:jpg,jpeg,png|max:5120',
         ]);
 
@@ -61,7 +63,9 @@ class BltController extends Controller
 
     public function edit($id)
     {
-        $item = BltDesa::where('desa_id', auth()->user()->desa_id)->findOrFail($id);
+        $item = BltDesa::query()
+            ->when(! auth()->user()->isSuperAdmin(), fn ($q) => $q->where('desa_id', auth()->user()->desa_id))
+            ->findOrFail($id);
 
         if ($item->status_laporan !== 'Draft' && $item->status_laporan !== 'Dikembalikan') {
             return back()->with('error', 'Laporan yang sudah dikirim tidak dapat diedit.');
@@ -72,15 +76,22 @@ class BltController extends Controller
 
     public function update(Request $request, $id)
     {
-        $item = BltDesa::where('desa_id', auth()->user()->desa_id)->findOrFail($id);
+        $item = BltDesa::query()
+            ->when(! auth()->user()->isSuperAdmin(), fn ($q) => $q->where('desa_id', auth()->user()->desa_id))
+            ->findOrFail($id);
+
+        if ($item->status_laporan !== 'Draft' && $item->status_laporan !== 'Dikembalikan') {
+            return back()->with('error', 'Laporan yang sudah dikirim tidak dapat diubah.');
+        }
 
         $validated = $request->validate([
             'tahun_anggaran' => 'required|integer',
-            'jumlah_kpm' => 'required|integer',
-            'kpm_terealisasi' => 'required|integer',
-            'total_dana_tersalurkan' => 'required|numeric',
-            'status_penyaluran' => 'required|string',
+            'jumlah_kpm' => 'required|integer|min:0',
+            'kpm_terealisasi' => 'required|integer|min:0',
+            'total_dana_tersalurkan' => 'required|numeric|min:0',
+            'status_penyaluran' => 'required|string|max:100',
             'dokumen_ba' => 'nullable|file|mimes:pdf|max:5120',
+            'daftar_kpm_file' => 'nullable|file|mimes:pdf,xlsx,xls,csv|max:5120',
             'foto_penyaluran' => 'nullable|file|mimes:jpg,jpeg,png|max:5120',
         ]);
 
@@ -92,6 +103,13 @@ class BltController extends Controller
                 Storage::disk('public')->delete($item->dokumen_ba);
             }
             $data['dokumen_ba'] = $request->file('dokumen_ba')->store('blt/ba', 'public');
+        }
+
+        if ($request->hasFile('daftar_kpm_file')) {
+            if ($item->daftar_kpm_file) {
+                Storage::disk('public')->delete($item->daftar_kpm_file);
+            }
+            $data['daftar_kpm_file'] = $request->file('daftar_kpm_file')->store('blt/data', 'public');
         }
 
         if ($request->hasFile('foto_penyaluran')) {
@@ -110,14 +128,18 @@ class BltController extends Controller
 
     public function show($id)
     {
-        $item = BltDesa::where('desa_id', auth()->user()->desa_id)->findOrFail($id);
+        $item = BltDesa::query()
+            ->when(! auth()->user()->isSuperAdmin(), fn ($q) => $q->where('desa_id', auth()->user()->desa_id))
+            ->findOrFail($id);
 
         return view('desa.blt.show', compact('item'));
     }
 
     public function submit($id)
     {
-        $item = BltDesa::where('desa_id', auth()->user()->desa_id)->findOrFail($id);
+        $item = BltDesa::query()
+            ->when(! auth()->user()->isSuperAdmin(), fn ($q) => $q->where('desa_id', auth()->user()->desa_id))
+            ->findOrFail($id);
 
         if ($item->status_laporan !== 'Draft' && $item->status_laporan !== 'Dikembalikan') {
             return back()->with('error', 'Laporan sudah dikirim atau dicatat.');
@@ -133,7 +155,9 @@ class BltController extends Controller
 
     public function destroy($id)
     {
-        $item = BltDesa::where('desa_id', auth()->user()->desa_id)->findOrFail($id);
+        $item = BltDesa::query()
+            ->when(! auth()->user()->isSuperAdmin(), fn ($q) => $q->where('desa_id', auth()->user()->desa_id))
+            ->findOrFail($id);
 
         if ($item->status_laporan !== 'Draft' && $item->status_laporan !== 'Dikembalikan') {
             return back()->with('error', 'Laporan yang sudah dikirim tidak dapat dihapus.');

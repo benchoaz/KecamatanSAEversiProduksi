@@ -34,6 +34,7 @@ Route::post('/inbox/whatsapp', [\App\Http\Controllers\PublicServiceController::c
 
 // WhatsApp FAQ Search API (for bot integration)
 Route::get('/faq/search', [\App\Http\Controllers\PublicServiceController::class, 'faqSearch'])
+    ->middleware('throttle:30,1')
     ->name('api.faq.search');
 
 // Website / App AI Chat API (terpisah dari laporan WhatsApp -> web_chat_logs)
