@@ -14,7 +14,9 @@ use App\Services\SocialMedia\TikTokPostingService;
 use App\Services\UmkmBlastingService;
 use App\Services\UmkmMarketingAiService;
 use App\Services\UmkmPhotoStudioService;
+use App\Services\UmkmPromptGeneratorService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 
@@ -24,7 +26,10 @@ class UmkmBlastingController extends Controller
     {
         $profile = AppProfile::first();
         $candidates = $blastingService->getFairRotationCandidates(10);
-        $allUmkms = Umkm::where('status', Umkm::STATUS_AKTIF)->orderBy('nama_usaha')->get();
+        $allUmkms = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->select('id', 'umkm_id', 'nama_produk', 'foto_produk')])
+            ->where('status', Umkm::STATUS_AKTIF)
+            ->orderBy('nama_usaha')
+            ->get();
         $campaigns = UmkmBlastCampaign::with(['umkm', 'product', 'targets'])
             ->withCount([
                 'clicks as view_clicks_count' => fn ($q) => $q->where('event_type', 'view_product'),
@@ -46,6 +51,25 @@ class UmkmBlastingController extends Controller
 
         $socialAccounts = SocialMediaAccount::orderBy('platform')->get()->keyBy('platform');
         $posterPresets = UmkmPhotoStudioService::presetOptions();
+        $promptStudio = [
+            'enabled' => (bool) config('umkm_prompt.enabled', true),
+            'engines' => UmkmPromptGeneratorService::engineOptions(),
+            'styles' => UmkmPromptGeneratorService::STYLES,
+            'motions' => UmkmPromptGeneratorService::motionOptions(),
+            'goals' => UmkmPromptGeneratorService::GOALS,
+            'ai_ready' => (bool) ($profile?->is_umkm_ai_active && ! empty($profile?->umkm_ai_key)),
+            'umkms' => $allUmkms->map(fn ($u) => [
+                'id' => $u->id,
+                'name' => $u->nama_usaha,
+                'desa' => $u->desa,
+                'has_photo' => ! empty($u->foto_usaha),
+                'products' => $u->products->map(fn ($p) => [
+                    'id' => $p->id,
+                    'name' => $p->nama_produk,
+                    'has_photo' => ! empty($p->foto_produk),
+                ])->values(),
+            ])->values(),
+        ];
 
         return view('kecamatan.layanan.umkm.blasting', compact(
             'profile',
@@ -55,7 +79,8 @@ class UmkmBlastingController extends Controller
             'stats',
             'platformClicks',
             'socialAccounts',
-            'posterPresets'
+            'posterPresets',
+            'promptStudio'
         ));
     }
 
@@ -134,11 +159,11 @@ class UmkmBlastingController extends Controller
             'tiktok' => $validated['caption_tiktok'] ?? '',
             'whatsapp' => $validated['caption_whatsapp'] ?? '',
         ];
-        if (isset($prevCaps['_poster_style'])) {
-            $newCaps['_poster_style'] = $prevCaps['_poster_style'];
-        }
-        if (isset($prevCaps['_image_engine'])) {
-            $newCaps['_image_engine'] = $prevCaps['_image_engine'];
+        // Pertahankan semua metadata internal (_poster_style, _image_engine, _media_prompts, _ai_media, ...)
+        foreach ($prevCaps as $key => $value) {
+            if (is_string($key) && str_starts_with($key, '_')) {
+                $newCaps[$key] = $value;
+            }
         }
 
         $campaign->update([
@@ -166,6 +191,20 @@ class UmkmBlastingController extends Controller
 
         $campaign = UmkmBlastCampaign::findOrFail($id);
         $updated = $blastingService->regenerateCampaign($campaign, $validated['poster_style'] ?? null);
+
+        // Simpan video/YouTube yang ikut dikirim (sebelumnya divalidasi tetapi tidak disimpan)
+        $extraVideo = [];
+        if (! empty($validated['youtube_url'])) {
+            $extraVideo['youtube_url'] = $validated['youtube_url'];
+        }
+        if ($request->hasFile('social_video')) {
+            $this->safeDeleteStagingVideo($updated->social_video_path);
+            $extraVideo['social_video_path'] = $this->storeSocialVideo($request->file('social_video'));
+            $extraVideo['social_video_delete_at'] = null;
+        }
+        if (! empty($extraVideo)) {
+            $updated->update($extraVideo);
+        }
         $engine = (string) (($updated->captions ?? [])['_image_engine'] ?? 'local_enhanced');
         $engineLabel = match ($engine) {
             'ai_pollinations_kontext' => 'AI Studio (Pollinations FLUX Kontext)',
@@ -595,6 +634,206 @@ class UmkmBlastingController extends Controller
 
         return redirect()->route('kecamatan.umkm.blasting.index')
             ->with('success', 'Akun TikTok berhasil terhubung melalui OAuth Login Kit ('.($account->account_name ?: 'TikTok').'). Mode draf Inbox aktif.');
+    }
+
+    /**
+     * Prompt Studio: rakit prompt foto/video produk untuk aplikasi AI di luar sistem (JSON).
+     */
+    public function generatePrompt(Request $request, UmkmPromptGeneratorService $generator)
+    {
+        if (! config('umkm_prompt.enabled', true)) {
+            return response()->json(['success' => false, 'message' => 'Prompt Studio sedang dinonaktifkan.'], 403);
+        }
+
+        $validated = $request->validate([
+            'umkm_id' => 'required_without:campaign_id|nullable|string|exists:umkm,id',
+            'umkm_product_id' => 'nullable|integer|exists:umkm_products,id',
+            'campaign_id' => 'nullable|integer|exists:umkm_blast_campaigns,id',
+            'media_type' => 'required|in:image,video',
+            'engine' => 'required|in:'.implode(',', array_keys((array) config('umkm_prompt.engines', []))),
+            'aspect_ratio' => 'nullable|in:'.implode(',', UmkmPromptGeneratorService::ASPECTS),
+            'style' => 'nullable|in:'.implode(',', array_keys(UmkmPromptGeneratorService::STYLES)),
+            'camera_motion' => 'nullable|in:'.implode(',', array_keys(UmkmPromptGeneratorService::MOTIONS)),
+            'duration' => 'nullable|in:5,8,10',
+            'goal' => 'nullable|in:'.implode(',', array_keys(UmkmPromptGeneratorService::GOALS)),
+            'include_human' => 'nullable|boolean',
+            'extra_notes' => 'nullable|string|max:300',
+            'variants' => 'nullable|integer|min:1|max:3',
+            'refine_with_ai' => 'nullable|boolean',
+        ], [
+            'umkm_id.required_without' => 'Pilih UMKM terlebih dahulu.',
+        ]);
+
+        $campaign = ! empty($validated['campaign_id'])
+            ? UmkmBlastCampaign::with(['umkm', 'product'])->find($validated['campaign_id'])
+            : null;
+        $umkm = $campaign?->umkm ?? (! empty($validated['umkm_id']) ? Umkm::find($validated['umkm_id']) : null);
+        if (! $umkm) {
+            return response()->json(['success' => false, 'message' => 'UMKM tidak ditemukan.'], 422);
+        }
+
+        $product = null;
+        if (! empty($validated['umkm_product_id'])) {
+            $product = UmkmProduct::find($validated['umkm_product_id']);
+            if (! $product || (string) $product->umkm_id !== (string) $umkm->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Produk tidak sesuai dengan UMKM terpilih.',
+                    'errors' => ['umkm_product_id' => ['Produk tidak sesuai dengan UMKM terpilih.']],
+                ], 422);
+            }
+        } elseif ($campaign?->product) {
+            $product = $campaign->product;
+        } else {
+            $product = $umkm->products()->where('is_available', true)->first();
+        }
+
+        $result = $generator->generate($validated, $umkm, $product, $campaign);
+        if (is_array($result['reference_image'] ?? null)) {
+            unset($result['reference_image']['path']);
+        }
+
+        $result['campaign'] = $campaign ? [
+            'id' => $campaign->id,
+            'title' => $campaign->title,
+            'attach_url' => route('kecamatan.umkm.blasting.attach-media', $campaign->id),
+        ] : null;
+        $result['umkm'] = ['id' => $umkm->id, 'name' => $umkm->nama_usaha, 'desa' => $umkm->desa];
+
+        if ($campaign) {
+            $this->rememberPrompt($campaign, $result);
+        }
+
+        return response()->json($result);
+    }
+
+    /**
+     * Langkah 3 Prompt Studio: unggah hasil dari aplikasi AI (video MP4 atau gambar poster) ke kampanye
+     * tanpa membuat ulang caption.
+     */
+    public function attachMedia(Request $request, int $id)
+    {
+        $campaign = UmkmBlastCampaign::findOrFail($id);
+        $validated = $request->validate([
+            'social_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
+            'poster_image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:8192',
+            'poster_slot' => 'nullable|in:square,vertical',
+            'ai_generated' => 'nullable|boolean',
+        ], [
+            'social_video.max' => 'Ukuran video maksimal 20 MB.',
+            'poster_image.max' => 'Ukuran gambar maksimal 8 MB.',
+        ]);
+
+        if (! $request->hasFile('social_video') && ! $request->hasFile('poster_image')) {
+            return redirect()->back()->with('error', 'Pilih file video atau gambar hasil aplikasi AI terlebih dahulu.');
+        }
+
+        $updates = [];
+        $done = [];
+        if ($request->hasFile('social_video')) {
+            $this->safeDeleteStagingVideo($campaign->social_video_path);
+            $updates['social_video_path'] = $this->storeSocialVideo($request->file('social_video'));
+            $updates['social_video_delete_at'] = null;
+            $done[] = 'video medsos';
+        }
+
+        if ($request->hasFile('poster_image')) {
+            $slot = ($validated['poster_slot'] ?? 'square') === 'vertical' ? 'vertical' : 'square';
+            $realPath = $request->file('poster_image')->getRealPath();
+            $imgInfo = @getimagesize($realPath);
+            if (! $imgInfo || ($imgInfo[0] ?? 0) > 6000 || ($imgInfo[1] ?? 0) > 6000) {
+                return redirect()->back()->with('error', 'Dimensi gambar terlalu besar (maksimal 6000x6000 piksel) atau file gambar tidak valid.');
+            }
+            $bytes = (string) file_get_contents($realPath);
+            $img = @imagecreatefromstring($bytes);
+            if (! $img) {
+                return redirect()->back()->with('error', 'Gambar tidak dapat dibaca. Gunakan format JPG/PNG/WEBP.');
+            }
+            // Instagram API hanya menerima JPEG: konversi semua gambar ke JPEG.
+            $canvas = imagecreatetruecolor(imagesx($img), imagesy($img));
+            imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
+            imagecopy($canvas, $img, 0, 0, 0, 0, imagesx($img), imagesy($img));
+            ob_start();
+            imagejpeg($canvas, null, 90);
+            $jpeg = (string) ob_get_clean();
+            imagedestroy($img);
+            imagedestroy($canvas);
+
+            $rel = "umkm_blasts/{$campaign->id}/manual_{$slot}_".now()->format('YmdHis').'.jpg';
+            Storage::disk('public')->makeDirectory("umkm_blasts/{$campaign->id}");
+            Storage::disk('public')->put($rel, $jpeg);
+            $updates[$slot === 'vertical' ? 'poster_vertical_path' : 'poster_square_path'] = $rel;
+            $done[] = $slot === 'vertical' ? 'poster 9:16' : 'poster 1:1';
+        }
+
+        $caps = $campaign->captions ?? [];
+        if ($request->boolean('ai_generated')) {
+            $caps['_ai_media'] = true;
+            $updates['captions'] = $caps;
+        }
+
+        $campaign->update($updates);
+
+        $msg = 'Hasil aplikasi AI ('.implode(' & ', $done).') tersimpan di kampanye "'.$campaign->title.'".';
+        if ($request->boolean('ai_generated')) {
+            $msg .= ' Ingat aktifkan label "Konten AI" saat memposting di Instagram/TikTok.';
+        }
+
+        return redirect()->back()->with('success', $msg);
+    }
+
+    protected function safeDeleteStagingVideo(?string $path): void
+    {
+        if (! $path) {
+            return;
+        }
+        $normalized = ltrim(str_replace('\\', '/', $path), '/');
+        if (! str_starts_with($normalized, 'social_videos/') || str_contains($normalized, '..')) {
+            return;
+        }
+        if (Storage::disk('public')->exists($normalized)) {
+            Storage::disk('public')->delete($normalized);
+        }
+    }
+
+    protected function storeSocialVideo(\Illuminate\Http\UploadedFile $file): string
+    {
+        $ext = strtolower($file->extension() ?: 'mp4');
+        if (! in_array($ext, ['mp4', 'mov'], true)) {
+            $ext = 'mp4';
+        }
+
+        return $file->storeAs('social_videos/umkm', Str::uuid().'.'.$ext, 'public');
+    }
+
+    /**
+     * Simpan ringkasan prompt terakhir (maks N) di captions._media_prompts kampanye.
+     *
+     * @param  array<string, mixed>  $result
+     */
+    protected function rememberPrompt(UmkmBlastCampaign $campaign, array $result): void
+    {
+        $first = $result['variants'][0] ?? null;
+        if (! $first) {
+            return;
+        }
+        $caps = $campaign->captions ?? [];
+        $history = is_array($caps['_media_prompts'] ?? null) ? $caps['_media_prompts'] : [];
+        array_unshift($history, [
+            'engine' => $result['engine'],
+            'engine_label' => $result['engine_label'],
+            'media_type' => $result['media_type'],
+            'aspect_ratio' => $result['aspect_ratio'],
+            'tier' => $result['tier'],
+            'label' => $first['label'],
+            'prompt' => $first['prompt'],
+            'negative_prompt' => $first['negative_prompt'],
+            'created_at' => now()->toIso8601String(),
+            'user_id' => auth()->id(),
+        ]);
+        $caps['_media_prompts'] = array_slice($history, 0, max(1, (int) config('umkm_prompt.history_limit', 5)));
+        $campaign->captions = $caps;
+        $campaign->saveQuietly();
     }
 
     public function destroy(int $id, UmkmBlastingService $blastingService)

@@ -135,6 +135,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::post('/accounts/{platform}/test', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'testSocialAccount'])->middleware('throttle:30,1')->name('accounts.test');
             Route::get('/tiktok/connect', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'tiktokConnect'])->name('tiktok.connect');
             Route::get('/tiktok/callback', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'tiktokCallback'])->name('tiktok.callback');
+            Route::post('/prompt-generator', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'generatePrompt'])->middleware('throttle:30,1')->name('prompt.generate');
+            Route::post('/{id}/media', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'attachMedia'])->whereNumber('id')->middleware('throttle:10,1')->name('attach-media');
             Route::put('/{id}', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'update'])->name('update');
             Route::post('/{id}/regenerate', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'regenerate'])->middleware('throttle:10,1')->name('regenerate');
             Route::post('/{id}/send-wa-pack', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'sendWaPack'])->middleware('throttle:10,1')->name('send-wa-pack');

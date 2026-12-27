@@ -111,17 +111,24 @@ class UmkmBlastingService
         $copy = $this->aiService->generateCampaignCopy($campaign->umkm, $campaign->product, $smartUrl);
         $posters = $this->posterService->generatePosters($campaign->umkm, $campaign->product, $campaign->id, $style);
 
+        // Pertahankan metadata internal lain (mis. _media_prompts dari Prompt Studio, _ai_media)
+        $preservedMeta = array_filter(
+            $campaign->captions ?? [],
+            fn ($v, $k) => is_string($k) && str_starts_with($k, '_'),
+            ARRAY_FILTER_USE_BOTH
+        );
+
         $campaign->update([
             'poster_square_path' => $posters['square'],
             'poster_vertical_path' => $posters['vertical'],
-            'captions' => [
+            'captions' => array_merge($preservedMeta, [
                 'facebook' => $copy['facebook'],
                 'instagram' => $copy['instagram'],
                 'tiktok' => $copy['tiktok'],
                 'whatsapp' => $copy['whatsapp'],
                 '_poster_style' => $posters['preset'],
                 '_image_engine' => $posters['image_engine'],
-            ],
+            ]),
             'tiktok_video_script' => $copy['tiktok_video_script'],
             'ai_source' => $copy['ai_source'],
         ]);

@@ -9,10 +9,17 @@
             <h1 class="fw-bold fs-3 text-slate-900 mb-1">Media Sosial Product Blasting UMKM</h1>
             <p class="text-slate-500 small mb-0">Promosi bergiliran 17 desa ke <strong>Facebook, Instagram, TikTok, dan WhatsApp</strong> dengan AI copywriter terisolasi, poster otomatis (1:1 &amp; 9:16), dan pelacak klik WA.</p>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
             <a href="{{ route('kecamatan.umkm.index') }}" class="btn btn-outline-secondary btn-sm rounded-3 px-3">
                 <i class="fas fa-store me-1"></i> Etalase UMKM
             </a>
+            @if(!empty($promptStudio['enabled']))
+                <button type="button" class="btn btn-sm rounded-3 px-3 fw-semibold"
+                        style="border:1px solid #0f5c4d;color:#0f5c4d;background:#fff;"
+                        onclick="window.openPromptStudio()">
+                    <i class="fas fa-sliders-h me-1"></i> Prompt Studio (Foto/Video)
+                </button>
+            @endif
             <form action="{{ route('kecamatan.umkm.blasting.generate') }}" method="POST">
                 @csrf
                 <button type="submit" class="btn btn-sm text-white fw-semibold rounded-3 px-3" style="background:#0f5c4d;">
@@ -424,6 +431,12 @@
                                             <span class="badge" style="background:{{ $engineBadge[1] }};color:{{ $engineBadge[2] }};">{{ $engineBadge[0] }}</span>
                                         @endif
                                         <span class="badge bg-light text-slate-600 border">{{ $camp->ai_source ?: 'template' }}</span>
+                                        @if($camp->social_video_path)
+                                            <span class="badge" style="background:#eef6f4;color:#0f5c4d;border:1px solid #cce3dd;">Video Siap</span>
+                                        @endif
+                                        @if(!empty($caps['_ai_media']))
+                                            <span class="badge" style="background:#fffbeb;color:#92400e;border:1px solid #fde68a;" title="Aktifkan label Konten AI saat posting di IG/TikTok">Media AI</span>
+                                        @endif
                                     </div>
                                     <div class="text-slate-500 small mt-1">
                                         Desa {{ $camp->umkm?->desa ?? '-' }} ·
@@ -501,6 +514,9 @@
                                             <li class="nav-item"><button class="nav-link active py-1 px-2" data-bs-toggle="tab" data-bs-target="#tab-fb-{{ $camp->id }}" type="button">Facebook</button></li>
                                             <li class="nav-item"><button class="nav-link py-1 px-2" data-bs-toggle="tab" data-bs-target="#tab-ig-{{ $camp->id }}" type="button">Instagram</button></li>
                                             <li class="nav-item"><button class="nav-link py-1 px-2" data-bs-toggle="tab" data-bs-target="#tab-tt-{{ $camp->id }}" type="button">TikTok &amp; Skrip</button></li>
+                                            @if(!empty($promptStudio['enabled']))
+                                                <li class="nav-item"><button class="nav-link py-1 px-2" data-bs-toggle="tab" data-bs-target="#tab-prompt-{{ $camp->id }}" type="button">Prompt AI</button></li>
+                                            @endif
                                         </ul>
                                         <div class="tab-content">
                                             <div class="tab-pane fade show active" id="tab-fb-{{ $camp->id }}">
@@ -513,12 +529,95 @@
                                                 <textarea name="caption_tiktok" rows="2" class="form-control form-control-sm small mb-2">{{ $caps['tiktok'] ?? '' }}</textarea>
                                                 <textarea name="tiktok_video_script" rows="3" class="form-control form-control-sm small" placeholder="Skrip video 15 detik...">{{ $camp->tiktok_video_script }}</textarea>
                                             </div>
+                                            @if(!empty($promptStudio['enabled']))
+                                                @php
+                                                    $promptHistory = array_slice(is_array($caps['_media_prompts'] ?? null) ? $caps['_media_prompts'] : [], 0, 3);
+                                                @endphp
+                                                <div class="tab-pane fade" id="tab-prompt-{{ $camp->id }}">
+                                                    <div class="p-3 rounded-3 border" style="background:#f8fafc;border-color:#e2e8f0;">
+                                                        <div class="small fw-semibold text-slate-900 mb-1">Alur 3 Langkah (Gratis di Aplikasi AI Luar)</div>
+                                                        <ol class="small text-slate-600 ps-3 mb-2" style="line-height:1.5;">
+                                                            <li>Buat &amp; salin prompt produk (foto atau video).</li>
+                                                            <li>Tempel di Dreamina, Kling, Google Flow, atau Gemini beserta foto acuan.</li>
+                                                            <li>Unggah hasil MP4/gambar di panel bawah untuk diposting.</li>
+                                                        </ol>
+                                                        <button type="button" class="btn btn-sm fw-semibold rounded-3 text-white"
+                                                                style="background:#0f5c4d;"
+                                                                data-campaign-id="{{ $camp->id }}"
+                                                                data-umkm-id="{{ $camp->umkm_id }}"
+                                                                data-product-id="{{ $camp->umkm_product_id }}"
+                                                                data-title="{{ $camp->title }}"
+                                                                data-attach-url="{{ route('kecamatan.umkm.blasting.attach-media', $camp->id) }}"
+                                                                onclick="window.openPromptStudio({ campaignId: Number(this.dataset.campaignId), umkmId: this.dataset.umkmId, productId: this.dataset.productId ? Number(this.dataset.productId) : null, title: this.dataset.title, attachUrl: this.dataset.attachUrl })">
+                                                            <i class="fas fa-sliders-h me-1"></i> Buka Prompt Studio untuk Kampanye Ini
+                                                        </button>
+                                                        @if(!empty($promptHistory))
+                                                            <div class="mt-3 pt-2 border-top">
+                                                                <div class="fw-semibold text-slate-700 mb-2" style="font-size:0.74rem;">Riwayat prompt terakhir</div>
+                                                                @foreach($promptHistory as $pIdx => $ph)
+                                                                    @php $phId = "ph-{$camp->id}-{$pIdx}"; @endphp
+                                                                    <div class="bg-white border rounded-3 p-2 mb-2" style="border-color:#e2e8f0;">
+                                                                        <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                                                            <span class="fw-semibold text-slate-800" style="font-size:0.73rem;">
+                                                                                {{ $ph['engine_label'] ?? $ph['engine'] ?? 'Prompt' }} · {{ ($ph['media_type'] ?? 'video') === 'video' ? 'Video' : 'Foto' }} {{ $ph['aspect_ratio'] ?? '' }}
+                                                                            </span>
+                                                                            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 rounded-2"
+                                                                                    style="font-size:0.7rem;"
+                                                                                    data-copy-target="{{ $phId }}"
+                                                                                    data-orig-label="Salin"
+                                                                                    onclick="window.copyPromptQuick(this)">Salin</button>
+                                                                        </div>
+                                                                        <div id="{{ $phId }}" class="text-slate-600" style="font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:0.7rem;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;">{{ $ph['prompt'] ?? '' }}</div>
+                                                                    </div>
+                                                                @endforeach
+                                                            </div>
+                                                        @endif
+                                                    </div>
+                                                </div>
+                                            @endif
                                         </div>
                                         <div class="d-flex justify-content-between align-items-center gap-2 mt-2">
                                             <input type="datetime-local" name="scheduled_at" value="{{ $camp->scheduled_at?->format('Y-m-d\TH:i') }}" class="form-control form-control-sm" style="max-width:210px;">
                                             <button type="submit" class="btn btn-sm btn-outline-secondary rounded-3 px-3">Simpan Caption/Jadwal</button>
                                         </div>
                                     </form>
+                                    @if(!empty($promptStudio['enabled']))
+                                        <details class="border rounded-3 mt-2" style="border-color:#e2e8f0;background:#f8fafc;">
+                                            <summary class="px-3 py-2 small fw-semibold text-slate-700" style="cursor:pointer;">
+                                                Unggah Hasil Video/Foto dari Aplikasi AI
+                                            </summary>
+                                            <form action="{{ route('kecamatan.umkm.blasting.attach-media', $camp->id) }}" method="POST" enctype="multipart/form-data" class="px-3 pb-3 pt-2 border-top bg-white rounded-bottom-3">
+                                                @csrf
+                                                <div class="row g-2 align-items-end">
+                                                    <div class="col-md-5">
+                                                        <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.71rem;">Video (MP4/MOV, maks. 20 MB)</label>
+                                                        <input type="file" name="social_video" accept="video/mp4,video/quicktime" class="form-control form-control-sm"
+                                                               onchange="if(this.files[0] && this.files[0].size > 20*1024*1024){ alert('Ukuran video maksimal 20 MB.'); this.value=''; }">
+                                                    </div>
+                                                    <div class="col-md-4">
+                                                        <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.71rem;">Atau Foto Poster</label>
+                                                        <input type="file" name="poster_image" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm">
+                                                    </div>
+                                                    <div class="col-md-3">
+                                                        <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.71rem;">Slot</label>
+                                                        <select name="poster_slot" class="form-select form-select-sm">
+                                                            <option value="square">1:1 FB/IG</option>
+                                                            <option value="vertical">9:16 TikTok</option>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+                                                    <div class="form-check mb-0">
+                                                        <input class="form-check-input" type="checkbox" name="ai_generated" value="1" id="aiMedia_{{ $camp->id }}" checked>
+                                                        <label class="form-check-label text-slate-600" for="aiMedia_{{ $camp->id }}" style="font-size:0.72rem;">Tandai media dibuat dengan AI</label>
+                                                    </div>
+                                                    <button type="submit" class="btn btn-sm text-white fw-semibold rounded-3 px-3" style="background:#0f5c4d;">
+                                                        <i class="fas fa-upload me-1"></i> Simpan Hasil AI
+                                                    </button>
+                                                </div>
+                                            </form>
+                                        </details>
+                                    @endif
                                 </div>
                             </div>
                         </div>
@@ -537,6 +636,10 @@
         </div>
     </div>
 </div>
+
+@if(!empty($promptStudio['enabled']))
+    @include('kecamatan.layanan.umkm.partials.prompt-studio')
+@endif
 
 @push('scripts')
 <script>
