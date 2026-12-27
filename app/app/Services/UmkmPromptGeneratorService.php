@@ -26,6 +26,7 @@ class UmkmPromptGeneratorService
     public const STYLES = [
         'auto' => 'Otomatis sesuai kategori',
         'marketplace_packshot' => 'Packshot marketplace (putih bersih)',
+        'promo_poster_price' => 'Poster promo + harga (Nano Banana / ChatGPT)',
         'clean_catalog' => 'Katalog bersih (latar polos)',
         'hero_studio' => 'Studio premium (podium)',
         'kuliner_lifestyle' => 'Suasana meja makan/dapur',
@@ -773,6 +774,11 @@ class UmkmPromptGeneratorService
             default => $this->genericPrompt($ctx, $parts),
         };
 
+        if ($ctx['style'] === 'promo_poster_price' && $ctx['media_type'] === 'image') {
+            $editHeader = $this->buildPromoPosterHeader($ctx);
+            $prompt = $editHeader."\n\n".$prompt;
+        }
+
         $prompt = $this->fitLength($this->sanitizeText($prompt), $parts['guard'], (int) $ctx['engine_cfg']['max_chars']);
         $negative = $ctx['engine_cfg']['negative_separate'] ? $parts['negative'] : null;
 
@@ -816,7 +822,27 @@ class UmkmPromptGeneratorService
             return 'Keep the real place, tools and work shown in the reference photo; do not add equipment or people that are not there.';
         }
 
-        return 'Keep the exact product from the reference photo: same packaging shape, colors, logo and label text, unchanged and legible.'.$literal;
+        return 'Do not alter the product in any way—preserve its original appearance, packaging shape, texture, colors, logo, proportions and label text exactly as in the reference photo.'.$literal;
+    }
+
+    /**
+     * Build structured EDIT SECTION header + Typography Safe-Zone for Poster Promo + Harga mode.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    protected function buildPromoPosterHeader(array $ctx): string
+    {
+        $prod = $ctx['product_name'] !== '' ? $ctx['product_name'] : 'Produk Lokal UMKM';
+        $brand = $ctx['business_name'] !== '' ? $ctx['business_name'] : 'UMKM Kecamatan Besuk';
+        $price = ! empty($ctx['price_label']) ? $ctx['price_label'] : 'Rp 15.000';
+        $desa = ! empty($ctx['desa']) ? "Desa {$ctx['desa']}" : 'Kecamatan Besuk';
+
+        return "EDIT SECTION (ubah teks di dalam kurung siku jika perlu):\n"
+            ."PRODUCT: [{$prod}]\n"
+            ."BRAND: [{$brand} · {$desa}]\n"
+            ."PRICE: [{$price}]\n"
+            ."ASPECT RATIO: {$ctx['aspect']}\n"
+            .'LAYOUT & TYPOGRAPHY: Clean commercial Indonesian UMKM promo poster. Reserve unobstructed negative space on top-left for bold headline (PRODUCT & BRAND) and bottom-right for a high-contrast PRICE badge.';
     }
 
     /**
@@ -837,9 +863,13 @@ class UmkmPromptGeneratorService
      */
     protected function guardrail(array $ctx): string
     {
-        $rules = $ctx['media_type'] === 'video'
-            ? 'No on-screen text, no watermark, no extra logos, no morphing or warping of the product; the product stays sharp.'
-            : 'No added text, no watermark, no extra logos, no distorted packaging.';
+        if ($ctx['style'] === 'promo_poster_price' && $ctx['media_type'] === 'image') {
+            $rules = 'Render only the exact PRODUCT, BRAND, and PRICE text specified in EDIT SECTION with crisp, readable Indonesian spelling; no watermark, no random gibberish text, no distorted packaging.';
+        } else {
+            $rules = $ctx['media_type'] === 'video'
+                ? 'No on-screen text, no watermark, no extra logos, no morphing or warping of the product; the product stays sharp.'
+                : 'No added text, no watermark, no extra logos, no distorted packaging.';
+        }
         if ($ctx['include_human']) {
             $rules .= ' Hands look natural with five fingers.';
         }

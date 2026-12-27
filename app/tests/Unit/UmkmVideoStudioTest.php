@@ -138,4 +138,24 @@ class UmkmVideoStudioTest extends TestCase
             @unlink($tmpImg);
         }
     }
+
+    public function test_promo_poster_price_style_outputs_edit_section_and_safe_zone(): void
+    {
+        $umkm = new \App\Models\Umkm(['nama_usaha' => 'Bakso Bening Wirya', 'jenis_usaha' => 'kuliner', 'desa' => 'Bago']);
+        $product = new \App\Models\UmkmProduct(['nama_produk' => 'Bakso Bening', 'harga' => 22000]);
+        $svc = app(\App\Services\UmkmPromptGeneratorService::class);
+        $res = $svc->generate([
+            'media_type' => 'image',
+            'engine' => 'nano_banana',
+            'aspect_ratio' => '4:5',
+            'style' => 'promo_poster_price',
+            'refine_with_ai' => false,
+        ], $umkm, $product);
+
+        $prompt = $res['variants'][0]['prompt'] ?? '';
+        $this->assertStringContainsString('EDIT SECTION', $prompt);
+        $this->assertStringContainsString('PRODUCT: [Bakso Bening]', $prompt);
+        $this->assertStringContainsString('PRICE:', $prompt);
+        $this->assertStringContainsString('TYPOGRAPHY', $prompt);
+    }
 }

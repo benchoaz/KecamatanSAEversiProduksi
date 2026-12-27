@@ -506,8 +506,14 @@
                     <button type="button" class="ps-preset-chip" data-preset="packshot_catalog">
                         <i class="fas fa-box-open me-1"></i> Packshot Katalog (1:1)
                     </button>
-                    <button type="button" class="ps-preset-chip" data-preset="ig_promo">
-                        <i class="fas fa-image me-1"></i> Feed Promo IG (4:5)
+                    <button type="button" class="ps-preset-chip" data-preset="poster_promo_price">
+                        <i class="fas fa-tags me-1"></i> Poster Promo + Harga (4:5)
+                    </button>
+                    <button type="button" class="ps-preset-chip" data-preset="kuliner_appetizing">
+                        <i class="fas fa-fire me-1"></i> Kuliner Menggugah
+                    </button>
+                    <button type="button" class="ps-preset-chip" data-preset="storyboard_15s">
+                        <i class="fas fa-th-list me-1"></i> Storyboard 3 Shot (15 dtk)
                     </button>
                 </div>
             </div>
@@ -656,6 +662,12 @@
                     </div>
 
                     <div>
+                        <span class="ps-label">Chip Modifier Visual (1-Klik)</span>
+                        <div class="ps-presets mb-2" id="psVisualChips">
+                            @foreach(['uap hangat', 'embun dingin', 'daun pisang', 'meja kayu', 'cahaya pagi', 'latar gelap', 'macro tekstur', 'remah renyah', 'biji kopi', 'gaya iklan'] as $vChip)
+                                <button type="button" class="ps-preset-chip js-ps-visual-chip" data-chip="{{ $vChip }}">+ {{ ucfirst($vChip) }}</button>
+                            @endforeach
+                        </div>
                         <label class="ps-label" for="psNotesInput">Catatan tambahan (Bahasa Indonesia)</label>
                         <textarea id="psNotesInput" class="form-control form-control-sm" rows="2" maxlength="300" placeholder="Contoh: tambah daun pisang dan cabai merah, suasana pagi"></textarea>
                     </div>
@@ -967,12 +979,31 @@
             el('psAspectSelect').value = '1:1';
             el('psStyleSelect').value = 'marketplace_packshot';
             el('psGoalSelect').value = 'catalog';
-        } else if (presetKey === 'ig_promo') {
+        } else if (presetKey === 'poster_promo_price' || presetKey === 'ig_promo') {
             setMediaType('image', false);
             el('psEngineSelect').value = 'nano_banana';
             el('psAspectSelect').value = '4:5';
+            el('psStyleSelect').value = 'promo_poster_price';
+            el('psGoalSelect').value = 'hook_ads';
+        } else if (presetKey === 'kuliner_appetizing') {
+            setMediaType('video', false);
+            el('psEngineSelect').value = 'seedance';
+            el('psAspectSelect').value = '9:16';
+            el('psStyleSelect').value = 'kuliner_lifestyle';
+            el('psGoalSelect').value = 'hook_ads';
+            el('psDurationSelect').value = '5';
+            el('psProductionModeSelect').value = 'single';
+            const notesEl = el('psNotesInput');
+            if (notesEl && !notesEl.value.trim()) {
+                notesEl.value = 'uap hangat, meja kayu, cahaya pagi';
+            }
+        } else if (presetKey === 'storyboard_15s') {
+            setMediaType('video', false);
+            el('psEngineSelect').value = 'seedance';
+            el('psAspectSelect').value = '9:16';
             el('psStyleSelect').value = 'auto';
             el('psGoalSelect').value = 'hook_ads';
+            el('psProductionModeSelect').value = 'storyboard_3shot';
         }
         updateEngineNote();
         announce('Preset cepat diterapkan.');
@@ -1472,6 +1503,26 @@
             setMediaType(opts.mediaType, true);
         }
         const manualPhotoEl = el('psManualPhotoInput');
+        document.querySelectorAll('.js-ps-visual-chip').forEach(function (chipBtn) {
+            if (chipBtn.dataset.bound) return;
+            chipBtn.dataset.bound = '1';
+            chipBtn.addEventListener('click', function () {
+                const kw = chipBtn.getAttribute('data-chip') || '';
+                const notesEl = el('psNotesInput');
+                if (!kw || !notesEl) return;
+                const cur = notesEl.value.trim();
+                const parts = cur ? cur.split(/\s*,\s*/).filter(Boolean) : [];
+                const idx = parts.findIndex(p => p.toLowerCase() === kw.toLowerCase());
+                if (idx >= 0) {
+                    parts.splice(idx, 1);
+                    chipBtn.classList.remove('is-active');
+                } else {
+                    parts.push(kw);
+                    chipBtn.classList.add('is-active');
+                }
+                notesEl.value = parts.join(', ');
+            });
+        });
         const manualThumbEl = el('psManualThumbImg');
         if (manualPhotoEl && !manualPhotoEl.dataset.bound) {
             manualPhotoEl.dataset.bound = '1';
