@@ -4,10 +4,11 @@ namespace App\Filament\Admin\Resources;
 
 use App\Filament\Admin\Resources\AuditLogResource\Pages;
 use App\Models\AuditLog;
-use Filament\Forms\Form;
+use Filament\Actions;
 use Filament\Infolists;
-use Filament\Infolists\Infolist;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 
@@ -15,7 +16,7 @@ class AuditLogResource extends Resource
 {
     protected static ?string $model = AuditLog::class;
 
-    protected static ?string $navigationIcon = 'heroicon-o-clipboard-document-list';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-clipboard-document-list';
 
     protected static ?string $navigationLabel = 'Audit Aktivitas';
 
@@ -23,7 +24,7 @@ class AuditLogResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Audit Aktivitas';
 
-    protected static ?string $navigationGroup = 'Sistem';
+    protected static string|\UnitEnum|null $navigationGroup = 'Sistem';
 
     public static function canCreate(): bool
     {
@@ -45,19 +46,19 @@ class AuditLogResource extends Resource
         return auth()->user()->isSuperAdmin();
     }
 
-    public static function form(Form $form): Form
+    public static function form(Schema $schema): Schema
     {
-        return $form
-            ->schema([
+        return $schema
+            ->components([
                 // Read-only resource, form not used
             ]);
     }
 
-    public static function infolist(Infolist $infolist): Infolist
+    public static function infolist(Schema $schema): Schema
     {
-        return $infolist
-            ->schema([
-                Infolists\Components\Section::make('Detail Aktivitas')
+        return $schema
+            ->components([
+                Section::make('Detail Aktivitas')
                     ->schema([
                         Infolists\Components\TextEntry::make('user.nama_lengkap')
                             ->label('User'),
@@ -125,10 +126,10 @@ class AuditLogResource extends Resource
                     ->relationship('user', 'nama_lengkap')
                     ->label('User'),
             ])
-            ->actions([
-                Tables\Actions\ViewAction::make(),
+            ->recordActions([
+                Actions\ViewAction::make(),
             ])
-            ->bulkActions([
+            ->toolbarActions([
                 // No bulk actions for logs
             ]);
     }

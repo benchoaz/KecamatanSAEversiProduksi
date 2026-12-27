@@ -4,28 +4,30 @@ namespace App\Filament\Admin\Resources;
 
 use App\Filament\Admin\Resources\UserResource\Pages;
 use App\Models\User;
+use Filament\Actions;
 use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 
 class UserResource extends Resource
 {
-    protected static ?string $navigationIcon = 'heroicon-o-user-group';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-user-group';
 
-    protected static ?string $navigationGroup = 'SISTEM';
+    protected static string|\UnitEnum|null $navigationGroup = 'SISTEM';
 
     public static function canViewAny(): bool
     {
         return auth()->user()->isSuperAdmin() || auth()->user()->isOperatorKecamatan();
     }
 
-    public static function form(Form $form): Form
+    public static function form(Schema $schema): Schema
     {
-        return $form
-            ->schema([
-                Forms\Components\Section::make('Informasi Pengguna')
+        return $schema
+            ->components([
+                Section::make('Informasi Pengguna')
                     ->schema([
                         Forms\Components\TextInput::make('nama_lengkap')
                             ->required()
@@ -103,13 +105,13 @@ class UserResource extends Resource
                         User::STATUS_NONAKTIF => 'Non-Aktif',
                     ]),
             ])
-            ->actions([
-                Tables\Actions\EditAction::make(),
-                Tables\Actions\DeleteAction::make(),
+            ->recordActions([
+                Actions\EditAction::make(),
+                Actions\DeleteAction::make(),
             ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+            ->toolbarActions([
+                Actions\BulkActionGroup::make([
+                    Actions\DeleteBulkAction::make(),
                 ]),
             ]);
     }

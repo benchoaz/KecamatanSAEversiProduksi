@@ -5,10 +5,13 @@ namespace App\Filament\Admin\Resources;
 use App\Filament\Admin\Resources\RekomendasiPencairanDdResource\Pages;
 use App\Models\RekomendasiPencairanDd;
 use App\Services\EvaluasiPencairanService;
+use Filament\Actions;
 use Filament\Forms;
-use Filament\Forms\Form;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -17,9 +20,9 @@ class RekomendasiPencairanDdResource extends Resource
 {
     protected static ?string $model = RekomendasiPencairanDd::class;
 
-    protected static ?string $navigationIcon = 'heroicon-o-shield-check';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-shield-check';
 
-    protected static ?string $navigationGroup = 'EKONOMI & PEMBANGUNAN';
+    protected static string|\UnitEnum|null $navigationGroup = 'EKONOMI & PEMBANGUNAN';
 
     protected static ?string $navigationLabel = 'Validasi Rekomendasi DD';
 
@@ -42,14 +45,14 @@ class RekomendasiPencairanDdResource extends Resource
         return $query;
     }
 
-    public static function form(Form $form): Form
+    public static function form(Schema $schema): Schema
     {
         $user = auth()->user();
         $isDesa = $user->desa_id !== null;
 
-        return $form
-            ->schema([
-                Forms\Components\Section::make('Informasi Pengajuan')
+        return $schema
+            ->components([
+                Section::make('Informasi Pengajuan')
                     ->schema([
                         Forms\Components\Select::make('desa_id')
                             ->label('Desa')
@@ -70,18 +73,19 @@ class RekomendasiPencairanDdResource extends Resource
                             ->disabled(fn ($record) => $record !== null && $isDesa), // Desa cannot edit once created
                     ])->columns(2),
 
-                Forms\Components\Section::make('Dokumen Prasyarat (Upload Desa)')
+                Section::make('Dokumen Prasyarat (Upload Desa)')
                     ->description('Silakan periksa dokumen berikut sebelum melakukan evaluasi kelayakan.')
                     ->schema([
-                        Forms\Components\Placeholder::make('view_documents')
-                            ->label('')
-                            ->content(fn ($record) => $record ? view('filament.forms.components.view-pencairan-docs', [
+                        TextEntry::make('view_documents')
+                            ->hiddenLabel()
+                            ->state(fn ($record) => $record ? view('filament.forms.components.view-pencairan-docs', [
                                 'docs' => \App\Models\DokumenPencairanDesa::where('desa_id', $record->desa_id)->get(),
-                            ]) : 'Belum ada dokumen yang diunggah.'),
+                            ])->render() : 'Belum ada dokumen yang diunggah.')
+                            ->html(),
                     ])
-                    ->visible(! $isDesa && fn ($record) => $record !== null),
+                    ->visible(fn ($record) => ! $isDesa && $record !== null),
 
-                Forms\Components\Section::make('Hasil Validasi Kecamatan')
+                Section::make('Hasil Validasi Kecamatan')
                     ->schema([
                         Forms\Components\Select::make('status_akhir')
                             ->label('Status (Otomatis / Verifikator)')
@@ -150,8 +154,8 @@ class RekomendasiPencairanDdResource extends Resource
                     ->label('Filter Desa')
                     ->visible(! $isDesa),
             ])
-            ->actions([
-                Tables\Actions\Action::make('cek_kelayakan')
+            ->recordActions([
+                Actions\Action::make('cek_kelayakan')
                     ->label('Evaluasi Kelayakan')
                     ->icon('heroicon-o-magnifying-glass-circle')
                     ->color('info')
@@ -170,18 +174,18 @@ class RekomendasiPencairanDdResource extends Resource
                             ->success()
                             ->send();
                     }),
-                Tables\Actions\Action::make('download_rekomendasi')
+                Actions\Action::make('download_rekomendasi')
                     ->label('Unduh Rekomendasi')
                     ->icon('heroicon-o-document-arrow-down')
                     ->color('success')
                     ->url(fn (RekomendasiPencairanDd $record): string => asset('storage/'.$record->pdf_rekomendasi_camat))
                     ->openUrlInNewTab()
                     ->visible(fn (RekomendasiPencairanDd $record) => $record->pdf_rekomendasi_camat !== null),
-                Tables\Actions\EditAction::make(),
+                Actions\EditAction::make(),
             ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make()->visible(! $isDesa),
+            ->toolbarActions([
+                Actions\BulkActionGroup::make([
+                    Actions\DeleteBulkAction::make()->visible(! $isDesa),
                 ]),
             ]);
     }

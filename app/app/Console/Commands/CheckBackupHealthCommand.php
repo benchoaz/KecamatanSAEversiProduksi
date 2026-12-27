@@ -24,14 +24,14 @@ class CheckBackupHealthCommand extends Command
         $latest = BackupLog::latestHealthy();
 
         if ($latest && $latest->created_at && $latest->created_at->greaterThanOrEqualTo(now()->subHours($thresholdHours))) {
-            $ageHours = $latest->created_at->diffInHours(now());
+            $ageHours = (int) $latest->created_at->diffInHours(now(), true);
             $this->info("Backup DB sehat: backup terakhir #{$latest->id} ({$ageHours} jam lalu, batas {$thresholdHours} jam).");
 
             return self::SUCCESS;
         }
 
         $reason = $latest
-            ? "Backup sehat terakhir berumur {$latest->created_at->diffInHours(now())} jam (batas {$thresholdHours} jam)."
+            ? 'Backup sehat terakhir berumur '.((int) $latest->created_at->diffInHours(now(), true))." jam (batas {$thresholdHours} jam)."
             : 'Belum ada riwayat backup sehat tercatat di backup_logs.';
 
         Log::warning('[BackupHealth] '.$reason);

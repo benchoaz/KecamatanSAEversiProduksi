@@ -1,15 +1,11 @@
 <x-filament-panels::page>
-    <x-filament-panels::form wire:submit="submit">
+    <form wire:submit="submit" class="space-y-6">
         {{ $this->form }}
 
-        <x-filament-panels::form.actions
-            :actions="[
-                \Filament\Actions\Action::make('save')
-                    ->label('Simpan Pengaturan')
-                    ->submit('submit')
-                    ->keyBindings(['mod+s'])
-            ]"
-            :full-width="$this->hasFullWidthFormActions()"
-        />
-    </x-filament-panels::form>
+        <div>
+            <x-filament::button type="submit">
+                Simpan Pengaturan
+            </x-filament::button>
+        </div>
+    </form>
 </x-filament-panels::page>

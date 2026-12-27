@@ -45,7 +45,7 @@ class EconomyEarlyWarningService
             ->get()
             ->filter(function ($project) {
                 $lastUpdate = $project->updated_at;
-                $daysSinceUpdate = now()->diffInDays($lastUpdate);
+                $daysSinceUpdate = (int) now()->diffInDays($lastUpdate, true);
 
                 return $daysSinceUpdate > 30 && $project->progress_fisik < 100;
             });
@@ -61,7 +61,7 @@ class EconomyEarlyWarningService
                     'nama' => $p->nama_kegatan,
                     'desa' => $p->desa->nama_desa ?? 'N/A',
                     'progress' => $p->progress_fisik,
-                    'hari_tanpa_update' => now()->diffInDays($p->updated_at),
+                    'hari_tanpa_update' => (int) now()->diffInDays($p->updated_at, true),
                 ]),
             ];
         }
@@ -92,8 +92,8 @@ class EconomyEarlyWarningService
             ->get();
 
         foreach ($projects as $project) {
-            $totalDays = $project->tanggal_mulai->diffInDays($project->tanggal_selesai ?? now()->addMonths(6));
-            $daysPassed = $project->tanggal_mulai->diffInDays(now());
+            $totalDays = (int) max(0, $project->tanggal_mulai->diffInDays($project->tanggal_selesai ?? now()->addMonths(6), false));
+            $daysPassed = (int) max(0, $project->tanggal_mulai->diffInDays(now(), false));
             $expectedProgress = $totalDays > 0 ? ($daysPassed / $totalDays) * 100 : 0;
 
             if ($expectedProgress > 10 && $project->progress_keuangan < ($expectedProgress * 0.7)) {
@@ -174,7 +174,7 @@ class EconomyEarlyWarningService
                 'data' => $pendingUmkm->map(fn ($u) => [
                     'id' => $u->id,
                     'nama_usaha' => $u->nama_usaha,
-                    'hari_pending' => now()->diffInDays($u->created_at),
+                    'hari_pending' => (int) now()->diffInDays($u->created_at, true),
                 ]),
             ];
         }
@@ -205,7 +205,7 @@ class EconomyEarlyWarningService
                     'id' => $m->id,
                     'nama_usulan' => $m->nama_usulan,
                     'tahun' => $m->tahun,
-                    'hari_menunggu' => now()->diffInDays($m->created_at),
+                    'hari_menunggu' => (int) now()->diffInDays($m->created_at, true),
                 ]),
             ];
         }

@@ -4,9 +4,11 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\WorkDirectoryResource\Pages;
 use App\Models\WorkDirectory;
+use Filament\Actions;
 use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 
@@ -26,7 +28,7 @@ class WorkDirectoryResource extends Resource
         return in_array($role, ['Super Admin', 'Operator Kecamatan', 'umkm_admin']);
     }
 
-    protected static ?string $navigationIcon = 'heroicon-o-briefcase';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-briefcase';
 
     protected static ?string $navigationLabel = 'Direktori Kerja & Jasa';
 
@@ -34,15 +36,15 @@ class WorkDirectoryResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Direktori Kerja & Jasa Warga';
 
-    protected static ?string $navigationGroup = 'Layanan Publik';
+    protected static string|\UnitEnum|null $navigationGroup = 'Layanan Publik';
 
     protected static ?int $navigationSort = 4;
 
-    public static function form(Form $form): Form
+    public static function form(Schema $schema): Schema
     {
-        return $form
-            ->schema([
-                Forms\Components\Section::make('Informasi Pekerja / Jasa')
+        return $schema
+            ->components([
+                Section::make('Informasi Pekerja / Jasa')
                     ->schema([
                         Forms\Components\TextInput::make('display_name')
                             ->label('Nama Panggilan / Inisial')
@@ -59,7 +61,7 @@ class WorkDirectoryResource extends Resource
                                 'Transportasi Rakyat' => 'Transportasi Rakyat',
                                 'Jasa & Pangan Keliling' => 'Jasa & Pangan Keliling',
                             ])
-                            ->reactive(),
+                            ->live(),
 
                         Forms\Components\Select::make('job_type')
                             ->label('Tipe Pekerjaan')
@@ -79,7 +81,7 @@ class WorkDirectoryResource extends Resource
                             ->helperText('Sebutkan jenis pekerjaan secara spesifik'),
                     ])->columns(2),
 
-                Forms\Components\Section::make('Area & Waktu Layanan')
+                Section::make('Area & Waktu Layanan')
                     ->schema([
                         Forms\Components\TextInput::make('service_area')
                             ->label('Wilayah Layanan')
@@ -94,7 +96,7 @@ class WorkDirectoryResource extends Resource
                             ->helperText('Opsional: Jam atau waktu layanan'),
                     ])->columns(2),
 
-                Forms\Components\Section::make('Kontak & Deskripsi')
+                Section::make('Kontak & Deskripsi')
                     ->schema([
                         Forms\Components\TextInput::make('contact_phone')
                             ->label('Nomor Telepon / WhatsApp')
@@ -112,7 +114,7 @@ class WorkDirectoryResource extends Resource
                             ->helperText('Opsional: Informasi tambahan yang relevan'),
                     ])->columns(1),
 
-                Forms\Components\Section::make('Data Administratif')
+                Section::make('Data Administratif')
                     ->schema([
                         Forms\Components\Select::make('data_source')
                             ->label('Sumber Data')
@@ -157,13 +159,15 @@ class WorkDirectoryResource extends Resource
                     ->searchable()
                     ->sortable(),
 
-                Tables\Columns\BadgeColumn::make('job_category')
+                Tables\Columns\TextColumn::make('job_category')
                     ->label('Kategori')
-                    ->colors([
-                        'primary' => 'Jasa & Pekerjaan Harian',
-                        'success' => 'Transportasi Rakyat',
-                        'warning' => 'Jasa & Pangan Keliling',
-                    ]),
+                    ->badge()
+                    ->color(fn (string $state): string => match ($state) {
+                        'Jasa & Pekerjaan Harian' => 'primary',
+                        'Transportasi Rakyat' => 'success',
+                        'Jasa & Pangan Keliling' => 'warning',
+                        default => 'gray',
+                    }),
 
                 Tables\Columns\TextColumn::make('service_area')
                     ->label('Wilayah')
@@ -179,13 +183,15 @@ class WorkDirectoryResource extends Resource
                     ->boolean()
                     ->toggleable(),
 
-                Tables\Columns\BadgeColumn::make('status')
+                Tables\Columns\TextColumn::make('status')
                     ->label('Status')
-                    ->colors([
-                        'success' => 'active',
-                        'danger' => 'inactive',
-                        'warning' => 'suspended',
-                    ])
+                    ->badge()
+                    ->color(fn (string $state): string => match ($state) {
+                        'active' => 'success',
+                        'inactive' => 'danger',
+                        'suspended' => 'warning',
+                        default => 'gray',
+                    })
                     ->formatStateUsing(fn (string $state): string => match ($state) {
                         'active' => 'Aktif',
                         'inactive' => 'Tidak Aktif',
@@ -214,8 +220,8 @@ class WorkDirectoryResource extends Resource
                         'inactive' => 'Tidak Aktif',
                     ]),
             ])
-            ->actions([
-                Tables\Actions\Action::make('suspend')
+            ->recordActions([
+                Actions\Action::make('suspend')
                     ->label('Suspend')
                     ->icon('heroicon-o-x-circle')
                     ->color('danger')
@@ -224,18 +230,18 @@ class WorkDirectoryResource extends Resource
                     ->modalHeading('Suspend Jasa?')
                     ->modalDescription('Iklan jasa ini akan disembunyikan dari katalog publik.')
                     ->action(fn (WorkDirectory $record) => $record->update(['status' => 'suspended'])),
-                Tables\Actions\Action::make('reactivate')
+                Actions\Action::make('reactivate')
                     ->label('Aktifkan')
                     ->icon('heroicon-o-arrow-path')
                     ->color('success')
                     ->visible(fn (WorkDirectory $record) => $record->status === 'suspended')
                     ->action(fn (WorkDirectory $record) => $record->update(['status' => 'active'])),
-                Tables\Actions\EditAction::make(),
-                Tables\Actions\DeleteAction::make(),
+                Actions\EditAction::make(),
+                Actions\DeleteAction::make(),
             ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
+            ->toolbarActions([
+                Actions\BulkActionGroup::make([
+                    Actions\DeleteBulkAction::make(),
                 ]),
             ])
             ->defaultSort('created_at', 'desc');

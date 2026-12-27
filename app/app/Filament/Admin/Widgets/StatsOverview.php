@@ -25,7 +25,7 @@ class StatsOverview extends BaseWidget
                 ->color('info'),
             Stat::make('Berita Published', \App\Models\Berita::where('status', 'published')->count())
                 ->description('Berita aktif')
-                ->descriptionIcon('heroicon-m-news-papers')
+                ->descriptionIcon('heroicon-m-newspaper')
                 ->color('warning'),
             Stat::make('Pengumuman Aktif', \App\Models\Announcement::where('is_active', true)->count())
                 ->description('Pengumuman saat ini')

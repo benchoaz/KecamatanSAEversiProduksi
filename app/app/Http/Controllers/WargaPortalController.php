@@ -129,7 +129,7 @@ class WargaPortalController extends Controller
                 'data' => $item,
                 'type' => 'umkm',
                 'name' => $item->nama_usaha,
-                'name_cooldown' => $item->name_updated_at && $item->name_updated_at->diffInDays(now()) < 30 ? 30 - $item->name_updated_at->diffInDays(now()) : 0,
+                'name_cooldown' => $item->name_updated_at && (int) $item->name_updated_at->diffInDays(now(), true) < 30 ? 30 - (int) $item->name_updated_at->diffInDays(now(), true) : 0,
             ]);
         }
 
@@ -139,7 +139,7 @@ class WargaPortalController extends Controller
                 'data' => $item,
                 'type' => 'umkm_local',
                 'name' => $item->name,
-                'name_cooldown' => $item->name_updated_at && $item->name_updated_at->diffInDays(now()) < 30 ? 30 - $item->name_updated_at->diffInDays(now()) : 0,
+                'name_cooldown' => $item->name_updated_at && (int) $item->name_updated_at->diffInDays(now(), true) < 30 ? 30 - (int) $item->name_updated_at->diffInDays(now(), true) : 0,
             ]);
         }
 
@@ -149,7 +149,7 @@ class WargaPortalController extends Controller
                 'data' => $item,
                 'type' => 'jasa',
                 'name' => $item->job_title,
-                'name_cooldown' => $item->name_updated_at && $item->name_updated_at->diffInDays(now()) < 30 ? 30 - $item->name_updated_at->diffInDays(now()) : 0,
+                'name_cooldown' => $item->name_updated_at && (int) $item->name_updated_at->diffInDays(now(), true) < 30 ? 30 - (int) $item->name_updated_at->diffInDays(now(), true) : 0,
             ]);
         }
 
@@ -395,8 +395,8 @@ class WargaPortalController extends Controller
 
         // 30-day Cooldown Check
         $lastUpdate = $model->name_updated_at;
-        if ($lastUpdate && $lastUpdate->diffInDays(now()) < 30) {
-            $daysLeft = 30 - $lastUpdate->diffInDays(now());
+        if ($lastUpdate && (int) $lastUpdate->diffInDays(now(), true) < 30) {
+            $daysLeft = 30 - (int) $lastUpdate->diffInDays(now(), true);
 
             return back()->with('error', "Nama toko/jasa hanya bisa diubah setiap 30 hari. Silakan tunggu {$daysLeft} hari lagi.");
         }
