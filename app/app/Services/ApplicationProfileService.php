@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AppProfile;
+use App\Support\ModelCache;
 use Illuminate\Support\Facades\Cache;
 
 class ApplicationProfileService
@@ -11,23 +12,25 @@ class ApplicationProfileService
 
     public function getProfile()
     {
-        return Cache::rememberForever($this->cacheKey, function () {
-            try {
-                return AppProfile::first() ?? new AppProfile([
-                    'app_name' => config('app.name', 'Kecamatan SAE'),
-                    'region_name' => config('services.app_defaults.kecamatan_name', 'Kecamatan'),
-                    'region_level' => 'kecamatan',
-                    'tagline' => 'Solusi Administrasi Terpadu',
-                ]);
-            } catch (\Exception $e) {
-                return new AppProfile([
-                    'app_name' => config('app.name', 'Kecamatan SAE'),
-                    'region_name' => config('services.app_defaults.kecamatan_name', 'Kecamatan'),
-                    'region_level' => 'kecamatan',
-                    'tagline' => 'Solusi Administrasi Terpadu',
-                ]);
-            }
-        });
+        try {
+            return ModelCache::rememberModelForever(
+                $this->cacheKey,
+                AppProfile::class,
+                fn () => AppProfile::first() ?? $this->defaultProfile()
+            );
+        } catch (\Throwable $e) {
+            return $this->defaultProfile();
+        }
+    }
+
+    private function defaultProfile(): AppProfile
+    {
+        return new AppProfile([
+            'app_name' => config('app.name', 'Kecamatan SAE'),
+            'region_name' => config('services.app_defaults.kecamatan_name', 'Kecamatan'),
+            'region_level' => 'kecamatan',
+            'tagline' => 'Solusi Administrasi Terpadu',
+        ]);
     }
 
     public function getAppName()

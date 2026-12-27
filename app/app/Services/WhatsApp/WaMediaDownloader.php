@@ -115,18 +115,40 @@ class WaMediaDownloader
     protected function isSafeMediaUrl(string $url): bool
     {
         $parsed = parse_url($url);
+        $scheme = strtolower((string) ($parsed['scheme'] ?? ''));
         $host = strtolower((string) ($parsed['host'] ?? ''));
-        if ($host === '') {
+        if ($host === '' || ! in_array($scheme, ['http', 'https'], true)) {
             return false;
         }
 
-        // Izinkan host GOWA/WAHA internal yang memang dikonfigurasi
-        $allowedInternal = array_filter([
-            parse_url((string) config('services.gowa.url', ''), PHP_URL_HOST),
-            parse_url((string) config('services.waha.url', ''), PHP_URL_HOST),
-            'gowa',
-        ]);
-        if (in_array($host, $allowedInternal, true)) {
+        $port = isset($parsed['port'])
+            ? (int) $parsed['port']
+            : ($scheme === 'https' ? 443 : 80);
+        $targetAuthority = $host.':'.$port;
+
+        // Izinkan host:port GOWA/WAHA internal yang memang dikonfigurasi
+        $allowedInternal = [];
+        foreach ([
+            (string) config('services.gowa.url', ''),
+            (string) config('services.waha.url', ''),
+            'http://gowa:3000',
+        ] as $baseUrl) {
+            if ($baseUrl === '') {
+                continue;
+            }
+            $baseParsed = parse_url($baseUrl);
+            $baseScheme = strtolower((string) ($baseParsed['scheme'] ?? ''));
+            $baseHost = strtolower((string) ($baseParsed['host'] ?? ''));
+            if ($baseHost === '' || ! in_array($baseScheme, ['http', 'https'], true)) {
+                continue;
+            }
+            $basePort = isset($baseParsed['port'])
+                ? (int) $baseParsed['port']
+                : ($baseScheme === 'https' ? 443 : 80);
+            $allowedInternal[] = $baseHost.':'.$basePort;
+        }
+
+        if (in_array($targetAuthority, $allowedInternal, true)) {
             return true;
         }
 

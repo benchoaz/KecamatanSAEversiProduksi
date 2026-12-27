@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ModelCache;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
@@ -95,9 +96,7 @@ class WahaN8nSetting extends Model
      */
     public static function getSettings(): ?self
     {
-        return Cache::remember(self::$cacheKey, 3600, function () {
-            return self::first();
-        });
+        return ModelCache::rememberModel(self::$cacheKey, 3600, self::class, fn () => self::first());
     }
 
     /**

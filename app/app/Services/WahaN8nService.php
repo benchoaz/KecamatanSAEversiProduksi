@@ -23,9 +23,7 @@ class WahaN8nService
      */
     public function getSettings(): ?WahaN8nSetting
     {
-        return Cache::remember($this->cacheKey, 3600, function () {
-            return WahaN8nSetting::first();
-        });
+        return WahaN8nSetting::getSettings();
     }
 
     /**

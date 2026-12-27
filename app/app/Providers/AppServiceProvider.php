@@ -2,7 +2,9 @@
 
 namespace App\Providers;
 
+use App\Models\Announcement;
 use App\Services\ModuleSettingsService;
+use App\Support\ModelCache;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\ServiceProvider;
@@ -83,7 +85,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Site Wide Announcements (Public) - With Caching
         view()->composer('landing', function ($view) {
-            $announcements = Cache::remember('public_announcements', 1800, function () {
+            $announcements = ModelCache::rememberCollection('public_announcements', 1800, Announcement::class, function () {
                 return app(\App\Services\AnnouncementService::class)->getPublicAnnouncements();
             });
             $view->with('publicAnnouncements', $announcements);
@@ -94,7 +96,7 @@ class AppServiceProvider extends ServiceProvider
             if (auth()->check() && auth()->user()->desa_id) {
                 $cacheKey = 'desa_announcements_'.auth()->user()->desa_id;
                 $service = app(\App\Services\AnnouncementService::class);
-                $view->with('internalAnnouncements', Cache::remember($cacheKey, 600, fn () => $service->getDesaAnnouncements(auth()->user()->desa_id)));
+                $view->with('internalAnnouncements', ModelCache::rememberCollection($cacheKey, 600, Announcement::class, fn () => $service->getDesaAnnouncements(auth()->user()->desa_id)));
             }
         });
 
@@ -146,7 +148,7 @@ class AppServiceProvider extends ServiceProvider
         view()->composer(['layouts.kecamatan', 'kecamatan.dashboard.*'], function ($view) {
             if (auth()->check() && ! auth()->user()->desa_id) {
                 $service = app(\App\Services\AnnouncementService::class);
-                $view->with('internalAnnouncements', Cache::remember('kecamatan_announcements', 600, fn () => $service->getInternalAnnouncements()));
+                $view->with('internalAnnouncements', ModelCache::rememberCollection('kecamatan_announcements', 600, Announcement::class, fn () => $service->getInternalAnnouncements()));
 
                 // Specific for Kecamatan: Service Submissions Notifications - Cached
                 $view->with('unreadServiceCount', Cache::remember(

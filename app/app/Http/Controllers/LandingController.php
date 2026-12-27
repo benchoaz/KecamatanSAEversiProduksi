@@ -11,6 +11,7 @@ use App\Models\PublicService;
 use App\Models\Umkm;
 use App\Models\UmkmLocal;
 use App\Services\ApplicationProfileService;
+use App\Support\ModelCache;
 
 class LandingController extends Controller
 {
@@ -225,7 +226,7 @@ class LandingController extends Controller
      */
     private function prepareStatistikData()
     {
-        $desas = \Illuminate\Support\Facades\Cache::remember('landing_statistik_desas', 900, function () {
+        $desas = ModelCache::rememberCollection('landing_statistik_desas', 900, Desa::class, function () {
             return Desa::orderBy('nama_desa', 'asc')->get();
         });
 
@@ -268,7 +269,7 @@ class LandingController extends Controller
                 ->toArray();
         });
 
-        $publicAnnouncements = \Illuminate\Support\Facades\Cache::remember('landing_stat_announcements', 300, function () {
+        $publicAnnouncements = ModelCache::rememberCollection('landing_stat_announcements', 300, Announcement::class, function () {
             return Announcement::active()
                 ->where('target_type', 'public')
                 ->orderBy('priority', 'desc')

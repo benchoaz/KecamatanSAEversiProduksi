@@ -3,13 +3,13 @@
 namespace App\Services;
 
 use App\Models\Announcement;
-use Illuminate\Support\Facades\Cache;
+use App\Support\ModelCache;
 
 class AnnouncementService
 {
     public function getPublicAnnouncements()
     {
-        return Cache::remember('active_announcements_public', 300, function () {
+        return ModelCache::rememberCollection('active_announcements_public', 300, Announcement::class, function () {
             return Announcement::active()
                 ->where('target_type', 'public')
                 ->where('display_mode', 'ticker')

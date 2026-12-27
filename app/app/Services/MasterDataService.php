@@ -5,7 +5,7 @@ namespace App\Services;
 use App\Models\Aspek;
 use App\Models\Indikator;
 use App\Models\Menu;
-use Illuminate\Support\Facades\Cache;
+use App\Support\ModelCache;
 
 class MasterDataService
 {
@@ -15,7 +15,7 @@ class MasterDataService
      */
     public function getAllMenus()
     {
-        return Cache::rememberForever('master.menus', function () {
+        return ModelCache::rememberCollectionForever('master.menus', Menu::class, function () {
             // Usually for dropdowns or lists we just need the menu itself
             return Menu::where('is_active', true)
                 ->orderBy('urutan')
@@ -26,14 +26,14 @@ class MasterDataService
     public function getMenuByKode(string $kode)
     {
         // Cache individual menu lookup by kode
-        return Cache::rememberForever("master.menu.kode.{$kode}", function () use ($kode) {
+        return ModelCache::rememberModelForever("master.menu.kode.{$kode}", Menu::class, function () use ($kode) {
             return Menu::where('kode_menu', $kode)->firstOrFail();
         });
     }
 
     public function getAspekByMenu(int $menuId)
     {
-        return Cache::rememberForever("master.aspek.{$menuId}", function () use ($menuId) {
+        return ModelCache::rememberCollectionForever("master.aspek.{$menuId}", Aspek::class, function () use ($menuId) {
             return Aspek::where('menu_id', $menuId)
                 ->orderBy('urutan')
                 ->get(); // Could select specific columns if optimization needed
@@ -42,7 +42,7 @@ class MasterDataService
 
     public function getIndikatorByAspek(int $aspekId)
     {
-        return Cache::rememberForever("master.indikator.{$aspekId}", function () use ($aspekId) {
+        return ModelCache::rememberCollectionForever("master.indikator.{$aspekId}", Indikator::class, function () use ($aspekId) {
             return Indikator::where('aspek_id', $aspekId)
                 ->orderBy('urutan')
                 ->get();

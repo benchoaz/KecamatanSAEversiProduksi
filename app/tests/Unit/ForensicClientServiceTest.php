@@ -21,6 +21,6 @@ class ForensicClientServiceTest extends TestCase
         $res = $client->analyzeImage('/non-existent-path/missing.jpg');
 
         $this->assertFalse($res['available']);
-        $this->assertArrayHasKey('reason', $res);
+        $this->assertArrayHasKey('fallback_reason', $res);
     }
 }
