@@ -144,7 +144,7 @@ class UmkmPromoRegistrationHandler
             self::STATE_NAMA_DESA => $this->handleNamaDesa($session, $trimmed),
             self::STATE_PRODUK_HARGA => $this->handleProdukHarga($session, $trimmed),
             self::STATE_FOTO => $this->handleFoto($session, $trimmed, $lower, $mediaPath, $hasMedia),
-            self::STATE_CONFIRM => $this->handleConfirm($session, $lower, $mediaPath, $hasMedia),
+            self::STATE_CONFIRM => $this->handleConfirm($session, $trimmed, $lower, $mediaPath, $hasMedia),
             default => $this->initiate($session->phone, $session),
         };
     }
@@ -492,13 +492,99 @@ class UmkmPromoRegistrationHandler
         $temp = $session->temp_data ?? [];
         [$namaUsaha, $desa] = $this->parseNamaAndDesa($message);
 
-        // If user previously gave business name without desa and now replies with just the desa name
+        // Fast-path: user previously gave business name without desa and now replies with a short desa name (not a question)
         $pendingNamaUsaha = trim((string) ($temp['pending_nama_usaha'] ?? ''));
-        if ($desa === '' && $pendingNamaUsaha !== '') {
+        $isShortNonQuestion = ! str_contains($message, '?') && count(preg_split('/\s+/u', trim($message)) ?: []) <= 3;
+        if ($desa === '' && $pendingNamaUsaha !== '' && $isShortNonQuestion) {
             $desaCandidate = trim((string) preg_replace('/^desa\s+/iu', '', $message));
             if ($desaCandidate !== '' && mb_strlen($desaCandidate) >= 2 && mb_strlen($desaCandidate) <= 60) {
                 $namaUsaha = $pendingNamaUsaha;
                 $desa = $desaCandidate;
+            }
+        }
+
+        // Conversational AI layer when input is natural/ambiguous (no structured "X - Y" or contains a question)
+        $hasStructuredDash = (bool) preg_match('/\S\s*-\s*\S/u', $message);
+        if ((! $hasStructuredDash || str_contains($message, '?')) && ($desa === '' || str_contains($message, '?'))) {
+            $ai = app(ConversationalFormAssistant::class)->analyze(
+                ConversationalFormAssistant::FLOW_UMKM,
+                'Langkah 1/4 — Nama Usaha & Desa',
+                $message,
+                $temp
+            );
+
+            if ($ai !== null) {
+                if ($ai['intent'] === 'CANCEL' && $ai['confidence'] >= 0.75) {
+                    $session->clear();
+
+                    return [
+                        'success' => true,
+                        'intent' => 'umkm_promo_cancel',
+                        'reply' => "Baik, proses promosi UMKM dibatalkan.\n\nKetik *MENU* untuk layanan lainnya atau *PROMOSI* jika ingin mulai lagi.",
+                        'state_update' => null,
+                    ];
+                }
+
+                if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
+                    $hint = $pendingNamaUsaha !== ''
+                        ? "Untuk melanjutkan, silakan ketik *nama desanya saja* untuk usaha *{$pendingNamaUsaha}*."
+                        : "Untuk melanjutkan *Langkah 1/4*, silakan sebutkan *Nama Usaha* dan *Nama Desa* Anda (boleh langsung cerita santai).";
+
+                    return [
+                        'success' => true,
+                        'intent' => 'umkm_promo_qa_step1',
+                        'reply' => $ai['reply_to_question']."\n\n{$hint}",
+                        'state_update' => self::STATE_NAMA_DESA,
+                    ];
+                }
+
+                if (in_array($ai['intent'], ['PROVIDE_DATA', 'REVISE'], true) && ! empty($ai['extracted'])) {
+                    $ex = $ai['extracted'];
+                    if (! empty($ex['nama_usaha'])) {
+                        $namaUsaha = (string) $ex['nama_usaha'];
+                    } elseif ($pendingNamaUsaha !== '') {
+                        $namaUsaha = $pendingNamaUsaha;
+                    }
+                    if (! empty($ex['desa'])) {
+                        $desa = (string) $ex['desa'];
+                    }
+
+                    // Multi-slot jump: citizen gave Usaha + Desa + Produk all in 1 natural message!
+                    if ($namaUsaha !== '' && $desa !== '' && ! empty($ex['nama_produk'])) {
+                        unset($temp['pending_nama_usaha']);
+                        $temp['nama_usaha'] = Str::limit($namaUsaha, 120, '');
+                        $temp['desa'] = Str::limit($desa, 80, '');
+                        if (empty($temp['nama_pemilik'])) {
+                            $temp['nama_pemilik'] = 'Pemilik '.$temp['nama_usaha'];
+                        }
+                        $temp['nama_produk'] = Str::limit((string) $ex['nama_produk'], 120, '');
+                        $temp['harga'] = isset($ex['harga']) ? max(0, (float) $ex['harga']) : 0;
+                        $temp['deskripsi'] = Str::limit((string) ($ex['deskripsi'] ?? ''), 500, '');
+                        if (empty($temp['jenis_usaha'])) {
+                            $temp['jenis_usaha'] = $this->detectCategory(
+                                $temp['nama_usaha'].' '.$temp['nama_produk'].' '.$temp['deskripsi']
+                            );
+                        }
+
+                        $session->updateState(self::STATE_FOTO, $temp);
+                        $hargaLabel = $temp['harga'] > 0
+                            ? 'Rp '.number_format($temp['harga'], 0, ',', '.')
+                            : 'Menyesuaikan / Tanya Penjual';
+
+                        return [
+                            'success' => true,
+                            'intent' => 'umkm_promo_multislot_step3',
+                            'reply' => "Tercatat lengkap Bapak/Ibu:\n".
+                                "• Usaha: *{$temp['nama_usaha']}* (Desa {$temp['desa']})\n".
+                                "• Produk: *{$temp['nama_produk']}* — *{$hargaLabel}*\n".
+                                ($temp['deskripsi'] !== '' ? "• Keunggulan: {$temp['deskripsi']}\n" : '').
+                                "\n*Langkah 3/4 — Foto / Video Produk*\n".
+                                "Silakan kirim *1–5 foto produk* (atau 1 video pendek) langsung di chat ini.\n\n".
+                                '_Atau ketik LEWATI jika belum ada foto._',
+                            'state_update' => self::STATE_FOTO,
+                        ];
+                    }
+                }
             }
         }
 
@@ -558,7 +644,60 @@ class UmkmPromoRegistrationHandler
             ];
         }
 
+        $temp = $session->temp_data ?? [];
         [$namaProduk, $harga, $deskripsi] = $this->parseProdukHargaDeskripsi($message);
+
+        // Use Conversational AI for natural sentences without "-" or questions
+        $hasStructuredDash = (bool) preg_match('/\S\s*-\s*\S/u', $message);
+        if (! $hasStructuredDash || str_contains($message, '?')) {
+            $ai = app(ConversationalFormAssistant::class)->analyze(
+                ConversationalFormAssistant::FLOW_UMKM,
+                'Langkah 2/4 — Produk, Harga & Keunggulan',
+                $message,
+                $temp
+            );
+
+            if ($ai !== null) {
+                if ($ai['intent'] === 'CANCEL' && $ai['confidence'] >= 0.75) {
+                    $session->clear();
+
+                    return [
+                        'success' => true,
+                        'intent' => 'umkm_promo_cancel',
+                        'reply' => "Baik, proses promosi UMKM dibatalkan.\n\nKetik *MENU* untuk layanan lainnya atau *PROMOSI* jika ingin mulai lagi.",
+                        'state_update' => null,
+                    ];
+                }
+
+                if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
+                    return [
+                        'success' => true,
+                        'intent' => 'umkm_promo_qa_step2',
+                        'reply' => $ai['reply_to_question']."\n\nUntuk melanjutkan *Langkah 2/4*, silakan sebutkan *nama produk, harga, dan keunggulan singkatnya*.",
+                        'state_update' => self::STATE_PRODUK_HARGA,
+                    ];
+                }
+
+                if (in_array($ai['intent'], ['PROVIDE_DATA', 'REVISE'], true) && ! empty($ai['extracted'])) {
+                    $ex = $ai['extracted'];
+                    if (! empty($ex['nama_usaha'])) {
+                        $temp['nama_usaha'] = Str::limit((string) $ex['nama_usaha'], 120, '');
+                    }
+                    if (! empty($ex['desa'])) {
+                        $temp['desa'] = Str::limit((string) $ex['desa'], 80, '');
+                    }
+                    if (! empty($ex['nama_produk'])) {
+                        $namaProduk = (string) $ex['nama_produk'];
+                    }
+                    if (isset($ex['harga'])) {
+                        $harga = (float) $ex['harga'];
+                    }
+                    if (! empty($ex['deskripsi'])) {
+                        $deskripsi = (string) $ex['deskripsi'];
+                    }
+                }
+            }
+        }
 
         if ($namaProduk === '' || mb_strlen($namaProduk) < 2) {
             return [
@@ -569,7 +708,6 @@ class UmkmPromoRegistrationHandler
             ];
         }
 
-        $temp = $session->temp_data ?? [];
         $temp['nama_produk'] = Str::limit($namaProduk, 120, '');
         $temp['harga'] = max(0, (float) $harga);
         $temp['deskripsi'] = Str::limit($deskripsi, 500, '');
@@ -698,6 +836,7 @@ class UmkmPromoRegistrationHandler
 
     protected function handleConfirm(
         WhatsappSession $session,
+        string $trimmed,
         string $lower,
         ?string $mediaPath = null,
         bool $hasMedia = false
@@ -745,13 +884,76 @@ class UmkmPromoRegistrationHandler
             });
         }
 
-        if (! app(CancelIntentDetector::class)->isConfirm($lower, 'Promosi UMKM - konfirmasi simpan & tayangkan promosi')) {
-            return [
-                'success' => true,
-                'intent' => 'umkm_promo_confirm_retry',
-                'reply' => "Balas *YA* untuk menyimpan & mengajukan promosi, kirim foto tambahan jika ada, atau *BATAL* untuk membatalkan.",
-                'state_update' => self::STATE_CONFIRM,
-            ];
+        if (! app(CancelIntentDetector::class)->isConfirm($trimmed, 'Promosi UMKM - konfirmasi simpan & tayangkan promosi')) {
+            // Let Conversational AI handle natural field revisions or side questions at confirmation step
+            $temp = $session->temp_data ?? [];
+            $ai = app(ConversationalFormAssistant::class)->analyze(
+                ConversationalFormAssistant::FLOW_UMKM,
+                'Langkah 4/4 — Konfirmasi & Pratinjau Promosi',
+                $trimmed,
+                $temp
+            );
+
+            if ($ai !== null) {
+                if ($ai['intent'] === 'CANCEL' && $ai['confidence'] >= 0.75) {
+                    $session->clear();
+
+                    return [
+                        'success' => true,
+                        'intent' => 'umkm_promo_cancel',
+                        'reply' => "Baik, proses promosi UMKM dibatalkan.\n\nKetik *MENU* untuk layanan lainnya atau *PROMOSI* jika ingin mulai lagi.",
+                        'state_update' => null,
+                    ];
+                }
+
+                if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
+                    return [
+                        'success' => true,
+                        'intent' => 'umkm_promo_qa_confirm',
+                        'reply' => $ai['reply_to_question']."\n\nBalas *YA* untuk mengirim promosi sekarang, atau *BATAL* untuk membatalkan.",
+                        'state_update' => self::STATE_CONFIRM,
+                    ];
+                }
+
+                if (in_array($ai['intent'], ['REVISE', 'PROVIDE_DATA'], true) && ! empty($ai['extracted'])) {
+                    $ex = $ai['extracted'];
+                    $updated = false;
+                    foreach (['nama_usaha' => 120, 'desa' => 80, 'nama_produk' => 120, 'deskripsi' => 500] as $f => $lim) {
+                        if (! empty($ex[$f])) {
+                            $temp[$f] = Str::limit((string) $ex[$f], $lim, '');
+                            $updated = true;
+                        }
+                    }
+                    if (isset($ex['harga'])) {
+                        $temp['harga'] = max(0, (float) $ex['harga']);
+                        $updated = true;
+                    }
+                    if ($updated) {
+                        $session->updateState(self::STATE_CONFIRM, $temp);
+                        $prompt = $this->buildConfirmPrompt($session, $temp);
+                        $prompt['reply'] = "Data sudah diperbarui.\n\n".$prompt['reply'];
+                        $prompt['intent'] = 'umkm_promo_confirm_revised';
+
+                        return $prompt;
+                    }
+                }
+
+                if ($ai['intent'] !== 'CONFIRM' || $ai['confidence'] < 0.75) {
+                    return [
+                        'success' => true,
+                        'intent' => 'umkm_promo_confirm_retry',
+                        'reply' => "Balas *YA* untuk menyimpan & mengajukan promosi, ketik bagian yang ingin diubah jika ada koreksi, atau *BATAL* untuk membatalkan.",
+                        'state_update' => self::STATE_CONFIRM,
+                    ];
+                }
+            } else {
+                return [
+                    'success' => true,
+                    'intent' => 'umkm_promo_confirm_retry',
+                    'reply' => "Balas *YA* untuk menyimpan & mengajukan promosi, kirim foto tambahan jika ada, atau *BATAL* untuk membatalkan.",
+                    'state_update' => self::STATE_CONFIRM,
+                ];
+            }
         }
 
         $temp = $session->temp_data ?? [];

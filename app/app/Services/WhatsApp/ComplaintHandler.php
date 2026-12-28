@@ -115,7 +115,97 @@ class ComplaintHandler
 
         $isAnon = $this->isAnonymousIntent($messageLower);
 
-        // If citizen jumped straight into describing their complaint at Step 1, preserve it as draft so they don't have to retype!
+        // Conversational AI: handle 1-shot complaints ("Sy Budi dr Bago, lampu jalan mati") or side questions ("ini rahasia kan?")
+        // Note: ConversationalFormAssistant enforces Zero-AI Guard automatically for sensitive/whistleblower reports.
+        if (! $isAnon && (str_contains($messageTrim, '?') || $this->looksLikeComplaintText($messageTrim))) {
+            $ai = app(ConversationalFormAssistant::class)->analyze(
+                ConversationalFormAssistant::FLOW_COMPLAINT,
+                'Langkah 1/3 — Nama Pelapor (atau ANONIM)',
+                $messageTrim,
+                $session->temp_data ?? []
+            );
+
+            if ($ai !== null) {
+                if ($ai['intent'] === 'CANCEL' && $ai['confidence'] >= 0.75) {
+                    $session->clear();
+
+                    return [
+                        'success' => true,
+                        'intent' => 'complaint_cancelled',
+                        'reply' => "Pengaduan dibatalkan.\nKetik *MENU* atau *0* untuk kembali ke Menu Utama.",
+                        'state_update' => null,
+                    ];
+                }
+
+                if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
+                    return [
+                        'success' => true,
+                        'intent' => 'complaint_qa_step1',
+                        'reply' => $ai['reply_to_question']."\n\nUntuk melanjutkan, silakan ketik *Nama Lengkap* Anda atau ketik *ANONIM* jika ingin identitas dirahasiakan.",
+                        'state_update' => self::STATE_NAME,
+                    ];
+                }
+
+                if (in_array($ai['intent'], ['PROVIDE_DATA', 'REVISE'], true) && ! empty($ai['extracted'])) {
+                    $ex = $ai['extracted'];
+                    $hasIdentity = false;
+
+                    if (! empty($ex['is_anonim'])) {
+                        $session->setTempValue('complaint_name', 'ANONIM');
+                        $session->setTempValue('complaint_privacy', PublicService::PRIVACY_ANONIM);
+                        $hasIdentity = true;
+                    } elseif (! empty($ex['nama'])) {
+                        $session->setTempValue('complaint_name', Str::limit((string) $ex['nama'], 100, ''));
+                        $session->setTempValue('complaint_privacy', PublicService::PRIVACY_NORMAL);
+                        $hasIdentity = true;
+                    }
+
+                    $hasDesa = false;
+                    if (! empty($ex['desa'])) {
+                        $this->storeResolvedDesa($session, (string) $ex['desa']);
+                        $hasDesa = true;
+                    }
+
+                    $hasUraian = false;
+                    if (! empty($ex['uraian']) && mb_strlen((string) $ex['uraian']) >= 8) {
+                        $session->setTempValue('complaint_draft_uraian', (string) $ex['uraian']);
+                        $session->setTempValue('complaint_uraian', (string) $ex['uraian']);
+                        $hasUraian = true;
+                    }
+
+                    // 1-Shot Jump: Name/Anonim + Desa + Uraian all provided in a single natural message!
+                    if ($hasIdentity && $hasDesa && $hasUraian) {
+                        return $this->buildConfirmPrompt($session, 'Baik Bapak/Ibu, seluruh data pengaduan Anda sudah kami tangkap otomatis.');
+                    }
+
+                    if ($hasIdentity && $hasUraian && ! $hasDesa) {
+                        $pelapor = (string) $session->getTempValue('complaint_name');
+
+                        return [
+                            'success' => true,
+                            'intent' => 'complaint_multislot_ask_desa',
+                            'reply' => "Baik, identitas (*{$pelapor}*) dan isi laporan Anda sudah kami catat.\n\n".
+                                "Tinggal 1 info lagi: kejadian ini berada di *Desa mana*? (atau ketik *LEWATI* jika umum/luar desa).",
+                            'state_update' => self::STATE_DESA,
+                        ];
+                    }
+
+                    if ($hasIdentity && $hasDesa && ! $hasUraian) {
+                        $desaLabel = (string) $session->getTempValue('complaint_desa_label');
+
+                        return [
+                            'success' => true,
+                            'intent' => 'complaint_multislot_ask_content',
+                            'reply' => "Identitas dan lokasi (*{$desaLabel}*) sudah tercatat.\n\n".
+                                "Langkah 3/3: Silakan tuliskan *isi pengaduan/laporan Anda* secara jelas (boleh disertai 1 foto bukti).",
+                            'state_update' => self::STATE_CONTENT,
+                        ];
+                    }
+                }
+            }
+        }
+
+        // Fallback if citizen jumped straight into describing their complaint at Step 1 (or sensitive report bypassed AI)
         if (! $isAnon && $this->looksLikeComplaintText($messageTrim)) {
             $session->setTempValue('complaint_draft_uraian', $messageTrim);
 
@@ -323,8 +413,68 @@ class ComplaintHandler
             return $this->finalizeComplaint($session);
         }
 
-        // Otherwise treat follow-up text as additional details appended to the complaint
+        // Conversational AI: distinguish field revision ("desanya salah harusnya Besuk Agung") or question vs follow-up detail
         if ($trimmed !== '' && $trimmed !== '[PHOTO_UPLOAD]') {
+            $ai = app(ConversationalFormAssistant::class)->analyze(
+                ConversationalFormAssistant::FLOW_COMPLAINT,
+                'Konfirmasi Pengiriman Pengaduan',
+                $trimmed,
+                $session->temp_data ?? []
+            );
+
+            if ($ai !== null) {
+                if ($ai['intent'] === 'CANCEL' && $ai['confidence'] >= 0.75) {
+                    $session->clear();
+
+                    return [
+                        'success' => true,
+                        'intent' => 'complaint_cancelled',
+                        'reply' => "Pengaduan dibatalkan dan belum dikirim ke petugas.\nKetik *MENU* untuk kembali ke Menu Utama.",
+                        'state_update' => null,
+                    ];
+                }
+
+                if ($ai['intent'] === 'CONFIRM' && $ai['confidence'] >= 0.75) {
+                    return $this->finalizeComplaint($session);
+                }
+
+                if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
+                    return [
+                        'success' => true,
+                        'intent' => 'complaint_qa_confirm',
+                        'reply' => $ai['reply_to_question']."\n\nBalas *YA* untuk mengirim pengaduan sekarang, atau *BATAL* untuk membatalkan.",
+                        'state_update' => self::STATE_CONFIRM,
+                    ];
+                }
+
+                if ($ai['intent'] === 'REVISE' && ! empty($ai['extracted'])) {
+                    $ex = $ai['extracted'];
+                    $revised = false;
+                    if (! empty($ex['is_anonim'])) {
+                        $session->setTempValue('complaint_name', 'ANONIM');
+                        $session->setTempValue('complaint_privacy', PublicService::PRIVACY_ANONIM);
+                        $revised = true;
+                    } elseif (! empty($ex['nama'])) {
+                        $session->setTempValue('complaint_name', Str::limit((string) $ex['nama'], 100, ''));
+                        $session->setTempValue('complaint_privacy', PublicService::PRIVACY_NORMAL);
+                        $revised = true;
+                    }
+                    if (! empty($ex['desa'])) {
+                        $this->storeResolvedDesa($session, (string) $ex['desa']);
+                        $revised = true;
+                    }
+                    if (! empty($ex['uraian'])) {
+                        $session->setTempValue('complaint_uraian', (string) $ex['uraian']);
+                        $revised = true;
+                    }
+
+                    if ($revised) {
+                        return $this->buildConfirmPrompt($session, 'Data pengaduan sudah diperbarui.');
+                    }
+                }
+            }
+
+            // Default: treat follow-up text as additional details appended to the complaint
             $existing = trim((string) ($session->getTempValue('complaint_uraian') ?? ''));
             $combined = $existing !== '' && $existing !== '[Laporan disertai foto bukti melalui WhatsApp]'
                 ? $existing."\n".$trimmed
@@ -454,6 +604,31 @@ class ComplaintHandler
             'reply' => $reply,
             'state_update' => null,
         ];
+    }
+
+    /**
+     * Resolve and store Desa ID & display label on the active complaint session.
+     */
+    protected function storeResolvedDesa(WhatsappSession $session, string $rawDesa): void
+    {
+        $desaLower = mb_strtolower(trim($rawDesa));
+        $desaId = null;
+        $desaName = 'Umum / Kecamatan';
+
+        $skipDesaPhrases = ['lewati', 'skip', '-', 'umum', 'umum / kecamatan', 'tidak tahu', 'tidak tau', 'ga tau', 'gak tau', 'gk tau', 'nggak tau', 'kurang tahu', 'luar desa', 'kecamatan'];
+        if (! in_array($desaLower, $skipDesaPhrases, true)) {
+            $cleanQuery = trim((string) preg_replace('/^desa\s+/iu', '', trim($rawDesa)));
+            $desa = Desa::whereRaw('LOWER(nama_desa) LIKE ?', ['%'.strtolower($cleanQuery).'%'])->first();
+            if ($desa) {
+                $desaId = $desa->id;
+                $desaName = 'Desa '.$desa->nama_desa;
+            } else {
+                $desaName = Str::limit(trim($rawDesa), 80, '');
+            }
+        }
+
+        $session->setTempValue('complaint_desa_id', $desaId);
+        $session->setTempValue('complaint_desa_label', $desaName);
     }
 
     /**

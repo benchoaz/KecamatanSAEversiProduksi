@@ -177,7 +177,7 @@ class JasaRegistrationBotHandler
             self::STATE_NAMA_DESA => $this->handleNamaDesa($session, $trimmed),
             self::STATE_JENIS_TARIF => $this->handleJenisTarif($session, $trimmed),
             self::STATE_FOTO => $this->handleFoto($session, $lower, $mediaPath, $hasMedia),
-            self::STATE_CONFIRM => $this->handleConfirm($session, $lower),
+            self::STATE_CONFIRM => $this->handleConfirm($session, $trimmed, $lower),
             default => $this->initiate($session->phone, $session),
         };
     }
@@ -271,13 +271,109 @@ class JasaRegistrationBotHandler
         $existingTemp = $session->temp_data ?? [];
         [$displayName, $desa] = $this->parseNamaAndDesa($message);
 
-        // If user previously gave their name without desa and now replies with just the desa name
+        // Fast-path: user previously gave their name without desa and now replies with a short desa name
         $pendingName = trim((string) ($existingTemp['pending_display_name'] ?? ''));
-        if ($desa === '' && $pendingName !== '') {
+        $isShortNonQuestion = ! str_contains($message, '?') && count(preg_split('/\s+/u', trim($message)) ?: []) <= 3;
+        if ($desa === '' && $pendingName !== '' && $isShortNonQuestion) {
             $desaCandidate = trim((string) preg_replace('/^desa\s+/iu', '', $message));
             if ($desaCandidate !== '' && mb_strlen($desaCandidate) >= 2 && mb_strlen($desaCandidate) <= 60) {
                 $displayName = $pendingName;
                 $desa = $desaCandidate;
+            }
+        }
+
+        // Conversational AI layer for natural phrasing, questions, or multi-slot inputs
+        $hasStructuredDash = (bool) preg_match('/\S\s*-\s*\S/u', $message);
+        if ((! $hasStructuredDash || str_contains($message, '?')) && ($desa === '' || str_contains($message, '?'))) {
+            $ai = app(ConversationalFormAssistant::class)->analyze(
+                ConversationalFormAssistant::FLOW_JASA,
+                'Langkah 1/4 — Nama & Desa',
+                $message,
+                $existingTemp
+            );
+
+            if ($ai !== null) {
+                if ($ai['intent'] === 'CANCEL' && $ai['confidence'] >= 0.75) {
+                    $session->clear();
+
+                    return [
+                        'success' => true,
+                        'intent' => 'jasa_reg_cancel',
+                        'reply' => "Proses pendaftaran/pengelolaan jasa dibatalkan.\n\nKetik *MENU* untuk layanan lainnya.",
+                        'state_update' => null,
+                    ];
+                }
+
+                if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
+                    $hint = $pendingName !== ''
+                        ? "Untuk melanjutkan, cukup balas *nama desanya saja* untuk *{$pendingName}*."
+                        : "Untuk melanjutkan *Langkah 1/4*, silakan sebutkan *Nama Anda* dan *Nama Desa* (boleh langsung cerita santai).";
+
+                    return [
+                        'success' => true,
+                        'intent' => 'jasa_reg_qa_step1',
+                        'reply' => $ai['reply_to_question']."\n\n{$hint}",
+                        'state_update' => self::STATE_NAMA_DESA,
+                    ];
+                }
+
+                if (in_array($ai['intent'], ['PROVIDE_DATA', 'REVISE'], true) && ! empty($ai['extracted'])) {
+                    $ex = $ai['extracted'];
+                    if (! empty($ex['display_name'])) {
+                        $displayName = (string) $ex['display_name'];
+                    } elseif ($pendingName !== '') {
+                        $displayName = $pendingName;
+                    }
+                    if (! empty($ex['service_area'])) {
+                        $desa = (string) $ex['service_area'];
+                    }
+
+                    // Multi-slot jump: citizen gave Name + Desa + Job Title all in 1 natural message!
+                    if ($displayName !== '' && $desa !== '' && ! empty($ex['job_title'])) {
+                        $jobTitle = Str::limit((string) $ex['job_title'], 100, '');
+                        $description = Str::limit((string) ($ex['short_description'] ?? ''), 400, '');
+                        if ($this->containsBlockedKeyword($jobTitle.' '.$description)) {
+                            $session->clear();
+
+                            return [
+                                'success' => true,
+                                'intent' => 'jasa_reg_blocked',
+                                'reply' => 'Maaf, jenis jasa tersebut melanggar ketentuan direktori layanan resmi Pemerintah Kecamatan Besuk. Pendaftaran dibatalkan.',
+                                'state_update' => null,
+                            ];
+                        }
+
+                        $price = isset($ex['price']) && (float) $ex['price'] > 0 ? (float) $ex['price'] : null;
+                        [$category, $jobType] = $this->mapCategoryAndType($jobTitle.' '.$description);
+
+                        $temp = [
+                            'display_name' => Str::limit($displayName, 100, ''),
+                            'service_area' => Str::limit($desa, 80, ''),
+                            'job_title' => $jobTitle,
+                            'job_category' => $category,
+                            'job_type' => $jobType,
+                            'price' => $price,
+                            'short_description' => $description,
+                        ];
+                        $session->updateState(self::STATE_FOTO, $temp);
+
+                        $priceLabel = $price !== null && $price > 0
+                            ? 'Mulai Rp '.number_format($price, 0, ',', '.')
+                            : 'Nego / Kesepakatan';
+
+                        return [
+                            'success' => true,
+                            'intent' => 'jasa_reg_multislot_step3',
+                            'reply' => "Tercatat lengkap Bapak/Ibu:\n".
+                                "• Nama: *{$temp['display_name']}* (Desa ".$this->cleanDesaLabel($temp['service_area']).")\n".
+                                "• Jasa: *{$temp['job_title']}* — *{$priceLabel}*\n".
+                                ($description !== '' ? "• Keterangan: {$description}\n" : '').
+                                "\n*Langkah 3/4 — Foto Kerja / Alat (Opsional)*\n".
+                                "Silakan kirim *1 foto kerja/alat* di chat ini, atau ketik *LEWATI* jika belum ada foto.",
+                            'state_update' => self::STATE_FOTO,
+                        ];
+                    }
+                }
             }
         }
 
@@ -345,7 +441,61 @@ class JasaRegistrationBotHandler
             ];
         }
 
+        $temp = $session->temp_data ?? [];
         [$jobTitle, $price, $description] = $this->parseJenisTarifDeskripsi($message);
+
+        // Use Conversational AI for natural sentences without "-" or questions
+        $hasStructuredDash = (bool) preg_match('/\S\s*-\s*\S/u', $message);
+        if (! $hasStructuredDash || str_contains($message, '?')) {
+            $ai = app(ConversationalFormAssistant::class)->analyze(
+                ConversationalFormAssistant::FLOW_JASA,
+                'Langkah 2/4 — Jenis Jasa, Tarif & Keahlian',
+                $message,
+                $temp
+            );
+
+            if ($ai !== null) {
+                if ($ai['intent'] === 'CANCEL' && $ai['confidence'] >= 0.75) {
+                    $session->clear();
+
+                    return [
+                        'success' => true,
+                        'intent' => 'jasa_reg_cancel',
+                        'reply' => "Proses pendaftaran/pengelolaan jasa dibatalkan.\n\nKetik *MENU* untuk layanan lainnya.",
+                        'state_update' => null,
+                    ];
+                }
+
+                if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
+                    return [
+                        'success' => true,
+                        'intent' => 'jasa_reg_qa_step2',
+                        'reply' => $ai['reply_to_question']."\n\nUntuk melanjutkan *Langkah 2/4*, silakan sebutkan *jenis jasa, perkiraan tarif, dan keahlian singkat Anda*.",
+                        'state_update' => self::STATE_JENIS_TARIF,
+                    ];
+                }
+
+                if (in_array($ai['intent'], ['PROVIDE_DATA', 'REVISE'], true) && ! empty($ai['extracted'])) {
+                    $ex = $ai['extracted'];
+                    if (! empty($ex['display_name'])) {
+                        $temp['display_name'] = Str::limit((string) $ex['display_name'], 100, '');
+                    }
+                    if (! empty($ex['service_area'])) {
+                        $temp['service_area'] = Str::limit((string) $ex['service_area'], 80, '');
+                    }
+                    if (! empty($ex['job_title'])) {
+                        $jobTitle = (string) $ex['job_title'];
+                    }
+                    if (isset($ex['price'])) {
+                        $price = (float) $ex['price'] > 0 ? (float) $ex['price'] : null;
+                    }
+                    if (! empty($ex['short_description'])) {
+                        $description = (string) $ex['short_description'];
+                    }
+                }
+            }
+        }
+
         if ($jobTitle === '' || mb_strlen($jobTitle) < 2) {
             return [
                 'success' => true,
@@ -355,9 +505,19 @@ class JasaRegistrationBotHandler
             ];
         }
 
+        if ($this->containsBlockedKeyword($jobTitle.' '.$description)) {
+            $session->clear();
+
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_blocked',
+                'reply' => 'Maaf, jenis jasa tersebut melanggar ketentuan direktori layanan resmi Pemerintah Kecamatan Besuk. Pendaftaran dibatalkan.',
+                'state_update' => null,
+            ];
+        }
+
         [$category, $jobType] = $this->mapCategoryAndType($jobTitle.' '.$description);
 
-        $temp = $session->temp_data ?? [];
         $temp['job_title'] = Str::limit($jobTitle, 100, '');
         $temp['job_category'] = $category;
         $temp['job_type'] = $jobType;
@@ -458,15 +618,83 @@ class JasaRegistrationBotHandler
         ];
     }
 
-    protected function handleConfirm(WhatsappSession $session, string $lower): array
+    protected function handleConfirm(WhatsappSession $session, string $trimmed, string $lower): array
     {
-        if (! app(CancelIntentDetector::class)->isConfirm($lower, 'Pendaftaran Jasa - konfirmasi persetujuan tampil publik (UU PDP)')) {
-            return [
-                'success' => true,
-                'intent' => 'jasa_reg_confirm_retry',
-                'reply' => 'Balas *YA* untuk menyetujui & mengirim pendaftaran, atau *BATAL* untuk membatalkan.',
-                'state_update' => self::STATE_CONFIRM,
-            ];
+        if (! app(CancelIntentDetector::class)->isConfirm($trimmed, 'Pendaftaran Jasa - konfirmasi persetujuan tampil publik (UU PDP)')) {
+            $temp = $session->temp_data ?? [];
+            $ai = app(ConversationalFormAssistant::class)->analyze(
+                ConversationalFormAssistant::FLOW_JASA,
+                'Langkah 4/4 — Persetujuan Publik (UU PDP)',
+                $trimmed,
+                $temp
+            );
+
+            if ($ai !== null) {
+                if ($ai['intent'] === 'CANCEL' && $ai['confidence'] >= 0.75) {
+                    $session->clear();
+
+                    return [
+                        'success' => true,
+                        'intent' => 'jasa_reg_cancel',
+                        'reply' => "Proses pendaftaran/pengelolaan jasa dibatalkan.\n\nKetik *MENU* untuk layanan lainnya.",
+                        'state_update' => null,
+                    ];
+                }
+
+                if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
+                    return [
+                        'success' => true,
+                        'intent' => 'jasa_reg_qa_confirm',
+                        'reply' => $ai['reply_to_question']."\n\nBalas *YA* untuk menyetujui & mengirim pendaftaran, atau *BATAL* untuk membatalkan.",
+                        'state_update' => self::STATE_CONFIRM,
+                    ];
+                }
+
+                if (in_array($ai['intent'], ['REVISE', 'PROVIDE_DATA'], true) && ! empty($ai['extracted'])) {
+                    $ex = $ai['extracted'];
+                    $updated = false;
+                    foreach (['display_name' => 100, 'service_area' => 80, 'job_title' => 100, 'short_description' => 400] as $f => $lim) {
+                        if (! empty($ex[$f])) {
+                            $val = Str::limit((string) $ex[$f], $lim, '');
+                            if (! $this->containsBlockedKeyword($val)) {
+                                $temp[$f] = $val;
+                                $updated = true;
+                            }
+                        }
+                    }
+                    if (isset($ex['price'])) {
+                        $temp['price'] = (float) $ex['price'] > 0 ? (float) $ex['price'] : null;
+                        $updated = true;
+                    }
+                    if ($updated) {
+                        [$cat, $jType] = $this->mapCategoryAndType(($temp['job_title'] ?? '').' '.($temp['short_description'] ?? ''));
+                        $temp['job_category'] = $cat;
+                        $temp['job_type'] = $jType;
+                        $session->updateState(self::STATE_CONFIRM, $temp);
+                        $prompt = $this->buildConfirmPrompt($session, $temp);
+                        $prompt['reply'] = "Data sudah diperbarui.\n\n".$prompt['reply'];
+                        $prompt['intent'] = 'jasa_reg_confirm_revised';
+
+                        return $prompt;
+                    }
+                }
+
+                if ($ai['intent'] !== 'CONFIRM' || $ai['confidence'] < 0.75) {
+                    return [
+                        'success' => true,
+                        'intent' => 'jasa_reg_confirm_retry',
+                        'reply' => 'Balas *YA* untuk menyetujui & mengirim pendaftaran, ketik bagian yang ingin diubah jika ada koreksi, atau *BATAL* untuk membatalkan.',
+                        'state_update' => self::STATE_CONFIRM,
+                    ];
+                }
+            } else {
+                return [
+                    'success' => true,
+                    'intent' => 'jasa_reg_confirm_retry',
+                    'reply' => 'Balas *YA* untuk menyetujui & mengirim pendaftaran, atau *BATAL* untuk membatalkan.',
+                    'state_update' => self::STATE_CONFIRM,
+                ];
+            }
         }
 
         $temp = $session->temp_data ?? [];
