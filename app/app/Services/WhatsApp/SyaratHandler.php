@@ -95,13 +95,13 @@ class SyaratHandler
 
         $link = $this->detectServiceLink($title);
         if ($link) {
-            $reply .= "\n\nJika seluruh berkas sudah siap, ajukan melalui:\n";
-            $reply .= "{$baseUrl}/{$link}";
+            $fullUrl = str_starts_with($link, 'http') ? $link : "{$baseUrl}/{$link}";
+            $reply .= "\n\nJika seluruh berkas sudah siap, ajukan melalui:\n{$fullUrl}";
         }
 
         $reply .= "\n\nKetik *SYARAT* untuk layanan lain, atau *MENU* / *0* untuk kembali.";
 
-        return $reply;
+        return WhatsAppManager::formatForWhatsApp($reply);
     }
 
     /**
@@ -117,52 +117,67 @@ class SyaratHandler
         $reply .= "\n\nCatatan: Permohonan baru dapat diproses apabila seluruh foto/scan dokumen asli persyaratan sudah siap dilampirkan (maks. 2 MB per file).";
 
         if ($serviceLink) {
-            $reply .= "\n\nJika seluruh berkas sudah siap, ajukan melalui:\n";
-            $reply .= "{$baseUrl}/{$serviceLink}";
+            $fullUrl = str_starts_with($serviceLink, 'http') ? $serviceLink : "{$baseUrl}/{$serviceLink}";
+            $reply .= "\n\nJika seluruh berkas sudah siap, ajukan melalui:\n{$fullUrl}";
         }
 
         $reply .= "\n\nKetik *SYARAT* untuk layanan lain, atau *MENU* / *0* untuk kembali.";
 
-        return $reply;
+        return WhatsAppManager::formatForWhatsApp($reply);
     }
 
     /**
-     * Detect canonical /layanan/{slug} route from keywords
+     * Detect canonical /layanan/{slug} route from keywords, verifying MasterLayanan is active to prevent 404 links.
      */
     protected function detectServiceLink(string $keywords): ?string
     {
         // Ordered from most specific to general so 'akta kematian' matches before 'akta'
-        $serviceLinks = [
-            'akta kematian' => 'layanan/akta-kematian',
-            'kematian' => 'layanan/akta-kematian',
-            'meninggal' => 'layanan/akta-kematian',
-            'kartu identitas anak' => 'layanan/kia',
-            'kia' => 'layanan/kia',
-            'skpwni' => 'layanan/pindah',
-            'pindah keluar' => 'layanan/pindah',
-            'surat pindah' => 'layanan/pindah',
-            'pindah' => 'layanan/pindah',
-            'skdwni' => 'layanan/kedatangan',
-            'kedatangan' => 'layanan/kedatangan',
-            'pindah datang' => 'layanan/kedatangan',
-            'kartu tanda penduduk' => 'layanan/ktp',
-            'ktp' => 'layanan/ktp',
-            'kartu keluarga' => 'layanan/kk',
-            'kk' => 'layanan/kk',
-            'akta lahir' => 'layanan/akta',
-            'kelahiran' => 'layanan/akta',
-            'akta' => 'layanan/akta',
-            'tidak mampu' => 'layanan/sktm',
-            'sktm' => 'layanan/sktm',
-            'domisili' => 'layanan/domisili',
-            'nikah' => 'layanan/nikah',
-            'bpjs' => 'layanan/bpjs',
+        $slugMap = [
+            'akta kematian' => 'akta-kematian',
+            'kematian' => 'akta-kematian',
+            'meninggal' => 'akta-kematian',
+            'kartu identitas anak' => 'kia',
+            'ktp anak' => 'kia',
+            'kia' => 'kia',
+            'skpwni' => 'pindah',
+            'pindah keluar' => 'pindah',
+            'surat pindah' => 'pindah',
+            'pindah' => 'pindah',
+            'skdwni' => 'kedatangan',
+            'kedatangan' => 'kedatangan',
+            'pindah datang' => 'kedatangan',
+            'kartu tanda penduduk' => 'ktp',
+            'ktp' => 'ktp',
+            'kartu keluarga' => 'kk',
+            'kk' => 'kk',
+            'akta lahir' => 'akta',
+            'kelahiran' => 'akta',
+            'akta' => 'akta',
+            'akte' => 'akta',
+            'tidak mampu' => 'sktm',
+            'sktm' => 'sktm',
+            'domisili' => 'domisili',
+            'nikah' => 'nikah',
+            'bpjs' => 'bpjs',
         ];
 
         $keywordsLower = strtolower($keywords);
-        foreach ($serviceLinks as $keyword => $link) {
+        foreach ($slugMap as $keyword => $slug) {
             if (str_contains($keywordsLower, $keyword)) {
-                return $link;
+                $isActive = \App\Models\MasterLayanan::where('slug', $slug)
+                    ->where('is_active', true)
+                    ->exists();
+
+                if ($isActive) {
+                    return "layanan/{$slug}";
+                }
+
+                // Fallback when local MasterLayanan form is deactivated (never return a 404 URL)
+                if ($slug === 'ktp') {
+                    return 'https://godigital-disdukcapil.probolinggokab.go.id/daftar_ktp';
+                }
+
+                return '#layanan';
             }
         }
 

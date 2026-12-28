@@ -345,8 +345,15 @@ class IntentHandler
             ];
         }
 
-        // KTP Online & POS Delivery Intent
+        // KTP Online & POS Delivery Intent (honor active Pimpinan/Admin maintenance notices first!)
         if ($this->matchesIntent($messageLower, ['ktp online', 'ktp pos', 'kirim ktp', 'ktp rumah', 'ktp paket'])) {
+            if ($this->hasActiveServiceMemoryForMessage($messageLower)) {
+                $aiResponse = $this->aiHandler->handle($phone, $message, $state);
+                if ($aiResponse !== null) {
+                    return $aiResponse;
+                }
+            }
+
             return [
                 'success' => true,
                 'intent' => 'ktp_pos_online',
@@ -677,6 +684,18 @@ class IntentHandler
         $messageLower = strtolower(trim($message));
         $baseUrl = $this->getPublicUrl();
 
+        if ($messageLower === 'menu' || $messageLower === 'kembali' || $messageLower === '0') {
+            return $this->getMainMenu($phone);
+        }
+
+        // Always honor active Pimpinan/Admin notices affecting KK / Dukcapil even inside KK_SUBMENU
+        if ($this->hasActiveServiceMemoryForMessage('kartu keluarga kk '.$messageLower)) {
+            $aiRes = $this->aiHandler->handle($phone, 'Pengurusan KK: '.$message, null);
+            if ($aiRes !== null) {
+                return $aiRes;
+            }
+        }
+
         if (
             $this->isSelection($messageLower, '1')
             || preg_match('/\b(pecah|nikah|menikah|manten|kawin|pisah|keluarga\s+baru|pindah)\b/u', $messageLower)
@@ -888,47 +907,10 @@ class IntentHandler
 
     /**
      * Check whether any active global AI memory overrides the requested service
-     * (e.g. maintenance, blanko kosong, pengalihan loket) so static shortcuts yield to AI.
+     * (covering all Dukcapil & Kecamatan synonyms via ServiceMemoryMatcher).
      */
     protected function hasActiveServiceMemoryForMessage(string $messageLower): bool
     {
-        try {
-            $memories = \App\Models\AiGlobalMemory::activeNow()
-                ->whereIn('category', ['layanan', 'instruksi_ai', 'pengumuman', 'jadwal', 'kebijakan'])
-                ->get(['content', 'topic_key', 'title']);
-        } catch (\Throwable) {
-            return false;
-        }
-
-        if ($memories->isEmpty()) {
-            return false;
-        }
-
-        $serviceTerms = [
-            'ktp', 'kk', 'kartu keluarga', 'akta', 'akte', 'kia', 'pindah',
-            'sktm', 'domisili', 'dukcapil', 'disdukcapil', 'adminduk',
-            'layanan', 'pelayanan', 'loket', 'blanko', 'maintenance', 'tutup',
-        ];
-
-        $matchedUserTerms = [];
-        foreach ($serviceTerms as $term) {
-            if (str_contains($messageLower, $term)) {
-                $matchedUserTerms[] = $term;
-            }
-        }
-
-        foreach ($memories as $mem) {
-            $haystack = mb_strtolower(($mem->topic_key ?? '').' '.($mem->title ?? '').' '.($mem->content ?? ''));
-            if (preg_match('/\b(semua\s+layanan|seluruh\s+layanan|loket\s+tutup|pelayanan\s+tutup|maintenance)\b/u', $haystack)) {
-                return true;
-            }
-            foreach ($matchedUserTerms as $term) {
-                if (str_contains($haystack, $term)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        return app(ServiceMemoryMatcher::class)->hasActiveOverrideForText($messageLower);
     }
 }

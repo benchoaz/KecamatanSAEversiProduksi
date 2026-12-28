@@ -26,6 +26,18 @@
                 </p>
             </div>
 
+            @if(session('service_notice'))
+            <div class="max-w-4xl mx-auto mb-10 rounded-2xl bg-amber-50 border border-amber-300 border-l-4 border-l-amber-600 p-5 text-amber-900 shadow-sm">
+                <div class="flex items-start gap-3">
+                    <i class="fas fa-info-circle text-amber-600 text-xl mt-0.5"></i>
+                    <div>
+                        <div class="font-bold text-sm uppercase tracking-wider text-amber-800 mb-1">Informasi Layanan</div>
+                        <p class="text-sm md:text-base leading-relaxed">{{ session('service_notice') }}</p>
+                    </div>
+                </div>
+            </div>
+            @endif
+
             <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 md:gap-16 items-start">
                 {{-- Left: Tracking Form --}}
                 <div class="lg:col-span-7 space-y-8 animate__animated animate__fadeInLeft">

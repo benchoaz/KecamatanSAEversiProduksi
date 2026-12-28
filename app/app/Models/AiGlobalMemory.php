@@ -78,6 +78,12 @@ class AiGlobalMemory extends Model
         return self::CATEGORIES[$this->category] ?? ucfirst((string) $this->category);
     }
 
+    protected static function booted()
+    {
+        static::saved(fn () => \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
+        static::deleted(fn () => \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
+    }
+
     public function trustedNumber()
     {
         return $this->belongsTo(AiTrustedNumber::class, 'source_trusted_number_id');

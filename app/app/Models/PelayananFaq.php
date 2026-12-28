@@ -63,4 +63,10 @@ class PelayananFaq extends Model
         return $query->orderBy('priority', 'desc')
             ->orderBy('created_at', 'desc');
     }
+
+    protected static function booted()
+    {
+        static::saved(fn () => \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
+        static::deleted(fn () => \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
+    }
 }

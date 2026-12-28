@@ -22,7 +22,7 @@ class DesaConfirmationBotHandler
             return null;
         }
 
-        $isOldCmd = (bool) preg_match('/^(VALID|TOLAK|LIHAT|BATAL|OTP)\s+([A-Z0-9]{6,8})(?:\s+([\s\S]+))?$/iu', $trimmed, $m);
+        $isOldCmd = (bool) preg_match('/^(VALID|TOLAK|LIHAT|BATAL|OTP)[\s#:\-]+([A-Z0-9]{6,8})(?:[\s:\-]+([\s\S]+))?$/iu', $trimmed, $m);
         if (! $isOldCmd) {
             return null;
         }

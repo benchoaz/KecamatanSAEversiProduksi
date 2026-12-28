@@ -56,5 +56,8 @@ class MasterLayanan extends Model
                 $layanan->slug = \Illuminate\Support\Str::slug($layanan->nama_layanan);
             }
         });
+
+        static::saved(fn () => \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
+        static::deleted(fn () => \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
     }
 }

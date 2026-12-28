@@ -27,12 +27,22 @@ class LayananController extends Controller
         $layanan = MasterLayanan::where(function ($q) use ($slug) {
             $q->where('slug', $slug)
                 ->orWhere('nama_layanan', $slug);
-        })
-            ->where('is_active', true)
-            ->first();
+        })->first();
 
         if (! $layanan) {
             abort(404);
+        }
+
+        $activeServiceNotices = app(\App\Services\WhatsApp\ServiceMemoryMatcher::class)->getActiveNoticesForService($layanan);
+
+        // Jika layanan terdaftar namun sedang dinonaktifkan sementara, redirect ramah ke /layanan (jangan layar 404 kosong)
+        if (! $layanan->is_active) {
+            $detail = ! empty($activeServiceNotices)
+                ? $activeServiceNotices[0]
+                : 'Pengajuan online untuk layanan ini sedang ditutup sementara. Silakan hubungi petugas Kecamatan atau cek kembali secara berkala.';
+
+            return redirect()->route('layanan')
+                ->with('service_notice', "Layanan {$layanan->nama_layanan}: {$detail}");
         }
 
         $desas = Desa::orderBy('nama_desa')->get();
@@ -68,6 +78,7 @@ class LayananController extends Controller
             // Untuk layanan dengan node: requirements ditampilkan sebagai "syarat umum" di bawah node
             'requirements' => ! $layanan->has_nodes ? $masterRequirements : [],
             'masterRequirements' => $masterRequirements,
+            'activeServiceNotices' => $activeServiceNotices,
         ]);
     }
 

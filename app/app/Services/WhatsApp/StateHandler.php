@@ -327,6 +327,15 @@ class StateHandler
             || (bool) preg_match('/\b(mau|ingin|cara|bagaimana|gimana|kapan|dimana|berapa|jam\s+buka|biaya|gratis|bisa|apa|siapa|kenapa|mengapa|cuaca|camat|bupati)\b/u', $lower);
 
         if ($wordCount >= 3 || $looksLikeQuestion) {
+            if (app(ServiceMemoryMatcher::class)->hasActiveOverrideForText($lower)) {
+                $aiRes = app(AiHandler::class)->handle($session->phone, $message, null);
+                if ($aiRes !== null) {
+                    $session->clear();
+
+                    return $aiRes;
+                }
+            }
+
             $faq = app(\App\Services\FaqSearchService::class)->search($lower);
             if (! empty($faq['found'])) {
                 $session->clear();

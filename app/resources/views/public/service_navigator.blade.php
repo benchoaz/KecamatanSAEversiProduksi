@@ -56,6 +56,20 @@
     <div class="sn-main">
         <div class="sn-container">
 
+            @if(!empty($activeServiceNotices))
+            <div style="background:#fffbeb; border:1px solid #f59e0b; border-left:5px solid #d97706; border-radius:14px; padding:16px 18px; margin-bottom:20px; color:#78350f;">
+                <div style="display:flex; align-items:flex-start; gap:12px;">
+                    <i class="fas fa-exclamation-triangle" style="color:#d97706; font-size:1.15rem; margin-top:2px;"></i>
+                    <div style="flex:1;">
+                        <div style="font-weight:700; font-size:0.95rem; margin-bottom:4px;">Pemberitahuan Layanan Terkini</div>
+                        @foreach($activeServiceNotices as $notice)
+                            <p style="margin:0 {{ !$loop->last ? '0 8px 0' : '' }}; font-size:0.88rem; line-height:1.55;">{{ $notice }}</p>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+            @endif
+
             {{-- ─── PANEL: Node Selector (tampil saat belum di leaf) ─── --}}
             <div id="snNodePanel">
                 <p class="sn-panel-hint" id="snPanelHint">Silakan pilih jenis layanan yang Anda butuhkan:</p>
