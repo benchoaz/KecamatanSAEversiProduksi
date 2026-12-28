@@ -17,9 +17,9 @@ class PortalService
     /**
      * Normalize phone number to base format (removing leading 0 or 62)
      */
-    public function normalizePhone(string $phone): string
+    public function normalizePhone(?string $phone): string
     {
-        $clean = preg_replace('/[^0-9]/', '', $phone);
+        $clean = preg_replace('/[^0-9]/', '', (string) $phone);
         $base = $clean;
 
         if (str_starts_with($clean, '62')) {

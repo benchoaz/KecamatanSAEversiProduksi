@@ -289,6 +289,6 @@ class AiAssistantController extends Controller
             return rtrim($profile->public_url, '/');
         }
 
-        return rtrim(env('PUBLIC_BASE_URL', config('app.url')), '/');
+        return rtrim(config('services.app_defaults.public_base_url') ?: config('app.url'), '/');
     }
 }

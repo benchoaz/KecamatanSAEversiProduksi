@@ -47,13 +47,6 @@
             </div>
             <span class="nav-text">Aplikasi Eksternal</span>
         </a>
-
-        <a href="{{ route('hub.workflow.index') }}" class="nav-link d-flex align-items-center {{ request()->routeIs('hub.workflow.*') ? 'active' : '' }}">
-            <div class="nav-icon me-3">
-                <i class="fas fa-project-diagram"></i>
-            </div>
-            <span class="nav-text">Workflow (n8n)</span>
-        </a>
     </div>
 
     <div class="sidebar-footer p-4 mt-auto">

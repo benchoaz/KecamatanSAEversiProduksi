@@ -82,10 +82,12 @@ class WhatsappController extends Controller
             $extractedMediaUrl = $extractedMediaUrl
                 ?? ($payload['media']['url'] ?? $payload['mediaUrl'] ?? null);
 
+            $maskedPhone = strlen((string) $phone) >= 7
+                ? substr((string) $phone, 0, 4).'xxxx'.substr((string) $phone, -3)
+                : '[redacted]';
             \Log::info('WAHA n8n format detected, transforming data', [
-                'original_from' => $payload['from'] ?? null,
-                'transformed_phone' => $phone,
-                'message' => $message,
+                'masked_phone' => $maskedPhone,
+                'message_len' => mb_strlen((string) $message),
             ]);
 
             // Replace request data with transformed data
@@ -111,10 +113,12 @@ class WhatsappController extends Controller
             $extractedMediaUrl = $extractedMediaUrl
                 ?? ($wahaData['media']['url'] ?? $wahaData['mediaUrl'] ?? null);
 
+            $maskedPhone = strlen((string) $phone) >= 7
+                ? substr((string) $phone, 0, 4).'xxxx'.substr((string) $phone, -3)
+                : '[redacted]';
             \Log::info('WAHA webhook format detected, transforming data', [
-                'original_from' => $wahaData['from'],
-                'transformed_phone' => $phone,
-                'message' => $message,
+                'masked_phone' => $maskedPhone,
+                'message_len' => mb_strlen((string) $message),
             ]);
 
             // Replace request data with transformed data

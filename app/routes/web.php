@@ -62,9 +62,6 @@ Route::prefix('hub')->name('hub.')->group(function () {
         Route::get('/api-settings', [App\Http\Controllers\Hub\ExternalApiController::class, 'index'])->name('api.index');
         Route::post('/api-settings', [App\Http\Controllers\Hub\ExternalApiController::class, 'store'])->name('api.store');
         Route::patch('/api-settings/{id}/toggle', [App\Http\Controllers\Hub\ExternalApiController::class, 'toggleStatus'])->name('api.toggle');
-
-        // Workflow (n8n)
-        Route::get('/workflow', [App\Http\Controllers\Hub\WorkflowController::class, 'index'])->name('workflow.index');
     });
 });
 

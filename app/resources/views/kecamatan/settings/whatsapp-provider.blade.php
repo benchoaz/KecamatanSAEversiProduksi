@@ -20,10 +20,6 @@
             <a href="{{ route('kecamatan.settings.bot.index') }}" class="btn btn-outline-secondary btn-sm">
                 <i class="fas fa-arrow-left me-1"></i> Pengaturan Bot
             </a>
-            <a href="{{ route('kecamatan.settings.bot.workflow.download') }}"
-               class="btn btn-outline-primary btn-sm" title="Download workflow n8n yang siap import">
-                <i class="fas fa-download me-1"></i> Download Workflow n8n
-            </a>
         </div>
     </div>
 

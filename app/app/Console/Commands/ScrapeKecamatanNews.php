@@ -36,7 +36,7 @@ class ScrapeKecamatanNews extends Command
 
         // Baca URL dari AppProfile agar dinamis untuk semua kecamatan
         $profile = AppProfile::first();
-        $baseUrl = rtrim($profile->public_url ?? env('GOV_WEBSITE_URL', ''), '/');
+        $baseUrl = rtrim($profile->public_url ?? (string) config('services.app_defaults.gov_website_url', ''), '/');
 
         if (empty($baseUrl)) {
             $this->error('Website URL belum dikonfigurasi di AppProfile atau GOV_WEBSITE_URL di .env');

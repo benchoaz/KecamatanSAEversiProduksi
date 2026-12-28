@@ -22,7 +22,7 @@ class TikTokPostingService
     public function getClientCredentials(?SocialMediaAccount $account = null): array
     {
         $meta = is_array($account?->meta) ? $account->meta : [];
-        $clientKey = trim((string) ($meta['client_key'] ?? env('TIKTOK_CLIENT_KEY', '')));
+        $clientKey = trim((string) ($meta['client_key'] ?? config('services.tiktok.client_key', '')));
 
         $clientSecret = '';
         if (! empty($meta['client_secret_enc'])) {
@@ -33,7 +33,7 @@ class TikTokPostingService
             }
         }
         if ($clientSecret === '') {
-            $clientSecret = trim((string) env('TIKTOK_CLIENT_SECRET', ''));
+            $clientSecret = trim((string) config('services.tiktok.client_secret', ''));
         }
 
         return [

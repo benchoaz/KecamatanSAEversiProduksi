@@ -10,7 +10,6 @@ use App\Models\WaBroadcastGroup;
 use App\Models\WahaN8nSetting;
 use App\Services\WeatherBroadcastService;
 use App\Services\WeatherService;
-use App\Services\WhatsApp\N8nWorkflowGenerator;
 use App\Services\WhatsApp\Providers\GowaProvider;
 use App\Services\WhatsApp\WhatsAppManager;
 use Illuminate\Http\Request;
@@ -435,25 +434,6 @@ class BotSettingsController extends Controller
             'status' => $result['status'] ?? 'unknown',
             'provider_name' => $provider->getName(),
             'data' => $result['data'] ?? null,
-        ]);
-    }
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Download n8n Workflow JSON
-    // ──────────────────────────────────────────────────────────────────────────
-
-    public function downloadN8nWorkflow()
-    {
-        $settings = WahaN8nSetting::getSettings() ?? new WahaN8nSetting;
-        $generator = new N8nWorkflowGenerator($settings);
-        $json = $generator->toJson();
-
-        $provider = $settings->getActiveProvider();
-        $filename = "kecamatan-whatsapp-bot-{$provider}-".date('Ymd').'.json';
-
-        return response($json, 200, [
-            'Content-Type' => 'application/json',
-            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
         ]);
     }
 

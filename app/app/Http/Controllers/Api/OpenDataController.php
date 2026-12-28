@@ -56,20 +56,6 @@ class OpenDataController extends Controller
         return substr($digits, 0, 4).'xxxx'.substr($digits, -3);
     }
 
-    private function waLink(?string $phone): ?string
-    {
-        if (empty($phone)) {
-            return null;
-        }
-
-        $digits = preg_replace('/[^0-9]/', '', $phone);
-        if (str_starts_with($digits, '08')) {
-            $digits = '62'.substr($digits, 1);
-        }
-
-        return $digits ? 'https://wa.me/'.$digits : null;
-    }
-
     private function envelope(mixed $data, ?array $pagination = null, array $extraMeta = []): JsonResponse
     {
         $meta = array_merge([
@@ -287,6 +273,7 @@ class OpenDataController extends Controller
                 ->paginate($perPage);
 
             $region = $this->regionName();
+            $portalUrl = $this->baseUrl().'/umkm';
             $items = collect($paginator->items())->map(fn (UmkmLocal $item) => [
                 'id' => $item->id,
                 'jenis' => $item->module ?? 'umkm',
@@ -294,7 +281,7 @@ class OpenDataController extends Controller
                 'produk_jasa' => $item->product,
                 'alamat' => $item->address ?: $region,
                 'kontak_wa_masked' => $this->maskPhone($item->contact_wa),
-                'tautan_wa' => $this->waLink($item->contact_wa),
+                'tautan_portal' => $portalUrl,
             ])->values()->all();
 
             return [
@@ -337,6 +324,7 @@ class OpenDataController extends Controller
                 ->paginate($perPage);
 
             $region = $this->regionName();
+            $portalUrl = $this->baseUrl().'/loker';
             $items = collect($paginator->items())->map(fn (Loker $item) => [
                 'id' => $item->id,
                 'judul' => $item->title,
@@ -345,7 +333,7 @@ class OpenDataController extends Controller
                 'waktu_kerja' => $item->work_time,
                 'ringkasan' => Str::limit(strip_tags((string) $item->description), 160),
                 'kontak_wa_masked' => $this->maskPhone($item->contact_wa),
-                'tautan_wa' => $this->waLink($item->contact_wa),
+                'tautan_portal' => $portalUrl,
                 'dipublikasikan' => $item->created_at?->toIso8601String(),
             ])->values()->all();
 

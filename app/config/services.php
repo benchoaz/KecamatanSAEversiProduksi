@@ -56,6 +56,8 @@ return [
     */
     'n8n' => [
         'reply_webhook_url' => env('N8N_REPLY_WEBHOOK_URL'),
+        'url' => env('N8N_URL', 'http://localhost:5678'),
+        'api_key' => env('N8N_API_KEY', ''),
     ],
 
     'gowa' => [
@@ -74,9 +76,15 @@ return [
         'base_url' => env('GEMINI_API_BASE_URL'),
     ],
 
+    'tiktok' => [
+        'client_key' => env('TIKTOK_CLIENT_KEY', ''),
+        'client_secret' => env('TIKTOK_CLIENT_SECRET', ''),
+    ],
+
     'app_defaults' => [
         'kecamatan_name' => env('KECAMATAN_NAME', 'Kecamatan'),
         'public_base_url' => env('PUBLIC_BASE_URL'),
+        'gov_website_url' => env('GOV_WEBSITE_URL', ''),
     ],
 
     /*
@@ -87,6 +95,8 @@ return [
     'api_tokens' => [
         'whatsapp' => env('WHATSAPP_API_TOKEN'),
         'dashboard' => env('DASHBOARD_API_TOKEN'),
+        // Set ALLOW_LEGACY_API_TOKENS=true sementara hanya jika masih ada integrasi yang belum memakai ApiToken ter-hash di database.
+        'allow_legacy' => (bool) env('ALLOW_LEGACY_API_TOKENS', false),
     ],
 
 ];

@@ -32,11 +32,11 @@ class DistrictConnectionService
         // Daftarkan koneksi baru ke Laravel config secara runtime
         Config::set("database.connections.{$connectionName}", [
             'driver' => 'pgsql',
-            'host' => $district->db_host ?? env('DB_HOST', '127.0.0.1'),
-            'port' => $district->db_port ?? env('DB_PORT', '5432'),
+            'host' => $district->db_host ?? config('database.connections.pgsql.host', '127.0.0.1'),
+            'port' => $district->db_port ?? config('database.connections.pgsql.port', '5432'),
             'database' => $district->db_name,
-            'username' => $district->db_user ?? env('DB_USERNAME', 'postgres'),
-            'password' => $district->db_pass ?? env('DB_PASSWORD', ''),
+            'username' => $district->db_user ?? config('database.connections.pgsql.username', 'postgres'),
+            'password' => $district->db_pass ?? config('database.connections.pgsql.password', ''),
             'charset' => 'utf8',
             'prefix' => '',
             'schema' => 'public',

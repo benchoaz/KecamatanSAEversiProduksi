@@ -244,8 +244,8 @@ class WargaPortalController extends Controller
         $jasa = WorkDirectory::findOrFail($id);
         $jasaPhone = $this->portalService->normalizePhone($jasa->contact_phone);
 
-        // Match checking
-        if (! str_contains($jasaPhone, $basePhone)) {
+        // Match checking (strict exact match on normalized phone)
+        if ($basePhone === '' || strlen($basePhone) < 9 || $jasaPhone !== $basePhone) {
             return redirect()->route('portal_warga.dashboard')->with('error', 'Anda tidak memiliki akses ke jasa ini.');
         }
 
@@ -275,6 +275,11 @@ class WargaPortalController extends Controller
             'operating_hours' => 'nullable|string|max:50',
         ]);
 
+        $phone = session('warga_phone');
+        if (! $phone) {
+            return redirect()->route('portal_warga.login')->with('error', 'Sesi berakhir. Silakan login kembali.');
+        }
+
         $model = null;
         if ($request->type === 'umkm') {
             $model = Umkm::find($request->id);
@@ -290,14 +295,13 @@ class WargaPortalController extends Controller
             return back()->with('error', 'Data tidak ditemukan.');
         }
 
-        // Security check using service normalization
-        $phone = session('warga_phone');
+        // Security check using strict normalized phone comparison
         $basePhone = $this->portalService->normalizePhone($phone);
 
         $modelPhoneField = $request->type === 'umkm' ? 'no_wa' : ($request->type === 'jasa' ? 'contact_phone' : 'contact_wa');
         $modelPhone = $this->portalService->normalizePhone($model->$modelPhoneField);
 
-        if (! str_contains($modelPhone, $basePhone)) {
+        if ($basePhone === '' || strlen($basePhone) < 9 || $modelPhone !== $basePhone) {
             return back()->with('error', 'Akses ditolak.');
         }
 
@@ -342,7 +346,7 @@ class WargaPortalController extends Controller
 
         $basePhone = $this->portalService->normalizePhone($phone);
         $umkmPhone = $this->portalService->normalizePhone((string) $umkm->no_wa);
-        if ($basePhone === '' || ! str_contains($umkmPhone, $basePhone)) {
+        if ($basePhone === '' || strlen($basePhone) < 9 || $umkmPhone !== $basePhone) {
             return back()->with('error', 'Akses ditolak.');
         }
 
@@ -367,6 +371,11 @@ class WargaPortalController extends Controller
             'name' => 'required|string|max:255',
         ]);
 
+        $phone = session('warga_phone');
+        if (! $phone) {
+            return redirect()->route('portal_warga.login')->with('error', 'Sesi berakhir. Silakan login kembali.');
+        }
+
         $model = null;
         if ($request->type === 'umkm') {
             $model = Umkm::find($request->id);
@@ -382,14 +391,13 @@ class WargaPortalController extends Controller
             return back()->with('error', 'Data tidak ditemukan.');
         }
 
-        // Security check using service normalization
-        $phone = session('warga_phone');
+        // Security check using strict normalized phone comparison
         $basePhone = $this->portalService->normalizePhone($phone);
 
         $modelPhoneField = $request->type === 'umkm' ? 'no_wa' : ($request->type === 'jasa' ? 'contact_phone' : 'contact_wa');
         $modelPhone = $this->portalService->normalizePhone($model->$modelPhoneField);
 
-        if (! str_contains($modelPhone, $basePhone)) {
+        if ($basePhone === '' || strlen($basePhone) < 9 || $modelPhone !== $basePhone) {
             return back()->with('error', 'Akses ditolak.');
         }
 

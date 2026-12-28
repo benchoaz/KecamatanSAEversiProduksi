@@ -4,8 +4,10 @@ namespace App\Http\Middleware;
 
 use App\Models\ApiAccessLog;
 use App\Models\ApiToken;
+use App\Models\WahaN8nSetting;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -31,7 +33,7 @@ class ApiTokenMiddleware
         }
 
         if (empty($token)) {
-            \Log::warning('API access attempt with NO token provided', [
+            Log::warning('API access attempt with NO token provided', [
                 'ip' => $request->ip(),
                 'path' => $request->path(),
             ]);
@@ -99,23 +101,45 @@ class ApiTokenMiddleware
         }
 
         // Legacy fallback tokens (backward compatibility for active WhatsApp/n8n workflows)
-        $whatsappToken = config('services.api_tokens.whatsapp');
-        $dashboardToken = config('services.api_tokens.dashboard');
+        // Deprecated: migrasikan ke ApiToken database ter-hash, lalu set ALLOW_LEGACY_API_TOKENS=false.
+        if (config('services.api_tokens.allow_legacy', true)) {
+            $legacySource = $this->matchLegacyTokenSource((string) $token);
 
-        $n8nSetting = \App\Models\WahaN8nSetting::getSettings();
-        $dbN8nToken = $n8nSetting ? $n8nSetting->n8n_token : null;
+            if ($legacySource !== null) {
+                $rateKey = 'api_legacy:'.$legacySource.':'.$request->ip();
+                $maxAttempts = 60;
 
-        if ((! empty($whatsappToken) && hash_equals((string) $whatsappToken, (string) $token)) ||
-            (! empty($dashboardToken) && hash_equals((string) $dashboardToken, (string) $token)) ||
-            (! empty($dbN8nToken) && hash_equals((string) $dbN8nToken, (string) $token))) {
-            return $next($request);
+                if (RateLimiter::tooManyAttempts($rateKey, $maxAttempts)) {
+                    $retryAfter = RateLimiter::availableIn($rateKey);
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Too many requests. Rate limit exceeded.',
+                        'error' => [
+                            'code' => 'RATE_LIMIT_EXCEEDED',
+                            'message' => "Batas permintaan ({$maxAttempts}/menit) terlampaui. Coba lagi dalam {$retryAfter} detik.",
+                        ],
+                    ], 429)->header('Retry-After', (string) $retryAfter);
+                }
+
+                RateLimiter::hit($rateKey, 60);
+
+                Log::warning('Deprecated legacy API token used', [
+                    'source' => $legacySource,
+                    'ip' => $request->ip(),
+                    'path' => $request->path(),
+                    'ability' => $ability,
+                ]);
+
+                return $next($request);
+            }
         }
 
-        // Log unauthorized attempt
-        \Log::warning('Unauthorized API access attempt with INVALID token', [
+        // Log unauthorized attempt without exposing token prefix or value
+        Log::warning('Unauthorized API access attempt with INVALID token', [
             'ip' => $request->ip(),
             'path' => $request->path(),
-            'token_prefix' => substr($token, 0, 12).'...',
+            'token_len' => strlen($token),
         ]);
 
         return response()->json([
@@ -162,5 +186,30 @@ class ApiTokenMiddleware
         } catch (\Throwable $e) {
             // Never disrupt API responses if audit logging fails or table is not yet migrated
         }
+    }
+
+    /**
+     * Match a plain token against configured legacy fallback tokens.
+     * Returns only a safe source identifier (never the token value).
+     */
+    private function matchLegacyTokenSource(string $token): ?string
+    {
+        $whatsappToken = config('services.api_tokens.whatsapp');
+        if (! empty($whatsappToken) && hash_equals((string) $whatsappToken, $token)) {
+            return 'env_whatsapp';
+        }
+
+        $dashboardToken = config('services.api_tokens.dashboard');
+        if (! empty($dashboardToken) && hash_equals((string) $dashboardToken, $token)) {
+            return 'env_dashboard';
+        }
+
+        $n8nSetting = WahaN8nSetting::getSettings();
+        $dbN8nToken = $n8nSetting ? $n8nSetting->n8n_token : null;
+        if (! empty($dbN8nToken) && hash_equals((string) $dbN8nToken, $token)) {
+            return 'db_n8n';
+        }
+
+        return null;
     }
 }

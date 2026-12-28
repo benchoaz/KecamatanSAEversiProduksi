@@ -263,7 +263,6 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::put('/provider', [BotSettingsController::class, 'updateProvider'])->name('provider.update');
             Route::post('/provider/test', [BotSettingsController::class, 'testProvider'])->name('provider.test');
             Route::post('/sync-memory', [BotSettingsController::class, 'syncMemory'])->name('sync-memory');
-            Route::get('/workflow/download', [BotSettingsController::class, 'downloadN8nWorkflow'])->name('workflow.download');
 
             // BMKG Extreme Weather Broadcast & GOWA Group Picker
             Route::get('/whatsapp-groups', [BotSettingsController::class, 'fetchWhatsappGroups'])->middleware('throttle:15,1')->name('whatsapp-groups');

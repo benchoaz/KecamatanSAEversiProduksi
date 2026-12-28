@@ -115,11 +115,17 @@ class WhatsAppReplyController extends Controller
             // Send to n8n webhook
             $response = Http::timeout(10)->post($n8nWebhookUrl, $payload);
 
+            $maskedPhone = strlen((string) $phoneNormalized) >= 7
+                ? substr((string) $phoneNormalized, 0, 4).'xxxx'.substr((string) $phoneNormalized, -3)
+                : '[redacted]';
+
             if (! $response->successful()) {
                 Log::error('Failed to send WhatsApp reply via n8n (fallback)', [
                     'status' => $response->status(),
-                    'body' => $response->body(),
-                    'payload' => $payload,
+                    'phone_masked' => $maskedPhone,
+                    'type' => $request->type,
+                    'service_id' => $request->service_id,
+                    'uuid' => $request->uuid,
                 ]);
 
                 return response()->json([
@@ -129,13 +135,13 @@ class WhatsAppReplyController extends Controller
                 ], 502);
             }
 
-            // Log successful reply
+            // Log successful reply without raw message/PII payload
             Log::info('WhatsApp reply sent successfully via n8n fallback', [
-                'phone' => $phoneNormalized,
+                'phone_masked' => $maskedPhone,
                 'type' => $request->type,
                 'service_id' => $request->service_id,
                 'uuid' => $request->uuid,
-                'n8n_response' => $response->json(),
+                'n8n_status' => $response->status(),
             ]);
 
             return response()->json([
@@ -151,7 +157,8 @@ class WhatsAppReplyController extends Controller
         } catch (ConnectionException $e) {
             Log::error('Connection error sending WhatsApp reply', [
                 'error' => $e->getMessage(),
-                'data' => $request->all(),
+                'type' => $request->input('type'),
+                'service_id' => $request->input('service_id'),
             ]);
 
             return response()->json([
@@ -162,8 +169,8 @@ class WhatsAppReplyController extends Controller
         } catch (\Exception $e) {
             Log::error('Unexpected error sending WhatsApp reply', [
                 'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-                'data' => $request->all(),
+                'type' => $request->input('type'),
+                'service_id' => $request->input('service_id'),
             ]);
 
             return response()->json([

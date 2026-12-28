@@ -10,6 +10,7 @@ use App\Models\WorkDirectory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 
 class ExternalApiController extends Controller
 {
@@ -20,7 +21,7 @@ class ExternalApiController extends Controller
     private function getBaseUrl(): string
     {
         return rtrim(
-            AppProfile::first(['public_url'])?->public_url ?? env('PUBLIC_BASE_URL', config('app.url')),
+            AppProfile::first(['public_url'])?->public_url ?? (config('services.app_defaults.public_base_url') ?: config('app.url')),
             '/'
         );
     }
@@ -30,7 +31,7 @@ class ExternalApiController extends Controller
      */
     private function getRegionName(): string
     {
-        return AppProfile::first(['region_name'])?->region_name ?? env('KECAMATAN_NAME', 'Kecamatan');
+        return AppProfile::first(['region_name'])?->region_name ?? config('services.app_defaults.kecamatan_name', 'Kecamatan');
     }
 
     /**
@@ -46,21 +47,6 @@ class ExternalApiController extends Controller
         }
 
         return substr($phone, 0, 4).'xxxx'.substr($phone, -3);
-    }
-
-    /**
-     * Generate WhatsApp link from phone number
-     */
-    private function getWaLink(string $phone): string
-    {
-        $phone = preg_replace('/[^0-9]/', '', $phone);
-
-        // Convert 08 to 628 for wa.me
-        if (str_starts_with($phone, '08')) {
-            $phone = '62'.substr($phone, 1);
-        }
-
-        return 'wa.me/'.$phone;
     }
 
     /**
@@ -93,7 +79,6 @@ class ExternalApiController extends Controller
                 'product' => $item->product,
                 'address' => $item->address ?? $this->getRegionName(),
                 'contact_wa' => $this->maskPhone($item->contact_wa),
-                'contact_link' => $this->getWaLink($item->contact_wa),
             ];
         });
 
@@ -113,10 +98,10 @@ class ExternalApiController extends Controller
     {
         $query = trim($request->query('q', ''));
 
-        $jasas = umkmLocal::where('is_active', true)
+        $jasas = UmkmLocal::where('is_active', true)
             ->where('is_verified', true)
             ->where('is_flagged', false)
-            ->where('module', umkmLocal::MODULE_JASA)
+            ->where('module', UmkmLocal::MODULE_JASA)
             ->when($query && $query !== 'semua', function ($q) use ($query) {
                 $q->where(function ($sub) use ($query) {
                     $sub->where('name', 'like', "%{$query}%")
@@ -135,7 +120,6 @@ class ExternalApiController extends Controller
                 'product' => $item->product,
                 'address' => $item->address ?? $this->getRegionName(),
                 'contact_wa' => $this->maskPhone($item->contact_wa),
-                'contact_link' => $this->getWaLink($item->contact_wa),
             ];
         });
 
@@ -179,7 +163,6 @@ class ExternalApiController extends Controller
                 'location' => $desaName,
                 'work_time' => $item->work_time ?? '-',
                 'contact_wa' => $this->maskPhone($item->contact_wa),
-                'contact_link' => $this->getWaLink($item->contact_wa),
             ];
         });
 
@@ -262,6 +245,14 @@ class ExternalApiController extends Controller
         ]);
 
         $phone = preg_replace('/[^0-9]/', '', $validated['phone']);
+        $rateKey = 'owner_pin_verify:'.sha1($phone);
+        if (RateLimiter::tooManyAttempts($rateKey, 5)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Terlalu banyak percobaan PIN. Silakan coba lagi nanti.',
+            ], 429);
+        }
+
         $phoneVariants = $this->getPhoneVariants($phone);
 
         $pinMatches = function (?string $storedPin) use ($validated): bool {
@@ -280,6 +271,8 @@ class ExternalApiController extends Controller
             ->first(fn ($item) => $pinMatches($item->owner_pin));
 
         if ($umkm) {
+            RateLimiter::clear($rateKey);
+
             return response()->json([
                 'success' => true,
                 'data' => [
@@ -297,6 +290,8 @@ class ExternalApiController extends Controller
             ->first(fn ($item) => $pinMatches($item->owner_pin));
 
         if ($loker) {
+            RateLimiter::clear($rateKey);
+
             return response()->json([
                 'success' => true,
                 'data' => [
@@ -314,6 +309,8 @@ class ExternalApiController extends Controller
             ->first(fn ($item) => $item->owner_pin && Hash::check($validated['pin'], $item->owner_pin));
 
         if ($economy) {
+            RateLimiter::clear($rateKey);
+
             return response()->json([
                 'success' => true,
                 'data' => [
@@ -324,6 +321,8 @@ class ExternalApiController extends Controller
                 ],
             ]);
         }
+
+        RateLimiter::hit($rateKey, 600);
 
         return response()->json([
             'success' => false,
@@ -351,7 +350,7 @@ class ExternalApiController extends Controller
         $phoneVariants = $this->getPhoneVariants($phone);
 
         // Search UMKM
-        $umkms = umkmLocal::whereIn('contact_wa', $phoneVariants)
+        $umkms = UmkmLocal::whereIn('contact_wa', $phoneVariants)
             ->orWhereIn('owner_phone', $phoneVariants)
             ->get(['id', 'name', 'product', 'is_listed', 'is_active', 'module']);
 
@@ -399,10 +398,19 @@ class ExternalApiController extends Controller
             'pin' => 'required|string|size:6',
         ]);
 
+        $phone = preg_replace('/[^0-9]/', '', $validated['phone']);
+        $rateKey = 'owner_pin_toggle:'.sha1($phone);
+        if (RateLimiter::tooManyAttempts($rateKey, 5)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Terlalu banyak percobaan PIN. Silakan coba lagi nanti.',
+            ], 429);
+        }
+
         $listing = null;
 
         if ($validated['listing_type'] === 'umkm' || $validated['listing_type'] === 'jasa') {
-            $listing = umkmLocal::find($validated['listing_id']);
+            $listing = UmkmLocal::find($validated['listing_id']);
         } elseif ($validated['listing_type'] === 'loker') {
             $listing = Loker::find($validated['listing_id']);
         } elseif ($validated['listing_type'] === 'economy') {
@@ -429,14 +437,17 @@ class ExternalApiController extends Controller
             : hash_equals((string) $listing->owner_pin, (string) $validated['pin']);
 
         if (! $pinValid) {
+            RateLimiter::hit($rateKey, 600);
+
             return response()->json([
                 'success' => false,
                 'message' => 'PIN salah',
             ], 401);
         }
 
+        RateLimiter::clear($rateKey);
+
         // Verify phone ownership
-        $phone = preg_replace('/[^0-9]/', '', $validated['phone']);
         $phoneVariants = $this->getPhoneVariants($phone);
 
         $contactField = $validated['listing_type'] === 'economy' ? 'contact_phone' : 'contact_wa';
@@ -450,7 +461,7 @@ class ExternalApiController extends Controller
         // Toggle status
         $newStatus = $validated['action'] === 'open';
 
-        if ($listing instanceof umkmLocal) {
+        if ($listing instanceof UmkmLocal) {
             $listing->is_listed = $newStatus;
         } elseif ($listing instanceof Loker) {
             $listing->status = $newStatus ? Loker::STATUS_AKTIF : Loker::STATUS_NONAKTIF;

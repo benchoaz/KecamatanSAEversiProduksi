@@ -88,17 +88,7 @@
     </header>
 
     @php
-        $rawContent = (string) ($berita->konten ?? '');
-        // Jika konten berisi tag HTML (mis. hasil AI), sanitasi allowlist aman lalu render HTML asli agar screen reader mengenali paragraf <p>.
-        $hasHtmlTags = (bool) preg_match('/<\s*(p|br|ul|ol|li|h[2-4]|strong|b|em|i|blockquote)\b/i', $rawContent);
-        if ($hasHtmlTags) {
-            $safeHtml = preg_replace('/<(script|style|iframe|object|embed)[^>]*>.*?<\/\1>/is', '', $rawContent) ?? '';
-            $safeHtml = strip_tags($safeHtml, '<p><br><strong><b><em><i><ul><ol><li><h2><h3><h4><blockquote>');
-            $safeHtml = preg_replace('/\son\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $safeHtml) ?? $safeHtml;
-            $safeHtml = preg_replace('/javascript\s*:/i', '', $safeHtml) ?? $safeHtml;
-        } else {
-            $safeHtml = nl2br(e($rawContent));
-        }
+        $safeHtml = app(\App\Services\HtmlSanitizerService::class)->sanitizeArticle($berita->konten);
         $shareUrl = urlencode(url()->current());
         $shareText = urlencode($berita->judul);
         $plainBody = strip_tags($safeHtml);

@@ -410,7 +410,9 @@ class PublicServiceController extends Controller
             return response()->json($this->buildStatusResponse($service));
 
         } catch (\Exception $e) {
-            \Log::error('Tracking Error: '.$e->getMessage(), ['input' => $request->all()]);
+            \Log::error('Tracking Error: '.$e->getMessage(), [
+                'has_code' => $request->filled('code'),
+            ]);
 
             return response()->json([
                 'found' => false,
@@ -568,11 +570,15 @@ class PublicServiceController extends Controller
                 'ip_address' => $request->ip(),
             ]);
 
-            // Log successful creation
+            // Log successful creation without raw PII
+            $rawWa = (string) $service->whatsapp;
+            $maskedWa = strlen($rawWa) >= 7
+                ? substr($rawWa, 0, 4).'xxxx'.substr($rawWa, -3)
+                : '[redacted]';
             \Log::info('WhatsApp message received and stored', [
                 'service_id' => $service->id,
                 'category' => $service->category,
-                'phone' => $service->whatsapp,
+                'phone_masked' => $maskedWa,
             ]);
 
             return response()->json([
@@ -590,7 +596,7 @@ class PublicServiceController extends Controller
         } catch (\Exception $e) {
             \Log::error('Failed to store WhatsApp message', [
                 'error' => $e->getMessage(),
-                'data' => $request->all(),
+                'category' => $request->input('category'),
             ]);
 
             return response()->json([

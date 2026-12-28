@@ -33,7 +33,7 @@ class OpenDataZeroPiiContractTest extends TestCase
                     'produk_jasa' => 'Kopi Robusta Bubuk',
                     'alamat' => 'Desa Besuk Agung',
                     'kontak_wa_masked' => '0812xxxx789',
-                    'tautan_wa' => 'https://wa.me/628123456789',
+                    'tautan_portal' => 'https://kecamatanbesuk.web.id/umkm',
                 ],
             ],
             'pagination' => [
@@ -60,7 +60,10 @@ class OpenDataZeroPiiContractTest extends TestCase
             ->assertJsonPath('success', true)
             ->assertJsonPath('meta.standard', 'SPBE / Satu Data Indonesia (JSON)')
             ->assertJsonPath('meta.version', '1.0')
-            ->assertJsonPath('data.0.kontak_wa_masked', '0812xxxx789');
+            ->assertJsonPath('data.0.kontak_wa_masked', '0812xxxx789')
+            ->assertJsonMissingPath('data.0.tautan_wa');
+
+        $this->assertStringNotContainsString('wa.me/', (string) $umkmResp->getContent());
 
         $desaResp = $this->getJson('/api/v1/open/desa');
         $desaResp->assertStatus(200)
@@ -69,20 +72,18 @@ class OpenDataZeroPiiContractTest extends TestCase
             ->assertJsonPath('data.0.kode_desa', '35.13.13.2001');
     }
 
-    public function test_phone_masking_and_wa_link_normalization_never_leak_raw_local_phone_in_masked_field(): void
+    public function test_phone_masking_never_leaks_raw_local_phone_and_wa_link_helper_is_removed(): void
     {
         $ctrl = new OpenDataController;
 
         $maskMethod = new ReflectionMethod(OpenDataController::class, 'maskPhone');
-        $waLinkMethod = new ReflectionMethod(OpenDataController::class, 'waLink');
 
         $rawPhone = '0812-3456-7890';
         $masked = $maskMethod->invoke($ctrl, $rawPhone);
-        $waLink = $waLinkMethod->invoke($ctrl, $rawPhone);
 
         $this->assertSame('0812xxxx890', $masked);
         $this->assertStringNotContainsString('34567', (string) $masked);
-        $this->assertSame('https://wa.me/6281234567890', $waLink);
         $this->assertNull($maskMethod->invoke($ctrl, null));
+        $this->assertFalse(method_exists($ctrl, 'waLink'));
     }
 }

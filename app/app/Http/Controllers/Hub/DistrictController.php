@@ -25,7 +25,7 @@ class DistrictController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'slug' => 'required|string|unique:districts,slug',
+            'slug' => 'required|string|unique:hub_districts,slug',
             'db_name' => 'required|string',
         ]);
 
