@@ -95,7 +95,12 @@ class TrustedCommandHandler
             ];
         }
 
-        if (in_array($lower, ['batal', 'tidak', 'cancel', 'no', 'n', '0'], true)) {
+        if (
+            $lower === '0'
+            || app(CancelIntentDetector::class)->isCancel($trimmed, "Konfirmasi perintah admin ({$session->state})", [
+                'allow_simple_no' => true,
+            ])
+        ) {
             $this->logCommand($trusted, $trimmed, (string) $pending['action'], $pending, null, 'cancelled', 'Dibatalkan oleh admin.');
             $session->clear();
 
@@ -142,7 +147,7 @@ class TrustedCommandHandler
         }
 
         // STATE_CONFIRM_ACTION
-        if (in_array($lower, ['ya', 'y', 'yes', 'ok', 'oke', 'simpan', 'setuju', 'lanjut'], true)) {
+        if (app(CancelIntentDetector::class)->isConfirm($trimmed, 'Konfirmasi penyimpanan perintah admin ke memori AI')) {
             $result = $this->executeStagedAction($trusted, $pending, $trimmed);
             $session->clear();
 

@@ -51,6 +51,15 @@ class StateHandler
             return app(TrustedCommandHandler::class)->handleSessionState($session, $message);
         }
 
+        $messageLower = strtolower(trim($message));
+
+        // Acute life/safety emergencies ALWAYS break out of ANY guided flow immediately
+        if (preg_match('/\b(kebakaran|ambulans|ambulance|kecelakaan|darurat|polisi|maling|rampok|begal|melahirkan|pingsan|sekarat)\b/u', $messageLower)) {
+            $session->clear();
+
+            return $this->intentHandler->handle($session->phone, $message);
+        }
+
         // Guided UMKM Promotion Registration states MUST bypass keyword overrides (descriptions may contain "produk"/"umkm")
         if (UmkmPromoRegistrationHandler::isPromoState($session->state)) {
             return app(UmkmPromoRegistrationHandler::class)->handleState($session, $message, $mediaPath, $hasMedia);
@@ -61,18 +70,19 @@ class StateHandler
             return app(JasaRegistrationBotHandler::class)->handleState($session, $message, $mediaPath, $hasMedia);
         }
 
-        // Direct WhatsApp Complaint desa & content steps MUST bypass topic-switch (text may contain "desa", "ktp", "banjir", etc.)
+        // Direct WhatsApp Complaint desa, content & confirm steps MUST bypass topic-switch (text may contain "desa", "ktp", "banjir", etc.)
         if ($session->state === ComplaintHandler::STATE_DESA) {
             return $this->complaintHandler->handleDesa($session, $message);
         }
         if ($session->state === ComplaintHandler::STATE_CONTENT) {
             return $this->complaintHandler->handleContent($session, $message, $mediaPath, $hasMedia);
         }
-
-        $messageLower = strtolower(trim($message));
+        if ($session->state === ComplaintHandler::STATE_CONFIRM) {
+            return $this->complaintHandler->handleConfirm($session, $message, $mediaPath, $hasMedia);
+        }
 
         // 1. GLOBAL COMMANDS (always reset state & return cleanly)
-        if (in_array($messageLower, ['menu', 'daftar menu', 'lihat menu', 'tampilkan menu', 'kembali', '0', 'batal', 'batalkan', 'stop', 'berhenti', 'cancel', 'gak jadi', 'ga jadi', 'tidak jadi', 'nggak jadi', 'urung', 'halo', 'hai', 'assalamualaikum'], true)) {
+        if (in_array($messageLower, ['menu', 'daftar menu', 'lihat menu', 'tampilkan menu', 'kembali', '0', 'halo', 'hai', 'assalamualaikum'], true)) {
             \Log::info('StateHandler Global Command Triggered', ['state' => $session->state, 'message' => $messageLower]);
 
             if ($messageLower === '0' || $messageLower === 'kembali') {
@@ -82,6 +92,22 @@ class StateHandler
             $session->clear();
 
             return $this->intentHandler->handle($session->phone, $message);
+        }
+
+        // 1b. HYBRID CANCEL DETECTION (local multi-language fast-path + contextual AI)
+        if (app(CancelIntentDetector::class)->isCancel($message, "Sub-menu {$session->state}", [
+            'has_media' => $hasMedia || ($mediaPath !== null && trim($mediaPath) !== ''),
+        ])) {
+            \Log::info('StateHandler Cancel Intent Triggered', ['state' => $session->state, 'message' => mb_substr($messageLower, 0, 80)]);
+
+            $session->clear();
+
+            return [
+                'success' => true,
+                'intent' => 'cancel',
+                'reply' => "Baik, permintaan Anda telah dibatalkan.\n\nKetik *MENU* atau *0* untuk kembali ke Menu Utama.",
+                'state_update' => null,
+            ];
         }
 
         // 2. SHORT NUMBERS MATCHING ACTIVE SUB-MENU STATE (checked BEFORE topic-switch)
@@ -146,10 +172,11 @@ class StateHandler
             'ADM_SUBMENU', 'MENU_ADMIN' => $this->handleMenuAdmin($session, $messageLower),
             'MAIN_MENU' => $this->intentHandler->handle($session->phone, $message),
             'MENU_EKONOMI' => $this->handleMenuEkonomi($session, $messageLower),
-            // Direct WhatsApp complaint flow (Name -> Desa -> Content + optional photo)
+            // Direct WhatsApp complaint flow (Name -> Desa -> Content -> Confirm + optional photo)
             ComplaintHandler::STATE_NAME => $this->complaintHandler->handleName($session, $message),
             ComplaintHandler::STATE_DESA => $this->complaintHandler->handleDesa($session, $message),
             ComplaintHandler::STATE_CONTENT => $this->complaintHandler->handleContent($session, $message, $mediaPath, $hasMedia),
+            ComplaintHandler::STATE_CONFIRM => $this->complaintHandler->handleConfirm($session, $message, $mediaPath, $hasMedia),
             'WAITING_COMPLAINT_WA' => $this->complaintHandler->handleWhatsApp($session, $message),
             'WAITING_COMPLAINT_CATEGORY' => $this->complaintHandler->handleCategory($session, $message),
             'WAITING_STATUS_PIN' => $this->statusHandler->handle($session->phone, $message),
@@ -289,15 +316,27 @@ class StateHandler
                 : $this->intentHandler->handle($session->phone, $message);
         }
 
-        // 2. For multi-word natural questions (3+ words or containing "bagaimana/cara/kapan/dimana/jam/berapa/mau/bisa"),
-        //    try FAQ search before saying "jasa/umkm tidak ditemukan".
+        // 2. For multi-word natural questions (3+ words or containing question words),
+        //    try FAQ search first, then AI fallback before saying "jasa/umkm tidak ditemukan".
         $wordCount = count(array_filter(preg_split('/\s+/', $lower)));
-        if ($wordCount >= 3 || preg_match('/\b(mau|ingin|cara|bagaimana|kapan|dimana|berapa|jam|biaya|gratis|bisa|apa)\b/u', $lower)) {
+        $looksLikeQuestion = str_contains($message, '?')
+            || (bool) preg_match('/\b(mau|ingin|cara|bagaimana|gimana|kapan|dimana|berapa|jam\s+buka|biaya|gratis|bisa|apa|siapa|kenapa|mengapa|cuaca|camat|bupati)\b/u', $lower);
+
+        if ($wordCount >= 3 || $looksLikeQuestion) {
             $faq = app(\App\Services\FaqSearchService::class)->search($lower);
             if (! empty($faq['found'])) {
                 $session->clear();
 
                 return $this->syaratHandler->search($lower);
+            }
+
+            if ($looksLikeQuestion) {
+                $aiRes = app(AiHandler::class)->handle($session->phone, $message, null);
+                if ($aiRes !== null) {
+                    $session->clear();
+
+                    return $aiRes;
+                }
             }
         }
 

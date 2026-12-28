@@ -112,7 +112,13 @@ class UmkmPromoRegistrationHandler
         $trimmed = trim($message);
         $lower = strtolower($trimmed);
 
-        if (in_array($lower, ['batal', 'batalkan', 'stop', 'cancel', 'berhenti', 'gak jadi', 'ga jadi', 'tidak jadi', 'urung'], true)) {
+        $isFotoStep = $session->state === self::STATE_FOTO;
+        $isConfirmStep = in_array($session->state, [self::STATE_CONFIRM, self::STATE_WITHDRAW_CONFIRM], true);
+        if (app(CancelIntentDetector::class)->isCancel($trimmed, "Promosi UMKM ({$session->state})", [
+            'has_media' => $hasMedia || ($mediaPath !== null && trim($mediaPath) !== ''),
+            'allow_simple_no' => $isConfirmStep,
+            'skip_words' => $isFotoStep ? ['lewati', 'skip', 'tidak', 'belum', 'nanti', 'tanpa foto', 'ga ada', 'gak ada'] : [],
+        ])) {
             $session->clear();
 
             return [
@@ -483,7 +489,18 @@ class UmkmPromoRegistrationHandler
             ];
         }
 
+        $temp = $session->temp_data ?? [];
         [$namaUsaha, $desa] = $this->parseNamaAndDesa($message);
+
+        // If user previously gave business name without desa and now replies with just the desa name
+        $pendingNamaUsaha = trim((string) ($temp['pending_nama_usaha'] ?? ''));
+        if ($desa === '' && $pendingNamaUsaha !== '') {
+            $desaCandidate = trim((string) preg_replace('/^desa\s+/iu', '', $message));
+            if ($desaCandidate !== '' && mb_strlen($desaCandidate) >= 2 && mb_strlen($desaCandidate) <= 60) {
+                $namaUsaha = $pendingNamaUsaha;
+                $desa = $desaCandidate;
+            }
+        }
 
         if ($namaUsaha === '' || mb_strlen($namaUsaha) < 2) {
             return [
@@ -495,17 +512,19 @@ class UmkmPromoRegistrationHandler
         }
 
         if ($desa === '') {
+            $temp['pending_nama_usaha'] = Str::limit($namaUsaha, 120, '');
+            $session->updateState(self::STATE_NAMA_DESA, $temp);
+
             return [
                 'success' => true,
                 'intent' => 'umkm_promo_desa_retry',
-                'reply' => "Nama usaha *{$namaUsaha}* sudah tercatat, namun *nama desanya* belum terbaca.\n\n".
-                    "Silakan kirim ulang dengan format:\n`{$namaUsaha} - Nama Desa`\n\n".
-                    'Contoh: _Kerupuk Bu Siti - Desa Bago_',
+                'reply' => "Nama usaha *{$namaUsaha}* sudah kami simpan. Sekarang cukup balas *nama desanya saja* (contoh: _Bago_ atau _Desa Besuk Agung_).\n\n".
+                    '_Atau kirim ulang keduanya dengan format: '.$namaUsaha.' - Nama Desa._',
                 'state_update' => self::STATE_NAMA_DESA,
             ];
         }
 
-        $temp = $session->temp_data ?? [];
+        unset($temp['pending_nama_usaha']);
         $temp['nama_usaha'] = Str::limit($namaUsaha, 120, '');
         $temp['desa'] = Str::limit($desa, 80, '');
         if (empty($temp['nama_pemilik'])) {
@@ -726,11 +745,11 @@ class UmkmPromoRegistrationHandler
             });
         }
 
-        if (! in_array($lower, ['ya', 'iya', 'yes', 'setuju', 'oke', 'ok', 'kirim', 'benar', 'siap'], true)) {
+        if (! app(CancelIntentDetector::class)->isConfirm($lower, 'Promosi UMKM - konfirmasi simpan & tayangkan promosi')) {
             return [
                 'success' => true,
                 'intent' => 'umkm_promo_confirm_retry',
-                'reply' => "Balas *YA* untuk menyimpan & mengajukan promosi, atau *BATAL* untuk membatalkan.",
+                'reply' => "Balas *YA* untuk menyimpan & mengajukan promosi, kirim foto tambahan jika ada, atau *BATAL* untuk membatalkan.",
                 'state_update' => self::STATE_CONFIRM,
             ];
         }

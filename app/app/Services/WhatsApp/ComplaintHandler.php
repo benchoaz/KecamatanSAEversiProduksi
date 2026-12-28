@@ -21,12 +21,15 @@ class ComplaintHandler
 
     public const STATE_CONTENT = 'WAITING_COMPLAINT_CONTENT';
 
+    public const STATE_CONFIRM = 'WAITING_COMPLAINT_CONFIRM';
+
     public static function isComplaintState(?string $state): bool
     {
         return in_array($state, [
             self::STATE_NAME,
             self::STATE_DESA,
             self::STATE_CONTENT,
+            self::STATE_CONFIRM,
             'WAITING_COMPLAINT_WA',
             'WAITING_COMPLAINT_CATEGORY',
         ], true);
@@ -62,7 +65,12 @@ class ComplaintHandler
         $messageTrim = trim($message);
         $messageLower = strtolower($messageTrim);
 
-        if (in_array($messageLower, ['tidak', 'batal', 'cancel', 'no', '0', 'menu', 'kembali'], true)) {
+        if (
+            in_array($messageLower, ['0', 'menu', 'kembali'], true)
+            || app(CancelIntentDetector::class)->isCancel($messageTrim, 'Pengaduan warga - langkah isi nama pelapor atau pilih jenis aduan', [
+                'allow_simple_no' => true,
+            ])
+        ) {
             $session->clear();
 
             return [
@@ -96,8 +104,32 @@ class ComplaintHandler
             ];
         }
 
-        $isAnon = in_array($messageLower, ['anonim', 'anonymous', 'rahasia'], true);
-        $session->setTempValue('complaint_name', $isAnon ? 'ANONIM' : $messageTrim);
+        if ($messageTrim === '' || $messageTrim === '[PHOTO_UPLOAD]') {
+            return [
+                'success' => true,
+                'intent' => 'complaint_ask_name_retry',
+                'reply' => "Mohon ketik *Nama Lengkap* Anda terlebih dahulu (atau ketik *ANONIM* jika ingin identitas dirahasiakan). Foto bukti dapat dikirim di langkah terakhir.\n\n_(Ketik BATAL kapan saja untuk membatalkan)_",
+                'state_update' => self::STATE_NAME,
+            ];
+        }
+
+        $isAnon = $this->isAnonymousIntent($messageLower);
+
+        // If citizen jumped straight into describing their complaint at Step 1, preserve it as draft so they don't have to retype!
+        if (! $isAnon && $this->looksLikeComplaintText($messageTrim)) {
+            $session->setTempValue('complaint_draft_uraian', $messageTrim);
+
+            return [
+                'success' => true,
+                'intent' => 'complaint_draft_captured_ask_name',
+                'reply' => "Baik, isi laporan Anda sudah kami *catat sementara* (tidak perlu mengetik ulang).\n\n".
+                    "Sebelum diteruskan, silakan ketik *Nama Lengkap* Anda atau ketik *ANONIM* jika ingin identitas dirahasiakan.\n\n".
+                    '_(Ketik BATAL kapan saja untuk membatalkan)_',
+                'state_update' => self::STATE_NAME,
+            ];
+        }
+
+        $session->setTempValue('complaint_name', $isAnon ? 'ANONIM' : Str::limit($messageTrim, 100, ''));
         $session->setTempValue('complaint_privacy', $isAnon ? PublicService::PRIVACY_ANONIM : PublicService::PRIVACY_NORMAL);
 
         return [
@@ -112,14 +144,19 @@ class ComplaintHandler
     }
 
     /**
-     * Step 2: Receive Desa name -> ask for complaint details (+ optional photo).
+     * Step 2: Receive Desa name -> ask for complaint details (+ optional photo), or jump to confirm if draft exists.
      */
     public function handleDesa(WhatsappSession $session, string $message): array
     {
         $messageTrim = trim($message);
         $messageLower = strtolower($messageTrim);
 
-        if (in_array($messageLower, ['batal', 'cancel', '0', 'menu'], true)) {
+        if (
+            in_array($messageLower, ['0', 'menu'], true)
+            || app(CancelIntentDetector::class)->isCancel($messageTrim, 'Pengaduan warga - langkah pilih nama desa', [
+                'skip_words' => ['lewati', 'skip', 'umum', 'tidak tahu', 'tidak tau', 'ga tau', 'gak tau', 'gk tau', 'nggak tau', 'kurang tahu', 'luar desa'],
+            ])
+        ) {
             $session->clear();
 
             return [
@@ -130,22 +167,40 @@ class ComplaintHandler
             ];
         }
 
+        if ($messageTrim === '' || $messageTrim === '[PHOTO_UPLOAD]') {
+            return [
+                'success' => true,
+                'intent' => 'complaint_desa_retry',
+                'reply' => "Mohon ketik *nama desanya* (contoh: *Bago*, *Besuk Agung*), atau ketik *LEWATI* jika umum/luar desa.\n\n_(Ketik BATAL untuk membatalkan)_",
+                'state_update' => self::STATE_DESA,
+            ];
+        }
+
         $desaId = null;
         $desaName = 'Umum / Kecamatan';
 
-        if (! in_array($messageLower, ['lewati', 'skip', '-', 'umum', 'tidak tahu'], true)) {
+        $skipDesaPhrases = ['lewati', 'skip', '-', 'umum', 'tidak tahu', 'tidak tau', 'ga tau', 'gak tau', 'gk tau', 'nggak tau', 'kurang tahu', 'luar desa', 'kecamatan'];
+        if (! in_array($messageLower, $skipDesaPhrases, true)) {
             $cleanQuery = trim((string) preg_replace('/^desa\s+/iu', '', $messageTrim));
             $desa = Desa::whereRaw('LOWER(nama_desa) LIKE ?', ['%'.strtolower($cleanQuery).'%'])->first();
             if ($desa) {
                 $desaId = $desa->id;
                 $desaName = 'Desa '.$desa->nama_desa;
             } else {
-                $desaName = $messageTrim;
+                $desaName = Str::limit($messageTrim, 80, '');
             }
         }
 
         $session->setTempValue('complaint_desa_id', $desaId);
         $session->setTempValue('complaint_desa_label', $desaName);
+
+        // If user already wrote their complaint text in Step 1, jump straight to confirmation preview!
+        $draftUraian = trim((string) ($session->getTempValue('complaint_draft_uraian') ?? ''));
+        if ($draftUraian !== '') {
+            $session->setTempValue('complaint_uraian', $draftUraian);
+
+            return $this->buildConfirmPrompt($session);
+        }
 
         return [
             'success' => true,
@@ -158,14 +213,20 @@ class ComplaintHandler
     }
 
     /**
-     * Step 3: Save complaint directly to public_services, compute SHA-256 hash, notify operator/pimpinan.
+     * Step 3: Receive complaint details (+ optional photo) -> show confirmation preview.
      */
     public function handleContent(WhatsappSession $session, string $message, ?string $mediaPath = null, bool $hasMedia = false): array
     {
         $uraian = trim($message);
         $messageLower = strtolower($uraian);
+        $hasAttachment = $hasMedia || ($mediaPath !== null && trim($mediaPath) !== '');
 
-        if (in_array($messageLower, ['batal', 'cancel', '0', 'menu'], true)) {
+        if (
+            in_array($messageLower, ['0', 'menu'], true)
+            || app(CancelIntentDetector::class)->isCancel($uraian, 'Pengaduan warga - langkah menuliskan isi laporan pengaduan', [
+                'has_media' => $hasAttachment,
+            ])
+        ) {
             $session->clear();
 
             return [
@@ -176,7 +237,31 @@ class ComplaintHandler
             ];
         }
 
-        if (mb_strlen($uraian) < 8 && ! $hasMedia) {
+        // If user sent a photo first without caption, keep the photo and invite a short description
+        if ($hasAttachment && ($uraian === '' || $uraian === '[PHOTO_UPLOAD]')) {
+            if ($mediaPath !== null && trim($mediaPath) !== '') {
+                $session->setTempValue('complaint_media_path', $mediaPath);
+            }
+
+            return [
+                'success' => true,
+                'intent' => 'complaint_photo_received_ask_text',
+                'reply' => "Foto bukti sudah diterima.\n\n".
+                    "Silakan tuliskan *keterangan singkat* mengenai kejadian/aduan tersebut (atau ketik *LANJUT* jika ingin mengirim foto saja).\n\n".
+                    '_(Ketik BATAL untuk membatalkan)_',
+                'state_update' => self::STATE_CONTENT,
+            ];
+        }
+
+        // Allow "LANJUT" if a photo was already received in the previous bubble
+        $existingMedia = (string) ($session->getTempValue('complaint_media_path') ?? '');
+        if ($existingMedia !== '' && in_array($messageLower, ['lanjut', 'kirim', 'selesai', 'lewati', 'skip'], true)) {
+            $session->setTempValue('complaint_uraian', '[Laporan disertai foto bukti melalui WhatsApp]');
+
+            return $this->buildConfirmPrompt($session);
+        }
+
+        if (mb_strlen($uraian) < 8) {
             return [
                 'success' => true,
                 'intent' => 'complaint_content_too_short',
@@ -185,9 +270,111 @@ class ComplaintHandler
             ];
         }
 
-        if ($uraian === '' && $hasMedia) {
-            $uraian = '[Laporan disertai foto bukti melalui WhatsApp]';
+        if ($hasAttachment && $mediaPath !== null && trim($mediaPath) !== '') {
+            $session->setTempValue('complaint_media_path', $mediaPath);
         }
+        $session->setTempValue('complaint_uraian', $uraian);
+
+        return $this->buildConfirmPrompt($session);
+    }
+
+    /**
+     * Step 4: Confirmation preview (allows follow-up photo or extra text before sending to Operator/Pimpinan).
+     */
+    public function handleConfirm(WhatsappSession $session, string $message, ?string $mediaPath = null, bool $hasMedia = false): array
+    {
+        $trimmed = trim($message);
+        $lower = strtolower($trimmed);
+        $hasAttachment = $hasMedia || ($mediaPath !== null && trim($mediaPath) !== '');
+
+        if (
+            in_array($lower, ['0', 'menu'], true)
+            || app(CancelIntentDetector::class)->isCancel($trimmed, 'Pengaduan warga - langkah konfirmasi sebelum dikirim', [
+                'has_media' => $hasAttachment,
+                'allow_simple_no' => true,
+            ])
+        ) {
+            $session->clear();
+
+            return [
+                'success' => true,
+                'intent' => 'complaint_cancelled',
+                'reply' => "Pengaduan dibatalkan dan belum dikirim ke petugas.\nKetik *MENU* untuk kembali ke Menu Utama.",
+                'state_update' => null,
+            ];
+        }
+
+        // Accept follow-up photo attachment sent after text
+        if ($hasAttachment && $mediaPath !== null && trim($mediaPath) !== '') {
+            $session->setTempValue('complaint_media_path', $mediaPath);
+            if ($trimmed !== '' && $trimmed !== '[PHOTO_UPLOAD]') {
+                $existing = trim((string) ($session->getTempValue('complaint_uraian') ?? ''));
+                $combined = $existing !== '' && $existing !== '[Laporan disertai foto bukti melalui WhatsApp]'
+                    ? $existing."\n".$trimmed
+                    : $trimmed;
+                $session->setTempValue('complaint_uraian', $combined);
+            }
+
+            return $this->buildConfirmPrompt($session, 'Foto bukti berhasil dilampirkan.');
+        }
+
+        // Confirm & submit (supports multi-language "YA", "iya pak", "nggih", "enggi", "lanjut", etc.)
+        if (app(CancelIntentDetector::class)->isConfirm($trimmed, 'Pengaduan warga - konfirmasi kirim laporan ke petugas')) {
+            return $this->finalizeComplaint($session);
+        }
+
+        // Otherwise treat follow-up text as additional details appended to the complaint
+        if ($trimmed !== '' && $trimmed !== '[PHOTO_UPLOAD]') {
+            $existing = trim((string) ($session->getTempValue('complaint_uraian') ?? ''));
+            $combined = $existing !== '' && $existing !== '[Laporan disertai foto bukti melalui WhatsApp]'
+                ? $existing."\n".$trimmed
+                : $trimmed;
+            $session->setTempValue('complaint_uraian', $combined);
+
+            return $this->buildConfirmPrompt($session, 'Keterangan tambahan sudah ditambahkan.');
+        }
+
+        return [
+            'success' => true,
+            'intent' => 'complaint_confirm_retry',
+            'reply' => "Balas *YA* untuk mengirim pengaduan sekarang, kirim *foto bukti* jika ada, atau balas *BATAL* untuk membatalkan.",
+            'state_update' => self::STATE_CONFIRM,
+        ];
+    }
+
+    protected function buildConfirmPrompt(WhatsappSession $session, ?string $notice = null): array
+    {
+        $name = (string) ($session->getTempValue('complaint_name') ?: 'Warga (WhatsApp)');
+        $privacy = (string) ($session->getTempValue('complaint_privacy') ?: PublicService::PRIVACY_NORMAL);
+        $desaLabel = (string) ($session->getTempValue('complaint_desa_label') ?: 'Umum / Kecamatan');
+        $uraian = (string) ($session->getTempValue('complaint_uraian') ?: '-');
+        $hasPhoto = trim((string) ($session->getTempValue('complaint_media_path') ?? '')) !== '';
+
+        $pelaporLabel = $privacy === PublicService::PRIVACY_ANONIM ? 'ANONIM (Dirahasiakan)' : $name;
+        $fotoLabel = $hasPhoto ? 'Terlampir (1 foto)' : 'Belum ada (boleh kirim foto sekarang jika ada)';
+
+        $header = $notice ? "{$notice}\n\n" : '';
+
+        return [
+            'success' => true,
+            'intent' => 'complaint_confirm_prompt',
+            'reply' => $header.
+                "*KONFIRMASI PENGADUAN*\n\n".
+                "• Pelapor: *{$pelaporLabel}*\n".
+                "• Lokasi: *{$desaLabel}*\n".
+                "• Isi Laporan: {$uraian}\n".
+                "• Foto Bukti: {$fotoLabel}\n\n".
+                "Jika sudah sesuai, balas *YA* untuk mengirim ke petugas.\n".
+                "_Anda juga bisa mengirim foto bukti / tambahan keterangan dulu, atau ketik BATAL untuk membatalkan._",
+            'state_update' => self::STATE_CONFIRM,
+        ];
+    }
+
+    protected function finalizeComplaint(WhatsappSession $session): array
+    {
+        $uraian = trim((string) ($session->getTempValue('complaint_uraian') ?: '[Laporan pengaduan melalui WhatsApp]'));
+        $mediaPath = trim((string) ($session->getTempValue('complaint_media_path') ?? ''));
+        $hasMedia = $mediaPath !== '';
 
         $name = (string) ($session->getTempValue('complaint_name') ?: 'Warga (WhatsApp)');
         $privacy = (string) ($session->getTempValue('complaint_privacy') ?: PublicService::PRIVACY_NORMAL);
@@ -221,7 +408,7 @@ class ComplaintHandler
         ]);
 
         // Save optional photo attachment in private/pengaduan/{YYYY}/{MM}/{id}/ with SHA-256 hash
-        if ($hasMedia && $mediaPath) {
+        if ($hasMedia) {
             $this->attachWhatsAppMedia($service, $mediaPath);
         }
 
@@ -267,6 +454,41 @@ class ComplaintHandler
             'reply' => $reply,
             'state_update' => null,
         ];
+    }
+
+    /**
+     * Detect whether user wants to remain anonymous using natural Indonesian phrasing.
+     */
+    protected function isAnonymousIntent(string $messageLower): bool
+    {
+        if (in_array($messageLower, ['anonim', 'anonymous', 'rahasia', 'tanpa nama', 'privasi'], true)) {
+            return true;
+        }
+
+        return (bool) preg_match(
+            '/\b(anonim|anonymous|dirahasiakan|rahasia\s+aja|rahasia\s+saja|tanpa\s+nama|jangan\s+sebut\s+nama|sembunyikan\s+nama|ga\s+usah\s+nama|gak\s+usah\s+nama|gk\s+usah\s+nama|tidak\s+usah\s+nama)\b/u',
+            $messageLower
+        );
+    }
+
+    /**
+     * Detect if citizen jumped straight into describing their complaint instead of typing a person's name.
+     */
+    protected function looksLikeComplaintText(string $text): bool
+    {
+        if (str_contains($text, "\n") || mb_strlen($text) > 45) {
+            return true;
+        }
+
+        $words = preg_split('/\s+/u', trim($text)) ?: [];
+        if (count($words) >= 6) {
+            return true;
+        }
+
+        return count($words) >= 3 && (bool) preg_match(
+            '/\b(lapor|mengadu|aduan|keluhan|rusak|berlubang|mati|padam|banjir|sampah|bocor|macet|pungli|korupsi|tolong|mohon|bantuan|bansos|jalan|lampu|saluran|air|jembatan)\b/iu',
+            $text
+        );
     }
 
     /**

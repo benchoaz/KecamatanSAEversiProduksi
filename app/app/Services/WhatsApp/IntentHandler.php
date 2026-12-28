@@ -66,22 +66,21 @@ class IntentHandler
             return $oldResponse;
         }
 
-        // 1. GLOBAL KEYWORDS: Reset to main menu (HIGHEST PRIORITY)
-        if ($this->matchesIntent($messageLower, ['menu', 'daftar menu', 'lihat menu', 'tampilkan menu', 'help', 'bantuan', '0', 'batal', 'stop', 'berhenti', 'cancel'])) {
-            // If it's a cancel keyword, clear session first
-            if (in_array($messageLower, ['batal', 'stop', 'berhenti', 'cancel'])) {
-                if ($session) {
-                    $session->clear();
-                }
-
-                return [
-                    'success' => true,
-                    'intent' => 'cancel',
-                    'reply' => "Baik, permintaan Anda telah dibatalkan.\n\nKetik *MENU* atau *0* untuk kembali ke Menu Utama.",
-                    'state_update' => null,
-                ];
+        // 1. GLOBAL KEYWORDS: Reset to main menu or cancel (HIGHEST PRIORITY)
+        if (app(CancelIntentDetector::class)->isCancel($message, 'Menu utama WhatsApp', ['use_ai' => false])) {
+            if ($session) {
+                $session->clear();
             }
 
+            return [
+                'success' => true,
+                'intent' => 'cancel',
+                'reply' => "Baik, permintaan Anda telah dibatalkan.\n\nKetik *MENU* atau *0* untuk kembali ke Menu Utama.",
+                'state_update' => null,
+            ];
+        }
+
+        if ($this->matchesIntent($messageLower, ['menu', 'daftar menu', 'lihat menu', 'tampilkan menu', 'help', 'bantuan', '0'])) {
             return $this->getMainMenu($phone);
         }
 
@@ -121,7 +120,12 @@ class IntentHandler
             return $this->handleEmergencyResponse($messageLower);
         }
 
-        // 4. AI-PRIORITY KEYWORDS: Direct to AI for complaints & general chat
+        // 4. DIRECT COMPLAINT INTENT vs AI-PRIORITY KEYWORDS
+        if (preg_match('/^(?:saya\s+)?(?:mau|ingin|buat|ajukan|kirim)?\s*(?:pengaduan|lapor|mengadu|aduan)(?:\s+warga|\s+masyarakat|\s+kecamatan)?$/iu', trim($message))) {
+            return $this->complaintHandler->initiate($phone);
+        }
+
+        // Direct to AI for longer curhat / complaint inquiries
         // Exclude 'umkm'/'produk'/'ekonomi' and 'jasa' so UmkmHandler & JasaHandler handle real DB searches!
         $aiPriorityKeywords = [
             'laporan', 'mengadu', 'curhat', 'aduan', 'lapor',
@@ -201,13 +205,15 @@ class IntentHandler
         }
 
         // 5c. BARE NUMBER / WORD CHOICE WITHOUT ACTIVE MENU STATE
-        // Never jump straight into main menu #2 (Promosi UMKM) when no menu is active.
+        // Show Main Menu directly so the citizen can immediately pick without an extra "MENU" round-trip.
         if (empty($state) && $this->parseBareChoiceNumber($messageLower) !== null) {
+            $mainMenu = $this->getMainMenu($phone);
+
             return [
                 'success' => true,
                 'intent' => 'ambiguous_number_choice',
-                'reply' => 'Maksud Bapak/Ibu pilihan dari menu sebelumnya? Ketik *MENU* untuk melihat layanan.',
-                'state_update' => null,
+                'reply' => "Sepertinya sesi menu sebelumnya sudah berakhir. Berikut daftar layanan kami — silakan balas angkanya langsung:\n\n".($mainMenu['reply'] ?? ''),
+                'state_update' => 'MAIN_MENU',
             ];
         }
 

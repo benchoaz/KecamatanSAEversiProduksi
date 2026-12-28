@@ -143,8 +143,11 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             'expires_at' => now()->addHours(2),
         ]);
 
-        // 4. Perintah batal
-        if (in_array($upper, ['BATAL', '/BATAL', 'CANCEL', 'STOP'], true)) {
+        // 4. Perintah batal (fast-path multi-bahasa + AI kontekstual)
+        if (app(CancelIntentDetector::class)->isCancel($trimmed, "Pembuatan Promosi UMKM ({$activeSession->state})", [
+            'has_media' => $mediaInput !== null && trim((string) $mediaInput) !== '',
+            'skip_words' => ['lewati', 'skip', 'tidak', 'belum', 'tanpa foto', 'selesai', 'terbitkan', 'publish', 'edit', 'ubah'],
+        ])) {
             $activeSession->update(['state' => WaUmkmPromoSession::STATE_CANCELLED]);
 
             return $this->reply('umkm_promo_cancelled', '❌ Sesi pembuatan promosi UMKM telah dibatalkan.');

@@ -154,7 +154,12 @@ class OperatorComplaintReplyHandler
         $trimmed = trim($message);
         $lower = strtolower($trimmed);
 
-        if (in_array($lower, ['batal', 'cancel', 'tidak', 'no', 'ga jadi', 'gak jadi', '0', 'menu'], true)) {
+        if (
+            in_array($lower, ['0', 'menu'], true)
+            || app(CancelIntentDetector::class)->isCancel($trimmed, 'Konfirmasi draf balasan operator untuk pengaduan warga', [
+                'allow_simple_no' => true,
+            ])
+        ) {
             $session->clear();
 
             return [
@@ -189,8 +194,8 @@ class OperatorComplaintReplyHandler
             ];
         }
 
-        // If operator typed something other than YA/KIRIM/OK -> treat as manual edit of the draft text
-        if (! in_array($lower, ['ya', 'y', 'yes', 'kirim', 'ok', 'oke', 'setuju', 'lanjut'], true)) {
+        // If operator typed something other than confirmation -> treat as manual edit of the draft text
+        if (! app(CancelIntentDetector::class)->isConfirm($trimmed, 'Konfirmasi pengiriman draf balasan operator ke pelapor')) {
             $session->setTempValue('op_cmp_final_text', $trimmed);
 
             return [

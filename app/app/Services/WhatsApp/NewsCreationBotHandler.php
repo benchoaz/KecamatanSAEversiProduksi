@@ -143,8 +143,11 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             }
         }
 
-        // 5. Perintah batal sesi aktif
-        if (in_array($upper, ['BATAL', '/BATAL', 'CANCEL', 'STOP'], true)) {
+        // 5. Perintah batal sesi aktif (fast-path multi-bahasa + AI kontekstual)
+        if (app(CancelIntentDetector::class)->isCancel($trimmed, "Pembuatan Berita ({$activeSession->state})", [
+            'has_media' => $mediaInput !== null && trim((string) $mediaInput) !== '',
+            'skip_words' => ['lewati', 'skip', 'tidak', 'belum', 'tanpa foto', 'selesai', 'terbitkan', 'publish', 'edit', 'ubah'],
+        ])) {
             $activeSession->update(['state' => WaNewsSession::STATE_CANCELLED]);
 
             return $this->reply('news_cancelled', '❌ Sesi pembuatan berita telah dibatalkan.');

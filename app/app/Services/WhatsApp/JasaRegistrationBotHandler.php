@@ -148,7 +148,13 @@ class JasaRegistrationBotHandler
         $trimmed = trim($message);
         $lower = strtolower($trimmed);
 
-        if (in_array($lower, ['batal', 'stop', 'cancel'], true)) {
+        $isFotoStep = $session->state === self::STATE_FOTO;
+        $isConfirmStep = in_array($session->state, [self::STATE_CONFIRM, self::STATE_DELETE_CONFIRM], true);
+        if (app(CancelIntentDetector::class)->isCancel($trimmed, "Pendaftaran/Pengelolaan Jasa ({$session->state})", [
+            'has_media' => $hasMedia || ($mediaPath !== null && trim($mediaPath) !== ''),
+            'allow_simple_no' => $isConfirmStep,
+            'skip_words' => $isFotoStep ? ['lewati', 'skip', 'tidak', 'belum', 'nanti', 'tanpa foto', 'ga ada', 'gak ada'] : [],
+        ])) {
             $session->clear();
 
             return [
@@ -207,7 +213,7 @@ class JasaRegistrationBotHandler
 
     protected function handleDeleteConfirm(WhatsappSession $session, string $lower): array
     {
-        if (! in_array($lower, ['ya', 'iya', 'yes', 'hapus', 'setuju', 'ok', 'oke'], true)) {
+        if (! in_array($lower, ['hapus'], true) && ! app(CancelIntentDetector::class)->isConfirm($lower, 'Konfirmasi nonaktifkan/hapus data jasa')) {
             $session->clear();
 
             return [
@@ -262,7 +268,18 @@ class JasaRegistrationBotHandler
             ];
         }
 
+        $existingTemp = $session->temp_data ?? [];
         [$displayName, $desa] = $this->parseNamaAndDesa($message);
+
+        // If user previously gave their name without desa and now replies with just the desa name
+        $pendingName = trim((string) ($existingTemp['pending_display_name'] ?? ''));
+        if ($desa === '' && $pendingName !== '') {
+            $desaCandidate = trim((string) preg_replace('/^desa\s+/iu', '', $message));
+            if ($desaCandidate !== '' && mb_strlen($desaCandidate) >= 2 && mb_strlen($desaCandidate) <= 60) {
+                $displayName = $pendingName;
+                $desa = $desaCandidate;
+            }
+        }
 
         if ($displayName === '' || mb_strlen($displayName) < 2) {
             return [
@@ -274,11 +291,14 @@ class JasaRegistrationBotHandler
         }
 
         if ($desa === '') {
+            $existingTemp['pending_display_name'] = Str::limit($displayName, 100, '');
+            $session->updateState(self::STATE_NAMA_DESA, $existingTemp);
+
             return [
                 'success' => true,
                 'intent' => 'jasa_reg_desa_retry',
-                'reply' => "Nama *{$displayName}* tercatat, namun *nama desanya* belum terbaca.\n\n".
-                    "Silakan kirim ulang:\n`{$displayName} - Nama Desa`\n\nContoh: _Pak Slamet - Desa Bago_",
+                'reply' => "Nama *{$displayName}* sudah kami simpan. Sekarang cukup balas *nama desanya saja* (contoh: _Bago_ atau _Desa Besuk Agung_).\n\n".
+                    '_Atau kirim ulang keduanya dengan format: '.$displayName.' - Nama Desa._',
                 'state_update' => self::STATE_NAMA_DESA,
             ];
         }
@@ -440,7 +460,7 @@ class JasaRegistrationBotHandler
 
     protected function handleConfirm(WhatsappSession $session, string $lower): array
     {
-        if (! in_array($lower, ['ya', 'iya', 'yes', 'setuju', 'ok', 'oke', 'kirim', 'siap', 'benar'], true)) {
+        if (! app(CancelIntentDetector::class)->isConfirm($lower, 'Pendaftaran Jasa - konfirmasi persetujuan tampil publik (UU PDP)')) {
             return [
                 'success' => true,
                 'intent' => 'jasa_reg_confirm_retry',

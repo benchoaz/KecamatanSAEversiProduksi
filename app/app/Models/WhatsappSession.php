@@ -127,16 +127,66 @@ class WhatsappSession extends Model
                 'step' => 'Langkah 4/4 — Konfirmasi (balas YA / BATAL)',
                 'restart_hint' => 'daftar umkm',
             ],
+            'JASA_REG_EXISTING' => [
+                'flow' => 'Pengelolaan Data Jasa Warga',
+                'step' => 'Pilihan Ubah Status Buka/Libur atau Hapus Jasa',
+                'restart_hint' => 'daftar jasa',
+            ],
+            'JASA_REG_DELETE_CONFIRM', 'JASA_DEL_CONFIRM' => [
+                'flow' => 'Penonaktifan Data Jasa Warga',
+                'step' => 'Konfirmasi penonaktifan (balas YA / BATAL)',
+                'restart_hint' => 'hapus jasa',
+            ],
+            'JASA_REG_NAMA_DESA' => [
+                'flow' => 'Pendaftaran Jasa Warga',
+                'step' => 'Langkah 1/4 — Nama & Desa',
+                'restart_hint' => 'daftar jasa',
+            ],
+            'JASA_REG_JENIS_TARIF' => [
+                'flow' => 'Pendaftaran Jasa Warga',
+                'step' => 'Langkah 2/4 — Jenis Jasa, Tarif & Keahlian',
+                'restart_hint' => 'daftar jasa',
+            ],
+            'JASA_REG_FOTO' => [
+                'flow' => 'Pendaftaran Jasa Warga',
+                'step' => 'Langkah 3/4 — Foto Kerja/Alat (opsional)',
+                'restart_hint' => 'daftar jasa',
+            ],
+            'JASA_REG_CONFIRM' => [
+                'flow' => 'Pendaftaran Jasa Warga',
+                'step' => 'Langkah 4/4 — Persetujuan Publik (balas YA / BATAL)',
+                'restart_hint' => 'daftar jasa',
+            ],
+            'WAITING_COMPLAINT_NAME' => [
+                'flow' => 'Pengaduan / Aspirasi Masyarakat',
+                'step' => 'Langkah 1/3 — Nama Pelapor (atau ANONIM)',
+                'restart_hint' => 'PENGADUAN',
+            ],
+            'WAITING_COMPLAINT_DESA' => [
+                'flow' => 'Pengaduan / Aspirasi Masyarakat',
+                'step' => 'Langkah 2/3 — Lokasi Desa Kejadian',
+                'restart_hint' => 'PENGADUAN',
+            ],
+            'WAITING_COMPLAINT_CONTENT' => [
+                'flow' => 'Pengaduan / Aspirasi Masyarakat',
+                'step' => 'Langkah 3/3 — Isi Laporan & Foto Bukti',
+                'restart_hint' => 'PENGADUAN',
+            ],
+            'WAITING_COMPLAINT_CONFIRM' => [
+                'flow' => 'Pengaduan / Aspirasi Masyarakat',
+                'step' => 'Konfirmasi Pengiriman Pengaduan (balas YA / BATAL)',
+                'restart_hint' => 'PENGADUAN',
+            ],
             default => str_starts_with($state, 'JASA_')
                 ? [
                     'flow' => 'Pendaftaran / Kelola Jasa Warga',
-                    'step' => 'Tahap pengisian data jasa ('.$state.')',
+                    'step' => 'Tahap pengisian data jasa',
                     'restart_hint' => 'daftar jasa',
                 ]
                 : [
                     'flow' => 'Pengaduan / Aspirasi Masyarakat',
                     'step' => 'Tahap pengisian laporan pengaduan',
-                    'restart_hint' => 'MENU lalu pilih Pengaduan',
+                    'restart_hint' => 'PENGADUAN',
                 ],
         };
     }

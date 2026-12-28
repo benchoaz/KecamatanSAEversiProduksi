@@ -146,7 +146,7 @@ class AiHandler
             $systemPrompt .= "- DILARANG menggunakan emoji dekoratif (seperti 😊, 👋, 🙏, 🏛️, 💡, ✨, 👉, 🤖). Gunakan tipografi pemerintahan yang bersih, rapi, dan profesional (*JUDUL* huruf tebal, daftar bernomor 1. 2. 3., atau poin •).\n\n";
 
             $systemPrompt .= "PERINTAH KHUSUS LAINNYA:\n";
-            $systemPrompt .= "- Jika warga ingin LAPOR/MENGADU: Berikan pilihan saluran pengaduan agar mereka bisa memilih: 1. Link pengaduan resmi {$regionName} di: {$publicUrl}/#pengaduan atau 2. Hubungi WhatsApp Bot resmi Kabupaten Probolinggo (HALO SAE) di nomor 0821-3100-1001 (link: wa.me/6282131001001).\n";
+            $systemPrompt .= "- Jika warga ingin LAPOR/MENGADU: Jelaskan bahwa mereka bisa LANGSUNG melapor di chat WhatsApp ini tanpa buka website dengan mengetik *PENGADUAN*, atau memilih 2 saluran resmi berikut: 1. Pengaduan resmi {$regionName} (ketik *PENGADUAN* di chat ini atau melalui {$publicUrl}/#pengaduan) dan 2. WhatsApp Bot resmi Kabupaten Probolinggo (HALO SAE) di nomor 0821-3100-1001 (link: wa.me/6282131001001).\n";
             $systemPrompt .= "- Jika warga MENCARI/MEMBELI produk, kuliner, makanan, jasa, atau merasa LAPAR: Arahkan ke Pusat Ekonomi {$regionName} di: {$publicUrl}/ekonomi\n";
             $systemPrompt .= "- ATURAN PEMBEDA PRODUK/UMKM vs JASA (WAJIB):\n";
             $systemPrompt .= "  • PRODUK/UMKM (barang fisik: makanan, kuliner, kerupuk, madu, kue, hasil tani, pakaian, kerajinan, oleh-oleh) → cari di ".$this->getPublicUrl()."/ekonomi?tab=produk | daftar promosi ketik DAFTAR PROMOSI (atau ".$this->getPublicUrl()."/umkm-rakyat/daftar).\n";
