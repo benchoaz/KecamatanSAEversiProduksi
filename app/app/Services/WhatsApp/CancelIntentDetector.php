@@ -794,9 +794,6 @@ class CancelIntentDetector
             'generationConfig' => [
                 'temperature' => 0.0,
                 'maxOutputTokens' => 16,
-                'thinkingConfig' => [
-                    'thinkingBudget' => 0,
-                ],
             ],
         ];
 
