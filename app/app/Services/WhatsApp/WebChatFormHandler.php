@@ -1,0 +1,614 @@
+<?php
+
+namespace App\Services\WhatsApp;
+
+use App\Models\Desa;
+use App\Models\PublicService;
+use App\Traits\HasWhatsAppNotifications;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+
+/**
+ * Brings ConversationalFormAssistant & CancelIntentDetector into Website Chat
+ * while keeping official web forms (/umkm-rakyat/daftar, /ekonomi/daftar, /#pengaduan) prioritized.
+ *
+ * - Normal info / general questions pass through to AiHandler::handleWebChat (returns null).
+ * - Direct citizen complaint reports in web chat are handled conversationally (multi-slot
+ *   extraction, Q&A selingan, field revision, multilingual cancel/confirm, Zero-AI Guard for
+ *   sensitive reports) and saved directly to public_services (source: web_chat), while still
+ *   offering /#pengaduan for photo attachments.
+ * - Natural UMKM / Jasa registration details written in web chat are smartly extracted and
+ *   summarized, then directed straight to the prioritized official web forms.
+ */
+class WebChatFormHandler
+{
+    use HasWhatsAppNotifications;
+
+    private const CACHE_TTL_MINUTES = 30;
+
+    /**
+     * Try to handle an incoming web chat message if a form session is active
+     * or if the visitor explicitly submits structured/natural report or registration details.
+     *
+     * @return array{reply: string, intent: string, source_engine: string}|null
+     */
+    public function tryHandle(string $sessionId, string $message): ?array
+    {
+        $trimmed = trim($message);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $cacheKey = $this->sessionKey($sessionId);
+        $state = Cache::get($cacheKey);
+
+        // 1. Continue an active web-chat complaint session
+        if (is_array($state) && ($state['flow'] ?? '') === 'complaint') {
+            return $this->handleActiveComplaint($cacheKey, $state, $trimmed);
+        }
+
+        // 2. Do NOT hijack normal info/FAQ/question queries (keep web info & web forms prioritized)
+        $lower = mb_strtolower($trimmed);
+        $wordCount = count(preg_split('/\s+/u', $lower) ?: []);
+        if ($wordCount < 4) {
+            return null;
+        }
+
+        // 2a. Explicit complaint report written naturally in web chat
+        if ($this->looksLikeDirectComplaintEntry($lower, $wordCount)) {
+            return $this->tryStartComplaint($cacheKey, $trimmed);
+        }
+
+        // 2b. Detailed UMKM / Jasa registration pitch written in web chat -> smart extract + direct to web form
+        if ($this->looksLikeDetailedUmkmPitch($lower, $wordCount)) {
+            return $this->tryAssistUmkmToWebForm($trimmed);
+        }
+
+        if ($this->looksLikeDetailedJasaPitch($lower, $wordCount)) {
+            return $this->tryAssistJasaToWebForm($trimmed);
+        }
+
+        return null;
+    }
+
+    protected function sessionKey(string $sessionId): string
+    {
+        return 'web_chat_form:'.$sessionId;
+    }
+
+    protected function getPublicUrl(): string
+    {
+        return rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+    }
+
+    protected function looksLikeDirectComplaintEntry(string $lower, int $wordCount): bool
+    {
+        // Exclude pure "how-to" questions ("cara lapor gimana?", "dimana form pengaduan?")
+        if (preg_match('/\b(cara|bagaimana|gimana|dimana|link|tautan|alamat|syarat|nomor)\b/u', $lower) && str_contains($lower, '?')) {
+            return false;
+        }
+
+        // Must express reporting intent + concrete context/issue
+        return (bool) preg_match('/\b(lapor|melapor|mengadu|pengaduan|aduan)\b/u', $lower)
+            && (
+                $wordCount >= 6
+                || (bool) preg_match('/\b(di\s+sini|langsung|rusak|mati|padam|banjir|sampah|bocor|jalan|lampu|saluran|jembatan|pungli|korupsi|bantuan|bansos)\b/u', $lower)
+            );
+    }
+
+    protected function looksLikeDetailedUmkmPitch(string $lower, int $wordCount): bool
+    {
+        if ($wordCount < 6 || str_contains($lower, '?')) {
+            return false;
+        }
+
+        return (bool) preg_match('/\b(promosi|daftar\s+umkm|iklan|titip\s+promosi|jualan|usaha)\b/u', $lower)
+            && (bool) preg_match('/\b(desa|harga|rp\.?\s*\d+|\d+\s*(rb|ribu|k)|produk|warung|toko)\b/u', $lower);
+    }
+
+    protected function looksLikeDetailedJasaPitch(string $lower, int $wordCount): bool
+    {
+        if ($wordCount < 6 || str_contains($lower, '?')) {
+            return false;
+        }
+
+        return (bool) preg_match('/\b(daftar\s+jasa|promosi\s+jasa|pasang\s+jasa|saya\s+tukang|jasa\s+servis|jasa\s+service)\b/u', $lower)
+            && (bool) preg_match('/\b(desa|tarif|harga|rp\.?\s*\d+|\d+\s*(rb|ribu|k)|tukang|servis|service|ojek|sopir|pijat|laundry|jahit|montir|las)\b/u', $lower);
+    }
+
+    protected function tryStartComplaint(string $cacheKey, string $message): ?array
+    {
+        $classification = PublicService::classifyComplaintText($message);
+        $data = [
+            'flow' => 'complaint',
+            'step' => 'collect',
+            'nama' => null,
+            'is_anonim' => false,
+            'desa_id' => null,
+            'desa_label' => null,
+            'uraian' => null,
+            'whatsapp' => null,
+            'is_sensitive' => (bool) ($classification['is_sensitive'] ?? false),
+        ];
+
+        // Zero-AI Guard: if sensitive (corruption/pungli), do NOT call external AI
+        if ($data['is_sensitive']) {
+            $data['uraian'] = $message;
+        } else {
+            $ai = app(ConversationalFormAssistant::class)->analyze(
+                ConversationalFormAssistant::FLOW_COMPLAINT,
+                'Pengaduan via Chat Website — tangkap data awal',
+                $message,
+                []
+            );
+
+            if ($ai === null || $ai['intent'] === 'QUESTION' || $ai['intent'] === 'CANCEL') {
+                return null;
+            }
+
+            $ex = $ai['extracted'];
+            if (! empty($ex['is_anonim'])) {
+                $data['is_anonim'] = true;
+                $data['nama'] = 'ANONIM';
+            } elseif (! empty($ex['nama'])) {
+                $data['nama'] = (string) $ex['nama'];
+            }
+            if (! empty($ex['desa'])) {
+                $this->applyResolvedDesa($data, (string) $ex['desa']);
+            }
+            if (! empty($ex['uraian']) && mb_strlen((string) $ex['uraian']) >= 8) {
+                $data['uraian'] = (string) $ex['uraian'];
+            }
+        }
+
+        // Also extract phone number if visitor already included it
+        if ($wa = $this->extractPhone($message)) {
+            $data['whatsapp'] = $wa;
+        }
+
+        return $this->advanceComplaintState($cacheKey, $data, 'Baik Bapak/Ibu, laporan Anda sudah kami tangkap.');
+    }
+
+    protected function handleActiveComplaint(string $cacheKey, array $data, string $message): array
+    {
+        $detector = app(CancelIntentDetector::class);
+        $isConfirmStep = ($data['step'] ?? '') === 'confirm';
+
+        // 1. Multi-language cancel (Indonesian, Javanese, Madurese, English, typos)
+        if ($detector->isCancel($message, 'Pengaduan via Chat Website ('.$data['step'].')', [
+            'allow_simple_no' => $isConfirmStep,
+            'skip_words' => ['lewati', 'skip', 'umum', 'tidak tahu', 'ga tau', 'gak tau', 'gk tau', 'tanpa wa'],
+        ])) {
+            Cache::forget($cacheKey);
+            $url = $this->getPublicUrl();
+
+            return [
+                'reply' => "Baik Bapak/Ibu, pengisian pengaduan di chat dibatalkan.\n\nJika ingin melapor kapan saja (termasuk dengan lampiran foto), Anda juga dapat menggunakan formulir resmi di:\n{$url}/#pengaduan",
+                'intent' => 'web_complaint_cancelled',
+                'source_engine' => 'web_conversational_form',
+            ];
+        }
+
+        // 2. Confirmation step
+        if ($isConfirmStep) {
+            if ($detector->isConfirm($message, 'Konfirmasi kirim pengaduan via Chat Website')) {
+                return $this->finalizeWebComplaint($cacheKey, $data);
+            }
+
+            // Conversational AI for revisions or side questions at confirmation step (skipped if sensitive)
+            if (empty($data['is_sensitive'])) {
+                $ai = app(ConversationalFormAssistant::class)->analyze(
+                    ConversationalFormAssistant::FLOW_COMPLAINT,
+                    'Konfirmasi Pengaduan via Chat Website',
+                    $message,
+                    $this->toAssistantContext($data)
+                );
+
+                if ($ai !== null) {
+                    if ($ai['intent'] === 'CANCEL' && $ai['confidence'] >= 0.75) {
+                        Cache::forget($cacheKey);
+
+                        return [
+                            'reply' => 'Baik Bapak/Ibu, pengaduan dibatalkan dan belum dikirim ke petugas.',
+                            'intent' => 'web_complaint_cancelled',
+                            'source_engine' => 'web_conversational_form',
+                        ];
+                    }
+                    if ($ai['intent'] === 'CONFIRM' && $ai['confidence'] >= 0.75) {
+                        return $this->finalizeWebComplaint($cacheKey, $data);
+                    }
+                    if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
+                        return [
+                            'reply' => $ai['reply_to_question']."\n\nBalas *YA* untuk mengirim pengaduan sekarang, atau *BATAL* untuk membatalkan.",
+                            'intent' => 'web_complaint_qa',
+                            'source_engine' => 'web_conversational_form',
+                        ];
+                    }
+                    if ($ai['intent'] === 'REVISE' && ! empty($ai['extracted'])) {
+                        $this->mergeExtractedComplaint($data, $ai['extracted']);
+                        if ($wa = $this->extractPhone($message)) {
+                            $data['whatsapp'] = $wa;
+                        }
+                        Cache::put($cacheKey, $data, now()->addMinutes(self::CACHE_TTL_MINUTES));
+
+                        return $this->buildConfirmResponse($data, 'Data pengaduan sudah diperbarui.');
+                    }
+                }
+            }
+
+            // Check if visitor revised/provided WhatsApp number directly
+            if ($wa = $this->extractPhone($message)) {
+                $data['whatsapp'] = $wa;
+                Cache::put($cacheKey, $data, now()->addMinutes(self::CACHE_TTL_MINUTES));
+
+                return $this->buildConfirmResponse($data, 'Nomor WhatsApp sudah diperbarui.');
+            }
+
+            // Otherwise append as additional detail
+            $data['uraian'] = trim((string) ($data['uraian'] ?? ''))."\n".$message;
+            Cache::put($cacheKey, $data, now()->addMinutes(self::CACHE_TTL_MINUTES));
+
+            return $this->buildConfirmResponse($data, 'Keterangan tambahan sudah ditambahkan.');
+        }
+
+        // 3. Collecting missing fields
+        $step = (string) ($data['step'] ?? 'collect');
+        $lower = mb_strtolower($message);
+
+        if ($wa = $this->extractPhone($message)) {
+            $data['whatsapp'] = $wa;
+        }
+
+        // Step-specific fast paths
+        if ($step === 'ask_wa' && in_array($lower, ['lewati', 'skip', 'tidak ada', 'ga ada', 'gak ada', 'gk ada', 'tanpa wa', '-'], true)) {
+            $data['whatsapp'] = '-';
+
+            return $this->advanceComplaintState($cacheKey, $data);
+        }
+
+        if ($step === 'ask_desa' && in_array($lower, ['lewati', 'skip', 'umum', 'tidak tahu', 'tidak tau', 'ga tau', 'gak tau', 'gk tau', 'luar desa', '-'], true)) {
+            $data['desa_id'] = null;
+            $data['desa_label'] = 'Umum / Kecamatan';
+
+            return $this->advanceComplaintState($cacheKey, $data);
+        }
+
+        if ($step === 'ask_name' && preg_match('/\b(anonim|anonymous|rahasia|tanpa\s+nama|jangan\s+sebut\s+nama)\b/u', $lower)) {
+            $data['is_anonim'] = true;
+            $data['nama'] = 'ANONIM';
+
+            return $this->advanceComplaintState($cacheKey, $data);
+        }
+
+        // Use ConversationalFormAssistant for natural input / Q&A (Zero-AI Guard respected)
+        $isSensitiveNow = ! empty($data['is_sensitive']) || ! empty(PublicService::classifyComplaintText($message)['is_sensitive']);
+        if ($isSensitiveNow) {
+            $data['is_sensitive'] = true;
+        } else {
+            $ai = app(ConversationalFormAssistant::class)->analyze(
+                ConversationalFormAssistant::FLOW_COMPLAINT,
+                "Pengaduan via Chat Website ({$step})",
+                $message,
+                $this->toAssistantContext($data)
+            );
+
+            if ($ai !== null) {
+                if ($ai['intent'] === 'CANCEL' && $ai['confidence'] >= 0.75) {
+                    Cache::forget($cacheKey);
+
+                    return [
+                        'reply' => 'Baik Bapak/Ibu, pengaduan dibatalkan.',
+                        'intent' => 'web_complaint_cancelled',
+                        'source_engine' => 'web_conversational_form',
+                    ];
+                }
+                if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
+                    return [
+                        'reply' => $ai['reply_to_question']."\n\n".$this->promptForCurrentStep($data),
+                        'intent' => 'web_complaint_qa',
+                        'source_engine' => 'web_conversational_form',
+                    ];
+                }
+                if (in_array($ai['intent'], ['PROVIDE_DATA', 'REVISE'], true) && ! empty($ai['extracted'])) {
+                    $this->mergeExtractedComplaint($data, $ai['extracted']);
+                }
+            }
+        }
+
+        // Direct fallback assignment based on the asked step if AI didn't populate it
+        if ($step === 'ask_name' && empty($data['nama'])) {
+            $data['nama'] = Str::limit($message, 100, '');
+        } elseif ($step === 'ask_desa' && empty($data['desa_label'])) {
+            $this->applyResolvedDesa($data, $message);
+        } elseif ($step === 'ask_uraian' && empty($data['uraian']) && mb_strlen($message) >= 8) {
+            $data['uraian'] = $message;
+        }
+
+        return $this->advanceComplaintState($cacheKey, $data);
+    }
+
+    protected function advanceComplaintState(string $cacheKey, array $data, ?string $prefixNotice = null): array
+    {
+        if (empty($data['nama'])) {
+            $data['step'] = 'ask_name';
+        } elseif (empty($data['desa_label'])) {
+            $data['step'] = 'ask_desa';
+        } elseif (empty($data['uraian'])) {
+            $data['step'] = 'ask_uraian';
+        } elseif (empty($data['whatsapp'])) {
+            $data['step'] = 'ask_wa';
+        } else {
+            $data['step'] = 'confirm';
+            Cache::put($cacheKey, $data, now()->addMinutes(self::CACHE_TTL_MINUTES));
+
+            return $this->buildConfirmResponse($data, $prefixNotice);
+        }
+
+        Cache::put($cacheKey, $data, now()->addMinutes(self::CACHE_TTL_MINUTES));
+        $header = $prefixNotice ? "{$prefixNotice}\n\n" : '';
+
+        return [
+            'reply' => $header.$this->promptForCurrentStep($data),
+            'intent' => 'web_complaint_'.$data['step'],
+            'source_engine' => 'web_conversational_form',
+        ];
+    }
+
+    protected function promptForCurrentStep(array $data): string
+    {
+        $url = $this->getPublicUrl();
+
+        return match ($data['step'] ?? 'ask_name') {
+            'ask_name' => "Silakan ketik *Nama Lengkap* Anda (atau ketik *ANONIM* jika ingin identitas dirahasiakan).\n\n_Jika ingin melampirkan foto bukti, Anda juga dapat mengisi langsung melalui formulir resmi web di {$url}/#pengaduan (ketik BATAL untuk keluar)._",
+            'ask_desa' => "Kejadian/aduan ini berada di *Desa mana*? (contoh: *Bago*, *Besuk Agung*, atau ketik *LEWATI* jika umum/luar desa).",
+            'ask_uraian' => "Silakan tuliskan *isi pengaduan/laporan Anda* secara jelas agar petugas dapat segera menindaklanjuti.",
+            'ask_wa' => "Terakhir, silakan masukkan *nomor WhatsApp aktif* Anda (contoh: 0812xxxxxxxx) agar petugas dapat mengirim perkembangan & PIN lacak (atau ketik *LEWATI* jika tidak ingin mencantumkan).",
+            default => "Balas *YA* untuk mengirim pengaduan sekarang, atau *BATAL* untuk membatalkan.",
+        };
+    }
+
+    protected function buildConfirmResponse(array $data, ?string $notice = null): array
+    {
+        $url = $this->getPublicUrl();
+        $pelapor = ! empty($data['is_anonim']) ? 'ANONIM (Dirahasiakan)' : (string) ($data['nama'] ?? 'Warga');
+        $desa = (string) ($data['desa_label'] ?? 'Umum / Kecamatan');
+        $uraian = (string) ($data['uraian'] ?? '-');
+        $wa = ($data['whatsapp'] ?? '-') === '-' ? 'Tidak dicantumkan' : (string) $data['whatsapp'];
+        $header = $notice ? "{$notice}\n\n" : '';
+
+        return [
+            'reply' => $header.
+                "*KONFIRMASI PENGADUAN (CHAT WEB)*\n\n".
+                "• Pelapor: *{$pelapor}*\n".
+                "• Lokasi: *{$desa}*\n".
+                "• Isi Laporan: {$uraian}\n".
+                "• WhatsApp: {$wa}\n\n".
+                "Jika sudah sesuai, balas *YA* untuk mengirim sekarang. Jika ada yang ingin diubah, cukup ketik koreksinya (atau ketik *BATAL*).\n".
+                "_Perlu melampirkan foto bukti? Gunakan formulir web resmi di {$url}/#pengaduan_",
+            'intent' => 'web_complaint_confirm_prompt',
+            'source_engine' => 'web_conversational_form',
+        ];
+    }
+
+    protected function finalizeWebComplaint(string $cacheKey, array $data): array
+    {
+        $uraian = trim((string) ($data['uraian'] ?? ''));
+        $classification = PublicService::classifyComplaintText($uraian);
+        $isSensitive = ! empty($data['is_sensitive']) || ! empty($classification['is_sensitive']);
+
+        $privacy = ! empty($data['is_anonim'])
+            ? PublicService::PRIVACY_ANONIM
+            : ($isSensitive ? PublicService::PRIVACY_RAHASIA : PublicService::PRIVACY_NORMAL);
+
+        $desaId = $data['desa_id'] ?? null;
+        $desaLabel = (string) ($data['desa_label'] ?? 'Umum / Kecamatan');
+        $fullUraian = ($desaId === null && $desaLabel !== 'Umum' && $desaLabel !== 'Umum / Kecamatan')
+            ? "[Lokasi: {$desaLabel}] {$uraian}"
+            : $uraian;
+
+        $waRaw = (string) ($data['whatsapp'] ?? '');
+        $waClean = ($waRaw !== '' && $waRaw !== '-') ? $waRaw : null;
+
+        $service = PublicService::create([
+            'uuid' => (string) Str::uuid(),
+            'nama_pemohon' => $privacy === PublicService::PRIVACY_ANONIM ? 'ANONIM' : (string) ($data['nama'] ?: 'Warga (Chat Web)'),
+            'desa_id' => $desaId,
+            'jenis_layanan' => 'Pengaduan Masyarakat (Chat Website)',
+            'uraian' => $fullUraian,
+            'whatsapp' => $waClean,
+            'is_agreed' => true,
+            'status' => PublicService::STATUS_MENUNGGU,
+            'category' => PublicService::CATEGORY_PENGADUAN,
+            'source' => 'web_chat',
+            'privacy_type' => $privacy,
+            'urgency' => $classification['urgency'] ?? PublicService::URGENCY_BIASA,
+            'is_sensitive' => $isSensitive,
+        ]);
+
+        Cache::forget($cacheKey);
+
+        try {
+            $this->sendToOperator($service);
+        } catch (\Throwable $e) {
+            Log::warning('[WebChatFormHandler] Gagal kirim notifikasi operator: '.$e->getMessage());
+        }
+
+        $trackUrl = $this->getPublicUrl().'/layanan?q='.$service->tracking_code;
+
+        if ($service->is_sensitive) {
+            $reply = "*LAPORAN TERCATAT — JALUR RAHASIA PIMPINAN*\n\n".
+                "Terima kasih Bapak/Ibu. Laporan Anda dicatat secara *RAHASIA* dan diteruskan langsung ke *Pimpinan Kecamatan*.\n\n".
+                "• PIN Lacak: *{$service->tracking_code}*\n".
+                "• Lokasi: {$desaLabel}\n\n".
+                "Anda juga dapat melaporkan ke SP4N-LAPOR!: https://www.lapor.go.id\n".
+                "Cek progres: {$trackUrl}";
+        } else {
+            $reply = "*PENGADUAN BERHASIL DICATAT*\n\n".
+                "Terima kasih Bapak/Ibu, laporan Anda telah resmi masuk ke sistem kami.\n\n".
+                "• PIN Lacak: *{$service->tracking_code}*\n".
+                "• Lokasi: {$desaLabel}\n".
+                "• Estimasi tindak lanjut awal: maksimal *2x24 jam*\n\n".
+                "Simpan PIN di atas untuk memantau perkembangan di:\n{$trackUrl}";
+        }
+
+        return [
+            'reply' => $reply,
+            'intent' => 'web_complaint_recorded',
+            'source_engine' => 'web_conversational_form',
+        ];
+    }
+
+    /**
+     * Smartly extract UMKM details from natural web chat pitch and direct visitor to the prioritized official web form.
+     */
+    protected function tryAssistUmkmToWebForm(string $message): ?array
+    {
+        $ai = app(ConversationalFormAssistant::class)->analyze(
+            ConversationalFormAssistant::FLOW_UMKM,
+            'Bantuan Pendaftaran Promosi UMKM via Chat Website',
+            $message,
+            []
+        );
+
+        if ($ai === null || $ai['intent'] !== 'PROVIDE_DATA' || count($ai['extracted']) < 2) {
+            return null;
+        }
+
+        $ex = $ai['extracted'];
+        $url = $this->getPublicUrl().'/umkm-rakyat/daftar';
+        $lines = ['Baik Bapak/Ibu, informasi usaha Anda sudah kami rangkum:'];
+        if (! empty($ex['nama_usaha'])) {
+            $lines[] = '• Usaha: *'.$ex['nama_usaha'].'*';
+        }
+        if (! empty($ex['desa'])) {
+            $lines[] = '• Desa: *Desa '.$ex['desa'].'*';
+        }
+        if (! empty($ex['nama_produk'])) {
+            $lines[] = '• Produk: *'.$ex['nama_produk'].'*';
+        }
+        if (isset($ex['harga']) && (int) $ex['harga'] > 0) {
+            $lines[] = '• Harga: *Rp '.number_format((int) $ex['harga'], 0, ',', '.').'*';
+        }
+        if (! empty($ex['deskripsi'])) {
+            $lines[] = '• Keunggulan: '.$ex['deskripsi'];
+        }
+        $lines[] = '';
+        $lines[] = "Untuk melengkapi *foto produk* dan nomor WhatsApp (100% gratis), silakan lanjutkan melalui formulir resmi website kami berikut:";
+        $lines[] = $url;
+
+        return [
+            'reply' => implode("\n", $lines),
+            'intent' => 'web_umkm_form_assist',
+            'source_engine' => 'web_conversational_form',
+        ];
+    }
+
+    /**
+     * Smartly extract Jasa details from natural web chat pitch and direct visitor to the prioritized official web form.
+     */
+    protected function tryAssistJasaToWebForm(string $message): ?array
+    {
+        $ai = app(ConversationalFormAssistant::class)->analyze(
+            ConversationalFormAssistant::FLOW_JASA,
+            'Bantuan Pendaftaran Jasa via Chat Website',
+            $message,
+            []
+        );
+
+        if ($ai === null || $ai['intent'] !== 'PROVIDE_DATA' || count($ai['extracted']) < 2) {
+            return null;
+        }
+
+        $ex = $ai['extracted'];
+        $url = $this->getPublicUrl().'/ekonomi/daftar';
+        $lines = ['Baik Bapak/Ibu, informasi layanan jasa Anda sudah kami rangkum:'];
+        if (! empty($ex['display_name'])) {
+            $lines[] = '• Nama: *'.$ex['display_name'].'*';
+        }
+        if (! empty($ex['service_area'])) {
+            $lines[] = '• Desa: *Desa '.$ex['service_area'].'*';
+        }
+        if (! empty($ex['job_title'])) {
+            $lines[] = '• Jenis Jasa: *'.$ex['job_title'].'*';
+        }
+        if (isset($ex['price']) && (int) $ex['price'] > 0) {
+            $lines[] = '• Tarif: *Mulai Rp '.number_format((int) $ex['price'], 0, ',', '.').'*';
+        }
+        if (! empty($ex['short_description'])) {
+            $lines[] = '• Keterangan: '.$ex['short_description'];
+        }
+        $lines[] = '';
+        $lines[] = "Untuk melengkapi verifikasi, persetujuan tampil publik (UU PDP), dan foto opsional, silakan lanjutkan melalui formulir resmi website berikut:";
+        $lines[] = $url;
+
+        return [
+            'reply' => implode("\n", $lines),
+            'intent' => 'web_jasa_form_assist',
+            'source_engine' => 'web_conversational_form',
+        ];
+    }
+
+    protected function mergeExtractedComplaint(array &$data, array $ex): void
+    {
+        if (! empty($ex['is_anonim'])) {
+            $data['is_anonim'] = true;
+            $data['nama'] = 'ANONIM';
+        } elseif (! empty($ex['nama'])) {
+            $data['is_anonim'] = false;
+            $data['nama'] = (string) $ex['nama'];
+        }
+        if (! empty($ex['desa'])) {
+            $this->applyResolvedDesa($data, (string) $ex['desa']);
+        }
+        if (! empty($ex['uraian']) && mb_strlen((string) $ex['uraian']) >= 8) {
+            $data['uraian'] = (string) $ex['uraian'];
+        }
+    }
+
+    protected function applyResolvedDesa(array &$data, string $rawDesa): void
+    {
+        $lower = mb_strtolower(trim($rawDesa));
+        $skip = ['lewati', 'skip', '-', 'umum', 'umum / kecamatan', 'tidak tahu', 'tidak tau', 'ga tau', 'gak tau', 'gk tau', 'luar desa', 'kecamatan'];
+        if (in_array($lower, $skip, true)) {
+            $data['desa_id'] = null;
+            $data['desa_label'] = 'Umum / Kecamatan';
+
+            return;
+        }
+
+        $clean = trim((string) preg_replace('/^desa\s+/iu', '', trim($rawDesa)));
+        $desa = Desa::whereRaw('LOWER(nama_desa) LIKE ?', ['%'.strtolower($clean).'%'])->first();
+        if ($desa) {
+            $data['desa_id'] = $desa->id;
+            $data['desa_label'] = 'Desa '.$desa->nama_desa;
+        } else {
+            $data['desa_id'] = null;
+            $data['desa_label'] = Str::limit(trim($rawDesa), 80, '');
+        }
+    }
+
+    protected function extractPhone(string $text): ?string
+    {
+        if (preg_match('/(?:\+?62|0)8\d{7,12}\b/', str_replace(['-', ' '], '', $text), $m)) {
+            $p = preg_replace('/[^0-9]/', '', $m[0]);
+            if (str_starts_with($p, '0')) {
+                $p = '62'.substr($p, 1);
+            }
+
+            return $p;
+        }
+
+        return null;
+    }
+
+    protected function toAssistantContext(array $data): array
+    {
+        return [
+            'complaint_name' => $data['nama'] ?? null,
+            'complaint_privacy' => ! empty($data['is_anonim']) ? 'anonim' : 'normal',
+            'complaint_desa_label' => $data['desa_label'] ?? null,
+            'complaint_uraian' => $data['uraian'] ?? null,
+        ];
+    }
+}

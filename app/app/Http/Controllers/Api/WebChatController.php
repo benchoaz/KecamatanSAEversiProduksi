@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\WebChatLog;
 use App\Services\FaqSearchService;
 use App\Services\WhatsApp\AiHandler;
+use App\Services\WhatsApp\WebChatFormHandler;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -14,7 +15,8 @@ class WebChatController extends Controller
 {
     public function __construct(
         private AiHandler $aiHandler,
-        private FaqSearchService $faqSearchService
+        private FaqSearchService $faqSearchService,
+        private WebChatFormHandler $webChatFormHandler
     ) {}
 
     /**
@@ -43,6 +45,33 @@ class WebChatController extends Controller
         $channel = $validated['channel'] ?? WebChatLog::CHANNEL_WEBSITE;
         $ipHash = hash('sha256', (string) $request->ip().'|'.config('app.key'));
         $startedAt = microtime(true);
+
+        // 0. Conversational Form Assistant di Chat Web (pengaduan langsung & rangkuman pendaftaran UMKM/Jasa -> form web)
+        $formResult = $this->webChatFormHandler->tryHandle($sessionId, $message);
+        if ($formResult !== null && ! empty($formResult['reply'])) {
+            $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
+
+            $this->safeLog([
+                'session_id' => $sessionId,
+                'channel' => $channel,
+                'ip_hash' => $ipHash,
+                'message' => $message,
+                'response' => $formResult['reply'],
+                'source_engine' => $formResult['source_engine'] ?? 'web_conversational_form',
+                'ai_model' => $profile?->ai_provider ?? 'gemini',
+                'intent' => $formResult['intent'] ?? 'web_conversational_form',
+                'latency_ms' => $latencyMs,
+                'success' => true,
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'session_id' => $sessionId,
+                'channel' => $channel,
+                'source_engine' => $formResult['source_engine'] ?? 'web_conversational_form',
+                'reply' => $formResult['reply'],
+            ]);
+        }
 
         // 1. Prioritas utama: AI Asisten Digital (memori terisolasi di Redis)
         $aiResult = $this->aiHandler->handleWebChat($sessionId, $message, $channel);
