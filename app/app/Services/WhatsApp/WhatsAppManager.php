@@ -124,7 +124,6 @@ class WhatsAppManager
     {
         return [
             'gowa' => 'GOWA (Go Lightweight — Hemat RAM)',
-            'waha' => 'WAHA (Self-hosted)',
             'fonnte' => 'Fonnte',
             'ultramsg' => 'UltraMsg',
             'generic_http' => 'Generic HTTP (custom)',

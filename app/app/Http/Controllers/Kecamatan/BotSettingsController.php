@@ -336,9 +336,9 @@ class BotSettingsController extends Controller
     public function updateProvider(Request $request)
     {
         $validated = $request->validate([
-            'active_provider' => 'required|in:waha,gowa,fonnte,ultramsg,generic_http',
+            'active_provider' => 'required|in:gowa,fonnte,ultramsg,generic_http',
 
-            // WAHA fields
+            // GOWA / gateway URL fields
             'waha_api_url' => 'nullable|url|max:255',
             'waha_api_key' => 'nullable|string|max:255',
             'waha_session_name' => 'nullable|string|max:100',
@@ -357,13 +357,6 @@ class BotSettingsController extends Controller
             'generic_http_phone_field' => 'nullable|string|max:100',
             'generic_http_message_field' => 'nullable|string|max:100',
             'generic_http_extra_raw' => 'nullable|string',   // JSON textarea input
-
-            // n8n
-            'n8n_api_url' => 'nullable|url|max:255',
-            'n8n_api_key' => 'nullable|string|max:255',
-            'n8n_webhook_url' => 'nullable|url|max:255',
-            'n8n_token' => 'nullable|string|max:255',
-            'n8n_dashboard_internal_url' => 'nullable|url|max:255',
         ]);
 
         // Parse JSON textarea fields
@@ -393,11 +386,6 @@ class BotSettingsController extends Controller
             'generic_http_phone_field' => $validated['generic_http_phone_field'] ?? 'target',
             'generic_http_message_field' => $validated['generic_http_message_field'] ?? 'message',
             'generic_http_extra_body' => $extraBody,
-            'n8n_api_url' => $validated['n8n_api_url'] ?? null,
-            'n8n_api_key' => $validated['n8n_api_key'] ?? null,
-            'n8n_webhook_url' => $validated['n8n_webhook_url'] ?? null,
-            'n8n_token' => $validated['n8n_token'] ?? null,
-            'n8n_dashboard_internal_url' => $validated['n8n_dashboard_internal_url'] ?? null,
         ];
 
         $settings = WahaN8nSetting::first();
@@ -421,7 +409,7 @@ class BotSettingsController extends Controller
     public function testProvider(Request $request)
     {
         $request->validate([
-            'provider' => 'required|in:waha,fonnte,ultramsg,generic_http',
+            'provider' => 'required|in:gowa,fonnte,ultramsg,generic_http',
         ]);
 
         $settings = WahaN8nSetting::getSettings();

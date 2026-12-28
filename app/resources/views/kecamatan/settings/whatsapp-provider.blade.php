@@ -13,7 +13,7 @@
         <div>
             <h1 class="fw-bold fs-4 mb-0">Konfigurasi Provider WhatsApp</h1>
             <p class="text-muted small mb-0">
-                Pilih dan konfigurasi gateway WhatsApp. Jika WAHA bermasalah, ganti provider tanpa ubah kode.
+                Konfigurasi gateway WhatsApp untuk bot layanan publik. Gunakan <strong>GOWA</strong> sebagai koneksi utama yang ringan dan stabil.
             </p>
         </div>
         <div class="ms-auto d-flex gap-2">
@@ -38,7 +38,7 @@
             Provider aktif saat ini:
             <strong class="ms-1">{{ $settings->getActiveProviderLabel() }}</strong>
             &nbsp;
-            <span class="badge bg-{{ $settings->getActiveProvider() === 'waha' ? 'success' : 'primary' }}">
+            <span class="badge bg-primary">
                 {{ strtoupper($settings->getActiveProvider()) }}
             </span>
         </div>
@@ -50,11 +50,11 @@
 
         <div class="row g-4">
 
-            {{-- LEFT: Provider Selector + n8n config --}}
+            {{-- LEFT: Provider Selector --}}
             <div class="col-lg-4">
 
                 {{-- Provider selector --}}
-                <div class="card border-0 shadow-sm rounded-4 mb-4">
+                <div class="card border-0 shadow-sm rounded-4">
                     <div class="card-header bg-white py-3 px-4 border-bottom border-light fw-semibold">
                         <i class="fas fa-exchange-alt text-primary me-2"></i> Pilih Provider
                     </div>
@@ -68,8 +68,6 @@
                             <label class="form-check-label d-flex align-items-center gap-2 w-100" for="provider_{{ $key }}" style="cursor:pointer;">
                                 @if($key === 'gowa')
                                     <span class="badge bg-primary">GOWA</span>
-                                @elseif($key === 'waha')
-                                    <span class="badge bg-success">WAHA</span>
                                 @elseif($key === 'fonnte')
                                     <span class="badge bg-warning text-dark">Fonnte</span>
                                 @elseif($key === 'ultramsg')
@@ -87,58 +85,6 @@
                             <i class="fas fa-plug me-1"></i> Test Koneksi
                         </button>
                         <div id="testResult" class="mt-2 d-none"></div>
-                    </div>
-                </div>
-
-                {{-- n8n config --}}
-                <div class="card border-0 shadow-sm rounded-4">
-                    <div class="card-header bg-white py-3 px-4 border-bottom border-light fw-semibold">
-                        <i class="fas fa-project-diagram text-warning me-2"></i> Konfigurasi n8n
-                    </div>
-                    <div class="card-body p-3">
-                        <div class="mb-3">
-                            <label class="form-label small fw-semibold">URL n8n</label>
-                            <input type="url" name="n8n_api_url" class="form-control form-control-sm"
-                                   placeholder="http://localhost:5678"
-                                   value="{{ old('n8n_api_url', $settings->n8n_api_url) }}">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-semibold">API Key n8n</label>
-                            <input type="password" name="n8n_api_key" class="form-control form-control-sm"
-                                   placeholder="n8n_api_xxx..."
-                                   value="{{ old('n8n_api_key', $settings->n8n_api_key) }}">
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-semibold">Webhook URL n8n</label>
-                            <input type="url" name="n8n_webhook_url" class="form-control form-control-sm"
-                                   placeholder="http://n8n:5678/webhook/whatsapp-primary"
-                                   value="{{ old('n8n_webhook_url', $settings->n8n_webhook_url) }}">
-                            <div class="form-text">URL ini digunakan sebagai trigger node di workflow n8n.</div>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-semibold">URL Internal Dashboard</label>
-                            <input type="url" name="n8n_dashboard_internal_url" class="form-control form-control-sm"
-                                   placeholder="http://kecamatan-nginx"
-                                   value="{{ old('n8n_dashboard_internal_url', $settings->n8n_dashboard_internal_url ?? 'http://kecamatan-nginx') }}">
-                            <div class="form-text">URL internal Docker untuk memicu logika bot (lebih stabil).</div>
-                        </div>
-                        <div class="mb-0">
-                            <label class="form-label small fw-semibold d-flex justify-content-between">
-                                Security Token
-                                <a href="javascript:void(0)" class="text-primary text-decoration-none" onclick="generateToken()">
-                                    <i class="fas fa-sync-alt me-1"></i>Generate
-                                </a>
-                            </label>
-                            <div class="input-group input-group-sm">
-                                <input type="text" name="n8n_token" id="n8n_token" class="form-control"
-                                       placeholder="Token pengaman Dashboard API"
-                                       value="{{ old('n8n_token', $settings->n8n_token) }}">
-                                <button class="btn btn-outline-secondary" type="button" onclick="copyToken()">
-                                    <i class="fas fa-copy"></i>
-                                </button>
-                            </div>
-                            <div class="form-text">Token ini akan otomatis disisipkan ke dalam workflow n8n saat di-download.</div>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -173,46 +119,6 @@
                                        placeholder="admin:admin123"
                                        value="{{ old('waha_api_key', $settings->waha_api_key) }}">
                                 <div class="form-text">Sesuai env <code>APP_BASIC_AUTH</code> pada container GOWA.</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                {{-- WAHA --}}
-                <div class="provider-panel card border-0 shadow-sm rounded-4" id="panel_waha"
-                     style="{{ $settings->getActiveProvider() !== 'waha' ? 'display:none' : '' }}">
-                    <div class="card-header bg-white py-3 px-4 border-bottom border-light d-flex align-items-center gap-2">
-                        <span class="badge bg-success px-3 py-2">WAHA</span>
-                        <span class="fw-semibold">WAHA — Self-hosted WhatsApp API</span>
-                        <a href="https://waha.devlike.pro/" target="_blank" class="ms-auto text-muted small">
-                            <i class="fas fa-external-link-alt me-1"></i>Docs
-                        </a>
-                    </div>
-                    <div class="card-body p-4">
-                        <div class="alert alert-success border-0 small mb-3">
-                            <i class="fas fa-check-circle me-1"></i>
-                            Provider default. Gratis, self-hosted di server sendiri menggunakan Docker.
-                        </div>
-                        <div class="row g-3">
-                            <div class="col-md-8">
-                                <label class="form-label small fw-semibold">WAHA API URL <span class="text-danger">*</span></label>
-                                <input type="url" name="waha_api_url" class="form-control"
-                                       placeholder="http://waha:3000"
-                                       value="{{ old('waha_api_url', $settings->waha_api_url) }}">
-                                <div class="form-text">URL internal container WAHA (atau IP:port jika tidak pakai Docker).</div>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label small fw-semibold">Session Name</label>
-                                <input type="text" name="waha_session_name" class="form-control"
-                                       placeholder="default"
-                                       value="{{ old('waha_session_name', $settings->waha_session_name ?? 'default') }}">
-                            </div>
-                            <div class="col-12">
-                                <label class="form-label small fw-semibold">API Key WAHA</label>
-                                <input type="password" name="waha_api_key" class="form-control"
-                                       placeholder="Kosongkan jika tidak ada API key"
-                                       value="{{ old('waha_api_key', $settings->waha_api_key) }}">
-                                <div class="form-text">Diset via env <code>WAHA_API_KEY</code> di docker-compose. Isi di sini agar tersimpan di DB juga.</div>
                             </div>
                         </div>
                     </div>
@@ -349,7 +255,7 @@
     {{-- Info box --}}
     <div class="mt-4 p-3 bg-light rounded-3 border small text-muted">
         <i class="fas fa-lightbulb text-warning me-2"></i>
-        <strong>Cara Kerja:</strong> Sistem mengirim pesan melalui provider aktif yang dipilih di atas (<strong>GOWA</strong> direkomendasikan untuk produksi hemat RAM ~40MB tanpa n8n; WAHA/Fonnte/UltraMsg tetap didukung). Kamu bisa ganti provider kapan saja tanpa restart server.
+        <strong>Cara Kerja:</strong> Sistem mengirim pesan melalui provider aktif yang dipilih di atas (<strong>GOWA</strong> direkomendasikan untuk produksi hemat RAM ~40MB). Kamu bisa ganti provider kapan saja tanpa restart server.
     </div>
 </div>
 @endsection
@@ -428,23 +334,5 @@
 
     document.getElementById('btnTestConn')?.addEventListener('click', testConnection);
     document.getElementById('btnTestConn2')?.addEventListener('click', testConnection);
-
-    // Token helper functions
-    function generateToken() {
-        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-        let token = '';
-        for (let i = 0; i < 32; i++) {
-            token += chars.charAt(Math.floor(Math.random() * chars.length));
-        }
-        document.getElementById('n8n_token').value = token;
-        Swal.fire({ icon: 'info', title: 'Token Dibuat', text: 'Token baru telah dibuat. Jangan lupa untuk klik "Simpan Konfigurasi" untuk mengaktifkannya.', timer: 3000, showConfirmButton: false });
-    }
-
-    function copyToken() {
-        const tokenInput = document.getElementById('n8n_token');
-        tokenInput.select();
-        document.execCommand('copy');
-        Swal.fire({ icon: 'success', title: 'Disalin!', text: 'Token berhasil disalin ke clipboard.', timer: 1500, showConfirmButton: false });
-    }
 </script>
 @endpush
