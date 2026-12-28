@@ -106,6 +106,27 @@ class WebChatFormHandler
         return null;
     }
 
+    /**
+     * Public entry point called by AiHandler::handleWebChat() when AI detects
+     * a complaint intent in any regional language/dialect via [START_COMPLAINT].
+     *
+     * @return array{reply: string, intent: string, source_engine: string}
+     */
+    public function startComplaintFromAiBackup(string $sessionId, string $message): array
+    {
+        $cacheKey = $this->sessionKey($sessionId);
+        $wordCount = count(preg_split('/\s+/u', trim($message)) ?: []);
+
+        if ($wordCount >= 6) {
+            $started = $this->tryStartComplaint($cacheKey, $message);
+            if ($started !== null) {
+                return $started;
+            }
+        }
+
+        return $this->startBlankComplaint($cacheKey);
+    }
+
     protected function sessionKey(string $sessionId): string
     {
         return 'web_chat_form:'.$sessionId;

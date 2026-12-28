@@ -134,7 +134,13 @@ class WebChatController extends Controller
             ]);
         }
 
-        $fallbackMsg = "Mohon maaf Bapak/Ibu, saya belum menemukan informasi pasti terkait pertanyaan tersebut. Bapak/Ibu dapat mengklik *Butuh Tindak Lanjut Petugas?* di bawah agar petugas {$regionName} membantu langsung.";
+        $publicUrl = rtrim((string) ($profile?->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+        $fallbackMsg = "Mohon maaf Bapak/Ibu, asisten AI sedang sibuk sehingga jawaban otomatis belum tersedia saat ini.\n\n".
+            "Bapak/Ibu dapat langsung mengakses layanan resmi {$regionName} berikut:\n".
+            "• Layanan & Cek Status: {$publicUrl}/#layanan\n".
+            "• Promosi UMKM & Jasa: {$publicUrl}/ekonomi\n".
+            "• Pengaduan Masyarakat: {$publicUrl}/#pengaduan\n\n".
+            'Atau klik *Butuh Tindak Lanjut Petugas?* di bawah agar petugas membantu langsung.';
 
         $this->safeLog([
             'session_id' => $sessionId,

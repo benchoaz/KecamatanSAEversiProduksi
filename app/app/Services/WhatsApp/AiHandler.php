@@ -161,6 +161,10 @@ class AiHandler
             $systemPrompt .= "  5. Kontak resmi Helpdesk WhatsApp Disdukcapil Kab. Probolinggo (termasuk kendala sinkronisasi NIK): 0813-7770-3600 (Jl. Raya Dringu No. 91, Dringu; Senin-Kamis 08.00-16.00, Jumat 08.00-11.00 WIB). Khusus pindah >5 orang: Helpdesk 0823-3160-5556.\n";
             $systemPrompt .= "- Jika warga bertanya CUACA: Gunakan data resmi BMKG di bawah.\n";
             $systemPrompt .= "- PRIORITAS INFORMASI TERBARU: Jika terdapat informasi pada bagian 'INFORMASI & PEMBARUAN TERBARU DARI KECAMATAN' atau 'PERINTAH & INSTRUKSI PERILAKU AKTIF' di DATA RESMI yang menjelaskan kondisi sementara/insidental (seperti loket tutup lebih awal, blanko kosong, pindah lokasi, jadwal kegiatan terbaru), Anda WAJIB mengutamakan informasi terbaru tersebut dibandingkan jadwal/estimasi standar, dan sebutkan masa berlakunya bila tertera.\n";
+            $systemPrompt .= "- TAG AKSI OTOMATIS (BACKUP SEMUA BAHASA): Jika warga dalam bahasa/dialek apa pun (termasuk Jawa, Madura, slang, singkatan) jelas berniat langsung memulai salah satu layanan berikut, tambahkan TEPAT SATU tag ini di paling akhir jawaban Anda:\n";
+            $systemPrompt .= "  • [START_COMPLAINT] jika warga ingin langsung membuat pengaduan/laporan (kecuali jika hanya bertanya informasi umum).\n";
+            $systemPrompt .= "  • [START_UMKM] jika pelaku usaha ingin langsung mendaftarkan/mempromosikan produk UMKM-nya.\n";
+            $systemPrompt .= "  • [START_JASA] jika penyedia jasa/tukang ingin langsung mendaftarkan jasanya.\n";
             $systemPrompt .= "- Jika Anda TIDAK MENEMUKAN data resmi/jawaban yang ditanyakan warga, JANGAN katakan tidak tahu, melainkan sarankan mereka secara ramah untuk datang langsung ke Kantor {$regionName} untuk mendapatkan pelayanan langsung oleh petugas.\n\n";
 
             $systemPrompt .= "📚 DATA RESMI (SUMBER INFORMASI TUNGGAL):\n";
@@ -267,6 +271,25 @@ class AiHandler
                     \Log::info('AI SET NAME DETECTED: '.$detectedName);
                 }
                 $reply = str_replace($matches[0], '', $reply);
+            }
+
+            // Post-Processing: Action-Tag Backup (AI memicu alur form resmi jika pesan bahasa daerah/unik lolos dari Fast-Path)
+            $actionTag = null;
+            if (preg_match('/\[(START_COMPLAINT|START_UMKM|START_JASA)\]/', $reply, $tagMatch)) {
+                $actionTag = $tagMatch[1];
+                $reply = trim((string) preg_replace('/\[(START_COMPLAINT|START_UMKM|START_JASA)\]/', '', $reply));
+            }
+
+            if ($actionTag !== null && ($currentState === null || $currentState === 'MAIN_MENU')) {
+                if ($actionTag === 'START_COMPLAINT') {
+                    return app(ComplaintHandler::class)->initiate($phone);
+                }
+                if ($actionTag === 'START_UMKM') {
+                    return app(UmkmPromoRegistrationHandler::class)->initiate($phone, \App\Models\WhatsappSession::getOrCreate($phone));
+                }
+                if ($actionTag === 'START_JASA') {
+                    return app(JasaRegistrationBotHandler::class)->initiate($phone, \App\Models\WhatsappSession::getOrCreate($phone));
+                }
             }
 
             // Fallback Name Detection is DISABLED because it causes hallucinations to be saved as real names.
@@ -394,6 +417,7 @@ class AiHandler
             $systemPrompt .= "5. DILARANG mengarang status layanan. Status tutup/maintenance/kendala hanya boleh disebut jika tertulis di instruksi atau informasi terbaru pada DATA RESMI; jawaban lama di riwayat obrolan bukan sumber fakta.\n";
             $systemPrompt .= "5b. SOP ADMINDUK GODiGi: KTP-el/KK tidak perlu pengantar RT/RW, KK tidak perlu foto 3x4, unggah foto/scan dokumen asli maks 2MB. Jika syarat wajib belum siap, tolak pemrosesan dengan sopan dan jelaskan solusinya tanpa mengirim link pengajuan.\n";
             $systemPrompt .= "6. Aduan korupsi/pungli/pidana WAJIB diarahkan ke SP4N-LAPOR! di https://www.lapor.go.id .\n";
+            $systemPrompt .= "6b. Jika pengunjung dalam bahasa/dialek apa pun (Indonesia, Jawa, Madura, slang, singkatan) jelas berniat langsung menyampaikan pengaduan/laporan umum sekarang, tambahkan tag [START_COMPLAINT] di paling akhir jawaban.\n";
             $systemPrompt .= "7. PROTOKOL INFORMASI (KETAT UNTUK FAKTA LOKAL, LONGGAR UNTUK PROSEDUR UMUM):\n";
             $systemPrompt .= "   - FAKTA LOKAL {$regionUpper} (pejabat, toko UMKM, jasa, nomor WA, link form, jadwal/kebijakan khusus): WAJIB merujuk DATA RESMI di bawah; dilarang mengarang.\n";
             $systemPrompt .= "   - PROSEDUR UMUM PELAYANAN PUBLIK NASIONAL (mis. aktivasi IKD / Identitas Kependudukan Digital di HP, atau layanan umum yang tidak tercantum khusus di DATA RESMI): BOLEH menjawab secara akurat dengan pengetahuan umum pelayanan publik Indonesia, lalu sarankan datang ke Kantor {$regionName} atau klik 'Butuh Tindak Lanjut Petugas?' untuk memastikan ketersediaan layanan setempat.\n";
@@ -474,7 +498,23 @@ class AiHandler
             }
 
             // Strip any accidental [SET_NAME:...] tag
-            $reply = preg_replace('/\[SET_NAME:.*?\]/', '', $reply);
+            $reply = (string) preg_replace('/\[SET_NAME:.*?\]/', '', $reply);
+
+            // Action-Tag Backup for Web Chat: open conversational complaint flow (still showing /#pengaduan)
+            $webStartComplaint = str_contains($reply, '[START_COMPLAINT]');
+            $reply = trim((string) preg_replace('/\[(START_COMPLAINT|START_UMKM|START_JASA)\]/', '', $reply));
+
+            if ($webStartComplaint) {
+                $formBackup = app(WebChatFormHandler::class)->startComplaintFromAiBackup($sessionId, $message);
+                if ($formBackup !== null && ! empty($formBackup['reply'])) {
+                    return [
+                        'success' => true,
+                        'intent' => $formBackup['intent'] ?? 'web_complaint_initiate',
+                        'ai_model' => $aiModelUsed,
+                        'reply' => $formBackup['reply'],
+                    ];
+                }
+            }
 
             // Anti-hallucination shield for KTP estimate
             if (str_contains($reply, '14')) {
