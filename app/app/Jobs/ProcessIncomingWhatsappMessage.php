@@ -7,7 +7,9 @@ use App\Models\WaNewsSession;
 use App\Models\WaUmkmPromoSession;
 use App\Models\WhatsappLog;
 use App\Models\WhatsappSession;
+use App\Services\WhatsApp\ComplaintHandler;
 use App\Services\WhatsApp\JasaRegistrationBotHandler;
+use App\Services\WhatsApp\OperatorComplaintReplyHandler;
 use App\Services\WhatsApp\UmkmPromoRegistrationHandler;
 use App\Services\WhatsApp\WhatsAppManager;
 use Illuminate\Bus\Queueable;
@@ -26,7 +28,7 @@ class ProcessIncomingWhatsappMessage implements ShouldQueue
 
     public int $tries = 2;
 
-    public int $timeout = 45;
+    public int $timeout = 60;
 
     public function __construct(
         public string $phone,
@@ -42,7 +44,7 @@ class ProcessIncomingWhatsappMessage implements ShouldQueue
     public function middleware(): array
     {
         return [
-            (new WithoutOverlapping("wa_phone:{$this->phone}"))->releaseAfter(5)->expireAfter(45),
+            (new WithoutOverlapping("wa_phone:{$this->phone}"))->releaseAfter(5)->expireAfter(60),
         ];
     }
 
@@ -60,8 +62,8 @@ class ProcessIncomingWhatsappMessage implements ShouldQueue
                 && in_array($activeSession->state, [
                     UmkmPromoRegistrationHandler::STATE_FOTO,
                     JasaRegistrationBotHandler::STATE_FOTO,
-                    \App\Services\WhatsApp\ComplaintHandler::STATE_CONTENT,
-                    \App\Services\WhatsApp\OperatorComplaintReplyHandler::STATE_CONFIRM,
+                    ComplaintHandler::STATE_CONTENT,
+                    OperatorComplaintReplyHandler::STATE_CONFIRM,
                 ], true))
                 || ($this->repliedId !== '')
                 || (WaNewsSession::findActiveForPhone($this->phone) !== null)
@@ -81,8 +83,13 @@ class ProcessIncomingWhatsappMessage implements ShouldQueue
                     "https://godigital-disdukcapil.probolinggokab.go.id/daftar_ktp\n\n".
                     "Ketik *MENU* untuk melihat seluruh layanan {$regionName}.";
 
-                WhatsAppManager::send($this->replyTarget, $reply);
-                WhatsappLog::logInteraction($this->phone, '[MEDIA_WITHOUT_CAPTION]', 'media_guidance', $reply, true);
+                $sendResult = WhatsAppManager::send($this->replyTarget, $reply);
+                if (! ($sendResult['success'] ?? false)) {
+                    Log::warning('[GOWA Webhook] Failed to send media guidance reply', [
+                        'error' => $sendResult['message'] ?? 'Unknown error',
+                    ]);
+                }
+                WhatsappLog::logInteraction($this->phone, '[MEDIA_WITHOUT_CAPTION]', 'media_guidance', $reply, (bool) ($sendResult['success'] ?? false));
 
                 return;
             }
@@ -122,7 +129,13 @@ class ProcessIncomingWhatsappMessage implements ShouldQueue
                 if ($elapsedMs < 500) {
                     usleep(random_int(600000, 1200000));
                 }
-                WhatsAppManager::send($this->replyTarget, $finalReply);
+                $sendResult = WhatsAppManager::send($this->replyTarget, $finalReply);
+                if (! ($sendResult['success'] ?? false)) {
+                    Log::warning('[GOWA Webhook] Failed to send bot reply', [
+                        'intent' => $intent,
+                        'error' => $sendResult['message'] ?? 'Unknown error',
+                    ]);
+                }
             }
         } catch (\Throwable $e) {
             try {

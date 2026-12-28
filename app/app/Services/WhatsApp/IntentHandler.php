@@ -86,6 +86,14 @@ class IntentHandler
             return $this->getMainMenu($phone);
         }
 
+        // 1b. DETERMINISTIC HUMAN HANDOFF / HUBUNGI PETUGAS (office-hours aware + 24/7 PENGADUAN)
+        if ($this->matchesIntent($messageLower, [
+            'petugas', 'hubungi petugas', 'chat petugas', 'bicara dengan petugas', 'bicara petugas',
+            'admin', 'hubungi admin', 'chat admin', 'cs', 'customer service', 'operator', 'jam kerja', 'jam layanan', 'jam buka',
+        ]) || preg_match('/\b(hubungi|bicara|ngomong|ngobrol|chat|tanya|ketemu|sambung(?:kan)?)\s+(?:ke\s+|dengan\s+|sama\s+)?(?:petugas|admin|operator|cs|orang)\b/u', $messageLower)) {
+            return $this->handleHumanHandoffResponse();
+        }
+
         // 2. GREETINGS: Warm response for hello/hi
         $greetings = ['halo', 'hai', 'hallo', 'pagi', 'siang', 'sore', 'malam', 'assalamualaikum', 'salam', 'tes', 'test', 'oi'];
         if ($this->matchesIntent($messageLower, $greetings)) {
@@ -615,7 +623,50 @@ class IntentHandler
             return rtrim($profile->public_url, '/');
         }
 
-        return rtrim(env('PUBLIC_BASE_URL', config('app.url', 'https://kecamatanbesuk.my.id')), '/');
+        return rtrim((string) (config('services.app_defaults.public_base_url') ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+    }
+
+    protected function handleHumanHandoffResponse(): array
+    {
+        $profile = appProfile();
+        $regionName = $profile->full_region_name ?: 'Kecamatan Besuk';
+        $address = $profile->address ?: "Kantor {$regionName}";
+        $officePhone = $profile->phone ?: '-';
+        $monThu = $profile->office_hours_mon_thu ?: '07.30 - 16.00 WIB';
+        $fri = $profile->office_hours_fri ?: '07.30 - 15.00 WIB';
+
+        $now = now('Asia/Jakarta');
+        $dow = (int) $now->dayOfWeekIso; // 1=Mon ... 7=Sun
+        $hm = (int) $now->format('Hi');
+        $isOfficeHours = ($dow >= 1 && $dow <= 4 && $hm >= 730 && $hm < 1600)
+            || ($dow === 5 && $hm >= 730 && $hm < 1500);
+
+        if ($isOfficeHours) {
+            $reply = "*LAYANAN PETUGAS {$regionName}*\n\n".
+                "Saat ini berada dalam *jam kerja* kantor.\n".
+                "Bapak/Ibu dapat menghubungi atau datang langsung ke:\n".
+                "• Alamat: {$address}\n".
+                "• Telepon: {$officePhone}\n".
+                "• Jam Kerja: Senin–Kamis ({$monThu}), Jumat ({$fri})\n\n".
+                "Untuk laporan warga/keluhan, ketik *PENGADUAN*.\n".
+                'Ketik *MENU* untuk kembali ke layanan otomatis.';
+        } else {
+            $reply = "*INFO JAM KERJA PETUGAS {$regionName}*\n\n".
+                "Saat ini berada *di luar jam kerja* kantor.\n".
+                "Petugas melayani sesuai jam kerja:\n".
+                "• Senin–Kamis: {$monThu}\n".
+                "• Jumat: {$fri}\n".
+                "• Alamat: {$address}\n\n".
+                "Khusus *PENGADUAN & ASPIRASI*, layanan tetap terbuka *24 jam* — silakan ketik *PENGADUAN* sekarang.\n".
+                'Ketik *MENU* untuk kembali ke layanan otomatis.';
+        }
+
+        return [
+            'success' => true,
+            'intent' => 'human_handoff',
+            'reply' => $reply,
+            'state_update' => null,
+        ];
     }
 
     protected function defaultBotMenu(): array

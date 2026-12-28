@@ -75,8 +75,8 @@ class WhatsAppManager
     private static function buildGowa(?WahaN8nSetting $settings): GowaProvider
     {
         return new GowaProvider(
-            $settings?->waha_api_url ?: env('GOWA_API_URL', 'http://gowa:3000'),
-            $settings?->waha_api_key ?: env('GOWA_BASIC_AUTH', ''),
+            $settings?->waha_api_url ?: config('services.gowa.url', 'http://gowa:3000'),
+            $settings?->waha_api_key ?: (string) config('services.gowa.basic_auth', ''),
         );
     }
 

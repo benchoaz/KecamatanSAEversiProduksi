@@ -3,6 +3,7 @@
 namespace App\Services\WhatsApp;
 
 use App\Models\AiMemory;
+use App\Models\AppProfile;
 use App\Models\Desa;
 use App\Models\PublicService;
 use App\Models\Umkm;
@@ -10,6 +11,11 @@ use App\Models\UmkmAdminLog;
 use App\Models\UmkmProduct;
 use App\Models\WahaN8nSetting;
 use App\Models\WhatsappSession;
+use App\Services\UmkmBlastingService;
+use App\Services\UmkmPhotoStudioService;
+use App\Services\UmkmTakedownService;
+use App\Services\UmkmVideoRenderService;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -387,7 +393,7 @@ class UmkmPromoRegistrationHandler
                 .'• Usaha: *'.($temp['nama_usaha'] ?? '-')."*\n"
                 ."• Aksi: {$modeLabel}\n"
                 ."• Alasan: {$reason}\n\n"
-                ."Ketik *YA TARIK* untuk memproses sekarang, atau ketik *BATAL* untuk membatalkan.",
+                .'Ketik *YA TARIK* untuk memproses sekarang, atau ketik *BATAL* untuk membatalkan.',
             'state_update' => self::STATE_WITHDRAW_CONFIRM,
         ];
     }
@@ -418,7 +424,7 @@ class UmkmPromoRegistrationHandler
 
         $reason = (string) ($temp['withdraw_reason'] ?? 'Permintaan pemilik via WA');
         $mode = (string) ($temp['withdraw_mode'] ?? 'withdraw_published');
-        $takedown = app(\App\Services\UmkmTakedownService::class);
+        $takedown = app(UmkmTakedownService::class);
         $session->clear();
 
         if ($mode === 'product' && ! empty($temp['withdraw_product_id'])) {
@@ -548,7 +554,7 @@ class UmkmPromoRegistrationHandler
                 if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
                     $hint = $pendingNamaUsaha !== ''
                         ? "Untuk melanjutkan, silakan ketik *nama desanya saja* untuk usaha *{$pendingNamaUsaha}*."
-                        : "Untuk melanjutkan *Langkah 1/4*, silakan sebutkan *Nama Usaha* dan *Nama Desa* Anda (boleh langsung cerita santai).";
+                        : 'Untuk melanjutkan *Langkah 1/4*, silakan sebutkan *Nama Usaha* dan *Nama Desa* Anda (boleh langsung cerita santai).';
 
                     return [
                         'success' => true,
@@ -783,7 +789,7 @@ class UmkmPromoRegistrationHandler
         }
 
         if ($mediaPath !== null && trim($mediaPath) !== '') {
-            return \Illuminate\Support\Facades\Cache::lock('wa_promo_media:'.$session->phone, 12)->block(8, function () use ($session, $mediaPath) {
+            return Cache::lock('wa_promo_media:'.$session->phone, 12)->block(8, function () use ($session, $mediaPath) {
                 $session->refresh();
                 $temp = $session->temp_data ?? [];
                 $saved = $this->downloadAndStoreGowaMedia($mediaPath);
@@ -810,7 +816,7 @@ class UmkmPromoRegistrationHandler
                     'success' => true,
                     'intent' => 'umkm_promo_photo_failed',
                     'reply' => "Media sudah diterima, namun belum dapat disimpan otomatis (format foto JPG/PNG/WEBP maks. 5 MB atau video MP4/MOV maks. 15 MB).\n\n".
-                        "Silakan coba kirim ulang foto/video produk, atau ketik *LEWATI* untuk melanjutkan — media bisa ditambahkan menyusul lewat Portal Warga.",
+                        'Silakan coba kirim ulang foto/video produk, atau ketik *LEWATI* untuk melanjutkan — media bisa ditambahkan menyusul lewat Portal Warga.',
                     'state_update' => self::STATE_FOTO,
                 ];
             });
@@ -821,7 +827,7 @@ class UmkmPromoRegistrationHandler
                 'success' => true,
                 'intent' => 'umkm_promo_photo_unreadable',
                 'reply' => "Foto sudah masuk, tetapi file gambarnya belum terbaca otomatis oleh sistem WhatsApp gateway.\n\n".
-                    "Silakan ketik *LEWATI* untuk melanjutkan pendaftaran — nanti foto dapat dilengkapi via Portal Warga atau dikirim ke petugas.",
+                    'Silakan ketik *LEWATI* untuk melanjutkan pendaftaran — nanti foto dapat dilengkapi via Portal Warga atau dikirim ke petugas.',
                 'state_update' => self::STATE_FOTO,
             ];
         }
@@ -872,7 +878,7 @@ class UmkmPromoRegistrationHandler
     ): array {
         // Accept additional photos (#2..#5) sent as an album or follow-up during confirmation
         if ($mediaPath !== null && trim($mediaPath) !== '') {
-            return \Illuminate\Support\Facades\Cache::lock('wa_promo_media:'.$session->phone, 12)->block(8, function () use ($session, $mediaPath) {
+            return Cache::lock('wa_promo_media:'.$session->phone, 12)->block(8, function () use ($session, $mediaPath) {
                 $session->refresh();
                 $temp = $session->temp_data ?? [];
                 $paths = is_array($temp['foto_paths'] ?? null)
@@ -980,7 +986,7 @@ class UmkmPromoRegistrationHandler
                     return [
                         'success' => true,
                         'intent' => 'umkm_promo_confirm_retry',
-                        'reply' => "Balas *YA* untuk menyimpan & mengajukan promosi, ketik bagian yang ingin diubah jika ada koreksi, atau *BATAL* untuk membatalkan.",
+                        'reply' => 'Balas *YA* untuk menyimpan & mengajukan promosi, ketik bagian yang ingin diubah jika ada koreksi, atau *BATAL* untuk membatalkan.',
                         'state_update' => self::STATE_CONFIRM,
                     ];
                 }
@@ -988,7 +994,7 @@ class UmkmPromoRegistrationHandler
                 return [
                     'success' => true,
                     'intent' => 'umkm_promo_confirm_retry',
-                    'reply' => "Balas *YA* untuk menyimpan & mengajukan promosi, kirim foto tambahan jika ada, atau *BATAL* untuk membatalkan.",
+                    'reply' => 'Balas *YA* untuk menyimpan & mengajukan promosi, kirim foto tambahan jika ada, atau *BATAL* untuk membatalkan.',
                     'state_update' => self::STATE_CONFIRM,
                 ];
             }
@@ -1024,11 +1030,11 @@ class UmkmPromoRegistrationHandler
 
                 // Automatically create a ready-to-review blasting draft (Clean Photo Fit + Carousel if >=2 photos + AI captions)
                 try {
-                    $draft = app(\App\Services\UmkmBlastingService::class)->createDraftCampaign(
+                    $draft = app(UmkmBlastingService::class)->createDraftCampaign(
                         $umkm,
                         $product,
                         ['facebook', 'instagram', 'tiktok'],
-                        \App\Services\UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
+                        UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
                         $firstPhotoAbs,
                         $extraPhotoAbs
                     );
@@ -1109,11 +1115,11 @@ class UmkmPromoRegistrationHandler
 
         // Automatically create a ready-to-review blasting draft (Clean Photo Fit + Carousel if >=2 photos + AI captions)
         try {
-            $draft = app(\App\Services\UmkmBlastingService::class)->createDraftCampaign(
+            $draft = app(UmkmBlastingService::class)->createDraftCampaign(
                 $umkm,
                 $product,
                 ['facebook', 'instagram', 'tiktok'],
-                \App\Services\UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
+                UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
                 $firstPhotoAbs,
                 $extraPhotoAbs
             );
@@ -1176,7 +1182,7 @@ class UmkmPromoRegistrationHandler
     protected function notifyAdminOfNewSubmission(Umkm $umkm, UmkmProduct $product, bool $isNewUmkm, string $baseUrl): void
     {
         try {
-            $profile = \App\Models\AppProfile::first();
+            $profile = AppProfile::first();
             $adminPhone = trim((string) ($profile?->umkm_blast_admin_wa ?: WahaN8nSetting::getSettings()?->operator_number));
             if ($adminPhone === '') {
                 return;
@@ -1208,8 +1214,8 @@ class UmkmPromoRegistrationHandler
     {
         try {
             $settings = WahaN8nSetting::getSettings();
-            $gowaBase = rtrim((string) ($settings?->waha_api_url ?: env('GOWA_API_URL', 'http://127.0.0.1:3099')), '/');
-            $basicAuth = (string) ($settings?->waha_api_key ?: env('GOWA_BASIC_AUTH', ''));
+            $gowaBase = rtrim((string) ($settings?->waha_api_url ?: config('services.gowa.url', 'http://127.0.0.1:3099')), '/');
+            $basicAuth = (string) ($settings?->waha_api_key ?: config('services.gowa.basic_auth', ''));
 
             $trimmedPath = trim($mediaPath);
             if (preg_match('#^https?://#i', $trimmedPath)) {
@@ -1281,7 +1287,7 @@ class UmkmPromoRegistrationHandler
                 try {
                     $candThumb = 'umkm/usaha/wa_thumb_'.Str::random(20).'.jpg';
                     Storage::disk('public')->makeDirectory('umkm/usaha');
-                    $ok = app(\App\Services\UmkmVideoRenderService::class)->extractThumbnailFrame(
+                    $ok = app(UmkmVideoRenderService::class)->extractThumbnailFrame(
                         Storage::disk('public')->path($videoRel),
                         Storage::disk('public')->path($candThumb)
                     );
@@ -1324,7 +1330,7 @@ class UmkmPromoRegistrationHandler
             $pattern = '/\b(?:desa\s+)?'.preg_quote($dName, '/').'\b/iu';
             if (preg_match($pattern, $clean)) {
                 $namaUsaha = trim(preg_replace($pattern, '', $clean));
-                $namaUsaha = trim($namaUsaha, " -–—,/");
+                $namaUsaha = trim($namaUsaha, ' -–—,/');
                 if ($namaUsaha !== '') {
                     return [$namaUsaha, $dName];
                 }
@@ -1352,6 +1358,7 @@ class UmkmPromoRegistrationHandler
                         if (mb_strlen($leftover) >= 4) {
                             $descParts[] = $leftover;
                         }
+
                         continue;
                     }
                 }
@@ -1364,7 +1371,7 @@ class UmkmPromoRegistrationHandler
         // Single-line fallback: try extracting price anywhere inside
         $harga = $this->extractPrice($input) ?? 0;
         $namaProduk = trim(preg_replace('/(?:rp\.?\s*)?\d+(?:[.,]\d+)?\s*(?:rb|ribu|k|jt|juta)?/iu', '', $input));
-        $namaProduk = trim($namaProduk, " -–—,.");
+        $namaProduk = trim($namaProduk, ' -–—,.');
 
         return [$namaProduk !== '' ? $namaProduk : trim($input), $harga, ''];
     }
@@ -1453,10 +1460,10 @@ class UmkmPromoRegistrationHandler
             ->orderByDesc('created_at')
             ->get()
             ->first(function ($row) use ($suffix) {
-            $digits = preg_replace('/[^0-9]/', '', (string) $row->no_wa);
+                $digits = preg_replace('/[^0-9]/', '', (string) $row->no_wa);
 
-            return strlen($digits) >= 9 && substr($digits, -10) === $suffix;
-        });
+                return strlen($digits) >= 9 && substr($digits, -10) === $suffix;
+            });
     }
 
     protected function resolveOwnerName(string $phone): string

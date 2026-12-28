@@ -47,6 +47,9 @@ class Kernel extends ConsoleKernel
         // Auto-delete ephemeral social media videos 30m after publish (+7d orphan sweep) to keep SSD clean
         $schedule->command('app:cleanup-social-videos --orphan-days=7')->everyFifteenMinutes()->withoutOverlapping();
 
+        // UU PDP retention: anonymize whatsapp_logs >90d and prune stale ai_memories (30d context / 180d row)
+        $schedule->command('app:prune-whatsapp-data')->dailyAt('01:30')->timezone('Asia/Jakarta')->withoutOverlapping();
+
         // Background jobs (whatsapp, default) diproses oleh container khusus `kecamatan-queue` di docker-compose.yml.
 
         // Dead-man switch monitoring backup database harian (alert WA bila backup sehat > 26 jam)

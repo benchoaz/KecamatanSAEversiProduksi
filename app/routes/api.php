@@ -1,6 +1,18 @@
 <?php
 
+use App\Http\Controllers\Api\AiAssistantController;
+use App\Http\Controllers\Api\HubWhatsappController;
+use App\Http\Controllers\Api\OpenDataController;
+use App\Http\Controllers\Api\PartnerStatsController;
+use App\Http\Controllers\Api\WebChatController;
+use App\Http\Controllers\Api\WhatsappController;
+use App\Http\Controllers\ApplicationProfileController;
+use App\Http\Controllers\Desa\PembangunanController;
 use App\Http\Controllers\Desa\SubmissionController;
+use App\Http\Controllers\ExternalApiController;
+use App\Http\Controllers\PublicServiceController;
+use App\Http\Controllers\SpjTemplateController;
+use App\Http\Controllers\WhatsAppReplyController;
 /*
 |--------------------------------------------------------------------------
 | API Routes
@@ -19,75 +31,75 @@ Route::middleware(['auth:sanctum', 'throttle:60,1'])->group(function () {
     Route::post('submissions/{id}/status', [SubmissionController::class, 'changeStatus']);
 
     // SPJ Template & Draft Routes
-    Route::get('/spj-template/{id}/download', [\App\Http\Controllers\SpjTemplateController::class, 'downloadDraft'])->name('spj.download');
-    Route::delete('/spj-template/{id}', [\App\Http\Controllers\SpjTemplateController::class, 'destroy'])->name('spj.destroy');
+    Route::get('/spj-template/{id}/download', [SpjTemplateController::class, 'downloadDraft'])->name('spj.download');
+    Route::delete('/spj-template/{id}', [SpjTemplateController::class, 'destroy'])->name('spj.destroy');
 
     // Real-time Assistant Routes (SAE Helper)
-    Route::post('/assistant/predict-docs', [\App\Http\Controllers\Desa\PembangunanController::class, 'predictDocs']);
-    Route::post('/assistant/estimate-tax', [\App\Http\Controllers\Desa\PembangunanController::class, 'estimateTax']);
+    Route::post('/assistant/predict-docs', [PembangunanController::class, 'predictDocs']);
+    Route::post('/assistant/estimate-tax', [PembangunanController::class, 'estimateTax']);
 });
 
 // WhatsApp Integration API
-Route::post('/inbox/whatsapp', [\App\Http\Controllers\PublicServiceController::class, 'storeFromWhatsapp'])
+Route::post('/inbox/whatsapp', [PublicServiceController::class, 'storeFromWhatsapp'])
     ->middleware('api.token')
     ->name('api.inbox.whatsapp');
 
 // WhatsApp FAQ Search API (for bot integration)
-Route::get('/faq/search', [\App\Http\Controllers\PublicServiceController::class, 'faqSearch'])
+Route::get('/faq/search', [PublicServiceController::class, 'faqSearch'])
     ->middleware('throttle:30,1')
     ->name('api.faq.search');
 
 // Website / App AI Chat API (terpisah dari laporan WhatsApp -> web_chat_logs)
-Route::post('/web-chat/ask', [\App\Http\Controllers\Api\WebChatController::class, 'ask'])
+Route::post('/web-chat/ask', [WebChatController::class, 'ask'])
     ->middleware(['throttle:15,1'])
     ->name('api.web-chat.ask');
 
 // WhatsApp Status Check API (for bot integration)
-Route::get('/status/check', [\App\Http\Controllers\PublicServiceController::class, 'checkStatus'])
+Route::get('/status/check', [PublicServiceController::class, 'checkStatus'])
     ->middleware('throttle:10,1')
     ->name('api.status.check');
 
 // WhatsApp Reply API (for dashboard to send replies)
-Route::post('/reply/send', [\App\Http\Controllers\WhatsAppReplyController::class, 'send'])
+Route::post('/reply/send', [WhatsAppReplyController::class, 'send'])
     ->middleware('api.token')
     ->name('api.reply.send');
 
 // WhatsApp Bulk Reply API (for announcements)
-Route::post('/reply/bulk', [\App\Http\Controllers\WhatsAppReplyController::class, 'sendBulk'])
+Route::post('/reply/bulk', [WhatsAppReplyController::class, 'sendBulk'])
     ->middleware('api.token')
     ->name('api.reply.bulk');
 
 // WhatsApp Test Connection API
-Route::post('/reply/test', [\App\Http\Controllers\WhatsAppReplyController::class, 'testConnection'])
+Route::post('/reply/test', [WhatsAppReplyController::class, 'testConnection'])
     ->middleware('api.token')
     ->name('api.reply.test');
 
 // WhatsApp Service Status API
-Route::get('/reply/status', [\App\Http\Controllers\WhatsAppReplyController::class, 'getStatus'])
+Route::get('/reply/status', [WhatsAppReplyController::class, 'getStatus'])
     ->middleware('api.token')
     ->name('api.reply.status');
 
 // Open Data Public API v1 (SPBE / Satu Data Indonesia - Read-Only, Cached, Zero PII)
 Route::prefix('v1/open')->middleware(['throttle:60,1'])->group(function () {
-    Route::get('/berita', [\App\Http\Controllers\Api\OpenDataController::class, 'beritaIndex'])->name('api.open.berita.index');
-    Route::get('/berita/{slug}', [\App\Http\Controllers\Api\OpenDataController::class, 'beritaShow'])->name('api.open.berita.show');
-    Route::get('/rss/berita', [\App\Http\Controllers\Api\OpenDataController::class, 'beritaRss'])->name('api.open.berita.rss');
-    Route::get('/layanan', [\App\Http\Controllers\Api\OpenDataController::class, 'layananIndex'])->name('api.open.layanan');
-    Route::get('/umkm', [\App\Http\Controllers\Api\OpenDataController::class, 'umkmIndex'])->name('api.open.umkm');
-    Route::get('/loker', [\App\Http\Controllers\Api\OpenDataController::class, 'lokerIndex'])->name('api.open.loker');
-    Route::get('/desa', [\App\Http\Controllers\Api\OpenDataController::class, 'desaIndex'])->name('api.open.desa');
-    Route::get('/faq', [\App\Http\Controllers\Api\OpenDataController::class, 'faqIndex'])->name('api.open.faq');
+    Route::get('/berita', [OpenDataController::class, 'beritaIndex'])->name('api.open.berita.index');
+    Route::get('/berita/{slug}', [OpenDataController::class, 'beritaShow'])->name('api.open.berita.show');
+    Route::get('/rss/berita', [OpenDataController::class, 'beritaRss'])->name('api.open.berita.rss');
+    Route::get('/layanan', [OpenDataController::class, 'layananIndex'])->name('api.open.layanan');
+    Route::get('/umkm', [OpenDataController::class, 'umkmIndex'])->name('api.open.umkm');
+    Route::get('/loker', [OpenDataController::class, 'lokerIndex'])->name('api.open.loker');
+    Route::get('/desa', [OpenDataController::class, 'desaIndex'])->name('api.open.desa');
+    Route::get('/faq', [OpenDataController::class, 'faqIndex'])->name('api.open.faq');
 });
 
 // Partner API v1 (Authenticated via Prefixed Scoped API Key)
 Route::prefix('v1/partner')->group(function () {
-    Route::get('/statistik/pelayanan', [\App\Http\Controllers\Api\PartnerStatsController::class, 'pelayanan'])
+    Route::get('/statistik/pelayanan', [PartnerStatsController::class, 'pelayanan'])
         ->middleware('api.token:stats-read')
         ->name('api.partner.stats.pelayanan');
-    Route::get('/statistik/pengaduan', [\App\Http\Controllers\Api\PartnerStatsController::class, 'pengaduan'])
+    Route::get('/statistik/pengaduan', [PartnerStatsController::class, 'pengaduan'])
         ->middleware('api.token:stats-read')
         ->name('api.partner.stats.pengaduan');
-    Route::get('/statistik/umkm', [\App\Http\Controllers\Api\PartnerStatsController::class, 'umkm'])
+    Route::get('/statistik/umkm', [PartnerStatsController::class, 'umkm'])
         ->middleware('api.token:stats-read')
         ->name('api.partner.stats.umkm');
 });
@@ -95,28 +107,27 @@ Route::prefix('v1/partner')->group(function () {
 // External API for WhatsApp Bot & Partner Integrations (UMKM, Jasa, FAQ)
 // Rate limited: 60 requests per minute (plus per-token rate limit in ApiTokenMiddleware)
 Route::prefix('v1/external')->middleware(['throttle:60,1'])->group(function () {
-    Route::get('/umkm/search', [\App\Http\Controllers\ExternalApiController::class, 'searchUmkm'])
+    Route::get('/umkm/search', [ExternalApiController::class, 'searchUmkm'])
         ->middleware('api.token:umkm-read');
-    Route::get('/jasa/search', [\App\Http\Controllers\ExternalApiController::class, 'searchJasa'])
+    Route::get('/jasa/search', [ExternalApiController::class, 'searchJasa'])
         ->middleware('api.token:umkm-read');
 
-    Route::get('/faq/search', [\App\Http\Controllers\ExternalApiController::class, 'searchFaq'])
+    Route::get('/faq/search', [ExternalApiController::class, 'searchFaq'])
         ->middleware('api.token:faq-read');
-    Route::get('/config', [\App\Http\Controllers\ExternalApiController::class, 'getConfig'])
+    Route::get('/config', [ExternalApiController::class, 'getConfig'])
         ->middleware('api.token');
 
     // Owner endpoints (require PIN verification)
-    Route::post('/owner/verify-pin', [\App\Http\Controllers\ExternalApiController::class, 'verifyOwnerPin'])
+    Route::post('/owner/verify-pin', [ExternalApiController::class, 'verifyOwnerPin'])
         ->middleware('api.token:owner-verify');
-    Route::get('/owner/listings', [\App\Http\Controllers\ExternalApiController::class, 'getOwnerListings'])
+    Route::get('/owner/listings', [ExternalApiController::class, 'getOwnerListings'])
         ->middleware('api.token:owner-verify');
-    Route::post('/owner/toggle-listing', [\App\Http\Controllers\ExternalApiController::class, 'toggleListing'])
+    Route::post('/owner/toggle-listing', [ExternalApiController::class, 'toggleListing'])
         ->middleware('api.token:owner-toggle');
 });
 
 // WhatsApp Bot API (Dashboard as Brain)
 // All business logic handled in dashboard, n8n only routes
-use App\Http\Controllers\Api\WhatsappController;
 
 Route::prefix('whatsapp')->middleware(['api.token', 'throttle:60,1'])->group(function () {
     // Main entry point for n8n
@@ -129,13 +140,14 @@ Route::prefix('whatsapp')->middleware(['api.token', 'throttle:60,1'])->group(fun
         ->name('api.whatsapp.health');
 
     // Kabupaten Gateway Hub Routing
-    Route::post('/hub/route', [\App\Http\Controllers\Api\HubWhatsappController::class, 'route'])
+    Route::post('/hub/route', [HubWhatsappController::class, 'route'])
         ->name('api.whatsapp.hub.route');
 
     // Direct GOWA webhook (no n8n needed; verified via GOWA_WEBHOOK_SECRET HMAC)
+    // High IP cap because all citizens share the GOWA container IP; per-phone throttling runs in WaRateLimiter
     Route::post('/gowa-webhook', [WhatsappController::class, 'handleGowaWebhook'])
         ->withoutMiddleware(['api.token'])
-        ->middleware(['throttle:120,1'])
+        ->middleware(['throttle:600,1'])
         ->name('api.whatsapp.gowa-webhook');
 });
 
@@ -143,13 +155,12 @@ Route::prefix('whatsapp')->middleware(['api.token', 'throttle:60,1'])->group(fun
 Route::get('/health', [WhatsappController::class, 'health'])->name('api.health');
 
 // AI Assistant Webhook for n8n
-use App\Http\Controllers\Api\AiAssistantController;
 
 Route::post('/webhook/ai-chat', [AiAssistantController::class, 'handleChat'])
     ->middleware(['api.token', 'throttle:60,1'])
     ->name('api.webhook.aichat');
 
 // API Key Tester (requires Sanctum auth + Super Admin role)
-Route::post('/settings/ai/test', [\App\Http\Controllers\ApplicationProfileController::class, 'testApiKey'])
+Route::post('/settings/ai/test', [ApplicationProfileController::class, 'testApiKey'])
     ->middleware(['auth:sanctum', 'role:Super Admin', 'throttle:30,1'])
     ->name('api.settings.ai.test');

@@ -43,6 +43,24 @@ class AiHandler
                 return null;
             }
 
+            // Per-phone AI quota guard (protects Gemini Free Tier RPM/RPD from single-number spam)
+            if ($phone !== '' && ! WaRateLimiter::allowAi($phone)) {
+                $regionFallback = $profile->full_region_name ?? 'Kecamatan Besuk';
+
+                return [
+                    'success' => true,
+                    'intent' => 'ai_rate_limited',
+                    'ai_model' => 'rate_limiter',
+                    'reply' => "Mohon maaf Bapak/Ibu, Anda telah mencapai batas sementara pertanyaan otomatis.\n\n".
+                        "Silakan tunggu beberapa menit, atau gunakan menu cepat layanan {$regionFallback} dengan mengetik:\n".
+                        "• *MENU* — Daftar layanan\n".
+                        "• *SYARAT* — Persyaratan dokumen\n".
+                        "• *STATUS* — Lacak berkas\n".
+                        '• *PENGADUAN* — Lapor warga (24 jam)',
+                    'state_update' => null,
+                ];
+            }
+
             // 1. Memori AI (Ingat Nama & Konteks Percakapan)
             $userName = 'Belum diketahui';
             $history = [];
@@ -1155,6 +1173,6 @@ class AiHandler
             return rtrim($profile->public_url, '/');
         }
 
-        return rtrim(env('PUBLIC_BASE_URL', config('app.url')), '/');
+        return rtrim((string) (config('services.app_defaults.public_base_url') ?: config('app.url')), '/');
     }
 }

@@ -2,13 +2,16 @@
 
 namespace App\Services\WhatsApp;
 
+use App\Models\AppProfile;
+use App\Models\MasterLayanan;
 use App\Models\PelayananFaq;
+use App\Services\FaqSearchService;
 
 class SyaratHandler
 {
-    protected \App\Services\FaqSearchService $faqSearchService;
+    protected FaqSearchService $faqSearchService;
 
-    public function __construct(\App\Services\FaqSearchService $faqSearchService)
+    public function __construct(FaqSearchService $faqSearchService)
     {
         $this->faqSearchService = $faqSearchService;
     }
@@ -164,7 +167,7 @@ class SyaratHandler
         $keywordsLower = strtolower($keywords);
         foreach ($slugMap as $keyword => $slug) {
             if (str_contains($keywordsLower, $keyword)) {
-                $isActive = \App\Models\MasterLayanan::where('slug', $slug)
+                $isActive = MasterLayanan::where('slug', $slug)
                     ->where('is_active', true)
                     ->exists();
 
@@ -246,11 +249,11 @@ class SyaratHandler
 
     protected function getPublicUrl(): string
     {
-        $profile = \App\Models\AppProfile::first();
+        $profile = AppProfile::first();
         if ($profile && ! empty($profile->public_url)) {
             return rtrim($profile->public_url, '/');
         }
 
-        return rtrim(env('PUBLIC_BASE_URL', config('app.url')), '/');
+        return rtrim((string) (config('services.app_defaults.public_base_url') ?: config('app.url')), '/');
     }
 }

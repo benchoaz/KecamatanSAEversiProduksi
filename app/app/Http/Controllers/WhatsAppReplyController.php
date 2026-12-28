@@ -2,6 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SendBulkWhatsappMessage;
+use App\Services\WhatsApp\WaRateLimiter;
+use App\Services\WhatsApp\WhatsAppManager;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -12,7 +17,7 @@ class WhatsAppReplyController extends Controller
     /**
      * Send reply to WhatsApp via n8n webhook
      *
-     * @return \Illuminate\Http\JsonResponse
+     * @return JsonResponse
      */
     public function send(Request $request)
     {
@@ -37,13 +42,19 @@ class WhatsAppReplyController extends Controller
 
             // 1. PRIMARY: Active WhatsApp Provider (WAHA / Fonnte / UltraMsg / Generic HTTP)
             try {
-                $provider = \App\Services\WhatsApp\WhatsAppManager::driver();
+                $provider = WhatsAppManager::driver();
                 $result = $provider->sendMessage($phoneNormalized, $request->message);
 
                 if ($result['success'] ?? false) {
+                    if ($request->type === 'manual_reply') {
+                        WaRateLimiter::pauseBot($phoneNormalized, 30);
+                    }
+
                     Log::info('WhatsApp reply sent successfully via active provider', [
                         'provider' => $provider->getProviderType(),
-                        'phone' => $phoneNormalized,
+                        'phone_masked' => strlen($phoneNormalized) > 6
+                            ? substr($phoneNormalized, 0, 4).'****'.substr($phoneNormalized, -3)
+                            : '****',
                         'type' => $request->type,
                         'service_id' => $request->service_id,
                         'uuid' => $request->uuid,
@@ -70,7 +81,7 @@ class WhatsAppReplyController extends Controller
             }
 
             // 2. FALLBACK: n8n webhook
-            $n8nWebhookUrl = config('services.n8n.reply_webhook_url', env('N8N_REPLY_WEBHOOK_URL'));
+            $n8nWebhookUrl = config('services.n8n.reply_webhook_url');
 
             if (empty($n8nWebhookUrl)) {
                 Log::error('N8N_REPLY_WEBHOOK_URL not configured and primary provider failed');
@@ -137,7 +148,7 @@ class WhatsAppReplyController extends Controller
                 ],
             ]);
 
-        } catch (\Illuminate\Http\Client\ConnectionException $e) {
+        } catch (ConnectionException $e) {
             Log::error('Connection error sending WhatsApp reply', [
                 'error' => $e->getMessage(),
                 'data' => $request->all(),
@@ -166,7 +177,7 @@ class WhatsAppReplyController extends Controller
     /**
      * Send bulk reply to multiple phone numbers
      *
-     * @return \Illuminate\Http\JsonResponse
+     * @return JsonResponse
      */
     public function sendBulk(Request $request)
     {
@@ -185,54 +196,39 @@ class WhatsAppReplyController extends Controller
             ], 422);
         }
 
-        $results = [];
-        $successCount = 0;
-        $failureCount = 0;
+        $cumulativeDelaySeconds = 0;
+        $queuedCount = 0;
 
-        foreach ($request->phones as $phone) {
-            try {
-                $response = $this->send(new Request([
-                    'phone' => $phone,
-                    'message' => $request->message,
-                    'type' => $request->type,
-                ]));
-
-                $results[$phone] = [
-                    'success' => $response->getStatusCode() === 200,
-                    'status' => $response->getStatusCode(),
-                ];
-
-                if ($response->getStatusCode() === 200) {
-                    $successCount++;
-                } else {
-                    $failureCount++;
-                }
-
-            } catch (\Exception $e) {
-                $results[$phone] = [
-                    'success' => false,
-                    'error' => $e->getMessage(),
-                ];
-                $failureCount++;
+        foreach (array_values(array_unique($request->phones)) as $index => $phone) {
+            // Cumulative random 4–8s jitter per message to protect GOWA number from anti-spam bans
+            if ($index > 0) {
+                $cumulativeDelaySeconds += random_int(4, 8);
             }
+
+            SendBulkWhatsappMessage::dispatch(
+                (string) $phone,
+                (string) $request->message,
+                (string) $request->type
+            )->delay(now()->addSeconds($cumulativeDelaySeconds));
+
+            $queuedCount++;
         }
 
         return response()->json([
             'success' => true,
-            'message' => "Bulk reply completed: {$successCount} sent, {$failureCount} failed",
+            'queued' => true,
+            'message' => "Bulk reply queued: {$queuedCount} messages scheduled with 4-8s anti-ban jitter (~{$cumulativeDelaySeconds}s total)",
             'summary' => [
-                'total' => count($request->phones),
-                'success' => $successCount,
-                'failed' => $failureCount,
+                'total' => $queuedCount,
+                'estimated_duration_seconds' => $cumulativeDelaySeconds,
             ],
-            'results' => $results,
-        ]);
+        ], 202);
     }
 
     /**
      * Test WhatsApp connection
      *
-     * @return \Illuminate\Http\JsonResponse
+     * @return JsonResponse
      */
     public function testConnection(Request $request)
     {
@@ -291,11 +287,11 @@ class WhatsAppReplyController extends Controller
     /**
      * Get WhatsApp service status
      *
-     * @return \Illuminate\Http\JsonResponse
+     * @return JsonResponse
      */
     public function getStatus()
     {
-        $n8nWebhookUrl = config('services.n8n.reply_webhook_url', env('N8N_REPLY_WEBHOOK_URL'));
+        $n8nWebhookUrl = config('services.n8n.reply_webhook_url');
 
         return response()->json([
             'success' => true,

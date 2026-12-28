@@ -75,7 +75,7 @@ class JasaRegistrationBotHandler
                 'reply' => "🔧 *JASA ANDA SUDAH TERDAFTAR*\n\n".
                     "• Nama: *{$existing->display_name}*\n".
                     "• Keahlian: *{$existing->job_title}*\n".
-                    "• Area: Desa ".$this->cleanDesaLabel($existing->service_area)."\n".
+                    '• Area: Desa '.$this->cleanDesaLabel($existing->service_area)."\n".
                     "• Status: *{$statusLabel}*\n\n".
                     "Pilih tindakan:\n".
                     "1️⃣ Ketik *1* atau *BUKA* / *LIBUR* untuk ubah status siap terima kerja\n".
@@ -206,7 +206,7 @@ class JasaRegistrationBotHandler
         return [
             'success' => true,
             'intent' => 'jasa_reg_existing_retry',
-            'reply' => "Balas *1* (Ubah Buka/Libur), *2* (Hapus/Nonaktifkan Jasa), atau *MENU* untuk kembali.",
+            'reply' => 'Balas *1* (Ubah Buka/Libur), *2* (Hapus/Nonaktifkan Jasa), atau *MENU* untuk kembali.',
             'state_update' => self::STATE_EXISTING,
         ];
     }
@@ -316,7 +316,7 @@ class JasaRegistrationBotHandler
                 if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
                     $hint = $pendingName !== ''
                         ? "Untuk melanjutkan, cukup balas *nama desanya saja* untuk *{$pendingName}*."
-                        : "Untuk melanjutkan *Langkah 1/4*, silakan sebutkan *Nama Anda* dan *Nama Desa* (boleh langsung cerita santai).";
+                        : 'Untuk melanjutkan *Langkah 1/4*, silakan sebutkan *Nama Anda* dan *Nama Desa* (boleh langsung cerita santai).';
 
                     return [
                         'success' => true,
@@ -378,7 +378,7 @@ class JasaRegistrationBotHandler
                                 "• Jasa: *{$temp['job_title']}* — *{$priceLabel}*\n".
                                 ($description !== '' ? "• Keterangan: {$description}\n" : '').
                                 "\n*Langkah 3/4 — Foto Kerja / Alat (Opsional)*\n".
-                                "Silakan kirim *1 foto kerja/alat* di chat ini, atau ketik *LEWATI* jika belum ada foto.",
+                                'Silakan kirim *1 foto kerja/alat* di chat ini, atau ketik *LEWATI* jika belum ada foto.',
                             'state_update' => self::STATE_FOTO,
                         ];
                     }
@@ -605,7 +605,7 @@ class JasaRegistrationBotHandler
         return [
             'success' => true,
             'intent' => 'jasa_reg_photo_reminder',
-            'reply' => "Silakan kirim *1 foto kerja/alat* di chat ini, atau ketik *LEWATI* jika belum ada foto.",
+            'reply' => 'Silakan kirim *1 foto kerja/alat* di chat ini, atau ketik *LEWATI* jika belum ada foto.',
             'state_update' => self::STATE_FOTO,
         ];
     }
@@ -623,7 +623,7 @@ class JasaRegistrationBotHandler
             'intent' => 'jasa_reg_confirm_prompt',
             'reply' => "*Langkah 4/4 — Persetujuan Publik (UU PDP)*\n\n".
                 "• Nama: *{$temp['display_name']}*\n".
-                "• Area/Desa: *Desa ".$this->cleanDesaLabel($temp['service_area'])."*\n".
+                '• Area/Desa: *Desa '.$this->cleanDesaLabel($temp['service_area'])."*\n".
                 "• Jasa: *{$temp['job_title']}* ({$temp['job_category']})\n".
                 "• Tarif: *{$priceLabel}*\n".
                 "• Keterangan: {$desk}\n".
@@ -820,8 +820,8 @@ class JasaRegistrationBotHandler
     {
         try {
             $settings = WahaN8nSetting::getSettings();
-            $gowaBase = rtrim((string) ($settings?->waha_api_url ?: env('GOWA_API_URL', 'http://127.0.0.1:3099')), '/');
-            $basicAuth = (string) ($settings?->waha_api_key ?: env('GOWA_BASIC_AUTH', ''));
+            $gowaBase = rtrim((string) ($settings?->waha_api_url ?: config('services.gowa.url', 'http://127.0.0.1:3099')), '/');
+            $basicAuth = (string) ($settings?->waha_api_key ?: config('services.gowa.basic_auth', ''));
 
             $trimmedPath = trim($mediaPath);
             if (preg_match('#^https?://#i', $trimmedPath)) {
@@ -899,7 +899,7 @@ class JasaRegistrationBotHandler
         foreach ($desaNames as $dName) {
             $pattern = '/\b(?:desa\s+)?'.preg_quote($dName, '/').'\b/iu';
             if (preg_match($pattern, $clean)) {
-                $name = trim(preg_replace($pattern, '', $clean), " -–—,/");
+                $name = trim(preg_replace($pattern, '', $clean), ' -–—,/');
                 if ($name !== '') {
                     return [$name, $dName];
                 }
@@ -923,6 +923,7 @@ class JasaRegistrationBotHandler
                     if ($parsed !== null) {
                         $price = $parsed;
                         $descParts[] = $part;
+
                         continue;
                     }
                 }

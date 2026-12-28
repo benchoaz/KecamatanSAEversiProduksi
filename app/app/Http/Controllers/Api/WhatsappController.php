@@ -13,6 +13,7 @@ use App\Services\WhatsApp\OperatorComplaintReplyHandler;
 use App\Services\WhatsApp\PartnerComplaintReplyHandler;
 use App\Services\WhatsApp\StateHandler;
 use App\Services\WhatsApp\WaBotRouter;
+use App\Services\WhatsApp\WaRateLimiter;
 use App\Services\WhatsApp\WhatsAppManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -163,6 +164,22 @@ class WhatsappController extends Controller
                 return $this->successResponse(
                     'Maaf, sistem sedang dalam pemeliharaan. Silakan coba beberapa saat lagi.'
                 );
+            }
+
+            // Human-handoff auto-pause: stay silent for 30m after an officer replies manually,
+            // unless citizen explicitly types MENU/0/help/bantuan to resume the bot.
+            $resumeKeywords = ['menu', '0', 'help', 'bantuan', 'lihat menu', 'daftar menu'];
+            if (WaRateLimiter::isBotPaused($phone)) {
+                if (in_array(strtolower($message), $resumeKeywords, true)) {
+                    WaRateLimiter::resumeBot($phone);
+                } else {
+                    return response()->json([
+                        'success' => true,
+                        'ignored' => true,
+                        'reason' => 'bot_paused_human_handoff',
+                        'reply' => '',
+                    ]);
+                }
             }
 
             // Get or create session
@@ -350,7 +367,7 @@ class WhatsappController extends Controller
     public function handleGowaWebhook(Request $request): JsonResponse
     {
         // HMAC-SHA256 verification: mandatory in production when exposed externally
-        $secret = config('services.gowa.webhook_secret') ?: env('GOWA_WEBHOOK_SECRET');
+        $secret = config('services.gowa.webhook_secret');
         if (empty($secret)) {
             if (app()->isProduction()) {
                 return response()->json(['success' => false, 'message' => 'Webhook secret not configured in production'], 401);
@@ -534,6 +551,11 @@ class WhatsappController extends Controller
         $botNumber = preg_replace('/[^0-9]/', '', (string) (WahaN8nSetting::getSettings()?->bot_number ?? ''));
         if ($botNumber !== '' && $phone === $botNumber) {
             return response()->json(['success' => true, 'ignored' => true, 'reason' => 'self_number']);
+        }
+
+        // Per-phone rate limit (protects bot without penalizing other citizens sharing GOWA IP)
+        if (! WaRateLimiter::allowChat($phone)) {
+            return response()->json(['success' => true, 'rate_limited' => true, 'reason' => 'per_phone_limit']);
         }
 
         // 4. Strict Idempotency / Deduplication Lock (prevents duplicate replies on GOWA webhook retries)

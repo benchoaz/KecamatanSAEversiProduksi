@@ -3,6 +3,7 @@
 namespace App\Services\WhatsApp;
 
 use App\Models\WhatsappSession;
+use App\Services\FaqSearchService;
 
 class StateHandler
 {
@@ -336,7 +337,7 @@ class StateHandler
                 }
             }
 
-            $faq = app(\App\Services\FaqSearchService::class)->search($lower);
+            $faq = app(FaqSearchService::class)->search($lower);
             if (! empty($faq['found'])) {
                 $session->clear();
 
@@ -403,7 +404,7 @@ class StateHandler
      */
     protected function handleMenuEkonomi(WhatsappSession $session, string $message): array
     {
-        $baseUrl = env('PUBLIC_BASE_URL', config('app.url', 'https://localhost'));
+        $baseUrl = (string) (config('services.app_defaults.public_base_url') ?: config('app.url', 'https://localhost'));
 
         if ($this->isSelection($message, '1')) {
             return $this->umkmHandler->browseFeatured();
