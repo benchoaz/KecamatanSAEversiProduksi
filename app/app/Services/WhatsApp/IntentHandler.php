@@ -142,11 +142,11 @@ class IntentHandler
         if ($state && str_starts_with($state, 'NAV_PATH:')) {
             $path = str_replace('NAV_PATH:', '', $state);
 
-            return $this->handleMenuNavigation($phone, $messageLower, $path);
+            return $this->handleMenuNavigation($phone, $message, $path);
         }
 
         if ($session && $session->state === 'KK_SUBMENU') {
-            return $this->handleKkSubmenu($phone, $messageLower);
+            return $this->handleKkSubmenu($phone, $message);
         }
 
         // --- NEW: Prioritize Submenu States over Root Numbers ---
@@ -220,12 +220,16 @@ class IntentHandler
 
         // --- KEYWORD FALLBACKS ---
 
-        // Direct tracking code check (legacy 6-digit OR new 8-char alphanumeric containing at least 1 digit)
+        // Direct or embedded tracking code check ("8F3K9A12", "123456", or "cek berkas kode 8F3K9A12 pak")
+        $embeddedCode = $this->statusHandler->extractTrackingCode($message);
         if (
-            preg_match('/^[0-9]{6}$/', $messageLower)
-            || (strlen($messageLower) === 8 && preg_match('/^[a-z0-9]{8}$/', $messageLower) && preg_match('/[0-9]/', $messageLower))
+            $embeddedCode !== null
+            && (
+                preg_match('/^(?:#|LAPOR-)?[A-Za-z0-9\-]{6,36}$/', trim($message))
+                || preg_match('/\b(status|cek|lacak|berkas|pin|kode)\b/iu', $messageLower)
+            )
         ) {
-            return $this->statusHandler->handle($phone, strtoupper($messageLower));
+            return $this->statusHandler->handle($phone, $embeddedCode);
         }
 
         // Status check intent
@@ -240,7 +244,7 @@ class IntentHandler
             return $this->statusHandler->handleForgotPin($phone);
         }
 
-        // SYARAT (requirements) intent - with link when no specific query
+        // SYARAT (requirements) intent - with AI backup for typos, regional languages & nuanced sub-cases
         if (
             str_starts_with($messageLower, 'syarat') ||
             str_starts_with($messageLower, 'buat') ||
@@ -263,7 +267,21 @@ class IntentHandler
                 }
             }
 
-            return $this->syaratHandler->search($query);
+            $syaratRes = $this->syaratHandler->search($query);
+            $queryWords = count(preg_split('/\s+/u', $query) ?: []);
+
+            // Backup to AiHandler when FAQ lookup fails (typo/regional dialect) or returns multiple ambiguous topics on a natural question
+            if (
+                ($syaratRes['intent'] ?? '') === 'syarat_not_found'
+                || (($syaratRes['intent'] ?? '') === 'syarat_suggestions' && ($queryWords >= 3 || str_contains($message, '?')))
+            ) {
+                $aiResponse = $this->aiHandler->handle($phone, $message, $state);
+                if ($aiResponse !== null) {
+                    return $aiResponse;
+                }
+            }
+
+            return $syaratRes;
         }
 
         // Guided Jasa / Service Provider Registration & Removal (UU PDP) via WhatsApp
@@ -461,9 +479,10 @@ class IntentHandler
             }
         }
 
+        $messageLower = strtolower(trim($message));
         $activeMapping = $this->getActiveMenuMapping($currentMenu);
         foreach ($activeMapping as $number => $item) {
-            if ($this->isSelection($message, (string) $number)) {
+            if ($this->isSelection($messageLower, (string) $number)) {
                 $action = $item['action'] ?? 'custom';
                 if ($action === 'submenu' && ! empty($item['children'])) {
                     $origIdx = $item['_original_index'] ?? ($number - 1);
@@ -480,6 +499,22 @@ class IntentHandler
                 }
 
                 return $this->executeMenuAction($action, $phone, $item);
+            }
+        }
+
+        // Do not trap citizens in a submenu re-render loop if they typed a natural question or tracking code
+        if ($message !== 'RE-RENDER' && trim($message) !== '') {
+            $code = $this->statusHandler->extractTrackingCode($message);
+            if ($code !== null) {
+                return $this->statusHandler->handle($phone, $code);
+            }
+
+            $words = count(preg_split('/\s+/u', trim($message)) ?: []);
+            if ($words >= 2 || str_contains($message, '?')) {
+                $aiRes = $this->aiHandler->handle($phone, $message, 'NAV_PATH:'.$path);
+                if ($aiRes !== null) {
+                    return $aiRes;
+                }
             }
         }
 
@@ -637,11 +672,15 @@ class IntentHandler
         ];
     }
 
-    public function handleKkSubmenu(string $phone, string $messageLower): array
+    public function handleKkSubmenu(string $phone, string $message): array
     {
+        $messageLower = strtolower(trim($message));
         $baseUrl = $this->getPublicUrl();
 
-        if ($this->isSelection($messageLower, '1') || str_contains($messageLower, 'pecah')) {
+        if (
+            $this->isSelection($messageLower, '1')
+            || preg_match('/\b(pecah|nikah|menikah|manten|kawin|pisah|keluarga\s+baru|pindah)\b/u', $messageLower)
+        ) {
             return [
                 'success' => true,
                 'intent' => 'kk_pecah',
@@ -658,7 +697,10 @@ class IntentHandler
             ];
         }
 
-        if ($this->isSelection($messageLower, '2') || str_contains($messageLower, 'anak') || str_contains($messageLower, 'kelahiran')) {
+        if (
+            $this->isSelection($messageLower, '2')
+            || preg_match('/\b(anak|kelahiran|lahir|lahiran|bayi|balita)\b/u', $messageLower)
+        ) {
             return [
                 'success' => true,
                 'intent' => 'kk_tambah_anak',
@@ -676,7 +718,10 @@ class IntentHandler
             ];
         }
 
-        if ($this->isSelection($messageLower, '3') || str_contains($messageLower, 'hilang') || str_contains($messageLower, 'rusak')) {
+        if (
+            $this->isSelection($messageLower, '3')
+            || preg_match('/\b(hilang|ilang|kehilangan|rusak|sobek|robek|luntur|kebakar|terbakar|basah)\b/u', $messageLower)
+        ) {
             return [
                 'success' => true,
                 'intent' => 'kk_hilang_rusak',
@@ -694,6 +739,15 @@ class IntentHandler
 
         if ($messageLower === 'menu' || $messageLower === 'kembali' || $messageLower === '0') {
             return $this->getMainMenu($phone);
+        }
+
+        // Delegate other natural questions/sub-cases (e.g. "ubah pendidikan di KK gimana?") to AiHandler
+        $words = count(preg_split('/\s+/u', trim($message)) ?: []);
+        if ($words >= 2 || str_contains($message, '?')) {
+            $aiRes = $this->aiHandler->handle($phone, $message, 'KK_SUBMENU');
+            if ($aiRes !== null) {
+                return $aiRes;
+            }
         }
 
         return [

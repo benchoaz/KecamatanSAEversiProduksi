@@ -25,62 +25,84 @@ class StatusHandler
             }
             $phone = (string) $phone;
         }
-        // If a specific query (PIN or UUID) is provided
-        if ($query) {
-            $queryLower = strtolower(trim($query));
-            if ($queryLower === 'lupa' || $queryLower === 'forgot' || str_contains($queryLower, 'pin')) {
+        // If a specific query (PIN, sentence containing code, or question) is provided
+        if ($query && strtoupper(trim($query)) !== 'STATUS') {
+            $queryTrim = trim($query);
+            $queryLower = strtolower($queryTrim);
+            if ($queryLower === 'lupa' || $queryLower === 'forgot' || str_contains($queryLower, 'lupa pin') || $queryLower === 'lupin') {
                 return $this->handleForgotPin($phone);
             }
 
+            $extractedCode = $this->extractTrackingCode($queryTrim);
             $senderPhone = $this->normalizePhone($phone);
-            $normalizedQuery = ltrim(trim($query), '#');
-            $upperQuery = strtoupper($normalizedQuery);
 
-            // Try cache first for PIN/Code/UUID lookup (store base reply without sender-specific securityWarning)
-            $cacheKey = $this->getCacheKey('pin', $upperQuery);
-            $cached = Cache::get($cacheKey);
+            if ($extractedCode !== null) {
+                $upperQuery = strtoupper($extractedCode);
+                $cacheKey = $this->getCacheKey('pin', $upperQuery);
+                $cached = Cache::get($cacheKey);
 
-            if ($cached && isset($cached['record_phone'], $cached['result'])) {
-                $securityWarning = ($senderPhone !== $cached['record_phone'])
-                    ? "⚠️ _Perhatian: Anda melacak berkas yang terdaftar dengan nomor WhatsApp lain._\n\n"
-                    : '';
-                $result = $cached['result'];
-                $result['reply'] = $securityWarning.$result['reply'];
+                if ($cached && isset($cached['record_phone'], $cached['result'])) {
+                    $securityWarning = ($senderPhone !== $cached['record_phone'])
+                        ? "⚠️ _Perhatian: Anda melacak berkas yang terdaftar dengan nomor WhatsApp lain._\n\n"
+                        : '';
+                    $result = $cached['result'];
+                    $result['reply'] = $securityWarning.$result['reply'];
 
-                return $result;
-            }
-
-            $service = PublicService::whereRaw('UPPER(tracking_code) = ?', [$upperQuery])
-                ->orWhere('uuid', $normalizedQuery)
-                ->first();
-
-            if ($service) {
-                $recordPhone = $this->normalizePhone($service->whatsapp);
-
-                $baseResult = [
-                    'success' => true,
-                    'intent' => 'status',
-                    'reply' => $this->formatSingleStatus($service),
-                    'state_update' => 'ADM_SUBMENU',
-                ];
-
-                // Update AI Memory hanya jika pelacak adalah pemilik nomor WA terdaftar
-                if ($senderPhone === $recordPhone) {
-                    $this->updateAiMemory($senderPhone, $service->nama_pemohon);
+                    return $result;
                 }
 
-                // Cache base result without sender-specific warning so owners never see a stale non-owner warning
-                Cache::put($cacheKey, [
-                    'record_phone' => $recordPhone,
-                    'result' => $baseResult,
-                ], self::CACHE_TTL);
+                $service = PublicService::whereRaw('UPPER(tracking_code) = ?', [$upperQuery])
+                    ->orWhere('uuid', strtolower($extractedCode))
+                    ->first();
 
-                $securityWarning = ($senderPhone !== $recordPhone)
-                    ? "⚠️ _Perhatian: Anda melacak berkas yang terdaftar dengan nomor WhatsApp lain._\n\n"
-                    : '';
-                $baseResult['reply'] = $securityWarning.$baseResult['reply'];
+                if ($service) {
+                    $recordPhone = $this->normalizePhone($service->whatsapp);
 
-                return $baseResult;
+                    $baseResult = [
+                        'success' => true,
+                        'intent' => 'status',
+                        'reply' => $this->formatSingleStatus($service),
+                        'state_update' => 'ADM_SUBMENU',
+                    ];
+
+                    if ($senderPhone === $recordPhone) {
+                        $this->updateAiMemory($senderPhone, $service->nama_pemohon);
+                    }
+
+                    Cache::put($cacheKey, [
+                        'record_phone' => $recordPhone,
+                        'result' => $baseResult,
+                    ], self::CACHE_TTL);
+
+                    $securityWarning = ($senderPhone !== $recordPhone)
+                        ? "⚠️ _Perhatian: Anda melacak berkas yang terdaftar dengan nomor WhatsApp lain._\n\n"
+                        : '';
+                    $baseResult['reply'] = $securityWarning.$baseResult['reply'];
+
+                    return $baseResult;
+                }
+
+                $baseUrl = rtrim($this->getPublicUrl(), '/');
+
+                return [
+                    'success' => true,
+                    'intent' => 'status_code_not_found',
+                    'reply' => "Kode lacak *{$upperQuery}* belum ditemukan di sistem kami.\n\n".
+                        "Mohon periksa kembali penulisan kode (6 angka PIN lama atau 8 karakter kode baru).\n".
+                        "• Lupa kode lacak? Ketik *LUPA*\n".
+                        "• Cek via website: {$baseUrl}/layanan\n\n".
+                        'Ketik *MENU* atau *0* untuk kembali.',
+                    'state_update' => 'WAITING_STATUS_PIN',
+                ];
+            }
+
+            // No tracking code found in query: if user asked a natural question (e.g. "kode lacak dilihat dimana?"), delegate to AI
+            $wordCount = count(preg_split('/\s+/u', $queryTrim) ?: []);
+            if (str_contains($queryTrim, '?') || $wordCount >= 2) {
+                $aiRes = app(AiHandler::class)->handle($phone, $queryTrim, 'WAITING_STATUS_PIN');
+                if ($aiRes !== null) {
+                    return $aiRes;
+                }
             }
         }
 
@@ -240,6 +262,128 @@ class StatusHandler
         }
 
         return $services ?? collect();
+    }
+
+    /**
+     * Extract a valid tracking code (UUID, LAPOR-XXXX, 8-char alphanumeric with digit, or 6-digit PIN)
+     * from either a bare code or a natural-language sentence.
+     */
+    public function extractTrackingCode(string $text): ?string
+    {
+        $clean = trim($text);
+        if ($clean === '') {
+            return null;
+        }
+
+        // 1. Full UUID
+        if (preg_match('/\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i', $clean, $m)) {
+            return strtolower($m[1]);
+        }
+
+        // 2. Prefixed LAPOR-XXXXXX or #XXXXXX
+        if (preg_match('/\bLAPOR-([A-Z0-9]{6,10})\b/i', $clean, $m)) {
+            return strtoupper($m[1]);
+        }
+
+        // 3. Bare exact 6-digit or 8-char alphanumeric with at least 1 digit
+        $bare = ltrim($clean, '#');
+        if (preg_match('/^[0-9]{6}$/', $bare)) {
+            return $bare;
+        }
+        if (strlen($bare) === 8 && preg_match('/^[A-Za-z0-9]{8}$/', $bare) && preg_match('/[0-9]/', $bare)) {
+            return strtoupper($bare);
+        }
+
+        // 4. Embedded inside sentence: 8-char alphanumeric containing BOTH letter and digit (avoids matching ordinary words/dates)
+        if (preg_match_all('/\b([A-Za-z0-9]{8})\b/', $clean, $matches)) {
+            foreach ($matches[1] as $candidate) {
+                if (preg_match('/[A-Za-z]/', $candidate) && preg_match('/[0-9]/', $candidate)) {
+                    return strtoupper($candidate);
+                }
+            }
+        }
+
+        // 5. Embedded 6-digit PIN inside sentence (avoid phone numbers >= 10 digits thanks to \b)
+        if (preg_match('/\b([0-9]{6})\b/', $clean, $m)) {
+            return $m[1];
+        }
+
+        return null;
+    }
+
+    /**
+     * Privacy-safe status lookup for anonymous Website Chatbot visitors (UU PDP compliant: masks applicant name).
+     *
+     * @return array{reply: string, intent: string, source_engine: string}|null
+     */
+    public function lookupForWebChat(string $code): ?array
+    {
+        $upper = strtoupper(trim($code));
+        $service = PublicService::whereRaw('UPPER(tracking_code) = ?', [$upper])
+            ->orWhere('uuid', strtolower(trim($code)))
+            ->first();
+
+        $baseUrl = rtrim($this->getPublicUrl(), '/');
+
+        if (! $service) {
+            return [
+                'reply' => "Kode lacak *{$upper}* belum ditemukan di sistem kami.\n\nMohon pastikan penulisan 6 angka / 8 karakter kode lacak sudah benar, atau cek melalui halaman resmi:\n{$baseUrl}/layanan",
+                'intent' => 'web_status_not_found',
+                'source_engine' => 'web_status_lookup',
+            ];
+        }
+
+        $maskedName = ($service->is_sensitive || $service->privacy_type !== PublicService::PRIVACY_NORMAL)
+            ? 'Dirahasiakan'
+            : $this->maskApplicantName((string) $service->nama_pemohon);
+
+        $statusLabel = trim((string) preg_replace('/^[^\p{L}\p{N}]+/u', '', $this->getStatusBadge((string) $service->status)));
+        $trackingUrl = "{$baseUrl}/layanan?q={$service->tracking_code}";
+
+        $lines = [
+            '*INFORMASI STATUS BERKAS / LAYANAN*',
+            '',
+            "• Pemohon: *{$maskedName}*",
+            "• Layanan: {$service->jenis_layanan}",
+            "• Kode Lacak: *{$service->tracking_code}*",
+            "• Status: *{$statusLabel}*",
+            '• Tanggal Pengajuan: '.$service->created_at->format('d/m/Y'),
+        ];
+
+        $publicResp = $service->effective_public_response;
+        if (! $service->is_sensitive && ! empty($publicResp)) {
+            $lines[] = '';
+            $lines[] = "*Tanggapan Petugas:*\n{$publicResp}";
+        }
+
+        $lines[] = '';
+        $lines[] = "Detail lengkap dapat dilihat di:\n{$trackingUrl}";
+
+        return [
+            'reply' => implode("\n", $lines),
+            'intent' => 'web_status_found',
+            'source_engine' => 'web_status_lookup',
+        ];
+    }
+
+    protected function maskApplicantName(string $name): string
+    {
+        $trimmed = trim($name);
+        if ($trimmed === '' || strcasecmp($trimmed, 'ANONIM') === 0) {
+            return 'ANONIM';
+        }
+
+        $parts = preg_split('/\s+/u', $trimmed) ?: [];
+        $masked = array_map(function (string $w) {
+            $len = mb_strlen($w);
+            if ($len <= 2) {
+                return mb_substr($w, 0, 1).'*';
+            }
+
+            return mb_substr($w, 0, 2).str_repeat('*', min(4, $len - 2));
+        }, $parts);
+
+        return implode(' ', $masked);
     }
 
     /**

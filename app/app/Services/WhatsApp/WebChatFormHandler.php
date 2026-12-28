@@ -64,6 +64,19 @@ class WebChatFormHandler
         $lower = mb_strtolower($trimmed);
         $wordCount = count(preg_split('/\s+/u', $lower) ?: []);
 
+        // 2-0. Live Pelayanan / Berkas Tracking Code Lookup right inside Web Chat (UU PDP masked)
+        $statusHandler = app(StatusHandler::class);
+        $trackingCode = $statusHandler->extractTrackingCode($trimmed);
+        if (
+            $trackingCode !== null
+            && (
+                preg_match('/^(?:#|LAPOR-)?[A-Za-z0-9\-]{6,36}$/', $trimmed)
+                || preg_match('/\b(status|cek|lacak|berkas|pin|kode|layanan|pengajuan)\b/u', $lower)
+            )
+        ) {
+            return $statusHandler->lookupForWebChat($trackingCode);
+        }
+
         // 2a. Explicit complaint intent (even short/abbreviated like "sya mau mengadu", "sy mo lapor", "mw ngadu")
         if ($this->looksLikeExplicitShortComplaint($lower)) {
             return $this->startBlankComplaint($cacheKey);

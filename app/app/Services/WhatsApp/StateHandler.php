@@ -143,6 +143,10 @@ class StateHandler
         }
 
         // 4. HANDLE WITHIN ACTIVE MODE (with empty-search topic-switch fallback for Jasa & UMKM)
+        if (str_starts_with((string) $session->state, 'NAV_PATH:')) {
+            return $this->intentHandler->handle($session->phone, $message);
+        }
+
         if ($session->state === 'MENU_JASA') {
             $jasaRes = $this->jasaHandler->search($message, $session->phone);
             if (! empty($jasaRes['not_found'])) {
@@ -168,7 +172,7 @@ class StateHandler
         }
 
         return match ($session->state) {
-            'KK_SUBMENU' => $this->intentHandler->handleKkSubmenu($session->phone, $messageLower),
+            'KK_SUBMENU' => $this->intentHandler->handleKkSubmenu($session->phone, $message),
             'ADM_SUBMENU', 'MENU_ADMIN' => $this->handleMenuAdmin($session, $messageLower),
             'MAIN_MENU' => $this->intentHandler->handle($session->phone, $message),
             'MENU_EKONOMI' => $this->handleMenuEkonomi($session, $messageLower),
