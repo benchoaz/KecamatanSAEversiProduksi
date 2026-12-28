@@ -1,0 +1,56 @@
+name: BesukSAE Quality & Security CI
+
+on:
+  push:
+    branches: [main, "chore/**", "feat/**", "fix/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  laravel-quality:
+    name: PHP 8.3 (Audit, Pint, Unit & Feature Tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, intl, gd, zip, bcmath, exif, pdo_mysql, redis
+          coverage: none
+
+      - name: Install Composer Dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Composer Security Audit
+        run: composer audit --no-interaction
+
+      - name: Prepare Laravel Testing Environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Run Unit & Feature Test Suite
+        run: php vendor/bin/phpunit tests/Unit tests/Feature/GowaWebhookFeatureTest.php tests/Feature/ModuleRoleAuthorizationTest.php tests/Feature/OpenDataZeroPiiContractTest.php
+
+  python-services:
+    name: Python Forensic & DevKit Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile Forensic Microservice & DevKit Scripts
+        run: |
+          python -m py_compile services/forensic/forensic_service.py
+          python -m py_compile .agents/plugins/besuksae-devkit/scripts/safety_gate.py
+          python -m py_compile .agents/plugins/besuksae-devkit/scripts/besuksae_mcp.py
+          python -m py_compile .agents/plugins/besuksae-devkit/skills/whatsapp-gowa-debugger/scripts/simulate_gowa_webhook.py

@@ -1,0 +1,12 @@
+{
+  "name": "besuksae-devkit",
+  "author": {
+    "name": "Kecamatan Besuk Engineering Team",
+    "url": "https://kecamatanbesuk.web.id"
+  },
+  "homepage": "https://kecamatanbesuk.web.id",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/benchoaz/KecamatanSAEversiProduksi.git"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "besuksae-ops": {
+      "command": "python",
+      "args": [
+        "c:/BesukSAE/.agents/plugins/besuksae-devkit/scripts/besuksae_mcp.py"
+      ],
+      "env": {
+        "BESUKSAE_ROOT": "c:/BesukSAE"
+      }
+    }
+  }
+}

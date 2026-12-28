@@ -1,22 +1,27 @@
 # 🏛️ ARSITEKTUR PROYEK: KecamatanSAE
 > **Dokumen Wajib Dibaca oleh AI Sebelum Melakukan Perubahan Apapun**
-> Versi Terakhir: 11 Mei 2026 | Diaudit langsung dari VPS Produksi oleh Antigravity AI
+> Versi Terakhir: Desember 2026 | Diselaraskan dengan Unified Docker Stack (Laravel 13 + Filament v5 + GOWA + Forensic)
 
 ---
 
-## 🖥️ STATUS VPS PRODUKSI (Diverifikasi Langsung)
+## 🖥️ STATUS VPS PRODUKSI (Unified Docker Stack)
 
-**Server**: `43.134.166.153` | **Domain**: `kecamatanbesuk.web.id`
+**Server**: `43.173.6.29` (`/home/ubuntu/kecamatanSAE`) | **Domain**: `https://kecamatanbesuk.web.id`
 
-### Container yang Berjalan (Docker):
-| Container | Status | Port | Fungsi |
+### Container yang Berjalan (`docker-compose.yml` Terpadu):
+| Container | Service | Port | Fungsi |
 |---|---|---|---|
-| `traefik-gateway` | ✅ Up 5 days (healthy) | 80, 443 | Reverse Proxy & SSL |
-| `kecamatan-nginx` | ✅ Up 5 days | 80 (internal) | Web Server |
-| `kecamatan-app` | ✅ Up 28 hours (healthy) | 9000 (PHP-FPM) | Laravel Application |
-| `kecamatan-db` | ✅ Up 5 days (healthy) | 3306 | MariaDB 10.11 |
-| `kecamatan-redis` | ✅ Up 5 days (healthy) | 6379 | Cache & Session |
-| `kecamatan-scheduler` | ✅ Up 2 days (healthy) | 9000 | Laravel Scheduler |
+| `traefik-gateway` | `gateway` | 80, 443 | Reverse Proxy Traefik v3.3 & ACME SSL |
+| `kecamatan-nginx` | `nginx` | `127.0.0.1:8000->80` | Web Server Nginx Alpine |
+| `kecamatan-app` | `app` | 9000 (PHP-FPM) | Laravel 13 + Filament 5 + Livewire 4 (PHP 8.3) |
+| `kecamatan-scheduler` | `scheduler` | internal | Laravel Scheduler (`schedule:work`) |
+| `kecamatan-queue` | `queue` | internal | Queue Worker (`--queue=whatsapp,default`) |
+| `kecamatan-video-worker` | `video-worker` | internal | FFmpeg Video Render Worker (`--queue=video_render`) |
+| `gowa-kecamatan` | `gowa` | `127.0.0.1:3099->3000` | WhatsApp Gateway Go Native (menggantikan WAHA + n8n) |
+| `kecamatan-forensic` | `forensic` | `127.0.0.1:8001->8001` | Document Forensics (FastAPI + OpenCV + pyzbar) |
+| `kecamatan-db` | `db` | 3306 (internal) | MariaDB 10.11 |
+| `kecamatan-redis` | `redis` | 6379 (internal) | Cache & Session (`allkeys-lru`) |
+| `kecamatan-redis-queue` | `redis-queue` | 6379 (internal) | Dedicated Queue Broker (`noeviction`) |
 
 ### Volume Mapping Nginx (Kritis!):
 ```
@@ -84,32 +89,42 @@ Dokumen ini adalah **"Peta Navigasi"** dan **"Kitab Aturan"** bagi siapapun (man
 
 ```
 KecamatanSAEversiProduksi/
-├── app/                     ← Seluruh kode Laravel (MAIN APPLICATION)
+├── .agents/                 ← Customizations Antigravity (Skills, Plugins, Rules, Hooks, MCP)
+│   ├── skills/vps-deploy/   ← Runbook & skrip deploy VPS produksi
+│   └── plugins/besuksae-devkit/ ← Rules AGENTS.md, safety hooks, MCP ops, & 4 domain skills
+├── app/                     ← Seluruh kode Laravel 13 (MAIN APPLICATION)
 │   ├── app/                 ← Logika inti aplikasi
 │   │   ├── Console/         ← Artisan commands & scheduler
-│   │   ├── Filament/        ← [LEGACY] Sisa konfigurasi Filament (tidak aktif)
-│   │   ├── Helpers/         ← Helper function global
+│   │   ├── Filament/        ← Filament v5 Admin & Desa Panels (Schemas + Livewire v4)
+│   │   ├── Helpers/         ← Helper function global (`profile_helper.php`)
 │   │   ├── Http/
 │   │   │   ├── Controllers/ ← Semua controller (lihat detail di bawah)
 │   │   │   └── Middleware/  ← Guard & filter request
-│   │   ├── Models/          ← 72 Model database (lihat detail di bawah)
-│   │   ├── Services/        ← Business Logic Layer (18+ service)
-│   │   │   └── WhatsApp/    ← Seluruh logika bot WhatsApp
+│   │   ├── Jobs/            ← Async jobs (WhatsApp, News Distribution, Video Render)
+│   │   ├── Models/          ← 98 Model database (lihat detail di bawah)
+│   │   ├── Services/        ← Business Logic Layer (60+ service lintas domain)
+│   │   │   ├── DocumentForensics/ ← Klien & pipeline audit keaslian dokumen
+│   │   │   ├── Hub/         ← Routing Kabupaten Gateway
+│   │   │   ├── News/        ← AI Writer & orkestrator distribusi berita multi-CMS
+│   │   │   ├── SocialMedia/ ← Meta Graph API v21.0 (FB/IG) & TikTok Open API v2
+│   │   │   └── WhatsApp/    ← Seluruh logika bot WhatsApp GOWA & SAPA BESUK AI
 │   │   └── Traits/          ← Shared behavior (Auditable, dsb)
 │   ├── database/
-│   │   ├── migrations/      ← Perubahan struktur database
+│   │   ├── migrations/      ← 204+ migrasi struktur database
 │   │   └── seeders/         ← Data awal & konfigurasi default
 │   ├── resources/views/     ← Blade templates (UI)
 │   ├── routes/              ← Definisi URL aplikasi
 │   │   ├── web.php          ← Route landing page & auth
 │   │   ├── kecamatan.php    ← Route dashboard kecamatan
 │   │   ├── desa.php         ← Route dashboard desa
-│   │   └── public/          ← Route publik (layanan warga)
-│   └── storage/app/public/  ← File upload warga (berkas, foto)
+│   │   ├── api.php          ← Open Data v1, Partner API v1, GOWA Webhook, Sanctum
+│   │   └── public/          ← Route publik (`layanan.php`, `economy.php`, `warga.php`)
+│   └── storage/app/public/  ← File upload warga (berkas, foto, media UMKM)
 │
-├── gateway/                 ← Konfigurasi Traefik reverse proxy
-├── docker-compose.vps.yml   ← Konfigurasi Docker PRODUKSI (VPS)
-├── docker-compose.local.yml ← Konfigurasi Docker LOKAL
+├── services/
+│   └── forensic/            ← Microservice FastAPI + OpenCV headless + pyzbar
+├── gateway/                 ← Konfigurasi Traefik v3.3 reverse proxy
+├── docker-compose.yml       ← Konfigurasi Unified Docker Stack Produksi
 └── ARCHITECTURE.md          ← FILE INI (Panduan Arsitektur)
 ```
 
@@ -226,28 +241,29 @@ Model dikelompokkan berdasarkan domain:
 
 ---
 
-## 🤖 ARSITEKTUR WHATSAPP BOT
+## 🤖 ARSITEKTUR WHATSAPP BOT (GOWA DIRECT + ASYNC QUEUE)
 
 ```
-[Pesan Masuk dari Warga]
+[Pesan Masuk dari Warga / Petugas / Mitra]
         │
         ▼
-[WhatsAppReplyController] ← Webhook dari WAHA
-        │
-        ▼
-[WhatsApp/WhatsAppManager] ← Distributor Utama
-        │
-   ┌────┴────────────────────────────────┐
-   │                                     │
-[IntentHandler]                    [AiHandler]
-(Pesan Terstruktur:                (Pesan Bebas:
- MENU, STATUS, dll)                 AI Gemini/OpenAI)
-   │                                     │
-   ├── StateHandler (Menu interaktif)    └── AiMemory (Ingat nama user)
-   ├── StatusHandler (Cek status)
-   ├── SyaratHandler (Info syarat)
-   ├── ComplaintHandler (Pengaduan)
-   └── UmkmHandler (Marketplace)
+[GOWA Container (Go Native)] ──HMAC-SHA256──► [WhatsappController::handleGowaWebhook]
+                                                        │ (HTTP 200 < 15ms, anti-group & dedupe)
+                                                        ▼
+                                            [Queue: ProcessIncomingWhatsappMessage]
+                                                        │
+                                                        ▼
+                                            [WhatsappController::handle]
+                                                        │
+   ┌──────────────────────────┬─────────────────────────┼─────────────────────────┐
+   ▼                          ▼                         ▼                         ▼
+[Operator/Partner Reply]  [WaBotRouter]          [StateHandler]            [IntentHandler]
+(Native WA Reply aduan)   (Berita & Promo UMKM)  (Sesi form multi-step)    (MENU, STATUS, Syarat,
+                                                                            Pengaduan, UMKM, Jasa)
+                                                                                  │
+                                                                                  ▼
+                                                                             [AiHandler]
+                                                                       (Gemini SAPA BESUK + AiMemory)
 ```
 
 ### Aturan Kritis AiMemory:
