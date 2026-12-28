@@ -17,17 +17,14 @@ class DashboardController extends Controller
         $currentUser = auth()->user();
         abort_unless($currentUser->desa_id === null, 403);
 
-        $desaAgg = Cache::remember('kecamatan:dashboard:desa_agg', 300, function () {
-            return Desa::selectRaw('COUNT(*) as jumlah_desa, COALESCE(SUM(jumlah_penduduk), 0) as total_penduduk, MAX(updated_at) as last_updated')
-                ->first();
-        });
+        $desaAgg = $this->getDesaAggregates();
 
         $stats = [
-            'jumlah_desa' => (int) ($desaAgg->jumlah_desa ?? 0),
+            'jumlah_desa' => $desaAgg['jumlah_desa'],
             'pengunjung_hari_ini' => PengunjungKecamatan::hariIni()->count(),
-            'total_penduduk' => (int) ($desaAgg->total_penduduk ?? 0),
+            'total_penduduk' => $desaAgg['total_penduduk'],
             'surat_bulan_ini' => Submission::whereBetween('created_at', [now()->startOfMonth(), now()->endOfMonth()])->count(),
-            'last_updated' => $desaAgg->last_updated ?? null,
+            'last_updated' => $desaAgg['last_updated'],
         ];
 
         $activities = AuditLog::with('user')
@@ -71,18 +68,15 @@ class DashboardController extends Controller
      */
     public function stats()
     {
-        $desaAgg = Cache::remember('kecamatan:dashboard:desa_agg', 300, function () {
-            return Desa::selectRaw('COUNT(*) as jumlah_desa, COALESCE(SUM(jumlah_penduduk), 0) as total_penduduk, MAX(updated_at) as last_updated')
-                ->first();
-        });
+        $desaAgg = $this->getDesaAggregates();
 
-        $totalPenduduk = (int) ($desaAgg->total_penduduk ?? 0);
+        $totalPenduduk = $desaAgg['total_penduduk'];
         $suratBulanIni = Submission::whereBetween('created_at', [now()->startOfMonth(), now()->endOfMonth()])->count();
 
         return response()->json([
             'total_penduduk' => $totalPenduduk,
             'surat_bulan_ini' => $suratBulanIni,
-            'jumlah_desa' => (int) ($desaAgg->jumlah_desa ?? 0),
+            'jumlah_desa' => $desaAgg['jumlah_desa'],
             'umkm_terdaftar' => \App\Models\UmkmLocal::count(),
             'trend' => [
                 'penduduk' => '+0.0%', // Bisa dikalkulasi jika ada data historis
@@ -90,6 +84,34 @@ class DashboardController extends Controller
                 'umkm' => '+0.0%',
             ],
         ]);
+    }
+
+    /**
+     * Cache pure scalar aggregates so Redis unserialization stays safe under
+     * Laravel 13 `serializable_classes => false`.
+     *
+     * @return array{jumlah_desa: int, total_penduduk: int, last_updated: ?string}
+     */
+    private function getDesaAggregates(): array
+    {
+        $cached = Cache::remember('kecamatan:dashboard:desa_agg:v2', 300, function () {
+            $row = Desa::query()
+                ->toBase()
+                ->selectRaw('COUNT(*) as jumlah_desa, COALESCE(SUM(jumlah_penduduk), 0) as total_penduduk, MAX(updated_at) as last_updated')
+                ->first();
+
+            return [
+                'jumlah_desa' => (int) ($row->jumlah_desa ?? 0),
+                'total_penduduk' => (int) ($row->total_penduduk ?? 0),
+                'last_updated' => isset($row->last_updated) ? (string) $row->last_updated : null,
+            ];
+        });
+
+        return [
+            'jumlah_desa' => (int) ($cached['jumlah_desa'] ?? 0),
+            'total_penduduk' => (int) ($cached['total_penduduk'] ?? 0),
+            'last_updated' => isset($cached['last_updated']) ? (string) $cached['last_updated'] : null,
+        ];
     }
 
     /**
