@@ -135,6 +135,17 @@ class UmkmPromoRegistrationHandler
             return app(IntentHandler::class)->handle($session->phone, 'menu');
         }
 
+        // Layer-1 Anti-Echo Content Moderation (blocks profanity, slurs, leetspeak, gambling/adult/illegal content)
+        $moderation = app(ContentModerationGuard::class);
+        if ($trimmed !== '' && $trimmed !== '[PHOTO_UPLOAD]' && $moderation->isBlockedPublicListing($trimmed)) {
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_moderated',
+                'reply' => $moderation->politeWarning(),
+                'state_update' => $session->state,
+            ];
+        }
+
         return match ($session->state) {
             self::STATE_EXISTING_CHOICE => $this->handleExistingChoice($session, $lower),
             self::STATE_WITHDRAW_CHOICE => $this->handleWithdrawChoice($session, $lower),
@@ -525,6 +536,15 @@ class UmkmPromoRegistrationHandler
                     ];
                 }
 
+                if ($ai['intent'] === 'ABUSIVE') {
+                    return [
+                        'success' => true,
+                        'intent' => 'umkm_promo_moderated',
+                        'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                        'state_update' => self::STATE_NAMA_DESA,
+                    ];
+                }
+
                 if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
                     $hint = $pendingNamaUsaha !== ''
                         ? "Untuk melanjutkan, silakan ketik *nama desanya saja* untuk usaha *{$pendingNamaUsaha}*."
@@ -666,6 +686,15 @@ class UmkmPromoRegistrationHandler
                         'intent' => 'umkm_promo_cancel',
                         'reply' => "Baik, proses promosi UMKM dibatalkan.\n\nKetik *MENU* untuk layanan lainnya atau *PROMOSI* jika ingin mulai lagi.",
                         'state_update' => null,
+                    ];
+                }
+
+                if ($ai['intent'] === 'ABUSIVE') {
+                    return [
+                        'success' => true,
+                        'intent' => 'umkm_promo_moderated',
+                        'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                        'state_update' => self::STATE_PRODUK_HARGA,
                     ];
                 }
 
@@ -903,6 +932,15 @@ class UmkmPromoRegistrationHandler
                         'intent' => 'umkm_promo_cancel',
                         'reply' => "Baik, proses promosi UMKM dibatalkan.\n\nKetik *MENU* untuk layanan lainnya atau *PROMOSI* jika ingin mulai lagi.",
                         'state_update' => null,
+                    ];
+                }
+
+                if ($ai['intent'] === 'ABUSIVE') {
+                    return [
+                        'success' => true,
+                        'intent' => 'umkm_promo_moderated',
+                        'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                        'state_update' => self::STATE_CONFIRM,
                     ];
                 }
 

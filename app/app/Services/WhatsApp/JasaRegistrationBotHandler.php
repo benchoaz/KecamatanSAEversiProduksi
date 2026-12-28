@@ -304,6 +304,15 @@ class JasaRegistrationBotHandler
                     ];
                 }
 
+                if ($ai['intent'] === 'ABUSIVE') {
+                    return [
+                        'success' => true,
+                        'intent' => 'jasa_reg_moderated',
+                        'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                        'state_update' => self::STATE_NAMA_DESA,
+                    ];
+                }
+
                 if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {
                     $hint = $pendingName !== ''
                         ? "Untuk melanjutkan, cukup balas *nama desanya saja* untuk *{$pendingName}*."
@@ -463,6 +472,15 @@ class JasaRegistrationBotHandler
                         'intent' => 'jasa_reg_cancel',
                         'reply' => "Proses pendaftaran/pengelolaan jasa dibatalkan.\n\nKetik *MENU* untuk layanan lainnya.",
                         'state_update' => null,
+                    ];
+                }
+
+                if ($ai['intent'] === 'ABUSIVE') {
+                    return [
+                        'success' => true,
+                        'intent' => 'jasa_reg_moderated',
+                        'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                        'state_update' => self::STATE_JENIS_TARIF,
                     ];
                 }
 
@@ -638,6 +656,15 @@ class JasaRegistrationBotHandler
                         'intent' => 'jasa_reg_cancel',
                         'reply' => "Proses pendaftaran/pengelolaan jasa dibatalkan.\n\nKetik *MENU* untuk layanan lainnya.",
                         'state_update' => null,
+                    ];
+                }
+
+                if ($ai['intent'] === 'ABUSIVE') {
+                    return [
+                        'success' => true,
+                        'intent' => 'jasa_reg_moderated',
+                        'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                        'state_update' => self::STATE_CONFIRM,
                     ];
                 }
 
@@ -854,14 +881,7 @@ class JasaRegistrationBotHandler
 
     protected function containsBlockedKeyword(string $text): bool
     {
-        $lower = strtolower($text);
-        foreach (self::BLOCKED_KEYWORDS as $kw) {
-            if (str_contains($lower, $kw)) {
-                return true;
-            }
-        }
-
-        return false;
+        return app(ContentModerationGuard::class)->isBlockedPublicListing($text);
     }
 
     protected function parseNamaAndDesa(string $input): array

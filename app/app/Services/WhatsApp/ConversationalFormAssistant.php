@@ -140,14 +140,15 @@ TXT,
             ."Anda memahami Bahasa Indonesia baku & santai, singkatan chat, typo keyboard, Bahasa Jawa, Bahasa Madura, Bahasa Sunda, dan Bahasa Inggris.\n\n"
             ."{$schemaBlock}\n\n"
             ."TUGAS: Analisis pesan warga pada langkah aktif dan kembalikan HANYA JSON VALID tanpa markdown fence:\n"
-            ."{\"intent\":\"PROVIDE_DATA|QUESTION|REVISE|CONFIRM|CANCEL|UNCLEAR\",\"extracted\":{...},\"reply_to_question\":null,\"confidence\":0.9}\n\n"
+            ."{\"intent\":\"PROVIDE_DATA|QUESTION|REVISE|CONFIRM|CANCEL|ABUSIVE|UNCLEAR\",\"extracted\":{...},\"reply_to_question\":null,\"confidence\":0.9}\n\n"
             ."ATURAN KETAT:\n"
             ."1. PROVIDE_DATA: warga memberikan data (boleh 1 kolom atau beberapa kolom sekaligus meski tanpa tanda '-', atau campuran bahasa daerah/singkatan).\n"
             ."2. REVISE: warga mengoreksi/mengubah data yang sudah tercatat sebelumnya (mis. 'harganya salah harusnya 20rb', 'desanya besuk agung bukan bago'). Isi HANYA kolom yang dikoreksi.\n"
             ."3. QUESTION: warga bertanya tentang layanan/proses (mis. 'ini gratis kan?', 'foto boleh nyusul?'). Jawab singkat, santun (sapa Bapak/Ibu), maksimal 2 kalimat di reply_to_question, TANPA emoji, TANPA markdown **.\n"
             ."4. CANCEL: warga jelas ingin membatalkan/tidak jadi/berhenti/keluar dalam bahasa/typo apa pun (mis. 'gk sido wed', 'lo dhaddi', 'gak jadi ah').\n"
             ."5. CONFIRM: warga menyetujui/konfirmasi YA pada langkah konfirmasi (mis. 'nggih pak', 'enggih', 'iya lanjut', 'sudah benar').\n"
-            ."6. DILARANG mengarang data yang tidak disebut warga (biarkan null). Jangan anggap kalimat pertanyaan sebagai nama usaha/orang.";
+            ."6. ABUSIVE: warga mengirim kata kasar, umpatan, kata porno/vulgar, pelecehan, atau promosi ilegal (judi/narkoba/prostitusi) dalam bahasa/slang/typo apa pun. Kosongkan extracted {}.\n"
+            ."7. DILARANG mengarang data yang tidak disebut warga (biarkan null). Jangan anggap kalimat pertanyaan atau umpatan sebagai nama usaha/orang.";
 
         $userPrompt = "Langkah aktif: {$currentStep}\n"
             ."Data yang sudah tercatat: {$existingSummary}\n"
@@ -204,7 +205,7 @@ TXT,
         }
 
         $intent = strtoupper(trim((string) ($decoded['intent'] ?? 'UNCLEAR')));
-        $allowedIntents = ['PROVIDE_DATA', 'QUESTION', 'REVISE', 'CONFIRM', 'CANCEL', 'UNCLEAR'];
+        $allowedIntents = ['PROVIDE_DATA', 'QUESTION', 'REVISE', 'CONFIRM', 'CANCEL', 'ABUSIVE', 'UNCLEAR'];
         if (! in_array($intent, $allowedIntents, true)) {
             $intent = 'UNCLEAR';
         }

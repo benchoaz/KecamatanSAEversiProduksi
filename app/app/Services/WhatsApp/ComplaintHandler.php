@@ -113,6 +113,15 @@ class ComplaintHandler
             ];
         }
 
+        if (app(ContentModerationGuard::class)->isBlockedPublicListing($messageTrim)) {
+            return [
+                'success' => true,
+                'intent' => 'complaint_moderated',
+                'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                'state_update' => self::STATE_NAME,
+            ];
+        }
+
         $isAnon = $this->isAnonymousIntent($messageLower);
 
         // Conversational AI: handle 1-shot complaints ("Sy Budi dr Bago, lampu jalan mati") or side questions ("ini rahasia kan?")
@@ -134,6 +143,15 @@ class ComplaintHandler
                         'intent' => 'complaint_cancelled',
                         'reply' => "Pengaduan dibatalkan.\nKetik *MENU* atau *0* untuk kembali ke Menu Utama.",
                         'state_update' => null,
+                    ];
+                }
+
+                if ($ai['intent'] === 'ABUSIVE') {
+                    return [
+                        'success' => true,
+                        'intent' => 'complaint_moderated',
+                        'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                        'state_update' => self::STATE_NAME,
                     ];
                 }
 
@@ -266,6 +284,15 @@ class ComplaintHandler
             ];
         }
 
+        if (app(ContentModerationGuard::class)->isProfane($messageTrim)) {
+            return [
+                'success' => true,
+                'intent' => 'complaint_moderated',
+                'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                'state_update' => self::STATE_DESA,
+            ];
+        }
+
         $desaId = null;
         $desaName = 'Umum / Kecamatan';
 
@@ -324,6 +351,15 @@ class ComplaintHandler
                 'intent' => 'complaint_cancelled',
                 'reply' => "Pengaduan dibatalkan.\nKetik *MENU* untuk kembali ke Menu Utama.",
                 'state_update' => null,
+            ];
+        }
+
+        if ($uraian !== '' && $uraian !== '[PHOTO_UPLOAD]' && app(ContentModerationGuard::class)->isProfane($uraian)) {
+            return [
+                'success' => true,
+                'intent' => 'complaint_moderated',
+                'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                'state_update' => self::STATE_CONTENT,
             ];
         }
 
@@ -394,6 +430,15 @@ class ComplaintHandler
             ];
         }
 
+        if ($trimmed !== '' && $trimmed !== '[PHOTO_UPLOAD]' && app(ContentModerationGuard::class)->isProfane($trimmed)) {
+            return [
+                'success' => true,
+                'intent' => 'complaint_moderated',
+                'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                'state_update' => self::STATE_CONFIRM,
+            ];
+        }
+
         // Accept follow-up photo attachment sent after text
         if ($hasAttachment && $mediaPath !== null && trim($mediaPath) !== '') {
             $session->setTempValue('complaint_media_path', $mediaPath);
@@ -436,6 +481,15 @@ class ComplaintHandler
 
                 if ($ai['intent'] === 'CONFIRM' && $ai['confidence'] >= 0.75) {
                     return $this->finalizeComplaint($session);
+                }
+
+                if ($ai['intent'] === 'ABUSIVE') {
+                    return [
+                        'success' => true,
+                        'intent' => 'complaint_moderated',
+                        'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                        'state_update' => self::STATE_CONFIRM,
+                    ];
                 }
 
                 if ($ai['intent'] === 'QUESTION' && ! empty($ai['reply_to_question'])) {

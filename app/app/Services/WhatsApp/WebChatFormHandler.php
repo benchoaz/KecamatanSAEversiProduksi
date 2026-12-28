@@ -45,6 +45,18 @@ class WebChatFormHandler
 
         // 1. Continue an active web-chat complaint session
         if (is_array($state) && ($state['flow'] ?? '') === 'complaint') {
+            $moderation = app(ContentModerationGuard::class);
+            $isBlocked = (($state['step'] ?? '') === 'ask_name')
+                ? $moderation->isBlockedPublicListing($trimmed)
+                : $moderation->isProfane($trimmed);
+            if ($isBlocked) {
+                return [
+                    'reply' => $moderation->politeWarning(),
+                    'intent' => 'web_complaint_moderated',
+                    'source_engine' => 'web_conversational_form',
+                ];
+            }
+
             return $this->handleActiveComplaint($cacheKey, $state, $trimmed);
         }
 
@@ -62,10 +74,26 @@ class WebChatFormHandler
 
         // 2b. Detailed UMKM / Jasa registration pitch written in web chat -> smart extract + direct to web form
         if ($this->looksLikeDetailedUmkmPitch($lower, $wordCount)) {
+            if (app(ContentModerationGuard::class)->isBlockedPublicListing($trimmed)) {
+                return [
+                    'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                    'intent' => 'web_umkm_moderated',
+                    'source_engine' => 'web_conversational_form',
+                ];
+            }
+
             return $this->tryAssistUmkmToWebForm($trimmed);
         }
 
         if ($this->looksLikeDetailedJasaPitch($lower, $wordCount)) {
+            if (app(ContentModerationGuard::class)->isBlockedPublicListing($trimmed)) {
+                return [
+                    'reply' => app(ContentModerationGuard::class)->politeWarning(),
+                    'intent' => 'web_jasa_moderated',
+                    'source_engine' => 'web_conversational_form',
+                ];
+            }
+
             return $this->tryAssistJasaToWebForm($trimmed);
         }
 
