@@ -6,11 +6,17 @@ use App\Models\AiMemory;
 use App\Models\AppProfile;
 use App\Models\Berita;
 use App\Models\Desa;
+use App\Models\MasterLayanan;
 use App\Models\PelayananFaq;
 use App\Models\PublicService;
 use App\Models\ServiceNode;
 use App\Models\Umkm;
+use App\Models\WhatsappSession;
 use App\Models\WorkDirectory;
+use App\Services\ProbolinggoOfficialsService;
+use App\Services\PublicFeedsService;
+use App\Services\SpatialPoiService;
+use App\Services\WeatherService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -18,9 +24,9 @@ use Illuminate\Support\Facades\Log;
 
 class AiHandler
 {
-    protected \App\Services\WeatherService $weatherService;
+    protected WeatherService $weatherService;
 
-    public function __construct(\App\Services\WeatherService $weatherService)
+    public function __construct(WeatherService $weatherService)
     {
         $this->weatherService = $weatherService;
     }
@@ -71,7 +77,7 @@ class AiHandler
             $timeNow = $now->format('H.i');
             $dateNow = $now->translatedFormat('l, d F Y');
 
-            $officialsService = app(\App\Services\ProbolinggoOfficialsService::class);
+            $officialsService = app(ProbolinggoOfficialsService::class);
             $officialsData = $officialsService->getData();
             $camatName = $officialsService->getCamatByRegion($regionShort);
             $bupatiName = $officialsData['bupati'] ?? 'dr. Mohammad Haris';
@@ -127,7 +133,6 @@ class AiHandler
 
             $systemPrompt .= "👤 PROFIL PENGGUNA (DATA SISTEM - PRIORITAS TINGGI):\n";
             $systemPrompt .= ">>> NAMA TERDAFTAR : '{$userName}'\n";
-            $systemPrompt .= ">>> ID KONTAK (WA) : '{$phone}'\n";
             $systemPrompt .= ">>> STATE MENU SAAT INI : '".($currentState ?: 'NONE')."'\n\n";
 
             $systemPrompt .= "🧠 LOGIKA MANAJEMEN IDENTITAS:\n";
@@ -149,9 +154,9 @@ class AiHandler
             $systemPrompt .= "- Jika warga ingin LAPOR/MENGADU: Jelaskan bahwa mereka bisa LANGSUNG melapor di chat WhatsApp ini tanpa buka website dengan mengetik *PENGADUAN*, atau memilih 2 saluran resmi berikut: 1. Pengaduan resmi {$regionName} (ketik *PENGADUAN* di chat ini atau melalui {$publicUrl}/#pengaduan) dan 2. WhatsApp Bot resmi Kabupaten Probolinggo (HALO SAE) di nomor 0821-3100-1001 (link: wa.me/6282131001001).\n";
             $systemPrompt .= "- Jika warga MENCARI/MEMBELI produk, kuliner, makanan, jasa, atau merasa LAPAR: Arahkan ke Pusat Ekonomi {$regionName} di: {$publicUrl}/ekonomi\n";
             $systemPrompt .= "- ATURAN PEMBEDA PRODUK/UMKM vs JASA (WAJIB):\n";
-            $systemPrompt .= "  • PRODUK/UMKM (barang fisik: makanan, kuliner, kerupuk, madu, kue, hasil tani, pakaian, kerajinan, oleh-oleh) → cari di ".$this->getPublicUrl()."/ekonomi?tab=produk | daftar promosi ketik DAFTAR PROMOSI (atau ".$this->getPublicUrl()."/umkm-rakyat/daftar).\n";
-            $systemPrompt .= "  • JASA & TENAGA AHLI (keahlian/tenaga: tukang bangunan/kayu/las, servis AC/elektronik/montir, ojek/sopir, pijat, jahit, laundry, ART, buruh tani/harian) → cari ketik 'jasa <jenis> desa <nama>' atau ".$this->getPublicUrl()."/ekonomi?tab=jasa | daftar jasa ketik DAFTAR JASA (atau ".$this->getPublicUrl()."/ekonomi/daftar).\n";
-            $systemPrompt .= "- Jika pelaku usaha/warga INGIN MEMPROMOSIKAN atau MENDAFTARKAN produk/usahanya: Jelaskan bahwa bisa LANGSUNG daftar lewat chat WhatsApp ini tanpa buka website dengan mengetik DAFTAR PROMOSI (4 langkah singkat + kirim foto produk), atau melalui formulir web di: ".$this->getPublicUrl()."/umkm-rakyat/daftar\n";
+            $systemPrompt .= '  • PRODUK/UMKM (barang fisik: makanan, kuliner, kerupuk, madu, kue, hasil tani, pakaian, kerajinan, oleh-oleh) → cari di '.$this->getPublicUrl().'/ekonomi?tab=produk | daftar promosi ketik DAFTAR PROMOSI (atau '.$this->getPublicUrl()."/umkm-rakyat/daftar).\n";
+            $systemPrompt .= "  • JASA & TENAGA AHLI (keahlian/tenaga: tukang bangunan/kayu/las, servis AC/elektronik/montir, ojek/sopir, pijat, jahit, laundry, ART, buruh tani/harian) → cari ketik 'jasa <jenis> desa <nama>' atau ".$this->getPublicUrl().'/ekonomi?tab=jasa | daftar jasa ketik DAFTAR JASA (atau '.$this->getPublicUrl()."/ekonomi/daftar).\n";
+            $systemPrompt .= '- Jika pelaku usaha/warga INGIN MEMPROMOSIKAN atau MENDAFTARKAN produk/usahanya: Jelaskan bahwa bisa LANGSUNG daftar lewat chat WhatsApp ini tanpa buka website dengan mengetik DAFTAR PROMOSI (4 langkah singkat + kirim foto produk), atau melalui formulir web di: '.$this->getPublicUrl()."/umkm-rakyat/daftar\n";
             $systemPrompt .= "- Jika penyedia jasa (tukang, ojek, servis, ART, harian) INGIN MENDAFTARKAN jasanya: Arahkan ketik DAFTAR JASA langsung di chat WA ini (4 langkah singkat, diverifikasi Desa/Kecamatan). Jika warga mencari jasa tertentu, sarankan ketik jasa <jenis> desa <nama> (contoh: jasa tukang desa bago).\n";
             $systemPrompt .= "- SOP RESMI ADMINDUK DISDUKCAPIL KAB. PROBOLINGGO (GODiGi — https://godigital-disdukcapil.probolinggokab.go.id ):\n";
             $systemPrompt .= "  1. Pengurusan KTP-el dan Kartu Keluarga (KK) TIDAK memerlukan Surat Pengantar RT/RW dan KK TIDAK memerlukan Foto 3x4.\n";
@@ -177,7 +182,7 @@ class AiHandler
             $useWebGrounding = $groundingMode !== 'none';
 
             if ($groundingMode === 'spatial') {
-                $spatial = app(\App\Services\SpatialPoiService::class)->searchNearby($message);
+                $spatial = app(SpatialPoiService::class)->searchNearby($message);
                 $systemPrompt .= $spatial['prompt_block'];
                 $systemPrompt .= "\n\n📍 PROTOKOL LOKASI & FASILITAS UMUM (ZONA KUNING — WAJIB):\n";
                 $systemPrompt .= "1. JANGAN menolak pertanyaan lokasi/fasilitas umum sekitar ({$regionName} & Kabupaten Probolinggo) seperti bank, ATM, SPBU, apotek, RSUD, puskesmas, sekolah, atau wisata.\n";
@@ -210,13 +215,19 @@ class AiHandler
                 ];
             }
 
-            // DEBUG LOG: See what is sent to AI
+            // Redact raw NIK (16 digits) & Indonesian phone numbers before sending to external LLM (Gemini Free Tier UU PDP guard)
+            $sanitizedMessage = $this->redactSensitivePii($message);
+            $sanitizedHistory = array_map(fn (array $h) => [
+                'role' => $h['role'] ?? 'user',
+                'content' => $this->redactSensitivePii((string) ($h['content'] ?? '')),
+            ], $history);
+
+            // Privacy-safe diagnostic log (never log raw phone numbers or raw citizen message bodies)
             Log::info('WA_AI_PROMPT_SENT', [
-                'phone' => $phone,
-                'message' => $message,
+                'phone_masked' => $this->maskPhoneForLog($phone),
+                'message_len' => mb_strlen($message),
                 'web_grounding' => $useWebGrounding,
                 'system_prompt_length' => strlen($systemPrompt),
-                'knowledge_base_preview' => substr($knowledgeBase, 0, 100),
             ]);
 
             $provider = $profile->ai_provider ?? 'gemini';
@@ -228,8 +239,8 @@ class AiHandler
                     $reply = $this->askGemini(
                         $profile->google_api_key,
                         $systemPrompt,
-                        $message,
-                        $history,
+                        $sanitizedMessage,
+                        $sanitizedHistory,
                         $profile->getGeminiBaseUrl(),
                         $useWebGrounding
                     );
@@ -241,20 +252,20 @@ class AiHandler
                             Log::warning('Gemini gagal, otomatis beralih ke Z.AI (GLM): '.$geminiError->getMessage());
                         } catch (\Throwable) {
                         }
-                        $reply = $this->askZai($zaiKey, $systemPrompt, $message, $history);
+                        $reply = $this->askZai($zaiKey, $systemPrompt, $sanitizedMessage, $sanitizedHistory);
                         $aiModelUsed = 'zai';
                     } else {
                         throw $geminiError;
                     }
                 }
             } elseif (in_array($provider, ['zai', 'zhipu'], true)) {
-                $reply = $this->askZai($profile->zhipu_api_key, $systemPrompt, $message, $history);
+                $reply = $this->askZai($profile->zhipu_api_key, $systemPrompt, $sanitizedMessage, $sanitizedHistory);
                 $aiModelUsed = 'zai';
             } elseif ($provider === 'openai') {
-                $reply = $this->askOpenAI($profile->openai_api_key, $systemPrompt, $message, $history);
+                $reply = $this->askOpenAI($profile->openai_api_key, $systemPrompt, $sanitizedMessage, $sanitizedHistory);
                 $aiModelUsed = 'openai';
             } elseif (in_array($provider, ['deepseek', 'xai', 'openrouter', 'dashscope'])) {
-                $reply = $this->askOpenAICompatible($provider, $profile, $systemPrompt, $message, $history);
+                $reply = $this->askOpenAICompatible($provider, $profile, $systemPrompt, $sanitizedMessage, $sanitizedHistory);
                 $aiModelUsed = $provider;
             } else {
                 return null;
@@ -285,10 +296,10 @@ class AiHandler
                     return app(ComplaintHandler::class)->initiate($phone);
                 }
                 if ($actionTag === 'START_UMKM') {
-                    return app(UmkmPromoRegistrationHandler::class)->initiate($phone, \App\Models\WhatsappSession::getOrCreate($phone));
+                    return app(UmkmPromoRegistrationHandler::class)->initiate($phone, WhatsappSession::getOrCreate($phone));
                 }
                 if ($actionTag === 'START_JASA') {
-                    return app(JasaRegistrationBotHandler::class)->initiate($phone, \App\Models\WhatsappSession::getOrCreate($phone));
+                    return app(JasaRegistrationBotHandler::class)->initiate($phone, WhatsappSession::getOrCreate($phone));
                 }
             }
 
@@ -314,7 +325,7 @@ class AiHandler
 
             // ANTI-HALLUCINATION SHIELD (KTP 14-day fix)
             if (str_contains($reply, '14')) {
-                $ktpService = \App\Models\MasterLayanan::where('nama_layanan', 'like', '%KTP%')->first();
+                $ktpService = MasterLayanan::where('nama_layanan', 'like', '%KTP%')->first();
                 if ($ktpService && $ktpService->estimasi_waktu) {
                     $reply = str_replace(['14 Hari Kerja', '14 hari kerja', '14 Hari', '14 hari'], $ktpService->estimasi_waktu, $reply);
                 }
@@ -391,7 +402,7 @@ class AiHandler
             $timeNow = $now->format('H.i');
             $dateNow = $now->translatedFormat('l, d F Y');
 
-            $officialsService = app(\App\Services\ProbolinggoOfficialsService::class);
+            $officialsService = app(ProbolinggoOfficialsService::class);
             $officialsData = $officialsService->getData();
             $camatName = $officialsService->getCamatByRegion($regionShort);
             $bupatiName = $officialsData['bupati'] ?? 'dr. Mohammad Haris';
@@ -401,7 +412,7 @@ class AiHandler
 
             $systemPrompt = "IDENTITAS PENTING:\n";
             $systemPrompt .= "- Nama Anda: '{$botName}' (Asisten Digital Portal Website {$regionName})\n";
-            $systemPrompt .= "- Kanal Saat Ini: Portal ".strtoupper($channel)." (BUKAN WhatsApp)\n";
+            $systemPrompt .= '- Kanal Saat Ini: Portal '.strtoupper($channel)." (BUKAN WhatsApp)\n";
             $systemPrompt .= "- Wilayah Anda: {$regionName}\n";
             $systemPrompt .= "- Camat {$regionShort} Saat Ini: {$camatName}\n";
             $systemPrompt .= "- Bupati & Wakil Bupati Probolinggo: {$bupatiName} (Gus Haris) & {$wakilBupatiName} (Lora Fahmi), Sekda: {$sekdaName}\n";
@@ -427,7 +438,7 @@ class AiHandler
             $useWebGrounding = $groundingMode !== 'none';
 
             if ($groundingMode === 'spatial') {
-                $spatial = app(\App\Services\SpatialPoiService::class)->searchNearby($message);
+                $spatial = app(SpatialPoiService::class)->searchNearby($message);
                 $systemPrompt .= $spatial['prompt_block'];
                 $systemPrompt .= "\n📍 PROTOKOL LOKASI & FASILITAS UMUM (ZONA KUNING — WAJIB):\n";
                 $systemPrompt .= "- JANGAN menolak pertanyaan lokasi/fasilitas umum sekitar ({$regionName} & Kabupaten Probolinggo) seperti bank, ATM, SPBU, apotek, RSUD, puskesmas, sekolah, atau wisata.\n";
@@ -518,7 +529,7 @@ class AiHandler
 
             // Anti-hallucination shield for KTP estimate
             if (str_contains($reply, '14')) {
-                $ktpService = \App\Models\MasterLayanan::where('nama_layanan', 'like', '%KTP%')->first();
+                $ktpService = MasterLayanan::where('nama_layanan', 'like', '%KTP%')->first();
                 if ($ktpService && $ktpService->estimasi_waktu) {
                     $reply = str_replace(['14 Hari Kerja', '14 hari kerja', '14 Hari', '14 hari'], $ktpService->estimasi_waktu, $reply);
                 }
@@ -582,7 +593,7 @@ class AiHandler
 
         if ($enableWebGrounding) {
             $payload['tools'] = [
-                ['google_search' => new \stdClass()],
+                ['google_search' => new \stdClass],
             ];
         }
 
@@ -914,7 +925,7 @@ class AiHandler
         }
         if (preg_match('/\b(berita|kabar|info|kegiatan|acara|terbaru|agenda|banjir|lomba|musrenbang|vaksin|bantuan|sosialisasi|rapat|kunjungan|pemkab|probolinggo)\b/u', $q)) {
             $selected[] = $blocks['news'];
-            $pemkabNews = app(\App\Services\PublicFeedsService::class)->getPemkabNewsBlock();
+            $pemkabNews = app(PublicFeedsService::class)->getPemkabNewsBlock();
             if ($pemkabNews !== '') {
                 $selected[] = $pemkabNews;
             }
@@ -925,7 +936,7 @@ class AiHandler
             $matchedSpecificTopic = true;
         }
         if (preg_match('/\b(sembako|pangan|siskaperbapo|bapanas|harga\s+beras|harga\s+cabai|harga\s+cabe|harga\s+telur|harga\s+minyak|harga\s+gula|harga\s+daging|harga\s+bawang)\b/u', $q)) {
-            $selected[] = app(\App\Services\PublicFeedsService::class)->getFoodPriceReferenceBlock();
+            $selected[] = app(PublicFeedsService::class)->getFoodPriceReferenceBlock();
             $matchedSpecificTopic = true;
         }
 
@@ -954,7 +965,7 @@ class AiHandler
             $regionUpper = strtoupper(appProfile()->full_region_name ?? 'Kecamatan');
             $core = app(TrustedMemoryService::class)->getActiveKnowledgeBlock(TrustedMemoryService::MAX_ACTIVE_IN_PROMPT);
             $core .= "DAFTAR LAYANAN UTAMA {$regionUpper}:\n";
-            $masters = \App\Models\MasterLayanan::where('is_active', true)->orderBy('urutan')->get();
+            $masters = MasterLayanan::where('is_active', true)->orderBy('urutan')->get();
             foreach ($masters as $master) {
                 $serviceUrl = $pubUrl.'/layanan/'.$master->slug;
                 $core .= '- '.strtoupper($master->nama_layanan).' (Estimasi: '.($master->estimasi_waktu ?: '3 Hari Kerja').") | URL: {$serviceUrl}\n";
@@ -1080,7 +1091,7 @@ class AiHandler
             }
 
             // 6. OFFICIALS
-            $officials = app(\App\Services\ProbolinggoOfficialsService::class)->getKnowledgeBlock();
+            $officials = app(ProbolinggoOfficialsService::class)->getKnowledgeBlock();
 
             // 7. WEATHER
             $weatherBlock = "\nINFORMASI CUACA & PERINGATAN DINI EKSTREM (BMKG):\n";
@@ -1113,6 +1124,28 @@ class AiHandler
     private function getDynamicKnowledge(): string
     {
         return implode("\n", array_filter($this->getKnowledgeBlocks()));
+    }
+
+    protected function redactSensitivePii(string $text): string
+    {
+        // Mask 16-digit NIK / No. KK
+        $redacted = (string) preg_replace('/\b\d{16}\b/', '[NIK_DISEMBUNYIKAN]', $text);
+
+        // Mask Indonesian mobile phone numbers (08xx / 628xx / +628xx)
+        $redacted = (string) preg_replace('/(?<!\d)(?:\+?62|0)8[\d\-\s]{7,13}(?!\d)/', '[NO_HP_DISEMBUNYIKAN]', $redacted);
+
+        return $redacted;
+    }
+
+    protected function maskPhoneForLog(string $phone): string
+    {
+        $digits = preg_replace('/[^0-9]/', '', $phone) ?? '';
+        $len = strlen($digits);
+        if ($len <= 6) {
+            return str_repeat('*', $len);
+        }
+
+        return substr($digits, 0, 4).str_repeat('*', max(2, $len - 8)).substr($digits, -4);
     }
 
     protected function getPublicUrl(): string

@@ -2,7 +2,9 @@
 
 namespace App\Services\WhatsApp;
 
+use App\Models\AiMemory;
 use App\Models\WhatsappSession;
+use App\Services\FaqSearchService;
 
 class IntentHandler
 {
@@ -18,7 +20,7 @@ class IntentHandler
 
     protected OwnerHandler $ownerHandler;
 
-    protected \App\Services\FaqSearchService $faqSearchService;
+    protected FaqSearchService $faqSearchService;
 
     protected AiHandler $aiHandler;
 
@@ -29,7 +31,7 @@ class IntentHandler
         JasaHandler $jasaHandler,
         ComplaintHandler $complaintHandler,
         OwnerHandler $ownerHandler,
-        \App\Services\FaqSearchService $faqSearchService,
+        FaqSearchService $faqSearchService,
         AiHandler $aiHandler
     ) {
         $this->statusHandler = $statusHandler;
@@ -110,7 +112,7 @@ class IntentHandler
         // 3. EMERGENCY DETECTOR: Handle emergency keywords FIRST (CONTAIN matching for safety)
         // Must run BEFORE aiPriorityKeywords so "lapor kebakaran" / "lapor maling" always get instant emergency numbers
         $emergencyKeywords = [
-            'kebakaran', 'api', 'bom',
+            'kebakaran', 'rumah terbakar', 'pasar terbakar', 'ada api', 'pemadam', 'damkar', 'bom',
             'ambulance', 'ambulans', 'kecelakaan', 'darurat', 'pingsan', 'sekarat', 'kritis',
             'polisi', 'maling', 'rampok', 'begal', 'bunuh', 'kriminal',
             'korupsi', 'pungli', 'penyelewengan',
@@ -363,7 +365,7 @@ class IntentHandler
                     "📎 *Dokumen Persyaratan (Maksimal 2MB):*\n".
                     "1. Foto Bukti Perekaman / Surat Keterangan / Surat Kehilangan dari Kepolisian / KTP Rusak\n".
                     "2. Foto Kartu Keluarga (KK) Asli\n\n".
-                    "Ketik *MENU* atau *0* untuk kembali.",
+                    'Ketik *MENU* atau *0* untuk kembali.',
                 'state_update' => null,
             ];
         }
@@ -669,7 +671,7 @@ class IntentHandler
         $reply .= "1. *Pecah KK* (Membentuk KK baru / pindah / menikah)\n";
         $reply .= "2. *Menambahkan anak* (Kelahiran baru)\n";
         $reply .= "3. *KK Hilang / Rusak*\n\n";
-        $reply .= "Balas angka *1*, *2*, atau *3* (atau ketik *MENU* / *0* untuk kembali).";
+        $reply .= 'Balas angka *1*, *2*, atau *3* (atau ketik *MENU* / *0* untuk kembali).';
 
         return [
             'success' => true,
@@ -795,7 +797,7 @@ class IntentHandler
     protected function getUnknownIntentMessage(): string
     {
         return "🙏 *Mohon maaf Bapak/Ibu*, saat ini asisten otomatis kami belum dapat menjawab pertanyaan bebas secara langsung.\n\n".
-            "Untuk memudahkan Anda mengakses layanan *".$this->getRegionName()."*, silakan ketik *MENU* agar kami tampilkan daftar layanan utama yang tersedia.\n\n".
+            'Untuk memudahkan Anda mengakses layanan *'.$this->getRegionName()."*, silakan ketik *MENU* agar kami tampilkan daftar layanan utama yang tersedia.\n\n".
             "Anda juga bisa langsung mengetik perintah singkat berikut:\n".
             "• *MENU* — Menampilkan daftar layanan utama\n".
             "• *syarat KTP* / *syarat KK* — Cek persyaratan berkas\n".
@@ -859,7 +861,7 @@ class IntentHandler
     protected function handleEmergencyResponse(string $message): array
     {
         $reply = "🚨 *LAYANAN DARURAT CEPAT*\n\n";
-        if (str_contains($message, 'kebakaran') || str_contains($message, 'api')) {
+        if (preg_match('/\b(kebakaran|terbakar|ada\s+api|pemadam|damkar)\b/u', $message)) {
             $reply .= "🔥 *KEBAKARAN:* Segera hubungi Pemadam Kebakaran / BPBD di *112*\n\n";
         } elseif (str_contains($message, 'korupsi') || str_contains($message, 'pungli') || str_contains($message, 'penyelewengan')) {
             $reply .= "⚖️ *ADUAN KORUPSI/PUNGLI:* Silakan lapor melalui SP4N LAPOR:\n👉 https://www.lapor.go.id\n\n";
@@ -896,7 +898,7 @@ class IntentHandler
         }
 
         $phoneClean = preg_replace('/[^0-9]/', '', $phone);
-        $memory = \App\Models\AiMemory::where('phone_number', $phoneClean)->first();
+        $memory = AiMemory::where('phone_number', $phoneClean)->first();
 
         if ($memory && ! empty($memory->user_name) && $memory->user_name !== 'Belum diketahui') {
             return "Baik Pak/Bu *{$memory->user_name}*, silakan pilih menu di bawah ini:";

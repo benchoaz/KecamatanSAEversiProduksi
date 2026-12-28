@@ -3,13 +3,20 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\ProcessIncomingWhatsappMessage;
 use App\Models\ModuleSetting;
+use App\Models\WahaN8nSetting;
 use App\Models\WhatsappLog;
 use App\Models\WhatsappSession;
 use App\Services\WhatsApp\IntentHandler;
+use App\Services\WhatsApp\OperatorComplaintReplyHandler;
+use App\Services\WhatsApp\PartnerComplaintReplyHandler;
 use App\Services\WhatsApp\StateHandler;
+use App\Services\WhatsApp\WaBotRouter;
+use App\Services\WhatsApp\WhatsAppManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class WhatsappController extends Controller
 {
@@ -173,7 +180,7 @@ class WhatsappController extends Controller
             $maskedPhone = $this->maskPhone($phone);
 
             // 0a. PRIORITY: Operator Complaint Reply via native WhatsApp Reply (or active confirmation state)
-            $operatorComplaintResponse = app(\App\Services\WhatsApp\OperatorComplaintReplyHandler::class)->tryHandle(
+            $operatorComplaintResponse = app(OperatorComplaintReplyHandler::class)->tryHandle(
                 $phone,
                 $message,
                 $session,
@@ -188,7 +195,7 @@ class WhatsappController extends Controller
                 $response = $operatorComplaintResponse;
             } else {
                 // 0a-2. PRIORITY: Regional Partner Reply via native WhatsApp Reply (Kades/Polsek/Bidan/KUA/dll.)
-                $partnerComplaintResponse = app(\App\Services\WhatsApp\PartnerComplaintReplyHandler::class)->tryHandle(
+                $partnerComplaintResponse = app(PartnerComplaintReplyHandler::class)->tryHandle(
                     $phone,
                     $message,
                     is_string($request->input('media_path')) ? $request->input('media_path') : (is_string($extractedMediaUrl) ? $extractedMediaUrl : null),
@@ -202,7 +209,7 @@ class WhatsappController extends Controller
                     $response = $partnerComplaintResponse;
                 } else {
                     // 0b. PRIORITY: Router alur prioritas Nomor Khusus (Berita & Promosi UMKM Dual-Mode)
-                    $priorityFlowResponse = app(\App\Services\WhatsApp\WaBotRouter::class)->dispatchPriorityFlows(
+                    $priorityFlowResponse = app(WaBotRouter::class)->dispatchPriorityFlows(
                         $phone,
                         $message,
                         is_string($extractedMediaUrl) ? $extractedMediaUrl : null
@@ -292,7 +299,7 @@ class WhatsappController extends Controller
 
             return $this->errorResponse(
                 "🙏 *Mohon maaf Bapak/Ibu*, saat ini pesan Anda belum dapat kami proses secara otomatis.\n\n".
-                "Silakan ketik *MENU* untuk menampilkan daftar layanan utama kami. Terima kasih atas pengertiannya! 😊"
+                'Silakan ketik *MENU* untuk menampilkan daftar layanan utama kami. Terima kasih atas pengertiannya! 😊'
             );
         }
     }
@@ -330,7 +337,7 @@ class WhatsappController extends Controller
         return response()->json([
             'status' => 'ok',
             'service' => 'whatsapp-bot-brain',
-            'provider' => \App\Models\WahaN8nSetting::getSettings()?->active_provider ?? 'waha',
+            'provider' => WahaN8nSetting::getSettings()?->active_provider ?? 'waha',
             'timestamp' => now()->toIso8601String(),
         ]);
     }
@@ -416,8 +423,17 @@ class WhatsappController extends Controller
             return response()->json(['success' => true, 'ignored' => true]);
         }
 
-        // 3. Extract text & detect media attachments from GOWA payload variants
+        // 3. Extract text & detect media / voice note attachments from GOWA payload variants
         $mediaType = strtolower((string) ($request->input('media_type') ?? $request->input('message.type') ?? $request->input('payload.type') ?? ''));
+        $isVoiceNote = (bool) (
+            $request->input('audio')
+            || $request->input('message.audio')
+            || $request->input('message.audioMessage')
+            || $request->input('payload.audio')
+            || $request->input('payload.audioMessage')
+            || filter_var($request->input('message.audioMessage.ptt') ?? $request->input('payload.audioMessage.ptt') ?? false, FILTER_VALIDATE_BOOLEAN)
+            || in_array($mediaType, ['audio', 'ptt', 'voice'], true)
+        );
         $hasMedia = (bool) (
             $request->input('image')
             || $request->input('video')
@@ -497,7 +513,7 @@ class WhatsappController extends Controller
             }
         }
 
-        if ($text === '' && ! $hasMedia) {
+        if ($text === '' && ! $hasMedia && ! $isVoiceNote) {
             \Log::warning('[GOWA Webhook] Ignored empty text/media', [
                 'event' => $event,
                 'top_keys' => array_keys($request->all()),
@@ -515,7 +531,7 @@ class WhatsappController extends Controller
         }
 
         // Guard against bot messaging its own number
-        $botNumber = preg_replace('/[^0-9]/', '', (string) (\App\Models\WahaN8nSetting::getSettings()?->bot_number ?? ''));
+        $botNumber = preg_replace('/[^0-9]/', '', (string) (WahaN8nSetting::getSettings()?->bot_number ?? ''));
         if ($botNumber !== '' && $phone === $botNumber) {
             return response()->json(['success' => true, 'ignored' => true, 'reason' => 'self_number']);
         }
@@ -525,7 +541,7 @@ class WhatsappController extends Controller
         // dalam < 20 detik TIDAK keliru dianggap duplikat! Fallback jendela 3 detik hanya jika msgId kosong.
         $msgId = (string) ($request->input('message.id') ?? $request->input('payload.id') ?? $request->input('id') ?? '');
         if ($msgId !== '') {
-            if (! \Illuminate\Support\Facades\Cache::add("gowa_msgid_{$msgId}", 1, 3600)) {
+            if (! Cache::add("gowa_msgid_{$msgId}", 1, 3600)) {
                 return response()->json(['success' => true, 'duplicate' => true]);
             }
         } else {
@@ -533,9 +549,34 @@ class WhatsappController extends Controller
                 ? $text
                 : '__MEDIA__'.$mediaType.'__'.($mediaPath ?: uniqid('', true));
             $windowKey = 'gowa_win_'.$phone.'_'.md5($dedupeSignature);
-            if (! \Illuminate\Support\Facades\Cache::add($windowKey, 1, 3)) {
+            if (! Cache::add($windowKey, 1, 3)) {
                 return response()->json(['success' => true, 'duplicate' => true]);
             }
+        }
+
+        // 4b. Friendly guidance when citizen sends a Voice Note / Audio PTT (prevent silent drop)
+        if ($isVoiceNote && $text === '') {
+            $profile = appProfile();
+            $regionName = $profile->full_region_name ?: 'Kecamatan Besuk';
+            $monThu = $profile->office_hours_mon_thu ?: '07.30 - 16.00 WIB';
+            $fri = $profile->office_hours_fri ?: '07.30 - 15.00 WIB';
+            $voiceReply = "Mohon maaf Bapak/Ibu, saat ini layanan otomatis {$regionName} belum dapat mendengarkan *pesan suara (voice note)*.\n\n".
+                "Agar bisa langsung dibantu, silakan ketik pesan singkat seperti:\n".
+                "• *MENU* — Melihat daftar layanan\n".
+                "• *syarat KTP* atau *syarat KK*\n".
+                "• *cek status* — Melacak berkas\n".
+                "• *PENGADUAN* — Menyampaikan laporan warga\n\n".
+                "Atau Bapak/Ibu dapat datang langsung ke Kantor {$regionName} pada jam kerja (Senin–Kamis {$monThu}, Jumat {$fri}).";
+
+            dispatch(function () use ($replyTarget, $phone, $voiceReply) {
+                WhatsAppManager::send($replyTarget, $voiceReply);
+                WhatsappLog::logInteraction($phone, '[VOICE_NOTE]', 'voice_note_guidance', $voiceReply, true);
+            })->afterResponse();
+
+            return response()->json([
+                'success' => true,
+                'voice_note_guidance' => true,
+            ]);
         }
 
         // Extract native WhatsApp Reply metadata (stanzaId & quoted text) from GOWA webhook payload variants
@@ -579,7 +620,7 @@ class WhatsappController extends Controller
         // 5. Return 200 OK to GOWA immediately (<15ms).
         //    Jika queue worker aktif (redis/database), dorong ke queue 'whatsapp' agar PHP-FPM tidak pernah terblokir.
         //    Fallback ke afterResponse() hanya saat local sync mode.
-        $job = new \App\Jobs\ProcessIncomingWhatsappMessage(
+        $job = new ProcessIncomingWhatsappMessage(
             phone: $phone,
             replyTarget: $replyTarget,
             text: $text,

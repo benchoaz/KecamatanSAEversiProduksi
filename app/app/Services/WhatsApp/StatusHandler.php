@@ -3,7 +3,9 @@
 namespace App\Services\WhatsApp;
 
 use App\Models\AiMemory;
+use App\Models\AppProfile;
 use App\Models\PublicService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 
 class StatusHandler
@@ -38,17 +40,23 @@ class StatusHandler
 
             if ($extractedCode !== null) {
                 $upperQuery = strtoupper($extractedCode);
-                $cacheKey = $this->getCacheKey('pin', $upperQuery);
+                $failKey = "whatsapp_pin_fail:{$senderPhone}";
+                if ((int) Cache::get($failKey, 0) >= 5) {
+                    return [
+                        'success' => true,
+                        'intent' => 'status_rate_limited',
+                        'reply' => "Terlalu banyak percobaan kode lacak yang salah dari nomor ini.\n\nDemi keamanan data warga, silakan tunggu *10 menit* sebelum mencoba lagi, atau ketik *LUPA* untuk melihat berkas yang terdaftar pada nomor WhatsApp Anda.",
+                        'state_update' => null,
+                    ];
+                }
+
+                $cacheKey = $this->getCacheKey('pin_v2', $upperQuery);
                 $cached = Cache::get($cacheKey);
 
-                if ($cached && isset($cached['record_phone'], $cached['result'])) {
-                    $securityWarning = ($senderPhone !== $cached['record_phone'])
-                        ? "⚠️ _Perhatian: Anda melacak berkas yang terdaftar dengan nomor WhatsApp lain._\n\n"
-                        : '';
-                    $result = $cached['result'];
-                    $result['reply'] = $securityWarning.$result['reply'];
+                if ($cached && isset($cached['record_phone'], $cached['owner_result'], $cached['stranger_result'])) {
+                    $isOwner = ($senderPhone === $cached['record_phone']);
 
-                    return $result;
+                    return $isOwner ? $cached['owner_result'] : $cached['stranger_result'];
                 }
 
                 $service = PublicService::whereRaw('UPPER(tracking_code) = ?', [$upperQuery])
@@ -57,30 +65,36 @@ class StatusHandler
 
                 if ($service) {
                     $recordPhone = $this->normalizePhone($service->whatsapp);
+                    $isOwner = ($senderPhone === $recordPhone);
 
-                    $baseResult = [
+                    $ownerResult = [
                         'success' => true,
                         'intent' => 'status',
-                        'reply' => $this->formatSingleStatus($service),
+                        'reply' => $this->formatSingleStatus($service, false),
                         'state_update' => 'ADM_SUBMENU',
                     ];
 
-                    if ($senderPhone === $recordPhone) {
+                    $strangerResult = [
+                        'success' => true,
+                        'intent' => 'status',
+                        'reply' => "⚠️ _Perhatian: Anda melacak berkas yang terdaftar dengan nomor WhatsApp lain. Demi perlindungan data pribadi (UU PDP), sebagian identitas & detail disamarkan._\n\n".$this->formatSingleStatus($service, true),
+                        'state_update' => 'ADM_SUBMENU',
+                    ];
+
+                    if ($isOwner) {
                         $this->updateAiMemory($senderPhone, $service->nama_pemohon);
                     }
 
                     Cache::put($cacheKey, [
                         'record_phone' => $recordPhone,
-                        'result' => $baseResult,
+                        'owner_result' => $ownerResult,
+                        'stranger_result' => $strangerResult,
                     ], self::CACHE_TTL);
 
-                    $securityWarning = ($senderPhone !== $recordPhone)
-                        ? "⚠️ _Perhatian: Anda melacak berkas yang terdaftar dengan nomor WhatsApp lain._\n\n"
-                        : '';
-                    $baseResult['reply'] = $securityWarning.$baseResult['reply'];
-
-                    return $baseResult;
+                    return $isOwner ? $ownerResult : $strangerResult;
                 }
+
+                Cache::put($failKey, ((int) Cache::get($failKey, 0)) + 1, 600);
 
                 $baseUrl = rtrim($this->getPublicUrl(), '/');
 
@@ -226,7 +240,7 @@ class StatusHandler
     /**
      * Find services by phone number with multiple matching strategies
      */
-    protected function findByPhone(string $phone): \Illuminate\Database\Eloquent\Collection
+    protected function findByPhone(string $phone): Collection
     {
         if (empty($phone)) {
             return collect();
@@ -395,16 +409,22 @@ class StatusHandler
     }
 
     /**
-     * Format single service status
+     * Format single service status (masks PII and hides sensitive details for non-owner lookups).
      */
-    protected function formatSingleStatus(PublicService $service): string
+    protected function formatSingleStatus(PublicService $service, bool $maskForNonOwner = false): string
     {
         $statusLabel = $this->getStatusBadge($service->status);
         $baseUrl = $this->getPublicUrl();
         $trackingUrl = rtrim($baseUrl, '/').'/layanan?q='.$service->tracking_code;
+        $isSensitiveOrPrivate = (bool) $service->is_sensitive
+            || ($service->privacy_type && $service->privacy_type !== PublicService::PRIVACY_NORMAL);
+
+        $displayName = $maskForNonOwner
+            ? ($isSensitiveOrPrivate ? 'Dirahasiakan' : $this->maskApplicantName((string) $service->nama_pemohon))
+            : (string) $service->nama_pemohon;
 
         $msg = "📂 *INFORMASI BERKAS ANDA*\n\n";
-        $msg .= "Nama: *{$service->nama_pemohon}*\n";
+        $msg .= "Nama: *{$displayName}*\n";
         $msg .= "Layanan: {$service->jenis_layanan}\n";
         $msg .= "━━━━━━━━━━━━━━━━━\n";
         $msg .= "🔑 *PIN Lacak:* `{$service->tracking_code}`\n";
@@ -413,11 +433,13 @@ class StatusHandler
         $msg .= "━━━━━━━━━━━━━━━━━\n";
 
         $response = $service->effective_public_response;
-        if ($response) {
+        if ($response && ! ($maskForNonOwner && $isSensitiveOrPrivate)) {
             $msg .= "\n💬 *Tanggapan Petugas:*\n_{$response}_\n";
+        } elseif ($maskForNonOwner && $isSensitiveOrPrivate) {
+            $msg .= "\n🔒 _Detail tanggapan disembunyikan karena berkas bersifat rahasia. Gunakan nomor WhatsApp pemohon asli untuk melihat detail lengkap._\n";
         }
 
-        if ($service->completion_type === 'digital' && $service->result_file_path) {
+        if (! $maskForNonOwner && $service->completion_type === 'digital' && $service->result_file_path) {
             $msg .= "\n✨ *Dokumen Selesai:* Silakan cek di website atau hubungi admin.\n";
         }
 
@@ -457,7 +479,7 @@ class StatusHandler
 
     protected function getPublicUrl(): string
     {
-        $profile = \App\Models\AppProfile::first();
+        $profile = AppProfile::first();
         if ($profile && ! empty($profile->public_url)) {
             return rtrim($profile->public_url, '/');
         }
