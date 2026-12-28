@@ -121,7 +121,8 @@ class IntentHandler
         }
 
         // 4. DIRECT COMPLAINT INTENT vs AI-PRIORITY KEYWORDS
-        if (preg_match('/^(?:saya\s+)?(?:mau|ingin|buat|ajukan|kirim)?\s*(?:pengaduan|lapor|mengadu|aduan)(?:\s+warga|\s+masyarakat|\s+kecamatan)?$/iu', trim($message))) {
+        // Catch natural abbreviations & casual phrasing: "sy mo mengadu", "sya mau lapor", "mw ngadu pak", "pengen lapor"
+        if (preg_match('/^(?:(?:saya|sy|sya|aku|ak|kulo|kaula)\s+)?(?:(?:mau|mo|mw|ingin|pengen|pingin|pgn|buat|bikin|ajukan|kirim|sampaikan)\s+)?(?:pengaduan|lapor|melapor|mengadu|ngadu|aduan)(?:\s+(?:warga|masyarakat|kecamatan|pak|bu|mas|mbak|min|dong|ya|nih|di\s+sini))*[\!\.\?]*$/iu', trim($message))) {
             return $this->complaintHandler->initiate($phone);
         }
 

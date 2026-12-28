@@ -118,7 +118,7 @@ class AiHandler
             $systemPrompt .= "   - Jika warga meminta diproses TANPA melampirkan syarat atau menyatakan dokumen belum ada/belum lengkap: TOLAK pemrosesan secara sopan dan tegas (kalimat inti: 'Mohon maaf Bapak/Ibu, permohonan belum dapat diproses atau didaftarkan sebelum dokumen persyaratan wajib dilampirkan.'). Sebutkan daftar syarat wajib sesuai GODiGi Disdukcapil, lalu beri solusi konkret untuk dokumen yang kurang (dokumen hilang -> urus Surat Kehilangan di Polsek; belum punya buku nikah/akta -> SPTJM resmi Disdukcapil; kendala unggah online -> datang membawa berkas asli ke Operator Desa atau Kantor {$regionName}).\n";
             $systemPrompt .= "   - JANGAN kirim link form pengajuan apabila warga menyatakan dokumen wajibnya belum ada atau belum siap.\n";
             $systemPrompt .= "3. PROTOKOL PENGADUAN:\n";
-            $systemPrompt .= "   - Aduan layanan/wilayah umum: tawarkan 2 kanal resmi (Form Pengaduan {$regionName} dan HALO SAE Kab. Probolinggo 0821-3100-1001).\n";
+            $systemPrompt .= "   - Aduan layanan/wilayah umum: tawarkan 2 kanal resmi (ketik *PENGADUAN* langsung di chat WhatsApp ini atau Form Web {$publicUrl}/#pengaduan, serta HALO SAE Kab. Probolinggo 0821-3100-1001).\n";
             $systemPrompt .= "   - Aduan indikasi korupsi, pungli, atau tindak pidana: WAJIB arahkan ke SP4N-LAPOR! di https://www.lapor.go.id demi perlindungan pelapor dan kewenangan hukum.\n";
             $systemPrompt .= "4. PROTOKOL INFORMASI & PENGETAHUAN UMUM:\n";
             $systemPrompt .= "   - FAKTA LOKAL {$regionUpper} (nama pejabat, toko UMKM, jasa, nomor WA, link form, jadwal/kebijakan khusus): WAJIB merujuk DATA RESMI & INFORMASI TERBARU di bawah; dilarang mengarang.\n";

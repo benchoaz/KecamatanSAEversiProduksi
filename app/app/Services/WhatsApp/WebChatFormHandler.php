@@ -63,11 +63,17 @@ class WebChatFormHandler
         // 2. Do NOT hijack normal info/FAQ/question queries (keep web info & web forms prioritized)
         $lower = mb_strtolower($trimmed);
         $wordCount = count(preg_split('/\s+/u', $lower) ?: []);
+
+        // 2a. Explicit complaint intent (even short/abbreviated like "sya mau mengadu", "sy mo lapor", "mw ngadu")
+        if ($this->looksLikeExplicitShortComplaint($lower)) {
+            return $this->startBlankComplaint($cacheKey);
+        }
+
         if ($wordCount < 4) {
             return null;
         }
 
-        // 2a. Explicit complaint report written naturally in web chat
+        // 2b. Detailed complaint report written naturally in web chat
         if ($this->looksLikeDirectComplaintEntry($lower, $wordCount)) {
             return $this->tryStartComplaint($cacheKey, $trimmed);
         }
@@ -108,6 +114,42 @@ class WebChatFormHandler
     protected function getPublicUrl(): string
     {
         return rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+    }
+
+    protected function looksLikeExplicitShortComplaint(string $lower): bool
+    {
+        return (bool) preg_match(
+            '/^(?:(?:saya|sy|sya|aku|ak|kulo|kaula)\s+)?(?:(?:mau|mo|mw|ingin|pengen|pingin|pgn|buat|bikin|ajukan|kirim|sampaikan)\s+)?(?:pengaduan|lapor|melapor|mengadu|ngadu|aduan)(?:\s+(?:warga|masyarakat|kecamatan|pak|bu|mas|mbak|min|dong|ya|nih|di\s+sini|langsung))*[\!\.\?]*$/u',
+            trim($lower)
+        );
+    }
+
+    protected function startBlankComplaint(string $cacheKey): array
+    {
+        $data = [
+            'flow' => 'complaint',
+            'step' => 'ask_name',
+            'nama' => null,
+            'is_anonim' => false,
+            'desa_id' => null,
+            'desa_label' => null,
+            'uraian' => null,
+            'whatsapp' => null,
+            'is_sensitive' => false,
+        ];
+
+        Cache::put($cacheKey, $data, now()->addMinutes(self::CACHE_TTL_MINUTES));
+        $url = $this->getPublicUrl();
+
+        return [
+            'reply' => "*LAYANAN PENGADUAN MASYARAKAT*\n\n".
+                "Baik Bapak/Ibu, Anda dapat menyampaikan pengaduan melalui 2 cara:\n".
+                "1. *Formulir Resmi Web* (disarankan jika ingin melampirkan foto bukti):\n{$url}/#pengaduan\n".
+                "2. *Langsung di Chat Ini:* Cukup ketik *Nama Lengkap* Anda (atau ketik *ANONIM*), atau langsung ceritakan keluhan Anda beserta nama desanya.\n\n".
+                '_(Ketik BATAL kapan saja untuk membatalkan)_',
+            'intent' => 'web_complaint_initiate',
+            'source_engine' => 'web_conversational_form',
+        ];
     }
 
     protected function looksLikeDirectComplaintEntry(string $lower, int $wordCount): bool
