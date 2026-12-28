@@ -53,6 +53,8 @@ class CancelIntentDetectorTest extends TestCase
             // Javanese
             'ora sido',
             'wes gak sido mas',
+            'Gk sido wed',
+            'gk sido wess',
             'ra sido pak',
             'mboten sido bu',
             'ora usah wes',

@@ -387,6 +387,12 @@ class CancelIntentDetector
             }
         }
 
+        // Layer 1c: Pattern match for short messages containing unmistakable cancel stems
+        // (catches typos in trailing words like "Gk sido wed", "gk jadi ahh", "ora sido wes mas")
+        if (! $hasMedia && ! $this->shouldSkipAi($trimmed, $normalized) && $this->matchesLocalCancelPattern($normalized)) {
+            return true;
+        }
+
         // Fast-skip checks before considering AI
         if (! $useAi || $hasMedia || $this->shouldSkipAi($trimmed, $normalized)) {
             return false;
@@ -505,6 +511,33 @@ class CancelIntentDetector
         }
 
         if ($allowSimpleNo && in_array($normalized, self::SIMPLE_NO_PHRASES, true)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Pattern match for short messages (<= 6 words) containing unmistakable cancel stems
+     * across Indonesian, Javanese, Madurese, and English, resilient to trailing typos like "Gk sido wed".
+     */
+    protected function matchesLocalCancelPattern(string $normalized): bool
+    {
+        $words = preg_split('/\s+/u', $normalized) ?: [];
+        if (count($words) > 6) {
+            return false;
+        }
+
+        // Explicit cancel verbs (avoid passive "dibatalkan" in complaint stories unless alone)
+        if (preg_match('/\b(batal|batalkan|batalin|cancel|urung|gajadi|gakjadi|gkjadi|gausah|gakusah|gkusah|gasido|gaksido|nevermind)\b/u', $normalized)) {
+            return true;
+        }
+
+        // Negation + jadi/sido/usah/dhaddi/mau across ID / Javanese / Madurese
+        if (preg_match(
+            '/\b(gak|ga|gk|g|nggak|ngga|nga|ndak|dak|tidak|tdk|tak|ta\'?|enggak|engga|ora|ra|mboten|boten|lo\'?|lok)\s+(jadi|jd|jdi|sido|sida|sidah|sidda|usah|usa|osah|sah|dhaddi|daddi|mau|gelem)\b/u',
+            $normalized
+        )) {
             return true;
         }
 
@@ -760,7 +793,10 @@ class CancelIntentDetector
             ],
             'generationConfig' => [
                 'temperature' => 0.0,
-                'maxOutputTokens' => 8,
+                'maxOutputTokens' => 16,
+                'thinkingConfig' => [
+                    'thinkingBudget' => 0,
+                ],
             ],
         ];
 
@@ -768,28 +804,36 @@ class CancelIntentDetector
         $lastError = '';
 
         foreach ($models as $model) {
-            $url = rtrim($baseUrl, '/')."/v1beta/models/{$model}:generateContent";
-            $response = Http::timeout(4)
-                ->connectTimeout(2)
-                ->withOptions(['force_ip_resolve' => 'v4'])
-                ->withHeaders(['x-goog-api-key' => $apiKey])
-                ->post($url, $payload);
+            try {
+                $url = rtrim($baseUrl, '/')."/v1beta/models/{$model}:generateContent";
+                $response = Http::timeout(4)
+                    ->connectTimeout(2)
+                    ->withOptions(['force_ip_resolve' => 'v4'])
+                    ->withHeaders(['x-goog-api-key' => $apiKey])
+                    ->post($url, $payload);
 
-            if ($response->successful()) {
-                $parts = $response->json('candidates.0.content.parts') ?? [];
-                $text = '';
-                foreach ($parts as $part) {
-                    if (isset($part['text']) && is_string($part['text'])) {
-                        $text .= $part['text'];
+                if ($response->successful()) {
+                    $parts = $response->json('candidates.0.content.parts') ?? [];
+                    $text = '';
+                    foreach ($parts as $part) {
+                        if (isset($part['text']) && is_string($part['text'])) {
+                            $text .= $part['text'];
+                        }
+                    }
+
+                    if (trim($text) !== '') {
+                        return trim($text);
                     }
                 }
 
-                return trim($text);
-            }
+                $lastError = "HTTP {$response->status()} ({$model})";
+                if (! in_array($response->status(), [400, 404, 429, 503], true)) {
+                    break;
+                }
+            } catch (\Throwable $e) {
+                $lastError = "{$model}: ".$e->getMessage();
 
-            $lastError = "HTTP {$response->status()} ({$model})";
-            if (! in_array($response->status(), [404, 429, 503], true)) {
-                break;
+                continue;
             }
         }
 
