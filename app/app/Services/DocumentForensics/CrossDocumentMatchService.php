@@ -44,9 +44,11 @@ class CrossDocumentMatchService
         $comparedCount = 0;
 
         $curType = strtolower(trim((string) ($currentExtraction['jenis_dokumen'] ?? 'dokumen')));
+        $curNoKkHash = $this->cleanHash($currentExtraction['no_kk_hash'] ?? null);
         $curNoKk = $this->cleanUnmaskedDigits($currentExtraction['no_kk'] ?? null, 16);
+        $curNikHash = $this->cleanHash($currentExtraction['nik_hash'] ?? null);
         $curNik = $this->cleanUnmaskedDigits($currentExtraction['nik'] ?? null, 16);
-        $curName = $this->normalizeName($currentExtraction['nama'] ?? null);
+        $curName = $this->normalizeName($currentExtraction['nama_lengkap'] ?? $currentExtraction['nama'] ?? null);
         $curDob = $this->parseDate($currentExtraction['tanggal_lahir'] ?? null);
         $curGender = $this->normalizeGender($currentExtraction['jenis_kelamin'] ?? null);
         $curKec = $this->normalizeText($currentExtraction['kecamatan'] ?? null);
@@ -61,9 +63,16 @@ class CrossDocumentMatchService
             $sibLabel = $this->shortLabel($sibType, $sib['filename'] ?? null);
             $comparedCount++;
 
-            // 1. No. KK exact match (KTP/KK/Akta/SKL)
+            // 1. No. KK exact match (KTP/KK/Akta/SKL) — Zero-PII hash preferred, unmasked digits fallback
+            $sibNoKkHash = $this->cleanHash($sibExt['no_kk_hash'] ?? null);
             $sibNoKk = $this->cleanUnmaskedDigits($sibExt['no_kk'] ?? null, 16);
-            if ($curNoKk !== null && $sibNoKk !== null) {
+            if ($curNoKkHash !== null && $sibNoKkHash !== null) {
+                if (hash_equals($curNoKkHash, $sibNoKkHash)) {
+                    $matches[] = "No. KK cocok dengan {$sibLabel}.";
+                } else {
+                    $mismatches[] = "No. KK BERBEDA dengan {$sibLabel} — pastikan tidak ada perbedaan KK lama/baru atau berkas tertukar.";
+                }
+            } elseif ($curNoKk !== null && $sibNoKk !== null) {
                 if ($curNoKk === $sibNoKk) {
                     $matches[] = "No. KK cocok dengan {$sibLabel}.";
                 } else {
@@ -75,18 +84,27 @@ class CrossDocumentMatchService
             // (Skip direct NIK/Name/DOB mismatch penalties when comparing e.g. KK/Akta/SKL vs parent's KTP)
             $isDifferentSubjectPair = $this->isLikelyDifferentSubject($curType, $sibType);
 
+            $sibNikHash = $this->cleanHash($sibExt['nik_hash'] ?? null);
             $sibNik = $this->cleanUnmaskedDigits($sibExt['nik'] ?? null, 16);
-            $sibName = $this->normalizeName($sibExt['nama'] ?? null);
+            $sibName = $this->normalizeName($sibExt['nama_lengkap'] ?? $sibExt['nama'] ?? null);
             $sibDob = $this->parseDate($sibExt['tanggal_lahir'] ?? null);
             $sibGender = $this->normalizeGender($sibExt['jenis_kelamin'] ?? null);
             $sibKec = $this->normalizeText($sibExt['kecamatan'] ?? null);
 
-            // 2. NIK exact match (when same subject and unmasked)
-            if (! $isDifferentSubjectPair && $curNik !== null && $sibNik !== null) {
-                if ($curNik === $sibNik) {
-                    $matches[] = "NIK cocok dengan {$sibLabel}.";
-                } else {
-                    $mismatches[] = "NIK BERBEDA dengan {$sibLabel} — periksa apakah dokumen milik orang berbeda atau ada salah ketik/OCR.";
+            // 2. NIK exact match (when same subject; Zero-PII hash preferred, unmasked digits fallback)
+            if (! $isDifferentSubjectPair) {
+                if ($curNikHash !== null && $sibNikHash !== null) {
+                    if (hash_equals($curNikHash, $sibNikHash)) {
+                        $matches[] = "NIK cocok dengan {$sibLabel}.";
+                    } else {
+                        $mismatches[] = "NIK BERBEDA dengan {$sibLabel} — periksa apakah dokumen milik orang berbeda atau ada salah ketik/OCR.";
+                    }
+                } elseif ($curNik !== null && $sibNik !== null) {
+                    if ($curNik === $sibNik) {
+                        $matches[] = "NIK cocok dengan {$sibLabel}.";
+                    } else {
+                        $mismatches[] = "NIK BERBEDA dengan {$sibLabel} — periksa apakah dokumen milik orang berbeda atau ada salah ketik/OCR.";
+                    }
                 }
             }
 
@@ -160,6 +178,16 @@ class CrossDocumentMatchService
             'notes' => $notes,
             'summary' => $summary,
         ];
+    }
+
+    protected function cleanHash(mixed $raw): ?string
+    {
+        if (! is_string($raw)) {
+            return null;
+        }
+        $h = strtolower(trim($raw));
+
+        return (strlen($h) === 64 && ctype_xdigit($h)) ? $h : null;
     }
 
     protected function cleanUnmaskedDigits(mixed $raw, int $expectedLength): ?string

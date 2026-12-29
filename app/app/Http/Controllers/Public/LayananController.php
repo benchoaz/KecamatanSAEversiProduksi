@@ -132,6 +132,13 @@ class LayananController extends Controller
             'attachments.*' => 'required|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
         ], $messages);
 
+        if ($qualityError = $this->validateAttachmentImages($request->file('attachments', []))) {
+            return response()->json([
+                'success' => false,
+                'message' => $qualityError,
+            ], 422);
+        }
+
         try {
             return DB::transaction(function () use ($request) {
                 $waLegacy = preg_replace('/[^0-9]/', '', (string) $request->whatsapp);
@@ -162,13 +169,16 @@ class LayananController extends Controller
                 if ($request->hasFile('attachments')) {
                     foreach ($request->file('attachments') as $index => $file) {
                         $path = $file->storeAs('private/public_services/'.$service->id, $file->hashName(), 'local');
+                        $sha256 = $file->getRealPath() ? (@hash_file('sha256', $file->getRealPath()) ?: null) : null;
 
                         PublicServiceAttachment::create([
                             'public_service_id' => $service->id,
                             'label' => $request->attachment_labels[$index] ?? 'Lampiran '.($index + 1),
                             'file_path' => $path,
                             'original_name' => $file->getClientOriginalName(),
-                            'file_type' => $file->getClientMimeType(),
+                            'file_type' => $file->getMimeType() ?: $file->getClientMimeType(),
+                            'file_sha256' => $sha256,
+                            'uploaded_by_role' => 'pemohon',
                         ]);
 
                         // Backward compatibility for old columns if they exist
@@ -319,6 +329,13 @@ class LayananController extends Controller
             ], 422);
         }
 
+        if ($qualityError = $this->validateAttachmentImages($request->file('attachments', []))) {
+            return response()->json([
+                'success' => false,
+                'message' => $qualityError,
+            ], 422);
+        }
+
         try {
             return DB::transaction(function () use ($request) {
                 $layanan = MasterLayanan::findOrFail($request->master_layanan_id);
@@ -398,6 +415,7 @@ class LayananController extends Controller
                         }
                         $path = $file->storeAs('private/public_services/'.$service->id, $file->hashName(), 'local');
                         $reqId = $reqIds[$idx] ?? null;
+                        $sha256 = $file->getRealPath() ? (@hash_file('sha256', $file->getRealPath()) ?: null) : null;
 
                         PublicServiceAttachment::create([
                             'public_service_id' => $service->id,
@@ -405,7 +423,9 @@ class LayananController extends Controller
                             'label' => $labels[$idx] ?? 'Lampiran '.($idx + 1),
                             'file_path' => $path,
                             'original_name' => $file->getClientOriginalName(),
-                            'file_type' => $file->getClientMimeType(),
+                            'file_type' => $file->getMimeType() ?: $file->getClientMimeType(),
+                            'file_sha256' => $sha256,
+                            'uploaded_by_role' => 'pemohon',
                         ]);
 
                         // Backward compatibility for legacy views/exports reading file_path_1 / file_path_2
@@ -519,5 +539,40 @@ class LayananController extends Controller
         ];
 
         return $contexts[$type] ?? $contexts['ktp'];
+    }
+
+    /**
+     * Validate uploaded image attachments are readable and meet minimum resolution (>= 320x320 px)
+     * so forensic/OCR screening stays reliable. PDFs are skipped here.
+     *
+     * @param  array<int, \Illuminate\Http\UploadedFile|null>  $files
+     */
+    private function validateAttachmentImages(array $files): ?string
+    {
+        foreach ($files as $idx => $file) {
+            if (! $file || ! $file->isValid()) {
+                continue;
+            }
+            $mime = (string) ($file->getMimeType() ?: $file->getClientMimeType());
+            if ($mime === 'application/pdf') {
+                continue;
+            }
+            $realPath = $file->getRealPath();
+            if (! $realPath) {
+                continue;
+            }
+            $label = 'Lampiran '.($idx + 1);
+            $imgInfo = @getimagesize($realPath);
+            if ($imgInfo === false) {
+                return "{$label} tampak rusak atau bukan gambar valid. Silakan unggah ulang.";
+            }
+            $w = (int) ($imgInfo[0] ?? 0);
+            $h = (int) ($imgInfo[1] ?? 0);
+            if ($w < 320 || $h < 320) {
+                return "Resolusi {$label} terlalu rendah ({$w}×{$h} px). Minimal 320×320 px agar teks terbaca jelas.";
+            }
+        }
+
+        return null;
     }
 }

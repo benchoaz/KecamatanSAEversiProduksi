@@ -164,16 +164,44 @@ class OperatorLayananController extends Controller
             return redirect()->back()->withErrors(['desa_id' => 'Akun Anda belum terikat dengan desa mana pun.'])->withInput();
         }
 
-        $operator = DesaServiceOperator::where('user_id', $user->id)->first();
+        foreach ($request->file('attachments', []) as $idx => $file) {
+            if (! $file || ! $file->isValid()) {
+                continue;
+            }
+            $mime = (string) ($file->getMimeType() ?: $file->getClientMimeType());
+            if ($mime === 'application/pdf') {
+                continue;
+            }
+            $realPath = $file->getRealPath();
+            if (! $realPath) {
+                continue;
+            }
+            $imgInfo = @getimagesize($realPath);
+            if ($imgInfo === false) {
+                return redirect()->back()->withErrors([
+                    'attachments' => 'Lampiran '.($idx + 1).' tampak rusak atau bukan gambar valid. Silakan unggah ulang.',
+                ])->withInput();
+            }
+            $w = (int) ($imgInfo[0] ?? 0);
+            $h = (int) ($imgInfo[1] ?? 0);
+            if ($w < 320 || $h < 320) {
+                return redirect()->back()->withErrors([
+                    'attachments' => 'Resolusi Lampiran '.($idx + 1)." terlalu rendah ({$w}×{$h} px). Minimal 320×320 px agar teks terbaca jelas.",
+                ])->withInput();
+            }
+        }
 
-        $service = DB::transaction(function () use ($request, $validated, $desaId, $user, $operator) {
+        $operator = DesaServiceOperator::where('user_id', $user->id)->first();
+        $normalizedWa = \App\Support\PhoneNormalizer::toIndonesian($validated['whatsapp'] ?: $user->no_hp);
+
+        $service = DB::transaction(function () use ($request, $validated, $desaId, $user, $operator, $normalizedWa) {
             $svc = PublicService::create([
                 'uuid' => (string) Str::uuid(),
                 'category' => PublicService::CATEGORY_PELAYANAN,
                 'jenis_layanan' => $validated['jenis_layanan'],
                 'nama_pemohon' => $validated['nama_pemohon'],
                 'nik' => $validated['nik'],
-                'whatsapp' => $validated['whatsapp'] ?: ($user->no_hp ?: '0000000000'),
+                'whatsapp' => $normalizedWa,
                 'desa_id' => $desaId,
                 'uraian' => $validated['uraian'],
                 'status' => PublicService::STATUS_MENUNGGU,
@@ -191,12 +219,15 @@ class OperatorLayananController extends Controller
                     continue;
                 }
                 $path = $file->storeAs('private/public_services/'.$svc->id, $file->hashName(), 'local');
+                $sha256 = $file->getRealPath() ? (@hash_file('sha256', $file->getRealPath()) ?: null) : null;
                 PublicServiceAttachment::create([
                     'public_service_id' => $svc->id,
                     'label' => 'Lampiran Bantuan '.($idx + 1),
                     'file_path' => $path,
                     'original_name' => $file->getClientOriginalName(),
-                    'file_type' => $file->getClientMimeType(),
+                    'file_type' => $file->getMimeType() ?: $file->getClientMimeType(),
+                    'file_sha256' => $sha256,
+                    'uploaded_by_role' => 'operator_desa',
                 ]);
                 if ($idx === 0) {
                     $svc->update(['file_path_1' => $path]);

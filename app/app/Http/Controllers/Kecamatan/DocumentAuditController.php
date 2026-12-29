@@ -140,9 +140,9 @@ class DocumentAuditController extends Controller
                         ], 409);
                     }
                     if (! $request->boolean('force_recheck')
-                        && $prevAudit->screening_status !== DocumentScreening::STATUS_CANNOT_ASSESS
-                        && is_array($prevAudit->hasil_json)
-                        && ! empty($prevAudit->hasil_json)) {
+                        && $prevAudit->status_final !== DocumentScreening::STATUS_CANNOT_ASSESS
+                        && is_array($prevAudit->result_json)
+                        && ! empty($prevAudit->result_json)) {
                         return response()->json([
                             'success' => true,
                             'reused_duplicate' => true,

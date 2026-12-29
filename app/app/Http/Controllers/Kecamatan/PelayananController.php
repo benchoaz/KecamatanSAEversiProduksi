@@ -1076,8 +1076,12 @@ class PelayananController extends Controller
     /**
      * Run initial document authenticity screening across all attachments of a submission.
      */
-    public function screenDocuments(Request $request, $id, \App\Services\DocumentScreeningService $screeningService)
-    {
+    public function screenDocuments(
+        Request $request,
+        $id,
+        \App\Services\DocumentScreeningService $screeningService,
+        \App\Services\DocumentForensics\DocumentAuditPipelineService $pipeline
+    ) {
         $service = PublicService::findOrFail($id);
 
         $validated = $request->validate([
@@ -1086,9 +1090,10 @@ class PelayananController extends Controller
             'tempat_tanggal_lahir' => 'nullable|string|max:150',
             'nama_orang_tua_pasangan' => 'nullable|string|max:255',
             'catatan_petugas' => 'nullable|string|max:500',
+            'force_recheck' => 'nullable|boolean',
         ]);
 
-        $lock = \Illuminate\Support\Facades\Cache::lock("doc_screen_service_{$service->id}", 60);
+        $lock = \Illuminate\Support\Facades\Cache::lock("doc_screen_service_{$service->id}", 120);
         if (! $lock->get()) {
             return response()->json([
                 'success' => false,
@@ -1097,15 +1102,59 @@ class PelayananController extends Controller
         }
 
         try {
-            $screening = $screeningService->screenService($service, $validated, auth()->id());
+            $cfg = $screeningService->ensureConfigured();
+            $screenedCount = 0;
+            $reusedCount = 0;
+
+            if (($cfg['provider'] ?? '') === 'gemini') {
+                $attachments = $service->attachments()->orderBy('id')->get();
+                if ($attachments->isEmpty()) {
+                    throw new \RuntimeException('Belum ada lampiran dokumen pada pengajuan ini.');
+                }
+
+                $forceRecheck = (bool) ($validated['force_recheck'] ?? false);
+                $results = [];
+                $errors = [];
+
+                foreach ($attachments as $attachment) {
+                    try {
+                        $item = $pipeline->auditPublicServiceAttachment($attachment, auth()->id(), $forceRecheck);
+                        $results[] = $item;
+                        $screenedCount++;
+                        if ($item->getAttribute('reused_duplicate')) {
+                            $reusedCount++;
+                        }
+                    } catch (\Throwable $attErr) {
+                        $errors[] = ($attachment->label ?: $attachment->original_name ?: 'Lampiran #'.$attachment->id).': '.$attErr->getMessage();
+                        \Illuminate\Support\Facades\Log::warning('Batch document screening skipped attachment', [
+                            'service_id' => $service->id,
+                            'attachment_id' => $attachment->id,
+                            'error' => $attErr->getMessage(),
+                        ]);
+                    }
+                }
+
+                if (empty($results)) {
+                    throw new \RuntimeException('Semua lampiran gagal diperiksa. '.implode(' | ', $errors));
+                }
+
+                // Surface the lowest-scoring (highest-risk) attachment screening in the primary panel
+                usort($results, static fn ($a, $b) => ((int) ($a->skor ?? 100)) <=> ((int) ($b->skor ?? 100)));
+                $screening = $results[0];
+            } else {
+                $screening = $screeningService->screenService($service, $validated, auth()->id());
+                $screenedCount = (int) ($screening->attachments_count ?: 1);
+            }
 
             return response()->json([
                 'success' => true,
+                'screened_count' => $screenedCount,
+                'reused_count' => $reusedCount,
                 'screening' => [
                     'id' => $screening->id,
                     'provider' => $screening->provider,
                     'model_used' => $screening->model_used,
-                    'attachments_count' => $screening->attachments_count,
+                    'attachments_count' => $screenedCount,
                     'attachment_id' => $screening->attachment_id,
                     'tingkat_kecurigaan' => $screening->tingkat_kecurigaan,
                     'skor' => $screening->skor,
@@ -1159,7 +1208,11 @@ class PelayananController extends Controller
         try {
             $cfg = $screeningService->ensureConfigured();
             if (($cfg['provider'] ?? '') === 'gemini') {
-                $screening = $pipeline->auditPublicServiceAttachment($attachment, auth()->id());
+                $screening = $pipeline->auditPublicServiceAttachment(
+                    $attachment,
+                    auth()->id(),
+                    $request->boolean('force_recheck')
+                );
             } else {
                 $screening = $screeningService->screenAttachment($attachment, [], auth()->id());
             }

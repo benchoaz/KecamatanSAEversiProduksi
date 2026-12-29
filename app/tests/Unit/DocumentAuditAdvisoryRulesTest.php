@@ -547,4 +547,85 @@ class DocumentAuditAdvisoryRulesTest extends TestCase
         $this->assertSame('indikasi', $cmItem['status']);
         $this->assertStringContainsString('14 titik', $cmItem['detail']);
     }
+
+    public function test_cross_document_matcher_uses_nama_lengkap_and_zero_pii_hashes(): void
+    {
+        $matcher = new CrossDocumentMatchService();
+
+        $nikHashA = DocumentAuditPipelineService::hashSensitiveIdentifier('3513130909900001');
+        $nikHashB = DocumentAuditPipelineService::hashSensitiveIdentifier('3513130909900002');
+        $kkHash = DocumentAuditPipelineService::hashSensitiveIdentifier('3513131510200001');
+
+        $this->assertNotNull($nikHashA);
+        $this->assertSame(64, strlen($nikHashA));
+        $this->assertNull(DocumentAuditPipelineService::hashSensitiveIdentifier('3513********0001'));
+        $this->assertNull(DocumentAuditPipelineService::hashSensitiveIdentifier('12345'));
+
+        // Match case with masked raw NIK/No. KK + nama_lengkap key
+        // (KTP-el vs KK checks No. KK hash; KTP-el vs Ijazah checks same-subject NIK hash + nama_lengkap)
+        $matchRes = $matcher->compare(
+            [
+                'jenis_dokumen' => 'KTP-el',
+                'nik' => '3513********0001',
+                'no_kk' => '3513********0001',
+                'nik_hash' => $nikHashA,
+                'no_kk_hash' => $kkHash,
+                'nama_lengkap' => 'BUDI SANTOSO',
+            ],
+            [
+                [
+                    'filename' => 'kk.pdf',
+                    'jenis_dokumen' => 'Kartu Keluarga',
+                    'extraction' => [
+                        'jenis_dokumen' => 'Kartu Keluarga',
+                        'no_kk' => '3513********0001',
+                        'no_kk_hash' => $kkHash,
+                    ],
+                ],
+                [
+                    'filename' => 'ijazah.jpg',
+                    'jenis_dokumen' => 'Ijazah',
+                    'extraction' => [
+                        'jenis_dokumen' => 'Ijazah',
+                        'nik' => '3513********0001',
+                        'nik_hash' => $nikHashA,
+                        'nama_lengkap' => 'BUDI SANTOSO',
+                    ],
+                ],
+            ]
+        );
+
+        $this->assertTrue($matchRes['checked']);
+        $this->assertFalse($matchRes['has_mismatch']);
+        $this->assertNotEmpty(array_filter($matchRes['matches'], fn ($m) => str_contains($m, 'No. KK cocok')));
+        $this->assertNotEmpty(array_filter($matchRes['matches'], fn ($m) => str_contains($m, 'NIK cocok')));
+        $this->assertNotEmpty(array_filter($matchRes['matches'], fn ($m) => str_contains($m, 'Nama cocok')));
+
+        // Mismatch case with different nik_hash and nama_lengkap
+        $mismatchRes = $matcher->compare(
+            [
+                'jenis_dokumen' => 'KTP-el',
+                'nik' => '3513********0001',
+                'nik_hash' => $nikHashA,
+                'nama_lengkap' => 'BUDI SANTOSO',
+            ],
+            [
+                [
+                    'filename' => 'ijazah.jpg',
+                    'jenis_dokumen' => 'Ijazah',
+                    'extraction' => [
+                        'jenis_dokumen' => 'Ijazah',
+                        'nik' => '3513********0002',
+                        'nik_hash' => $nikHashB,
+                        'nama_lengkap' => 'SITI AMINAH',
+                    ],
+                ],
+            ]
+        );
+
+        $this->assertTrue($mismatchRes['checked']);
+        $this->assertTrue($mismatchRes['has_mismatch']);
+        $this->assertNotEmpty(array_filter($mismatchRes['mismatches'], fn ($m) => str_contains($m, 'NIK BERBEDA')));
+        $this->assertNotEmpty(array_filter($mismatchRes['mismatches'], fn ($m) => str_contains($m, 'Nama tampak BERBEDA')));
+    }
 }

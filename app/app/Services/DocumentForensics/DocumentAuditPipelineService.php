@@ -161,6 +161,15 @@ class DocumentAuditPipelineService
             $primaryNikCheck['mismatch_with_ocr'] = $nikMismatch;
             $primaryNikCheck['ocr_check'] = $nikOcrCheck;
 
+            $nikHash = self::hashSensitiveIdentifier($nikOcrRaw !== '' ? $nikOcrRaw : ($nikOfficerRaw !== '' ? $nikOfficerRaw : null), 16);
+            $noKkHash = self::hashSensitiveIdentifier($noKkRaw, 16);
+            if ($nikHash !== null) {
+                $extraction['nik_hash'] = $nikHash;
+            }
+            if ($noKkHash !== null) {
+                $extraction['no_kk_hash'] = $noKkHash;
+            }
+
             // Zero-RAM Cross-Document Matching against sibling documents in the same ticket
             $crossDocResult = null;
             if ($publicServiceId !== null) {
@@ -266,6 +275,12 @@ class DocumentAuditPipelineService
             $finalPayload = $this->screeningService->maskSensitiveNumbers($finalPayload);
             $maskedLayer0 = $this->screeningService->maskSensitiveNumbers($layer0);
             $maskedExtraction = $this->screeningService->maskSensitiveNumbers($extraction);
+            if ($nikHash !== null) {
+                $maskedExtraction['nik_hash'] = $nikHash;
+            }
+            if ($noKkHash !== null) {
+                $maskedExtraction['no_kk_hash'] = $noKkHash;
+            }
 
             $suspicionLevel = match ($finalPayload['status']) {
                 DocumentScreening::STATUS_STRONG_INDICATION => 'TINGGI',
@@ -324,11 +339,33 @@ class DocumentAuditPipelineService
     }
 
     /**
+     * Zero-PII keyed HMAC-SHA256 hash of a 16-digit identifier (NIK / No. KK)
+     * so cross-document matching can compare exact equality without persisting raw PII.
+     */
+    public static function hashSensitiveIdentifier(mixed $raw, int $expectedLength = 16): ?string
+    {
+        $str = trim((string) $raw);
+        if ($str === '' || str_contains($str, '*') || str_contains($str, 'x') || str_contains($str, 'X')) {
+            return null;
+        }
+        $digits = preg_replace('/\D/', '', $str) ?? '';
+        if (strlen($digits) !== $expectedLength) {
+            return null;
+        }
+
+        return hash_hmac('sha256', $digits, (string) config('app.key'));
+    }
+
+    /**
      * Run the unified forensic + advisory pipeline directly on a PublicServiceAttachment
      * so operators in /kecamatan/pelayanan/{id} get identical OpenCV/QR/pdfsig/NIK/No.KK/NISN checks without re-uploading.
+     * Reuses a prior non-empty screening result when the attachment SHA-256 matches unless $forceRecheck is true.
      */
-    public function auditPublicServiceAttachment(PublicServiceAttachment $attachment, ?int $userId = null): DocumentScreening
-    {
+    public function auditPublicServiceAttachment(
+        PublicServiceAttachment $attachment,
+        ?int $userId = null,
+        bool $forceRecheck = false
+    ): DocumentScreening {
         $rel = (string) $attachment->file_path;
         if ($rel === '' || str_contains($rel, '..')) {
             throw new RuntimeException('Path file lampiran tidak valid.');
@@ -348,6 +385,24 @@ class DocumentAuditPipelineService
             $mime = 'image/jpeg';
         }
 
+        $sha256 = $attachment->file_sha256 ?: (@hash_file('sha256', $absPath) ?: null);
+        if (! $forceRecheck && $sha256) {
+            $existing = DocumentScreening::where('public_service_id', $attachment->public_service_id)
+                ->where('attachment_id', $attachment->id)
+                ->where('file_sha256', $sha256)
+                ->where('status_final', '!=', DocumentScreening::STATUS_CANNOT_ASSESS)
+                ->whereNotNull('result_json')
+                ->latest()
+                ->first();
+
+            if ($existing && is_array($existing->result_json) && ! empty($existing->result_json)) {
+                $existing->setAttribute('reused_duplicate', true);
+                $this->syncAttachmentAiSummary($attachment, $existing, $sha256);
+
+                return $existing->load(['screener', 'decider']);
+            }
+        }
+
         $service = $attachment->publicService;
         $screening = $this->auditUploadedFile(
             $rel,
@@ -364,20 +419,33 @@ class DocumentAuditPipelineService
             $attachment->id
         );
 
+        $this->syncAttachmentAiSummary($attachment, $screening, $sha256);
+
+        return $screening;
+    }
+
+    protected function syncAttachmentAiSummary(
+        PublicServiceAttachment $attachment,
+        DocumentScreening $screening,
+        ?string $sha256 = null
+    ): void {
         $aiStatus = match ($screening->status_final) {
             DocumentScreening::STATUS_NO_INDICATION => 'valid',
             DocumentScreening::STATUS_STRONG_INDICATION => 'invalid',
             default => 'suspicious',
         };
 
-        $attachment->update([
+        $updates = [
             'ai_status' => $aiStatus,
             'ai_suspicion_level' => $screening->tingkat_kecurigaan,
             'ai_score' => $screening->skor,
             'ai_analysis_result' => mb_substr((string) ($screening->ringkasan ?: DocumentScreening::advisoryLabel($screening->status_final)), 0, 500),
-        ]);
+        ];
+        if (! $attachment->file_sha256 && $sha256) {
+            $updates['file_sha256'] = $sha256;
+        }
 
-        return $screening;
+        $attachment->update($updates);
     }
 
     /**
