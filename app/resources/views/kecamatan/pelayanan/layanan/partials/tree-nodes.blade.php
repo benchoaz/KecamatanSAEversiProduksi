@@ -16,7 +16,7 @@
             <div class="d-flex align-items-center gap-2">
                 <span class="fw-bold small text-slate-700 text-truncate">{{ $node->name }}</span>
                 @if($node->is_leaf)
-                    <span class="badge bg-emerald-100 text-emerald-700 flex-shrink-0" style="font-size:9px;padding:2px 7px;border-radius:20px;">🍃 Leaf</span>
+                    <span class="badge bg-emerald-100 text-emerald-700 flex-shrink-0" style="font-size:9px;padding:2px 7px;border-radius:20px;"><i class="fas fa-leaf me-1" aria-hidden="true"></i>Leaf</span>
                 @endif
                 @if(!$node->is_active)
                     <span class="badge bg-slate-100 text-slate-400 flex-shrink-0" style="font-size:9px;padding:2px 7px;border-radius:20px;">Nonaktif</span>

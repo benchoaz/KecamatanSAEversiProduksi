@@ -114,9 +114,9 @@
                         <div class="mb-4">
                             <label class="form-label text-sm fw-bold text-slate-700">Tindakan</label>
                             <select name="status" id="statusSelect" class="form-select border-slate-200 shadow-sm mb-3">
-                                <option value="{{ \App\Models\PublicService::STATUS_MENUNGGU }}" {{ $complaint->status == \App\Models\PublicService::STATUS_MENUNGGU ? 'selected' : '' }}>⏳ Menunggu (Pending)</option>
-                                <option value="{{ \App\Models\PublicService::STATUS_SELESAI }}" {{ $complaint->status == \App\Models\PublicService::STATUS_SELESAI ? 'selected' : '' }}>✅ SETUJUI (Aktifkan Jasa/UMKM)</option>
-                                <option value="{{ \App\Models\PublicService::STATUS_DITOLAK }}" {{ $complaint->status == \App\Models\PublicService::STATUS_DITOLAK ? 'selected' : '' }}>❌ TOLAK Pendaftaran</option>
+                                <option value="{{ \App\Models\PublicService::STATUS_MENUNGGU }}" {{ $complaint->status == \App\Models\PublicService::STATUS_MENUNGGU ? 'selected' : '' }}>Menunggu (Pending)</option>
+                                <option value="{{ \App\Models\PublicService::STATUS_SELESAI }}" {{ $complaint->status == \App\Models\PublicService::STATUS_SELESAI ? 'selected' : '' }}>SETUJUI (Aktifkan Jasa/UMKM)</option>
+                                <option value="{{ \App\Models\PublicService::STATUS_DITOLAK }}" {{ $complaint->status == \App\Models\PublicService::STATUS_DITOLAK ? 'selected' : '' }}>TOLAK Pendaftaran</option>
                             </select>
                         </div>
                         

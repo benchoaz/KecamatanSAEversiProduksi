@@ -271,7 +271,7 @@
             
             <!-- Slide 1: Welcome & WhatsApp Call Center -->
             <div class="swiper-slide hero-slide">
-                <div class="slide-bg opacity-85" style="{{ $heroBg ? "background-image: url('" . e($heroBg) . "');" : 'background: linear-gradient(135deg, #f8f7f4 0%, #e8f3f0 100%);' }}"></div>
+                <div class="slide-bg opacity-85" style="@if($heroBg) background-image: url('{{ $heroBg }}'); @else background: linear-gradient(135deg, #f8f7f4 0%, #e8f3f0 100%); @endif"></div>
                 <div class="slide-overlay"></div>
                 
                 <div class="container mx-auto px-6 lg:px-14 hero-content">
@@ -1251,20 +1251,7 @@
             40% { transform: scale(1); opacity: 1; }
         }
         .sapa-fab-waving .sapa-bot-btn {
-            animation: sapaFloat 3s ease-in-out infinite, sapaHalo 2.8s ease-in-out infinite;
-        }
-        .sapa-fab-waving .sapa-arm-right {
-            transform-origin: 47px 41px;
-            animation: sapaWaveArm 2.8s ease-in-out infinite;
-        }
-        .sapa-fab-waving .sapa-head {
-            transform-origin: 32px 30px;
-            animation: sapaHeadTilt 2.8s ease-in-out infinite;
-        }
-        .sapa-eye {
-            transform-origin: center;
-            transform-box: fill-box;
-            animation: sapaEyeBlink 4.2s ease-in-out infinite;
+            animation: sapaHalo 3.2s ease-in-out infinite;
         }
         .sapa-typing-dot {
             animation: sapaTypingDot 1.2s infinite ease-in-out;
@@ -1272,10 +1259,7 @@
         .sapa-typing-dot:nth-child(2) { animation-delay: 0.2s; }
         .sapa-typing-dot:nth-child(3) { animation-delay: 0.4s; }
         @media (prefers-reduced-motion: reduce) {
-            .sapa-fab-waving .sapa-bot-btn,
-            .sapa-fab-waving .sapa-arm-right,
-            .sapa-fab-waving .sapa-head,
-            .sapa-eye {
+            .sapa-fab-waving .sapa-bot-btn {
                 animation: none !important;
             }
         }
@@ -1310,38 +1294,11 @@
                 <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-75"></span>
                 <span class="relative inline-flex rounded-full h-3 w-3 sm:h-3.5 sm:w-3.5 bg-emerald-400 border-2 border-white"></span>
             </span>
-            <!-- Custom SVG Friendly Waving Robot Mascot -->
-            <svg viewBox="0 0 64 64" class="w-10 h-10 sm:w-12 sm:h-12 overflow-visible" aria-hidden="true">
-                <!-- Badan bawah -->
-                <rect x="20" y="42" width="24" height="14" rx="7" fill="#ffffff" />
-                <rect x="26" y="46" width="12" height="5" rx="2.5" fill="#0f766e" opacity="0.2" />
-                <!-- Tangan kiri (diam ramah) -->
-                <path d="M19 45 C14 46, 13 51, 16 53" stroke="#ffffff" stroke-width="4.2" stroke-linecap="round" fill="none" />
-                <!-- Tangan kanan (melambaikan salam!) -->
-                <g class="sapa-arm-right">
-                    <path d="M45 43 C51 40, 55 34, 54 27" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" fill="none" />
-                    <circle cx="54" cy="26" r="3" fill="#5eead4" />
-                </g>
-                <!-- Kepala & Antena -->
-                <g class="sapa-head">
-                    <line x1="32" y1="15" x2="32" y2="9" stroke="#ccfbf1" stroke-width="2.6" stroke-linecap="round" />
-                    <circle cx="32" cy="8" r="3.2" fill="#34d399" />
-                    <!-- Telinga samping -->
-                    <rect x="11" y="24" width="4" height="10" rx="2" fill="#99f6e4" />
-                    <rect x="49" y="24" width="4" height="10" rx="2" fill="#99f6e4" />
-                    <!-- Kepala squircle -->
-                    <rect x="14" y="15" width="36" height="27" rx="11" fill="#ffffff" />
-                    <!-- Visor wajah -->
-                    <rect x="18.5" y="20" width="27" height="17" rx="7" fill="#134e4a" />
-                    <!-- Mata ramah berkedip -->
-                    <ellipse class="sapa-eye" cx="26.5" cy="27.5" rx="2.4" ry="2.8" fill="#5eead4" />
-                    <ellipse class="sapa-eye" cx="37.5" cy="27.5" rx="2.4" ry="2.8" fill="#5eead4" />
-                    <!-- Pipi hangat -->
-                    <circle cx="22.5" cy="31" r="1.4" fill="#34d399" opacity="0.55" />
-                    <circle cx="41.5" cy="31" r="1.4" fill="#34d399" opacity="0.55" />
-                    <!-- Senyum ramah -->
-                    <path d="M27.5 32 Q32 35.8 36.5 32" stroke="#5eead4" stroke-width="2" stroke-linecap="round" fill="none" />
-                </g>
+            <!-- Clean Lucide Icon: MessageSquareText -->
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="w-6 h-6 sm:w-7 sm:h-7 text-white" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                <path d="M13 8H7" />
+                <path d="M17 12H7" />
             </svg>
         </button>
     </div>
@@ -1549,15 +1506,11 @@
             <div
                 class="bg-gradient-to-r from-teal-600 to-teal-700 p-5 text-white flex justify-between items-center shrink-0">
                 <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center backdrop-blur-sm border border-white/25">
-                        <svg viewBox="0 0 64 64" class="w-7 h-7" aria-hidden="true">
-                            <line x1="32" y1="16" x2="32" y2="10" stroke="#ccfbf1" stroke-width="3" stroke-linecap="round" />
-                            <circle cx="32" cy="9" r="3.5" fill="#34d399" />
-                            <rect x="13" y="16" width="38" height="30" rx="12" fill="#ffffff" />
-                            <rect x="18" y="22" width="28" height="18" rx="7" fill="#134e4a" />
-                            <circle cx="26.5" cy="29.5" r="2.6" fill="#5eead4" />
-                            <circle cx="37.5" cy="29.5" r="2.6" fill="#5eead4" />
-                            <path d="M27.5 34.5 Q32 38 36.5 34.5" stroke="#5eead4" stroke-width="2.2" stroke-linecap="round" fill="none" />
+                    <div class="w-10 h-10 bg-white/15 rounded-full flex items-center justify-center backdrop-blur-sm border border-white/25">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                            <path d="M13 8H7" />
+                            <path d="M17 12H7" />
                         </svg>
                     </div>
                     <div>
@@ -1591,20 +1544,15 @@
                         </div>
                         <div class="flex flex-wrap gap-2">
                             <button onclick="sendQuickChip('KTP')"
-                                class="btn btn-xs bg-white hover:bg-teal-50 text-teal-600 border-teal-200 rounded-full font-medium px-3 normal-case shadow-sm">🪪
-                                Syarat KTP</button>
+                                class="btn btn-xs bg-white hover:bg-teal-50 text-teal-700 border-teal-200 rounded-full font-medium px-3 normal-case shadow-sm gap-1.5"><i class="fas fa-id-card text-[10px]" aria-hidden="true"></i> Syarat KTP</button>
                             <button onclick="sendQuickChip('KK')"
-                                class="btn btn-xs bg-white hover:bg-teal-50 text-teal-600 border-teal-200 rounded-full font-medium px-3 normal-case shadow-sm">👨‍👩‍👧‍👦
-                                Syarat KK</button>
+                                class="btn btn-xs bg-white hover:bg-teal-50 text-teal-700 border-teal-200 rounded-full font-medium px-3 normal-case shadow-sm gap-1.5"><i class="fas fa-users text-[10px]" aria-hidden="true"></i> Syarat KK</button>
                             <button onclick="sendQuickChip('Pindah')"
-                                class="btn btn-xs bg-white hover:bg-teal-50 text-teal-600 border-teal-200 rounded-full font-medium px-3 normal-case shadow-sm">🚚
-                                Pindah Domisili</button>
+                                class="btn btn-xs bg-white hover:bg-teal-50 text-teal-700 border-teal-200 rounded-full font-medium px-3 normal-case shadow-sm gap-1.5"><i class="fas fa-truck-moving text-[10px]" aria-hidden="true"></i> Pindah Domisili</button>
                             <button onclick="sendQuickChip('Akta')"
-                                class="btn btn-xs bg-white hover:bg-teal-50 text-teal-600 border-teal-200 rounded-full font-medium px-3 normal-case shadow-sm">📄
-                                Akta Lahir/Mati</button>
+                                class="btn btn-xs bg-white hover:bg-teal-50 text-teal-700 border-teal-200 rounded-full font-medium px-3 normal-case shadow-sm gap-1.5"><i class="fas fa-file-lines text-[10px]" aria-hidden="true"></i> Akta Lahir/Mati</button>
                             <button onclick="sendQuickChip('Jam Layanan')"
-                                class="btn btn-xs bg-white hover:bg-teal-50 text-teal-600 border-teal-200 rounded-full font-medium px-3 normal-case shadow-sm">⏰
-                                Jam Layanan</button>
+                                class="btn btn-xs bg-white hover:bg-teal-50 text-teal-700 border-teal-200 rounded-full font-medium px-3 normal-case shadow-sm gap-1.5"><i class="fas fa-clock text-[10px]" aria-hidden="true"></i> Jam Layanan</button>
                         </div>
                     </div>
                 </div>
@@ -1679,9 +1627,9 @@
                         class="select select-bordered w-full mt-1 rounded-xl bg-slate-50 border-slate-200 focus:border-rose-500"
                         required>
                         <option value="">Pilih kategori pengaduan...</option>
-                        <option value="Pengaduan">📢 Pengaduan (Layanan Tidak Memadai)</option>
-                        <option value="Aspirasi">💡 Aspirasi (Saran & Masukan)</option>
-                        <option value="Permintaan">📋 Permintaan (Butuh Layanan Khusus)</option>
+                        <option value="Pengaduan">Pengaduan (Layanan Tidak Memadai)</option>
+                        <option value="Aspirasi">Aspirasi (Saran &amp; Masukan)</option>
+                        <option value="Permintaan">Permintaan (Butuh Layanan Khusus)</option>
                     </select>
                 </div>
 
@@ -2024,7 +1972,7 @@
             return safe.replace(/\n/g, '<br>');
         }
 
-        const miniBotAvatarSvg = `<svg viewBox="0 0 64 64" class="w-5 h-5" aria-hidden="true"><circle cx="32" cy="9" r="4" fill="#10b981"/><rect x="13" y="16" width="38" height="30" rx="12" fill="#0f766e"/><rect x="18" y="22" width="28" height="18" rx="7" fill="#ffffff"/><circle cx="26.5" cy="29.5" r="2.7" fill="#0f766e"/><circle cx="37.5" cy="29.5" r="2.7" fill="#0f766e"/><path d="M27.5 34.5 Q32 38 36.5 34.5" stroke="#0f766e" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>`;
+        const miniBotAvatarSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="w-4 h-4 text-teal-700" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7"/><path d="M17 12H7"/></svg>`;
 
         function showTypingIndicator() {
             removeTypingIndicator();
@@ -2083,7 +2031,7 @@
             const btn = document.getElementById('btnToggleClarification');
             if (!btn) return;
             if (chatState !== 'FAQ') {
-                btn.textContent = '✕ Batalkan Form Petugas';
+                btn.textContent = 'Batalkan Form Petugas';
                 btn.classList.remove('text-teal-600');
                 btn.classList.add('text-rose-600');
             } else {
@@ -2101,7 +2049,7 @@
             botInput.type = 'text';
             updateClarificationButton();
             if (!silent) {
-                appendMessage('bot', '✅ Pengisian data *Tindak Lanjut Petugas* dibatalkan.\n\nSilakan ketik pertanyaan lain yang ingin Bapak/Ibu tanyakan kepada *' + @js($botDisplayName ?? 'Asisten Digital') + '*.');
+                appendMessage('bot', 'Pengisian data *Tindak Lanjut Petugas* dibatalkan.\n\nSilakan ketik pertanyaan lain yang ingin Bapak/Ibu tanyakan kepada *' + @js($botDisplayName ?? 'Asisten Digital') + '*.');
             }
             botInput.focus();
         }
@@ -2131,7 +2079,7 @@
         function startClarification() {
             chatState = 'CAPTURE_NAMA';
             updateClarificationButton();
-            appendMessage('bot', '📋 *Tindak Lanjut Petugas*\n\nUntuk mencatat permintaan Anda secara resmi, kami memerlukan beberapa data.\n\nSilakan masukkan **Nama Lengkap** Anda.\n\n_(Ketik *BATAL* kapan saja untuk membatalkan)_');
+            appendMessage('bot', '*Tindak Lanjut Petugas*\n\nUntuk mencatat permintaan Anda secara resmi, kami memerlukan beberapa data.\n\nSilakan masukkan **Nama Lengkap** Anda.\n\n_(Ketik *BATAL* kapan saja untuk membatalkan)_');
             botInput.placeholder = 'Nama lengkap Anda... (atau ketik BATAL)';
             botInput.type = 'text';
             botInput.focus();
@@ -2183,7 +2131,7 @@
                                 <div class="pt-3 border-t border-slate-100 flex flex-col gap-2">
                                     <p class="text-[9px] text-slate-400 font-medium italic">Apakah informasi ini membantu?</p>
                                     <div class="flex gap-2">
-                                        <button onclick="appendMessage('bot', '✅ Terima kasih! Kami senang bisa membantu.')" class="btn btn-xs btn-outline btn-success rounded-lg lowercase text-[9px]">Ya, Jelas</button>
+                                        <button onclick="appendMessage('bot', 'Terima kasih! Kami senang bisa membantu.')" class="btn btn-xs btn-outline btn-success rounded-lg lowercase text-[9px]">Ya, Jelas</button>
                                         <button onclick="startClarification()" class="btn btn-xs btn-outline btn-warning rounded-lg lowercase text-[9px]">Tanya Petugas</button>
                                     </div>
                                 </div>
@@ -2266,7 +2214,7 @@
                 removeTypingIndicator();
 
                 if (response.status === 429) {
-                    appendMessage('bot', '⏳ Mohon tunggu sebentar sebelum mengirim pertanyaan berikutnya ya Bapak/Ibu.');
+                    appendMessage('bot', 'Mohon tunggu sebentar sebelum mengirim pertanyaan berikutnya ya Bapak/Ibu.');
                     return;
                 }
 
@@ -2297,7 +2245,7 @@
             appendMessage('user', nama);
 
             if (nama.trim().length < 3) {
-                appendMessage('bot', '⚠️ Mohon masukkan nama lengkap yang valid (minimal 3 karakter).');
+                appendMessage('bot', 'Mohon masukkan nama lengkap yang valid (minimal 3 karakter).');
                 return;
             }
 
@@ -2321,14 +2269,14 @@
             else if (!cleanWa.startsWith('62')) cleanWa = '62' + cleanWa;
 
             if (cleanWa.length < 10) {
-                appendMessage('bot', '⚠️ Nomor WhatsApp tidak valid. Mohon masukkan nomor yang benar (minimal 10 digit).');
+                appendMessage('bot', 'Nomor WhatsApp tidak valid. Mohon masukkan nomor yang benar (minimal 10 digit).');
                 return;
             }
 
             capturedWa = cleanWa;
             chatState = 'CAPTURE_KEPERLUAN';
             updateClarificationButton();
-            appendMessage('bot', `✅ Nomor *${wa}* tercatat.\n\nSekarang, tolong ceritakan secara singkat **keperluan atau pertanyaan** Anda untuk petugas.\n\n_(Ketik *BATAL* untuk membatalkan)_`);
+            appendMessage('bot', `Nomor *${wa}* tercatat.\n\nSekarang, tolong ceritakan secara singkat **keperluan atau pertanyaan** Anda untuk petugas.\n\n_(Ketik *BATAL* untuk membatalkan)_`);
             botInput.placeholder = "Ceritakan keperluan Anda... (atau ketik BATAL)";
             botInput.type = "text";
             botInput.focus();
@@ -2337,7 +2285,7 @@
         async function handleWaCapture(wa, keperluan) {
             botInput.value = '';
             appendMessage('user', keperluan);
-            appendMessage('bot', '⏳ Sedang mencatat permintaan Anda secara resmi...');
+            appendMessage('bot', 'Sedang mencatat permintaan Anda secara resmi...');
 
             try {
                 const uraianLengkap = `[Chatbot] Nama: ${capturedNama} | Keperluan: ${keperluan}` + (lastUserQuery ? ` | Pertanyaan awal: "${lastUserQuery}"` : '');
@@ -2364,25 +2312,25 @@
                 try { result = await response.json(); } catch(e) {}
 
                 if (response.ok && (result.tracking_code || result.uuid)) {
-                    const pin = result.tracking_code ? `\n🔑 *PIN Lacak:* ${result.tracking_code}` : '';
+                    const pin = result.tracking_code ? `\n• *PIN Lacak:* ${result.tracking_code}` : '';
                     appendMessage('bot',
-                        `✅ *Permintaan Resmi Tercatat!*\n\n` +
-                        `👤 Nama: *${capturedNama}*\n` +
-                        `📱 WhatsApp: *${wa}*\n` +
-                        `📝 Keperluan: ${keperluan}` +
+                        `*Permintaan Resmi Tercatat*\n\n` +
+                        `• Nama: *${capturedNama}*\n` +
+                        `• WhatsApp: *${wa}*\n` +
+                        `• Keperluan: ${keperluan}` +
                         `${pin}\n\n` +
                         `Petugas akan menghubungi Anda melalui WhatsApp dalam *1x24 jam kerja*.`
                     );
                 } else if (response.ok && result.message) {
                     // This handles referrals (SIAK, SP4N) or FAQ matches that returned 200 but didn't create a record
-                    appendMessage('bot', `💡 *Informasi:* \n\n${result.message}`);
+                    appendMessage('bot', `*Informasi:*\n\n${result.message}`);
                 } else if (response.status === 429) {
-                    appendMessage('bot', '⏳ Permintaan dari nomor ini sudah tercatat hari ini. Petugas akan segera menghubungi Anda. Terima kasih!');
+                    appendMessage('bot', 'Permintaan dari nomor ini sudah tercatat hari ini. Petugas akan segera menghubungi Anda. Terima kasih!');
                 } else if (result.errors) {
                     const errMsg = Object.values(result.errors).flat().join(', ');
-                    appendMessage('bot', `⚠️ Terjadi kendala validasi: ${errMsg}`);
+                    appendMessage('bot', `Terjadi kendala validasi: ${errMsg}`);
                 } else {
-                    appendMessage('bot', `⚠️ ${result.message || 'Gagal menyimpan. Silakan coba lagi atau hubungi petugas langsung.'}`);
+                    appendMessage('bot', `${result.message || 'Gagal menyimpan. Silakan coba lagi atau hubungi petugas langsung.'}`);
                 }
             } catch (error) {
                 appendMessage('bot', 'Terjadi kendala koneksi. Silakan coba lagi beberapa saat.');
@@ -2547,7 +2495,7 @@
                         if (res.receipt_url) {
                             Swal.fire({
                                 icon: 'success',
-                                title: '✅ Pengajuan Berhasil!',
+                                title: 'Pengajuan Berhasil',
                                 html: `
                                     <p class="text-slate-700 mb-4">Nomor Pengajuan Anda: <strong class="text-teal-600">${res.uuid}</strong></p>
                                     <p class="text-sm text-slate-600 mb-4">Struk pengajuan sudah siap! Silakan download dan simpan untuk tracking status.</p>
@@ -2738,7 +2686,7 @@
 
                     Swal.fire({
                         icon: 'success',
-                        title: 'Pengaduan Terkirim! 🎉',
+                        title: 'Pengaduan Terkirim',
                         html: `<p class="text-sm text-slate-600 mb-3">Terima kasih telah menyampaikan pengaduan. Kami akan memprosesnya segera.</p>
                                <div class="bg-rose-50 p-3 rounded-lg mb-4">
                                    <p class="text-xs text-rose-600 font-bold">NO. PENGADUAN</p>
@@ -2911,7 +2859,7 @@
                     inlineCharCount.classList.add('text-teal-500', 'font-bold');
                     inlineCharCountLabel.classList.remove('text-rose-500');
                     inlineCharCountLabel.classList.add('text-teal-600');
-                    inlineCharCountLabel.textContent = '✓ Valid';
+                    inlineCharCountLabel.textContent = 'Valid';
                 } else {
                     inlineCharCount.classList.remove('text-rose-500', 'font-bold', 'text-teal-500');
                     inlineCharCountLabel.classList.remove('text-rose-500', 'text-teal-600');
@@ -3098,7 +3046,7 @@
 
                     Swal.fire({
                         icon: 'success',
-                        title: 'Pengaduan Terkirim! 🎉',
+                        title: 'Pengaduan Terkirim',
                         html: `<p class="text-sm text-slate-600 mb-3">Terima kasih telah menyampaikan pengaduan. Kami akan memprosesnya segera.</p>
                                <div class="bg-rose-50 p-3 rounded-lg mb-4">
                                    <p class="text-xs text-rose-600 font-bold">NO. PENGADUAN</p>

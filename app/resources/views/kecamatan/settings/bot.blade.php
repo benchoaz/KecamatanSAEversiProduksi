@@ -588,13 +588,13 @@
                                         <div id="bot-menu-container">
                                             @php
                                                 $availableActions = [
-                                                    'administrasi'  => '🏛️ Layanan Administrasi',
-                                                    'umkm_produk'   => '🛍️ Produk UMKM',
-                                                    'jasa'          => '🔧 Cari Jasa',
-                                                    'pengaduan'     => '📢 Pengaduan Warga',
-                                                    'kelola_profil' => '👤 Kelola Profil',
-                                                    'submenu'       => '📂 Buka Sub-Menu Baru (Berjenjang)',
-                                                    'custom'        => '🔗 Tautan Luar / Link',
+                                                    'administrasi'  => 'Layanan Administrasi',
+                                                    'umkm_produk'   => 'Produk UMKM',
+                                                    'jasa'          => 'Cari Jasa',
+                                                    'pengaduan'     => 'Pengaduan Warga',
+                                                    'kelola_profil' => 'Kelola Profil',
+                                                    'submenu'       => 'Buka Sub-Menu Baru (Berjenjang)',
+                                                    'custom'        => 'Tautan Luar / Link',
                                                 ];
 
                                                 $defaultMenu = [
@@ -881,13 +881,13 @@ function addMenuRow(data = null) {
         <div class="d-flex align-items-center gap-2 ps-5 w-100">
             <label class="small text-slate-500 fw-semibold" style="min-width: 80px;">Tipe Aksi:</label>
             <select name="whatsapp_bot_menu[${index}][action]" class="form-select form-select-sm border-slate-200 text-slate-700" style="max-width: 250px;" onchange="handleActionChange(this)">
-                <option value="administrasi" ${action === 'administrasi' ? 'selected' : ''}>🏛️ Layanan Administrasi</option>
-                <option value="umkm_produk" ${action === 'umkm_produk' ? 'selected' : ''}>🛍️ Produk UMKM</option>
-                <option value="jasa" ${action === 'jasa' ? 'selected' : ''}>🔧 Cari Jasa</option>
-                <option value="pengaduan" ${action === 'pengaduan' ? 'selected' : ''}>📢 Pengaduan Warga</option>
-                <option value="kelola_profil" ${action === 'kelola_profil' ? 'selected' : ''}>👤 Kelola Profil</option>
-                <option value="submenu" ${action === 'submenu' ? 'selected' : ''}>📂 Buka Sub-Menu Baru (Berjenjang)</option>
-                <option value="custom" ${action === 'custom' ? 'selected' : ''}>🔗 Tautan Luar / Link</option>
+                <option value="administrasi" ${action === 'administrasi' ? 'selected' : ''}>Layanan Administrasi</option>
+                <option value="umkm_produk" ${action === 'umkm_produk' ? 'selected' : ''}>Produk UMKM</option>
+                <option value="jasa" ${action === 'jasa' ? 'selected' : ''}>Cari Jasa</option>
+                <option value="pengaduan" ${action === 'pengaduan' ? 'selected' : ''}>Pengaduan Warga</option>
+                <option value="kelola_profil" ${action === 'kelola_profil' ? 'selected' : ''}>Kelola Profil</option>
+                <option value="submenu" ${action === 'submenu' ? 'selected' : ''}>Buka Sub-Menu Baru (Berjenjang)</option>
+                <option value="custom" ${action === 'custom' ? 'selected' : ''}>Tautan Luar / Link</option>
             </select>
 
             <div class="submenu-container ${action === 'submenu' ? '' : 'd-none'}">
@@ -958,12 +958,12 @@ function addSubmenuRow(data = null) {
         <input type="text" class="form-control form-control-sm sub-desc" value="${desc}" placeholder="Deskripsi singkat" class="flex-grow-1">
         
         <select class="form-select form-select-sm sub-action" style="max-width: 150px;" onchange="handleSubActionChange(this)">
-            <option value="custom" ${action === 'custom' ? 'selected' : ''}>🔗 Link/Aksi</option>
-            <option value="back" ${action === 'back' ? 'selected' : ''}>🔙 Kembali</option>
-            <option value="administrasi" ${action === 'administrasi' ? 'selected' : ''}>🏛️ Admin</option>
-            <option value="umkm_produk" ${action === 'umkm_produk' ? 'selected' : ''}>🛍️ UMKM</option>
-            <option value="jasa" ${action === 'jasa' ? 'selected' : ''}>🔧 Jasa</option>
-            <option value="pengaduan" ${action === 'pengaduan' ? 'selected' : ''}>📢 Pengaduan</option>
+            <option value="custom" ${action === 'custom' ? 'selected' : ''}>Link/Aksi</option>
+            <option value="back" ${action === 'back' ? 'selected' : ''}>Kembali</option>
+            <option value="administrasi" ${action === 'administrasi' ? 'selected' : ''}>Admin</option>
+            <option value="umkm_produk" ${action === 'umkm_produk' ? 'selected' : ''}>UMKM</option>
+            <option value="jasa" ${action === 'jasa' ? 'selected' : ''}>Jasa</option>
+            <option value="pengaduan" ${action === 'pengaduan' ? 'selected' : ''}>Pengaduan</option>
         </select>
         
         <input type="text" class="form-control form-control-sm sub-url ${action === 'custom' ? '' : 'd-none'}" value="${url}" placeholder="URL" style="max-width: 120px;">

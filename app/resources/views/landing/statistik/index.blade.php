@@ -263,9 +263,9 @@
     $stuntIdx  = $totAnak > 1 ? round($totStunting/$totAnak*100, 1) : 0;
     $desil1Pct = $dTotal > 1 ? round($d1/$dTotal*100, 1) : 0;
     $insights = [
-        ['label'=>'Sex Ratio', 'val'=>$ratioSex, 'unit'=>'per 100 ♀', 'icon'=>'fa-scale-balanced', 'note'=>$ratioSex >= 100 ? 'Dominan Laki-Laki' : 'Dominan Perempuan', 'color'=>'text-blue-600', 'bg'=>'bg-blue-50'],
+        ['label'=>'Sex Ratio', 'val'=>$ratioSex, 'unit'=>'per 100 P', 'icon'=>'fa-scale-balanced', 'note'=>$ratioSex >= 100 ? 'Dominan Laki-Laki' : 'Dominan Perempuan', 'color'=>'text-blue-600', 'bg'=>'bg-blue-50'],
         ['label'=>'Rata-rata Penduduk', 'val'=>number_format($avgPerDesa), 'unit'=>'jiwa/desa', 'icon'=>'fa-chart-simple', 'note'=>'Per desa rata-rata', 'color'=>'text-indigo-600', 'bg'=>'bg-indigo-50'],
-        ['label'=>'Prevalensi Stunting', 'val'=>$stuntIdx.'%', 'unit'=>'dari anak terdata', 'icon'=>'fa-child-reaching', 'note'=>$stuntIdx > 20 ? '⚠ Perlu perhatian' : '✓ Terkendali', 'color'=>'text-rose-600', 'bg'=>'bg-rose-50'],
+        ['label'=>'Prevalensi Stunting', 'val'=>$stuntIdx.'%', 'unit'=>'dari anak terdata', 'icon'=>'fa-child-reaching', 'note'=>$stuntIdx > 20 ? 'Perlu perhatian' : 'Terkendali', 'color'=>'text-rose-600', 'bg'=>'bg-rose-50'],
         ['label'=>'Coverage Desil 1', 'val'=>$desil1Pct.'%', 'unit'=>'dari total DTSEN', 'icon'=>'fa-circle-half-stroke', 'note'=>'Kelompok rentan', 'color'=>'text-teal-600', 'bg'=>'bg-teal-50'],
     ];
     @endphp
@@ -301,8 +301,8 @@
                     <th class="px-4 py-3 text-left font-bold sticky left-6 z-10 bg-slate-800 min-w-[130px]">Desa</th>
                     <th class="px-4 py-3 text-center font-bold bg-indigo-700">Penduduk</th>
                     <th class="px-4 py-3 text-center font-bold">KK</th>
-                    <th class="px-4 py-3 text-center font-bold text-blue-300">♂</th>
-                    <th class="px-4 py-3 text-center font-bold text-pink-300">♀</th>
+                    <th class="px-4 py-3 text-center font-bold text-blue-300" title="Laki-laki"><i class="fas fa-mars" aria-hidden="true"></i><span class="sr-only">Laki-laki</span></th>
+                    <th class="px-4 py-3 text-center font-bold text-pink-300" title="Perempuan"><i class="fas fa-venus" aria-hidden="true"></i><span class="sr-only">Perempuan</span></th>
                     <th class="px-4 py-3 text-center font-bold bg-rose-700">Stunting</th>
                     <th class="px-4 py-3 text-center font-bold bg-teal-700">Desil 1</th>
                     <th class="px-4 py-3 text-center font-bold">Luas (km²)</th>

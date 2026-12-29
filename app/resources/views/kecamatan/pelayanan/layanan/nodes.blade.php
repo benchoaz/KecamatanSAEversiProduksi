@@ -85,12 +85,12 @@
                         <i class="fas fa-list-check me-2 text-primary"></i>
                         Syarat Berkas Node
                     </h6>
-                    <p class="text-slate-400 small mb-0" id="reqPanelSubtitle">Klik node leaf (🍃) di sebelah kiri untuk mengelola syaratnya</p>
+                    <p class="text-slate-400 small mb-0" id="reqPanelSubtitle">Klik node leaf (<i class="fas fa-leaf text-emerald-600" aria-hidden="true"></i>) di sebelah kiri untuk mengelola syaratnya</p>
                 </div>
                 <div class="card-body" id="reqPanelBody">
                     {{-- Empty state --}}
                     <div id="reqEmpty" class="text-center py-5">
-                        <div class="opacity-30 mb-3" style="font-size:3rem;">🍃</div>
+                        <div class="opacity-30 mb-3" style="font-size:2.5rem;"><i class="fas fa-leaf text-slate-400" aria-hidden="true"></i></div>
                         <p class="text-slate-400 small">Pilih node leaf untuk melihat<br>dan mengelola daftar syarat berkasnya</p>
                     </div>
 
@@ -157,7 +157,7 @@
                     <div class="form-check form-switch mt-3 pt-2 border-top border-slate-100">
                         <input class="form-check-input" type="checkbox" name="is_leaf" id="nodeIsLeaf" value="1">
                         <label class="form-check-label fw-bold small text-slate-700" for="nodeIsLeaf">
-                            🍃 Ini adalah Node Akhir (Leaf)
+                            <i class="fas fa-leaf text-emerald-600 me-1" aria-hidden="true"></i> Ini adalah Node Akhir (Leaf)
                         </label>
                         <div class="text-slate-400 small mt-1">Aktifkan jika node ini langsung menampilkan form pengajuan + syarat berkas</div>
                     </div>
@@ -229,9 +229,9 @@
                     <div class="mb-3">
                         <label class="form-label fw-bold small text-slate-700">Tipe Syarat <span class="text-danger">*</span></label>
                         <select name="type" id="reqType" class="form-select rounded-3 bg-slate-50 border-slate-200" required>
-                            <option value="file_upload">📎 Upload File</option>
-                            <option value="text_info">ℹ️ Informasi Teks</option>
-                            <option value="checkbox">✅ Pernyataan (Checkbox)</option>
+                            <option value="file_upload">Upload File</option>
+                            <option value="text_info">Informasi Teks</option>
+                            <option value="checkbox">Pernyataan (Checkbox)</option>
                         </select>
                     </div>
 
@@ -559,7 +559,7 @@ document.addEventListener('DOMContentLoaded', function() {
         container.innerHTML = reqs.map((req) => `
             <div class="req-item mb-2 d-flex align-items-start gap-3">
                 <div class="flex-shrink-0 mt-1">
-                    ${req.type === 'file_upload' ? '📎' : req.type === 'text_info' ? 'ℹ️' : '✅'}
+                    ${req.type === 'file_upload' ? '<i class="fas fa-paperclip text-slate-500" aria-hidden="true"></i>' : req.type === 'text_info' ? '<i class="fas fa-circle-info text-sky-600" aria-hidden="true"></i>' : '<i class="fas fa-circle-check text-emerald-600" aria-hidden="true"></i>'}
                 </div>
                 <div class="flex-grow-1">
                     <div class="d-flex align-items-center gap-2 mb-1">

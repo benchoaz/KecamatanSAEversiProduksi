@@ -1289,7 +1289,7 @@ function handleFile(input, idx) {
     const ext = (file.name.split('.').pop() || '').toLowerCase();
 
     if (!allowedExts.includes(ext)) {
-        alert(`⚠️ Format file "${file.name}" tidak didukung. Gunakan: ${allowedExts.map(e => '.' + e).join(', ')}`);
+        alert(`Format file "${file.name}" tidak didukung. Gunakan: ${allowedExts.map(e => '.' + e).join(', ')}`);
         input.value = '';
         slot.classList.remove('has-file');
         chosen.style.display = 'none';
@@ -1298,7 +1298,7 @@ function handleFile(input, idx) {
     }
 
     if (file.size > maxMb * 1024 * 1024) {
-        alert(`⚠️ Ukuran file "${file.name}" (${(file.size/1024/1024).toFixed(2)} MB) melebihi batas maksimal ${maxMb} MB.`);
+        alert(`Ukuran file "${file.name}" (${(file.size/1024/1024).toFixed(2)} MB) melebihi batas maksimal ${maxMb} MB.`);
         input.value = '';
         slot.classList.remove('has-file');
         chosen.style.display = 'none';
@@ -1398,7 +1398,7 @@ document.getElementById('snForm').addEventListener('submit', async function(e) {
                 const label = input.closest('.sn-field-group')?.querySelector('label')?.textContent?.trim()
                            || input.placeholder
                            || input.name;
-                alert(`⚠️ Field "${label}" wajib diisi!`);
+                alert(`Field "${label}" wajib diisi!`);
                 input.focus();
                 return;
             }
@@ -1408,7 +1408,7 @@ document.getElementById('snForm').addEventListener('submit', async function(e) {
     // 2. Cek field agreement (checkbox)
     const agreeCheck = this.querySelector('input[name="is_agreed"]');
     if (agreeCheck && !agreeCheck.checked) {
-        alert('⚠️ Anda harus menyetujui pernyataan sebelum mengirim permohonan.');
+        alert('Anda harus menyetujui pernyataan sebelum mengirim permohonan.');
         agreeCheck.focus();
         return;
     }
@@ -1418,7 +1418,7 @@ document.getElementById('snForm').addEventListener('submit', async function(e) {
     for (const fileInput of requiredFileInputs) {
         if (!fileInput.files || fileInput.files.length === 0) {
             const label = fileInput.dataset.label || 'Berkas pendukung';
-            alert(`⚠️ "${label}" wajib diunggah!`);
+            alert(`"${label}" wajib diunggah!`);
             fileInput.closest('.sn-upload-slot')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
         }
@@ -1472,7 +1472,7 @@ document.getElementById('snForm').addEventListener('submit', async function(e) {
                     msg = firstVal;
                 }
             }
-            alert('⚠️ ' + msg);
+            alert(msg);
         } else {
             alert(data.message || 'Gagal mengirim. Silakan cek kembali isian Anda.');
         }

@@ -56,8 +56,14 @@
                     Beranda</span>
             </a>
             <div class="flex items-center gap-2">
-                <img src="{{ asset('img/logo-example.png') }}" class="h-8 w-auto mix-blend-multiply opacity-80"
-                    alt="Logo">
+                @if(appProfile()->logo_path)
+                    <img src="{{ asset('storage/' . appProfile()->logo_path) }}" class="h-8 w-auto object-contain opacity-90"
+                        alt="Logo {{ appProfile()->full_region_name }}">
+                @else
+                    <div class="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center text-sm">
+                        <i class="fas fa-landmark"></i>
+                    </div>
+                @endif
             </div>
         </div>
     </nav>

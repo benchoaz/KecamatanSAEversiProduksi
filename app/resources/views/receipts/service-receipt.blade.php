@@ -304,7 +304,7 @@
 
             {{-- QR Code Section --}}
             <div class="qr-section">
-                <h3>🔍 Lacak Status Berkas Anda</h3>
+                <h3 style="display:flex;align-items:center;justify-content:center;gap:6px;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg> Lacak Status Berkas Anda</h3>
                 <div class="qr-code">
                     <img src="data:image/svg+xml;base64,{{ $qrCode }}" alt="QR Code" width="200" height="200">
                 </div>
@@ -314,14 +314,14 @@
                     2. Atau kunjungi: <strong>{{ parse_url($trackingUrl, PHP_URL_HOST) }}/lacak-berkas</strong><br>
                     3. Masukkan nomor WhatsApp atau ID di atas<br>
                     <br>
-                    💡 <em>Simpan struk ini untuk cek status kapan saja</em>
+                    <em style="display:inline-flex;align-items:center;gap:5px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg> Simpan struk ini untuk cek status kapan saja</em>
                 </div>
             </div>
         </div>
 
         {{-- Important Note --}}
         <div class="important-note">
-            <strong>⚠️ PENTING!</strong>
+            <strong style="display:inline-flex;align-items:center;gap:5px;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> PENTING!</strong>
             Simpan struk ini dengan baik. Anda memerlukan QR Code atau nomor pengajuan untuk melacak status berkas Anda.
             Jika berkas sudah selesai, Anda akan mendapat notifikasi melalui WhatsApp atau bisa cek langsung via
             tracking.
@@ -331,16 +331,16 @@
         <div class="footer">
             <div class="footer-grid">
                 <div class="footer-col">
-                    <h4>📍 Alamat</h4>
+                    <h4 style="display:flex;align-items:center;gap:5px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg> Alamat</h4>
                     <p>{{ $appProfile->address ?? 'Kantor Kecamatan' }}</p>
                 </div>
                 <div class="footer-col">
-                    <h4>📞 Kontak</h4>
+                    <h4 style="display:flex;align-items:center;gap:5px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg> Kontak</h4>
                     <p>{{ $appProfile->phone ?? '-' }}</p>
                     <p>{{ $appProfile->email ?? '-' }}</p>
                 </div>
                 <div class="footer-col">
-                    <h4>🕐 Jam Layanan</h4>
+                    <h4 style="display:flex;align-items:center;gap:5px;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Jam Layanan</h4>
                     <p>{{ $appProfile->office_hours ?? 'Senin - Jumat, 08:00 - 14:00' }}</p>
                 </div>
             </div>

@@ -12,7 +12,7 @@
     <section class="relative pt-32 pb-20 overflow-hidden">
         <div class="absolute inset-0 bg-slate-900">
             @if($isHeroActive && $heroImage)
-                <img src="{{ asset('storage/' . $heroImage) }}" alt="{{ $heroImageAlt }}"
+                <img src="{{ $heroImage }}" alt="{{ $heroImageAlt }}"
                     class="w-full h-full object-cover opacity-30">
             @else
                 <div class="absolute inset-0 bg-gradient-to-br from-slate-900 via-slate-800 to-teal-900"></div>

@@ -197,7 +197,7 @@
                                         class="form-select bg-white border-slate-200 text-slate-900 fw-medium" required>
                                         <option value="Darurat" {{ $faq->category == 'Darurat' ? 'selected' : '' }}
                                             class="fw-bold text-rose-600">
-                                            ⚠️ DARURAT (PENTING)</option>
+                                            DARURAT (PENTING)</option>
                                         <option value="Kependudukan" {{ $faq->category == 'Kependudukan' ? 'selected' : '' }}>
                                             Kependudukan (Info Umum)</option>
                                         <option value="Pemerintahan" {{ $faq->category == 'Pemerintahan' ? 'selected' : '' }}>
@@ -263,7 +263,7 @@
                                 <label class="form-label small fw-bold text-slate-700">Kategori</label>
                                 <select name="category"
                                     class="form-select bg-white border-slate-200 text-slate-900 fw-medium" required>
-                                    <option value="Darurat" class="fw-bold text-rose-600">⚠️ DARURAT (PENTING)</option>
+                                    <option value="Darurat" class="fw-bold text-rose-600">DARURAT (PENTING)</option>
                                     <option value="Adminduk">Adminduk</option>
                                     <option value="Kependudukan">Kependudukan (Info Umum)</option>
                                     <option value="Pemerintahan">Pemerintahan</option>

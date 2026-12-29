@@ -1,6 +1,6 @@
 @extends('layouts.public')
 
-@section('title', 'Lacak Berkas - ' . appProfile()->region_level . ' ' . appProfile()->region_name)
+@section('title', 'Lacak Berkas - ' . (appProfile()->full_region_name ?: trim(ucfirst((string) appProfile()->region_level) . ' ' . appProfile()->region_name)))
 
 @section('content')
     @php
@@ -56,7 +56,7 @@
                                                 <i class="fas fa-fingerprint text-xl"></i>
                                             </div>
                                             <input type="text" id="identifier" name="identifier" required
-                                                placeholder="Kode Lacak (8 Karakter / PIN 6-Digit) atau No. WhatsApp"
+                                                placeholder="Kode Lacak / PIN 6-Digit / No. WhatsApp"
                                                 class="input input-lg w-full h-16 md:h-20 pl-16 bg-white/80 border-slate-200 focus:border-teal-500 rounded-[1.5rem] md:rounded-[2rem] transition-all duration-300 font-bold text-slate-800 placeholder:text-slate-300 shadow-sm focus:shadow-teal-500/10 text-lg" />
                                         </div>
                                     </div>
@@ -175,11 +175,11 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
                     @foreach($masterLayanan as $svc)
                         <div class="group bg-white rounded-[2.5rem] p-10 shadow-xl shadow-slate-200/40 border border-transparent hover:border-teal-200 hover:shadow-teal-900/5 transition-all duration-500 flex flex-col h-full relative">
-                            <div class="absolute top-8 right-8 w-12 h-12 rounded-2xl {{ $svc->warna_bg ?? 'bg-slate-50' }} {{ $svc->warna_text ?? 'text-slate-400' }} flex items-center justify-center opacity-40 group-hover:opacity-100 transition-all duration-500 group-hover:scale-110">
+                            <div class="absolute top-8 right-8 w-12 h-12 rounded-2xl {{ $svc->warna_bg ?? 'bg-slate-100' }} {{ $svc->warna_text ?? 'text-slate-600' }} flex items-center justify-center opacity-90 group-hover:opacity-100 transition-all duration-500 group-hover:scale-110">
                                 <i class="fas {{ $svc->ikon ?? 'fa-file-alt' }} text-lg"></i>
                             </div>
                             
-                            <h3 class="text-xl font-black text-slate-800 mb-4 pr-12">{{ $svc->nama_layanan }}</h3>
+                            <h3 class="text-xl font-black text-slate-800 mb-4 pr-12 min-h-[3.5rem] flex items-start">{{ $svc->nama_layanan }}</h3>
                             
                             <div class="flex items-center gap-2 mb-6">
                                 <span class="px-3 py-1 bg-slate-100 text-slate-500 rounded-full text-[10px] font-black uppercase tracking-widest">
@@ -202,6 +202,12 @@
     </div>
 
     <script>
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, function (c) {
+                return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+            });
+        }
+
         window.doTrack = async function() {
             const idInput = document.getElementById('identifier');
             const waInput = document.getElementById('whatsapp_verify');
@@ -241,7 +247,7 @@
                             <div class="w-12 h-12 bg-amber-200 rounded-2xl flex items-center justify-center flex-shrink-0">
                                 <i class="fas fa-key text-xl"></i>
                             </div>
-                            <div class="text-sm">${data.message}</div>
+                            <div class="text-sm">${escapeHtml(data.message)}</div>
                         </div>
                     `;
                     resultContainer.classList.remove('hidden');
@@ -307,14 +313,14 @@
                             </div>
                             <div>
                                 <span class="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 block mb-2">STATUS BERKAS</span>
-                                <h4 class="text-2xl font-black text-${data.status_color}-700">${data.status_label}</h4>
+                                <h4 class="text-2xl font-black text-${escapeHtml(data.status_color)}-700">${escapeHtml(data.status_label)}</h4>
                             </div>
                         </div>
                         <div class="bg-slate-50 px-4 md:px-8 py-4 md:py-5 rounded-[1.5rem] border border-slate-100 w-full md:w-auto">
                             <span class="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 block mb-2">ID TRACKING</span>
                             <div class="flex items-center gap-3">
-                                <code class="text-lg font-black text-slate-800 tracking-wider">#${data.tracking_code || data.uuid.substring(0,8)}</code>
-                                <button onclick="copyToClipboard('${data.tracking_code || data.uuid}')" class="p-2 hover:bg-slate-200 rounded-lg transition-colors text-slate-400 hover:text-teal-600" title="Salin ID">
+                                <code class="text-lg font-black text-slate-800 tracking-wider">#${escapeHtml(data.tracking_code || data.uuid.substring(0,8))}</code>
+                                <button onclick="copyToClipboard('${escapeHtml(data.tracking_code || data.uuid)}')" class="p-2 hover:bg-slate-200 rounded-lg transition-colors text-slate-400 hover:text-teal-600" title="Salin ID">
                                     <i class="far fa-copy"></i>
                                 </button>
                             </div>
@@ -325,7 +331,7 @@
                         <div class="space-y-6">
                             <div class="group">
                                 <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Nama Pelapor</span>
-                                <p class="text-lg font-black text-slate-800">${data.nama_pemohon}</p>
+                                <p class="text-lg font-black text-slate-800">${escapeHtml(data.nama_pemohon)}</p>
                             </div>
                             <div class="group">
                                 <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Tipe Privasi</span>
@@ -338,7 +344,7 @@
                             </div>
                             <div class="group">
                                 <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Jenis Layanan</span>
-                                <p class="text-lg font-black text-slate-800">${data.jenis_layanan}</p>
+                                <p class="text-lg font-black text-slate-800">${escapeHtml(data.jenis_layanan)}</p>
                             </div>
                             <div class="group">
                                 <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Waktu Pengajuan</span>
@@ -351,7 +357,7 @@
                                 <div class="p-6 bg-slate-900 rounded-[2rem] text-white relative overflow-hidden">
                                     <div class="absolute top-0 right-0 w-20 h-20 bg-teal-500/10 rounded-bl-full"></div>
                                     <span class="text-[10px] font-black text-teal-400 uppercase tracking-widest block mb-3 relative">Pesan Petugas:</span>
-                                    <p class="text-sm text-slate-300 leading-relaxed font-medium relative italic">"${data.public_response}"</p>
+                                    <p class="text-sm text-slate-300 leading-relaxed font-medium relative italic">"${escapeHtml(data.public_response)}"</p>
                                 </div>
                             ` : `
                                 <div class="p-6 bg-slate-50 rounded-[2rem] border border-dashed border-slate-200 text-center">
@@ -363,7 +369,7 @@
 
                     ${data.download_url ? `
                         <div class="mt-12">
-                            <a href="${data.download_url}" target="_blank" class="btn btn-lg h-18 w-full bg-emerald-600 hover:bg-emerald-700 text-white border-0 rounded-[1.5rem] font-black text-lg shadow-xl shadow-emerald-900/20 group">
+                            <a href="${data.download_url}" target="_blank" class="btn btn-lg h-16 w-full bg-emerald-600 hover:bg-emerald-700 text-white border-0 rounded-[1.5rem] font-black text-lg shadow-xl shadow-emerald-900/20 group">
                                 <i class="fas fa-cloud-download-alt mr-3 group-hover:translate-y-1 transition-transform"></i>
                                 Download Berkas Digital
                             </a>
@@ -377,8 +383,8 @@
                             </div>
                             <div>
                                 <h5 class="text-sm font-black text-amber-900 mb-2 uppercase tracking-widest">Pengambilan Fisik</h5>
-                                <p class="text-sm text-slate-700 font-bold mb-1">Siap: ${data.pickup_info.ready_at || 'Segera'}</p>
-                                <p class="text-xs text-slate-500 font-medium leading-relaxed">${data.pickup_info.pickup_notes || 'Silakan datang ke kantor kecamatan dengan membawa berkas asli.'}</p>
+                                <p class="text-sm text-slate-700 font-bold mb-1">Siap: ${escapeHtml(data.pickup_info.ready_at || 'Segera')}</p>
+                                <p class="text-xs text-slate-500 font-medium leading-relaxed">${escapeHtml(data.pickup_info.pickup_notes || 'Silakan datang ke kantor kecamatan dengan membawa berkas asli.')}</p>
                             </div>
                         </div>
                     ` : ''}
@@ -397,11 +403,11 @@
                             ${data.histories.map(h => `
                                 <div class="relative pl-8 pb-8">
                                     <div class="absolute left-[-9px] top-0 w-4 h-4 rounded-full bg-teal-500 border-4 border-white shadow-sm"></div>
-                                    <p class="text-xs font-black text-slate-800 mb-1">${h.status_to}</p>
-                                    <p class="text-[10px] text-slate-400 font-bold mb-2">${h.created_at}</p>
+                                    <p class="text-xs font-black text-slate-800 mb-1">${escapeHtml(h.status_to)}</p>
+                                    <p class="text-[10px] text-slate-400 font-bold mb-2">${escapeHtml(h.created_at)}</p>
                                     ${h.comment ? `
                                         <div class="p-4 bg-slate-50 rounded-2xl border border-slate-100 text-[11px] text-slate-500 font-medium leading-relaxed italic">
-                                            "${h.comment}"
+                                            "${escapeHtml(h.comment)}"
                                         </div>
                                     ` : ''}
                                 </div>
@@ -441,7 +447,7 @@
                                 </div>
                                 <span class="text-[10px] font-black text-teal-400 uppercase tracking-widest">${data.feedback_at}</span>
                             </div>
-                            <p class="text-slate-600 font-bold italic text-sm">"${data.citizen_feedback || 'Pelayanan memuaskan.'}"</p>
+                            <p class="text-slate-600 font-bold italic text-sm">"${escapeHtml(data.citizen_feedback || 'Pelayanan memuaskan.')}"</p>
                         </div>
                     ` : `
                         <div class="text-center bg-slate-50 p-6 md:p-10 rounded-[2.5rem] border border-slate-100">
@@ -477,7 +483,7 @@
                     </div>
                     <h4 class="text-2xl font-black text-slate-800 mb-3">Berkas Tidak Ditemukan</h4>
                     <p class="text-sm font-medium text-slate-500 leading-relaxed max-w-sm mx-auto">
-                        ${message || 'Mohon periksa kembali nomor WA atau PIN Lacak Anda.'}
+                        ${escapeHtml(message || 'Mohon periksa kembali nomor WA atau PIN Lacak Anda.')}
                     </p>
                     <button onclick="document.getElementById('identifier').focus()" class="mt-8 text-xs font-black text-rose-600 hover:text-rose-700 uppercase tracking-widest border-b-2 border-rose-200">Coba ID Lain</button>
                 </div>

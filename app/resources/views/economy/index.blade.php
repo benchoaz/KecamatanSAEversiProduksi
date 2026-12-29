@@ -500,7 +500,7 @@
                 setTimeout(() => {
                     Swal.fire({
                         icon: 'success',
-                        title: 'Pendaftaran Berhasil! 🎉',
+                        title: 'Pendaftaran Berhasil',
                         html: `<p class="text-sm text-slate-600 mb-3">Terima kasih telah mendaftarkan usaha/jasa Anda. Data Anda sedang dalam antrean verifikasi.</p>
                                <div class="bg-teal-50 p-3 rounded-lg mb-4 text-center">
                                    <p class="text-[10px] text-teal-600 font-bold uppercase tracking-widest">NO. PENDAFTARAN</p>

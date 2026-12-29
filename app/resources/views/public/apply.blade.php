@@ -343,7 +343,7 @@
             } else if(response.status === 422) {
                 // Validation Error
                 const firstError = Object.values(data.errors)[0][0];
-                alert('⚠️ ' + firstError);
+                alert(firstError);
             } else {
                 alert(data.message || 'Gagal mengirim pengajuan. Silakan cek kembali isian Anda.');
             }
