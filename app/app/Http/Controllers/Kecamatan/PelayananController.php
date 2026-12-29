@@ -410,6 +410,38 @@ class PelayananController extends Controller
         return redirect()->route('kecamatan.pelayanan.layanan.index')->with('success', 'Layanan berhasil diperbarui.');
     }
 
+    public function layananToggleStatus(Request $request, $id)
+    {
+        $layanan = MasterLayanan::findOrFail($id);
+
+        if ($request->has('is_active')) {
+            $validated = $request->validate([
+                'is_active' => 'required|boolean',
+            ]);
+            $newStatus = (bool) $validated['is_active'];
+        } else {
+            $newStatus = ! (bool) $layanan->is_active;
+        }
+
+        $layanan->is_active = $newStatus;
+        $layanan->save();
+
+        $statusLabel = $newStatus ? 'diaktifkan' : 'dinonaktifkan';
+        $message = "Layanan \"{$layanan->nama_layanan}\" berhasil {$statusLabel}.";
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'id' => $layanan->id,
+                'is_active' => $newStatus,
+                'nama_layanan' => $layanan->nama_layanan,
+                'message' => $message,
+            ]);
+        }
+
+        return redirect()->route('kecamatan.pelayanan.layanan.index')->with('success', $message);
+    }
+
     public function layananDestroy($id)
     {
         abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Hanya Super Admin yang berwenang menghapus Master Layanan.');

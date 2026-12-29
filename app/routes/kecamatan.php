@@ -69,6 +69,7 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::post('/', [PelayananController::class, 'layananStore'])->name('store');
             Route::get('/{id}/edit', [PelayananController::class, 'layananEdit'])->name('edit');
             Route::put('/{id}', [PelayananController::class, 'layananUpdate'])->name('update');
+            Route::patch('/{id}/toggle-status', [PelayananController::class, 'layananToggleStatus'])->name('toggle-status');
             Route::delete('/{id}', [PelayananController::class, 'layananDestroy'])->name('destroy');
 
             // Node Manager (Decision Tree Builder)
