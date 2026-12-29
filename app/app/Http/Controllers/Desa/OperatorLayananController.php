@@ -153,7 +153,7 @@ class OperatorLayananController extends Controller
             'nik' => 'required|digits:16',
             'whatsapp' => 'nullable|string|min:9|max:20',
             'uraian' => 'required|string|max:1000',
-            'attachments' => 'required|array|min:1',
+            'attachments' => 'required|array|min:1|max:10',
             'attachments.*' => 'required|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
         ], [
             'attachments.required' => 'Wajib mengunggah minimal 1 foto/scan dokumen persyaratan asli warga.',
@@ -189,56 +189,71 @@ class OperatorLayananController extends Controller
                     'attachments' => 'Resolusi Lampiran '.($idx + 1)." terlalu rendah ({$w}×{$h} px). Minimal 320×320 px agar teks terbaca jelas.",
                 ])->withInput();
             }
+            if ($w > 8000 || $h > 8000) {
+                return redirect()->back()->withErrors([
+                    'attachments' => 'Dimensi Lampiran '.($idx + 1)." terlalu besar ({$w}×{$h} px). Maksimal 8000×8000 px.",
+                ])->withInput();
+            }
         }
 
         $operator = DesaServiceOperator::where('user_id', $user->id)->first();
         $normalizedWa = \App\Support\PhoneNormalizer::toIndonesian($validated['whatsapp'] ?: $user->no_hp);
 
-        $service = DB::transaction(function () use ($request, $validated, $desaId, $user, $operator, $normalizedWa) {
-            $svc = PublicService::create([
-                'uuid' => (string) Str::uuid(),
-                'category' => PublicService::CATEGORY_PELAYANAN,
-                'jenis_layanan' => $validated['jenis_layanan'],
-                'nama_pemohon' => $validated['nama_pemohon'],
-                'nik' => $validated['nik'],
-                'whatsapp' => $normalizedWa,
-                'desa_id' => $desaId,
-                'uraian' => $validated['uraian'],
-                'status' => PublicService::STATUS_MENUNGGU,
-                'desa_confirmation_status' => PublicService::DESA_CONFIRM_TERKONFIRMASI,
-                'desa_confirmed_at' => now(),
-                'desa_confirmed_by' => $operator?->id,
-                'submitted_by_user_id' => $user->id,
-                'source' => 'operator_layanan_desa',
-                'is_agreed' => true,
-                'ip_address' => $request->ip(),
-            ]);
-
-            foreach ($request->file('attachments') as $idx => $file) {
-                if (! $file || ! $file->isValid()) {
-                    continue;
-                }
-                $path = $file->storeAs('private/public_services/'.$svc->id, $file->hashName(), 'local');
-                $sha256 = $file->getRealPath() ? (@hash_file('sha256', $file->getRealPath()) ?: null) : null;
-                PublicServiceAttachment::create([
-                    'public_service_id' => $svc->id,
-                    'label' => 'Lampiran Bantuan '.($idx + 1),
-                    'file_path' => $path,
-                    'original_name' => $file->getClientOriginalName(),
-                    'file_type' => $file->getMimeType() ?: $file->getClientMimeType(),
-                    'file_sha256' => $sha256,
-                    'uploaded_by_role' => 'operator_desa',
+        $storedPaths = [];
+        try {
+            $service = DB::transaction(function () use ($request, $validated, $desaId, $user, $operator, $normalizedWa, &$storedPaths) {
+                $svc = PublicService::create([
+                    'uuid' => (string) Str::uuid(),
+                    'category' => PublicService::CATEGORY_PELAYANAN,
+                    'jenis_layanan' => $validated['jenis_layanan'],
+                    'nama_pemohon' => $validated['nama_pemohon'],
+                    'nik' => $validated['nik'],
+                    'whatsapp' => $normalizedWa,
+                    'desa_id' => $desaId,
+                    'uraian' => $validated['uraian'],
+                    'status' => PublicService::STATUS_MENUNGGU,
+                    'desa_confirmation_status' => PublicService::DESA_CONFIRM_TERKONFIRMASI,
+                    'desa_confirmed_at' => now(),
+                    'desa_confirmed_by' => $operator?->id,
+                    'submitted_by_user_id' => $user->id,
+                    'source' => 'operator_layanan_desa',
+                    'is_agreed' => true,
+                    'ip_address' => $request->ip(),
                 ]);
-                if ($idx === 0) {
-                    $svc->update(['file_path_1' => $path]);
-                }
-                if ($idx === 1) {
-                    $svc->update(['file_path_2' => $path]);
-                }
-            }
 
-            return $svc;
-        });
+                foreach ($request->file('attachments') as $idx => $file) {
+                    if (! $file || ! $file->isValid()) {
+                        continue;
+                    }
+                    $path = $file->storeAs('private/public_services/'.$svc->id, $file->hashName(), 'local');
+                    $storedPaths[] = $path;
+                    $sha256 = $file->getRealPath() ? (@hash_file('sha256', $file->getRealPath()) ?: null) : null;
+                    $originalName = mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]+/u', '', basename(str_replace('\\', '/', (string) $file->getClientOriginalName()))) ?? ''), 0, 200) ?: 'lampiran';
+                    PublicServiceAttachment::create([
+                        'public_service_id' => $svc->id,
+                        'label' => 'Lampiran Bantuan '.($idx + 1),
+                        'file_path' => $path,
+                        'original_name' => $originalName,
+                        'file_type' => $file->getMimeType() ?: 'application/octet-stream',
+                        'file_sha256' => $sha256,
+                        'uploaded_by_role' => 'operator_desa',
+                    ]);
+                    if ($idx === 0) {
+                        $svc->update(['file_path_1' => $path]);
+                    }
+                    if ($idx === 1) {
+                        $svc->update(['file_path_2' => $path]);
+                    }
+                }
+
+                return $svc;
+            });
+        } catch (\Throwable $e) {
+            foreach ($storedPaths as $p) {
+                Storage::disk('local')->delete($p);
+            }
+            throw $e;
+        }
 
         return redirect()->route('desa.layanan.index')
             ->with('success', "Pengajuan bantuan atas nama {$service->nama_pemohon} berhasil dikirim dengan kode *{$service->tracking_code}* (otomatis Terkonfirmasi OLD).");
@@ -268,26 +283,47 @@ class OperatorLayananController extends Controller
 
     protected function servePrivateFile(PublicServiceAttachment $att)
     {
-        $path = $att->file_path;
-        if (Storage::disk('local')->exists($path)) {
-            $full = Storage::disk('local')->path($path);
-
-            return response()->file($full, [
-                'Content-Type' => $att->file_type ?: mime_content_type($full) ?: 'application/octet-stream',
-                'X-Content-Type-Options' => 'nosniff',
-            ]);
+        $cleanRel = ltrim(str_replace('\\', '/', (string) $att->file_path), '/');
+        if ($cleanRel === '' || str_contains($cleanRel, '..') || str_contains($cleanRel, "\0")) {
+            abort(404);
         }
 
-        if (Storage::disk('public')->exists($path)) {
-            $full = Storage::disk('public')->path($path);
+        $candidate = null;
+        $roots = [
+            storage_path('app') => $cleanRel,
+            storage_path('app/private') => str_starts_with($cleanRel, 'private/') ? substr($cleanRel, 8) : $cleanRel,
+            storage_path('app/public') => $cleanRel,
+        ];
 
-            return response()->file($full, [
-                'Content-Type' => $att->file_type ?: mime_content_type($full) ?: 'application/octet-stream',
-                'X-Content-Type-Options' => 'nosniff',
-            ]);
+        foreach ($roots as $rootPath => $rel) {
+            $realRoot = realpath($rootPath);
+            if (! $realRoot) {
+                continue;
+            }
+            $realCandidate = realpath($rootPath.'/'.$rel);
+            if ($realCandidate && is_file($realCandidate) && str_starts_with($realCandidate, $realRoot.DIRECTORY_SEPARATOR)) {
+                $candidate = $realCandidate;
+                break;
+            }
         }
 
-        abort(404, 'File lampiran tidak ditemukan.');
+        if (! $candidate) {
+            abort(404, 'File lampiran tidak ditemukan.');
+        }
+
+        $mime = mime_content_type($candidate) ?: 'application/octet-stream';
+        $safeInlineMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+        $headers = [
+            'Content-Type' => $mime,
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store, max-age=0',
+        ];
+        if (! in_array(strtolower($mime), $safeInlineMimes, true)) {
+            $safeName = preg_replace('/[^A-Za-z0-9._-]+/', '_', basename((string) ($att->original_name ?: $candidate))) ?: 'lampiran';
+            $headers['Content-Disposition'] = 'attachment; filename="'.$safeName.'"';
+        }
+
+        return response()->file($candidate, $headers);
     }
 
     public function verifyJasa(Request $request, int $id)

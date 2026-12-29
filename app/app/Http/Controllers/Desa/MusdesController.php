@@ -194,17 +194,17 @@ class MusdesController extends Controller
         }
 
         $request->validate([
-            'file' => 'required|file|max:5120', // Max 5MB
+            'file' => 'required|file|mimes:pdf,jpg,jpeg,png,webp|max:5120', // Max 5MB
             'type' => 'required|string|in:berita_acara,daftar_hadir,foto_kegiatan',
         ]);
 
         $file = $request->file('file');
         $type = $request->type;
 
-        // Simpan file
+        // Simpan file dengan nama acak aman (hashName)
         $path = $file->storeAs(
             "musdes/{$submission->desa_id}/{$submission->id}",
-            "{$type}_".time().'.'.$file->getClientOriginalExtension(),
+            "{$type}_{$file->hashName()}",
             'public'
         );
 

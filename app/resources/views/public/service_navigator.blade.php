@@ -994,6 +994,15 @@ function unescapeNodeData(str) {
     }
 }
 
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 function initDirectSubmission() {
     currentNodeId = null; // node_id is null for direct
     const layananName = @json($layanan->nama_layanan);
@@ -1010,9 +1019,10 @@ function initDirectSubmission() {
 }
 
 function toggleChildFields(nodeName) {
-    const isAnak = (nodeName || "").toLowerCase().includes('anak') || 
-                   (nodeName || "").toLowerCase().includes('lahir') || 
-                   (nodeName || "").toLowerCase().includes('akta');
+    const normalized = (nodeName || "").toLowerCase();
+    const isAnak = normalized.includes('anak') ||
+                   normalized.includes('lahir') ||
+                   (normalized.includes('akta') && !normalized.includes('kematian'));
     
     const idSectionEl = document.getElementById('snIdentitySection');
     const applicantSectionEl = document.getElementById('snApplicantSection');
@@ -1090,12 +1100,12 @@ function renderRequirements(reqs) {
                         <i class="fas ${r.type==='file_upload' ? 'fa-paperclip' : r.type==='checkbox' ? 'fa-check' : 'fa-info'}"></i>
                     </div>
                     <div>
-                        <div style="font-weight:700">${r.label}
+                        <div style="font-weight:700">${escapeHtml(r.label)}
                             ${r.is_required
                                 ? '<span class="sn-required-tag">WAJIB</span>'
                                 : '<span class="sn-optional-tag">Opsional</span>'}
                         </div>
-                        ${r.description ? `<div style="font-size:11px;color:#64748b;margin-top:2px">${r.description}</div>` : ''}
+                        ${r.description ? `<div style="font-size:11px;color:#64748b;margin-top:2px">${escapeHtml(r.description)}</div>` : ''}
                     </div>
                 </li>
             `).join('')}
@@ -1109,7 +1119,18 @@ function renderRequirements(reqs) {
     if (fileReqs.length === 0) {
         slotsEl.innerHTML = `<p style="font-size:13px;color:#64748b">Tidak ada berkas yang perlu diunggah untuk layanan ini.</p>`;
     } else {
-        slotsEl.innerHTML = fileReqs.map((r, i) => `
+        slotsEl.innerHTML = fileReqs.map((r, i) => {
+            const acceptedRaw = (r.accepted_types || 'jpg,jpeg,png,webp,pdf')
+                .split(',')
+                .map(t => t.trim().toLowerCase())
+                .filter(Boolean);
+            const acceptAttr = acceptedRaw.map(t => '.' + t).join(',');
+            const acceptedHint = acceptedRaw.map(t => '.' + t).join(', ');
+            const maxMb = Number(r.max_size_mb || 5);
+            const safeLabel = escapeHtml(r.label);
+            const safeId = escapeHtml(r.id);
+
+            return `
             <div class="sn-upload-slot" id="slot_${i}">
                 <div class="sn-upload-slot-header">
                     <div class="sn-upload-slot-icon">
@@ -1117,30 +1138,30 @@ function renderRequirements(reqs) {
                     </div>
                     <div class="sn-upload-slot-info">
                         <div class="sn-upload-slot-label">
-                            ${r.label}
+                            ${safeLabel}
                             ${r.is_required
                                 ? '<span class="sn-required-tag">WAJIB</span>'
                                 : '<span class="sn-optional-tag">Opsional</span>'}
                         </div>
-                        <div class="sn-upload-slot-hint">.${(r.accepted_types||'jpg,png,pdf').replace(/,/g,', .')} — Maks ${r.max_size_mb||5}MB</div>
+                        <div class="sn-upload-slot-hint">${escapeHtml(acceptedHint)} — Maks ${maxMb}MB</div>
                     </div>
                 </div>
                 <label class="sn-file-btn">
                     <i class="fas fa-cloud-upload-alt"></i>
                     <span>Pilih File</span>
                     <input type="file"
-                           name="attachments[]"
-                           accept=".${(r.accepted_types||'jpg,png,pdf').split(',').join(',.')}"
+                           class="sn-slot-file-input"
+                           accept="${escapeHtml(acceptAttr)}"
                            ${r.is_required ? 'required' : ''}
-                           data-req-id="${r.id}"
-                           data-label="${r.label}"
+                           data-req-id="${safeId}"
+                           data-label="${safeLabel}"
+                           data-accepted="${escapeHtml(acceptedRaw.join(','))}"
+                           data-max-mb="${maxMb}"
                            onchange="handleFile(this, ${i})">
                 </label>
-                <input type="hidden" name="attachment_labels[]" value="${r.label}">
-                <input type="hidden" name="attachment_req_ids[]" value="${r.id}">
                 <div class="sn-file-chosen" id="chosen_${i}"></div>
-            </div>
-        `).join('');
+            </div>`;
+        }).join('');
     }
 }
 
@@ -1171,17 +1192,17 @@ async function loadChildren(nodeId) {
     const grid = document.getElementById('snNodeGrid');
     grid.innerHTML = data.children.map(n => `
         <button class="sn-node-card sn-anim sn-dynamic-node"
-                data-id="${n.id}"
-                data-name="${n.name}"
-                data-leaf="${n.is_leaf}"
-                data-identity="${n.show_identity_form}"
-                data-sop="${n.requirement_text || ''}">
+                data-id="${escapeHtml(n.id)}"
+                data-name="${escapeHtml(n.name)}"
+                data-leaf="${escapeHtml(n.is_leaf)}"
+                data-identity="${escapeHtml(n.show_identity_form)}"
+                data-sop="${escapeHtml(n.requirement_text || '')}">
             <div class="sn-node-card-icon">
-                <i class="fas ${n.ikon || 'fa-folder'}"></i>
+                <i class="fas ${escapeHtml(n.ikon || 'fa-folder')}"></i>
             </div>
             <div class="sn-node-card-text">
-                <span class="sn-node-card-label">${n.name}</span>
-                ${n.description ? `<span class="sn-node-card-desc">${n.description}</span>` : ''}
+                <span class="sn-node-card-label">${escapeHtml(n.name)}</span>
+                ${n.description ? `<span class="sn-node-card-desc">${escapeHtml(n.description)}</span>` : ''}
             </div>
             <div class="sn-node-card-arrow">
                 ${n.is_leaf
@@ -1253,10 +1274,41 @@ function handleFile(input, idx) {
     const slot    = document.getElementById(`slot_${idx}`);
     const chosen  = document.getElementById(`chosen_${idx}`);
     const file    = input.files[0];
-    if (!file) return;
+    if (!file) {
+        slot.classList.remove('has-file');
+        chosen.style.display = 'none';
+        chosen.innerHTML = '';
+        return;
+    }
+
+    const allowedExts = (input.dataset.accepted || 'jpg,jpeg,png,webp,pdf')
+        .split(',')
+        .map(s => s.trim().toLowerCase())
+        .filter(Boolean);
+    const maxMb = Number(input.dataset.maxMb || 5);
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+
+    if (!allowedExts.includes(ext)) {
+        alert(`⚠️ Format file "${file.name}" tidak didukung. Gunakan: ${allowedExts.map(e => '.' + e).join(', ')}`);
+        input.value = '';
+        slot.classList.remove('has-file');
+        chosen.style.display = 'none';
+        chosen.innerHTML = '';
+        return;
+    }
+
+    if (file.size > maxMb * 1024 * 1024) {
+        alert(`⚠️ Ukuran file "${file.name}" (${(file.size/1024/1024).toFixed(2)} MB) melebihi batas maksimal ${maxMb} MB.`);
+        input.value = '';
+        slot.classList.remove('has-file');
+        chosen.style.display = 'none';
+        chosen.innerHTML = '';
+        return;
+    }
+
     slot.classList.add('has-file');
     chosen.style.display = 'block';
-    chosen.innerHTML = `<i class="fas fa-check-circle" style="color:#0f766e"></i> ${file.name} (${(file.size/1024/1024).toFixed(2)} MB)`;
+    chosen.innerHTML = `<i class="fas fa-check-circle" style="color:#0f766e"></i> ${escapeHtml(file.name)} (${(file.size/1024/1024).toFixed(2)} MB)`;
 }
 
 // ── Breadcrumb ────────────────────────────────────────────
@@ -1268,7 +1320,7 @@ function updateBreadcrumb() {
         return `
             ${i > 0 ? '<span class="sn-bc-sep">›</span>' : ''}
             <span class="sn-bc-item ${isLast ? 'active' : ''}"
-                  ${!isLast ? `onclick="goBack(${i})"` : ''}>${item.name}</span>
+                  ${!isLast ? `onclick="goBack(${i})"` : ''}>${escapeHtml(item.name)}</span>
         `;
     }).join('');
 }
@@ -1282,15 +1334,15 @@ function goBack(toIndex) {
         const grid = document.getElementById('snNodeGrid');
         grid.innerHTML = rootNodes.map(n => `
             <button class="sn-node-card sn-anim sn-dynamic-node"
-                    data-id="${n.id}"
-                    data-name="${n.name}"
-                    data-leaf="${n.is_leaf}"
-                    data-identity="${n.show_identity_form}"
-                    data-sop="${n.requirement_text || ''}">
-                <div class="sn-node-card-icon"><i class="fas ${n.ikon}"></i></div>
+                    data-id="${escapeHtml(n.id)}"
+                    data-name="${escapeHtml(n.name)}"
+                    data-leaf="${escapeHtml(n.is_leaf)}"
+                    data-identity="${escapeHtml(n.show_identity_form)}"
+                    data-sop="${escapeHtml(n.requirement_text || '')}">
+                <div class="sn-node-card-icon"><i class="fas ${escapeHtml(n.ikon)}"></i></div>
                 <div class="sn-node-card-text">
-                    <span class="sn-node-card-label">${n.name}</span>
-                    ${n.description ? `<span class="sn-node-card-desc">${n.description}</span>` : ''}
+                    <span class="sn-node-card-label">${escapeHtml(n.name)}</span>
+                    ${n.description ? `<span class="sn-node-card-desc">${escapeHtml(n.description)}</span>` : ''}
                 </div>
                 <div class="sn-node-card-arrow">
                     ${n.is_leaf ? '<span class="sn-leaf-badge">Ajukan</span>' : '<i class="fas fa-chevron-right"></i>'}
@@ -1378,6 +1430,17 @@ document.getElementById('snForm').addEventListener('submit', async function(e) {
 
     try {
         const fd = new FormData(this);
+        // Append only slots that actually have a file selected so indices of attachments/labels/req_ids always align
+        const fileInputs = document.querySelectorAll('#snUploadSlots .sn-slot-file-input');
+        let attachIdx = 0;
+        fileInputs.forEach(input => {
+            if (input.files && input.files.length > 0 && input.files[0]) {
+                fd.append(`attachments[${attachIdx}]`, input.files[0]);
+                fd.append(`attachment_labels[${attachIdx}]`, input.dataset.label || `Lampiran ${attachIdx + 1}`);
+                fd.append(`attachment_req_ids[${attachIdx}]`, input.dataset.reqId || '');
+                attachIdx++;
+            }
+        });
         const res = await fetch('{{ route("apply.node.store") }}', {
             method: 'POST',
             headers: { 
@@ -1399,9 +1462,17 @@ document.getElementById('snForm').addEventListener('submit', async function(e) {
             const modal = document.getElementById('snSuccessModal');
             modal.classList.add('show');
         } else if(res.status === 422) {
-            // Validation Error from Server
-            const firstError = Object.values(data.errors)[0][0];
-            alert('⚠️ ' + firstError);
+            // Validation Error from Server (supports both Laravel { errors: {...} } and custom { message: "..." })
+            let msg = data.message || 'Data yang Anda masukkan belum lengkap atau tidak valid.';
+            if (data.errors && typeof data.errors === 'object') {
+                const firstVal = Object.values(data.errors)[0];
+                if (Array.isArray(firstVal) && firstVal.length > 0) {
+                    msg = firstVal[0];
+                } else if (typeof firstVal === 'string') {
+                    msg = firstVal;
+                }
+            }
+            alert('⚠️ ' + msg);
         } else {
             alert(data.message || 'Gagal mengirim. Silakan cek kembali isian Anda.');
         }

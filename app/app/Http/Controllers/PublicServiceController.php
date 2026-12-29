@@ -122,7 +122,8 @@ class PublicServiceController extends Controller
             'nik' => 'nullable|string|max:16',
             'uraian' => 'required|string|max:1000',
             'whatsapp' => 'required|string|regex:/^[0-9+]+$/',
-            'foto.*' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:5120',
+            'foto' => 'nullable|array|max:10',
+            'foto.*' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
             'privacy_type' => 'nullable|in:normal,rahasia,anonim',
         ]);
 
@@ -183,84 +184,94 @@ class PublicServiceController extends Controller
             $nik = null;
         }
 
-            // 6. Create record, guest book entry & attachments atomically inside DB transaction
-        $service = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $namaPemohon, $nik, $desaId, $normalizedWa, $privacyType, $classification, $category) {
-            $created = PublicService::create([
-                'uuid' => (string) Str::uuid(),
-                'nama_pemohon' => $namaPemohon,
-                'nik' => $nik,
-                'desa_id' => $desaId,
-                'jenis_layanan' => $request->jenis_layanan,
-                'uraian' => $request->uraian,
-                'whatsapp' => $normalizedWa ?: $request->whatsapp,
-                'is_agreed' => $request->boolean('is_agreed', true),
-                'ip_address' => $request->ip(),
-                'status' => PublicService::STATUS_MENUNGGU,
-                'category' => $category,
-                'source' => $request->input('source', 'web_form'),
-                'privacy_type' => $privacyType,
-                'urgency' => $classification['urgency'],
-                'is_sensitive' => $classification['is_sensitive'],
-            ]);
+        // 6. Create record, guest book entry & attachments atomically inside DB transaction
+        $storedPaths = [];
+        try {
+            $service = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $namaPemohon, $nik, $desaId, $normalizedWa, $privacyType, $classification, $category, &$storedPaths) {
+                $created = PublicService::create([
+                    'uuid' => (string) Str::uuid(),
+                    'nama_pemohon' => $namaPemohon,
+                    'nik' => $nik,
+                    'desa_id' => $desaId,
+                    'jenis_layanan' => $request->jenis_layanan,
+                    'uraian' => $request->uraian,
+                    'whatsapp' => $normalizedWa ?: $request->whatsapp,
+                    'is_agreed' => $request->boolean('is_agreed', true),
+                    'ip_address' => $request->ip(),
+                    'status' => PublicService::STATUS_MENUNGGU,
+                    'category' => $category,
+                    'source' => $request->input('source', 'web_form'),
+                    'privacy_type' => $privacyType,
+                    'urgency' => $classification['urgency'],
+                    'is_sensitive' => $classification['is_sensitive'],
+                ]);
 
-            // 6b. GUEST BOOK INTEGRATION: Create record in pengunjung_kecamatan
-            // Hormati privasi pelapor anonim/rahasia agar nama & NIK asli tidak bocor ke buku tamu
-            if ($privacyType === PublicService::PRIVACY_NORMAL && ! $classification['is_sensitive']) {
-                try {
-                    PengunjungKecamatan::create([
-                        'nama' => $namaPemohon,
-                        'nik' => $nik,
-                        'desa_asal_id' => $desaId,
-                        'alamat_luar' => ($request->desa_id == '999') ? 'Luar Wilayah '.appProfile()->full_region_name : null,
-                        'no_hp' => $normalizedWa ?: $request->whatsapp,
-                        'tujuan_bidang' => 'Pelayanan Umum', // Aligned with visitor dropdown
-                        'keperluan' => '['.$request->jenis_layanan.'] '.$request->uraian,
-                        'jam_datang' => now(),
-                        'status' => 'menunggu',
-                    ]);
-                } catch (\Exception $e) {
-                    \Log::error('Gagal mencatat buku tamu (PublicService): '.$e->getMessage());
-                }
-            }
-
-            // 7. Handle uploads (Dynamic Multi-File)
-            if ($request->hasFile('foto')) {
-                $files = $request->file('foto');
-                $labels = $request->input('foto_labels', []);
-
-                foreach ($files as $i => $file) {
-                    if ($file->isValid()) {
-                        $filename = Str::uuid()->toString().'.'.$file->getClientOriginalExtension();
-                        $subFolder = ($category === PublicService::CATEGORY_PENGADUAN)
-                            ? 'private/pengaduan/'.now('Asia/Jakarta')->format('Y/m').'/'.$created->id
-                            : 'private/public_services/'.$created->id;
-                        $path = $file->storeAs($subFolder, $filename, 'local');
-                        $label = $labels[$i] ?? 'Berkas '.($i + 1);
-                        $sha256 = is_file($file->getRealPath()) ? hash_file('sha256', $file->getRealPath()) : null;
-
-                        PublicServiceAttachment::create([
-                            'public_service_id' => $created->id,
-                            'label' => $label,
-                            'file_path' => $path,
-                            'original_name' => $file->getClientOriginalName(),
-                            'file_type' => $file->getClientMimeType(),
-                            'file_sha256' => $sha256,
-                            'uploaded_by_role' => 'pelapor',
+                // 6b. GUEST BOOK INTEGRATION: Create record in pengunjung_kecamatan
+                // Hormati privasi pelapor anonim/rahasia agar nama & NIK asli tidak bocor ke buku tamu
+                if ($privacyType === PublicService::PRIVACY_NORMAL && ! $classification['is_sensitive']) {
+                    try {
+                        PengunjungKecamatan::create([
+                            'nama' => $namaPemohon,
+                            'nik' => $nik,
+                            'desa_asal_id' => $desaId,
+                            'alamat_luar' => ($request->desa_id == '999') ? 'Luar Wilayah '.appProfile()->full_region_name : null,
+                            'no_hp' => $normalizedWa ?: $request->whatsapp,
+                            'tujuan_bidang' => 'Pelayanan Umum', // Aligned with visitor dropdown
+                            'keperluan' => '['.$request->jenis_layanan.'] '.$request->uraian,
+                            'jam_datang' => now(),
+                            'status' => 'menunggu',
                         ]);
+                    } catch (\Exception $e) {
+                        \Log::error('Gagal mencatat buku tamu (PublicService): '.$e->getMessage());
+                    }
+                }
 
-                        // Fallback for old system (Keep first 2 as file_path_1 and file_path_2 for basic compatibility)
-                        if ($i === 0) {
-                            $created->update(['file_path_1' => $path]);
-                        }
-                        if ($i === 1) {
-                            $created->update(['file_path_2' => $path]);
+                // 7. Handle uploads (Dynamic Multi-File)
+                if ($request->hasFile('foto')) {
+                    $files = $request->file('foto');
+                    $labels = $request->input('foto_labels', []);
+
+                    foreach ($files as $i => $file) {
+                        if ($file && $file->isValid()) {
+                            $filename = $file->hashName();
+                            $subFolder = ($category === PublicService::CATEGORY_PENGADUAN)
+                                ? 'private/pengaduan/'.now('Asia/Jakarta')->format('Y/m').'/'.$created->id
+                                : 'private/public_services/'.$created->id;
+                            $path = $file->storeAs($subFolder, $filename, 'local');
+                            $storedPaths[] = $path;
+                            $label = $labels[$i] ?? 'Berkas '.($i + 1);
+                            $sha256 = is_file($file->getRealPath()) ? hash_file('sha256', $file->getRealPath()) : null;
+                            $originalName = mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]+/u', '', basename(str_replace('\\', '/', (string) $file->getClientOriginalName()))) ?? ''), 0, 200) ?: 'lampiran';
+
+                            PublicServiceAttachment::create([
+                                'public_service_id' => $created->id,
+                                'label' => $label,
+                                'file_path' => $path,
+                                'original_name' => $originalName,
+                                'file_type' => $file->getMimeType() ?: 'application/octet-stream',
+                                'file_sha256' => $sha256,
+                                'uploaded_by_role' => 'pelapor',
+                            ]);
+
+                            // Fallback for old system (Keep first 2 as file_path_1 and file_path_2 for basic compatibility)
+                            if ($i === 0) {
+                                $created->update(['file_path_1' => $path]);
+                            }
+                            if ($i === 1) {
+                                $created->update(['file_path_2' => $path]);
+                            }
                         }
                     }
                 }
-            }
 
-            return $created;
-        });
+                return $created;
+            });
+        } catch (\Throwable $e) {
+            foreach ($storedPaths as $p) {
+                \Illuminate\Support\Facades\Storage::disk('local')->delete($p);
+            }
+            throw $e;
+        }
 
         // 8. Send WhatsApp notification to reporter, operator & OLD village confirmation after commit
         \Illuminate\Support\Facades\DB::afterCommit(function () use ($service) {

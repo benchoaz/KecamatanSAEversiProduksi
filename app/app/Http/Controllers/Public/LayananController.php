@@ -62,9 +62,9 @@ class LayananController extends Controller
                 'id' => 999000 + $i,
                 'label' => (string) $r,
                 'type' => 'file_upload',
-                'is_required' => true,
+                'is_required' => ! $this->isRequirementOptional((string) $r),
                 'description' => null,
-                'accepted_types' => 'jpg,png,pdf',
+                'accepted_types' => 'jpg,jpeg,png,webp,pdf',
                 'max_size_mb' => 5,
             ])->values()->all()
             : [];
@@ -128,7 +128,7 @@ class LayananController extends Controller
             'whatsapp' => 'required|string|min:10',
             'desa_id' => 'required|exists:desa,id',
             'uraian' => 'nullable|string|max:1000',
-            'attachments' => 'required|array|min:1',
+            'attachments' => 'required|array|min:1|max:12',
             'attachments.*' => 'required|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
         ], $messages);
 
@@ -139,8 +139,9 @@ class LayananController extends Controller
             ], 422);
         }
 
+        $storedPaths = [];
         try {
-            return DB::transaction(function () use ($request) {
+            return DB::transaction(function () use ($request, &$storedPaths) {
                 $waLegacy = preg_replace('/[^0-9]/', '', (string) $request->whatsapp);
                 if (str_starts_with($waLegacy, '0')) {
                     $waLegacy = '62'.substr($waLegacy, 1);
@@ -169,14 +170,15 @@ class LayananController extends Controller
                 if ($request->hasFile('attachments')) {
                     foreach ($request->file('attachments') as $index => $file) {
                         $path = $file->storeAs('private/public_services/'.$service->id, $file->hashName(), 'local');
+                        $storedPaths[] = $path;
                         $sha256 = $file->getRealPath() ? (@hash_file('sha256', $file->getRealPath()) ?: null) : null;
 
                         PublicServiceAttachment::create([
                             'public_service_id' => $service->id,
                             'label' => $request->attachment_labels[$index] ?? 'Lampiran '.($index + 1),
                             'file_path' => $path,
-                            'original_name' => $file->getClientOriginalName(),
-                            'file_type' => $file->getMimeType() ?: $file->getClientMimeType(),
+                            'original_name' => $this->sanitizeOriginalFilename($file->getClientOriginalName()),
+                            'file_type' => $file->getMimeType() ?: 'application/octet-stream',
                             'file_sha256' => $sha256,
                             'uploaded_by_role' => 'pemohon',
                         ]);
@@ -211,6 +213,9 @@ class LayananController extends Controller
                 ]);
             });
         } catch (\Exception $e) {
+            foreach ($storedPaths as $p) {
+                Storage::disk('local')->delete($p);
+            }
             \Log::error('Service Submission Error: '.$e->getMessage());
 
             return response()->json([
@@ -249,7 +254,7 @@ class LayananController extends Controller
             'desa_id' => $showIdentity ? 'required|exists:desa,id' : 'nullable|exists:desa,id',
             'uraian' => 'nullable|string|max:1000',
             'is_agreed' => 'required|accepted',
-            'attachments' => 'nullable|array',
+            'attachments' => 'nullable|array|max:12',
             'attachments.*' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
             'attachment_req_ids' => 'nullable|array',
 
@@ -314,8 +319,32 @@ class LayananController extends Controller
             }
         } elseif (! empty($layananCheck->attachment_requirements)) {
             $masterReqs = array_values(array_filter(array_map('trim', (array) $layananCheck->attachment_requirements)));
-            if (count($validUploadedIndices) < count($masterReqs)) {
-                $missingRequirements = array_slice($masterReqs, count($validUploadedIndices));
+            $requiredMasterReqs = [];
+            foreach ($masterReqs as $idx => $reqLabel) {
+                if (! $this->isRequirementOptional((string) $reqLabel)) {
+                    $requiredMasterReqs[999000 + $idx] = (string) $reqLabel;
+                }
+            }
+
+            if (! empty($requiredMasterReqs)) {
+                $uploadedReqIds = [];
+                foreach ($validUploadedIndices as $idx) {
+                    if (isset($reqIdsInput[$idx]) && $reqIdsInput[$idx] !== null && $reqIdsInput[$idx] !== '') {
+                        $uploadedReqIds[] = (int) $reqIdsInput[$idx];
+                    }
+                }
+
+                if (! empty($uploadedReqIds)) {
+                    foreach ($requiredMasterReqs as $reqId => $reqLabel) {
+                        if (! in_array((int) $reqId, $uploadedReqIds, true)) {
+                            $missingRequirements[] = $reqLabel;
+                        }
+                    }
+                } elseif (count($validUploadedIndices) < count($requiredMasterReqs)) {
+                    $missingRequirements = array_slice(array_values($requiredMasterReqs), count($validUploadedIndices));
+                }
+            } elseif (empty($validUploadedIndices)) {
+                $missingRequirements[] = 'Minimal 1 foto/scan dokumen persyaratan asli';
             }
         } elseif (empty($validUploadedIndices)) {
             $missingRequirements[] = 'Minimal 1 foto/scan dokumen persyaratan asli';
@@ -336,8 +365,9 @@ class LayananController extends Controller
             ], 422);
         }
 
+        $storedPaths = [];
         try {
-            return DB::transaction(function () use ($request) {
+            return DB::transaction(function () use ($request, &$storedPaths) {
                 $layanan = MasterLayanan::findOrFail($request->master_layanan_id);
                 $node = $request->node_id ? ServiceNode::find($request->node_id) : null;
 
@@ -414,6 +444,7 @@ class LayananController extends Controller
                             continue;
                         }
                         $path = $file->storeAs('private/public_services/'.$service->id, $file->hashName(), 'local');
+                        $storedPaths[] = $path;
                         $reqId = $reqIds[$idx] ?? null;
                         $sha256 = $file->getRealPath() ? (@hash_file('sha256', $file->getRealPath()) ?: null) : null;
 
@@ -422,8 +453,8 @@ class LayananController extends Controller
                             'requirement_id' => (isset($validReqIds[$reqId]) ? $reqId : null),
                             'label' => $labels[$idx] ?? 'Lampiran '.($idx + 1),
                             'file_path' => $path,
-                            'original_name' => $file->getClientOriginalName(),
-                            'file_type' => $file->getMimeType() ?: $file->getClientMimeType(),
+                            'original_name' => $this->sanitizeOriginalFilename($file->getClientOriginalName()),
+                            'file_type' => $file->getMimeType() ?: 'application/octet-stream',
                             'file_sha256' => $sha256,
                             'uploaded_by_role' => 'pemohon',
                         ]);
@@ -456,6 +487,9 @@ class LayananController extends Controller
                 ]);
             });
         } catch (\Exception $e) {
+            foreach ($storedPaths as $p) {
+                Storage::disk('local')->delete($p);
+            }
             \Log::error('Node Submission Error: '.$e->getMessage(), ['exception' => $e]);
 
             return response()->json(['success' => false, 'message' => 'Terjadi kesalahan teknis pada server saat mengirim permohonan. Silakan coba lagi.'], 500);
@@ -473,7 +507,7 @@ class LayananController extends Controller
                 'icon' => 'fas fa-id-card',
                 'color' => 'blue',
                 'requirements' => [
-                    'Foto Kartu Keluarga (KK) asli (maks. 2 MB)',
+                    'Foto Kartu Keluarga (KK) asli (maks. 5 MB)',
                     'Bukti perekaman / Surat Kehilangan Polsek / foto KTP-el rusak (sesuai kasus)',
                     'Catatan: Tidak perlu Surat Pengantar RT/RW',
                 ],
@@ -483,7 +517,7 @@ class LayananController extends Controller
                 'icon' => 'fas fa-users',
                 'color' => 'emerald',
                 'requirements' => [
-                    'Foto Kartu Keluarga (KK) asli (maks. 2 MB)',
+                    'Foto Kartu Keluarga (KK) asli (maks. 5 MB)',
                     'Buku Nikah / Akta Perkawinan / Akta Lahir / SKPWNI / Surat Kehilangan (sesuai jenis perubahan)',
                     'Catatan: Tidak perlu Surat Pengantar RT/RW dan tidak perlu pas foto 3x4',
                 ],
@@ -493,7 +527,7 @@ class LayananController extends Controller
                 'icon' => 'fas fa-file-signature',
                 'color' => 'amber',
                 'requirements' => [
-                    'Foto Surat Keterangan Lahir/Kematian asli dari RS/Bidan/Desa (maks. 2 MB)',
+                    'Foto Surat Keterangan Lahir/Kematian asli dari RS/Bidan/Desa (maks. 5 MB)',
                     'Foto KK & KTP-el asli pemohon/orang tua',
                     'Foto Buku Nikah/Akta Perkawinan (untuk Akta Kelahiran) atau SPTJM bila belum ada',
                 ],
@@ -571,8 +605,40 @@ class LayananController extends Controller
             if ($w < 320 || $h < 320) {
                 return "Resolusi {$label} terlalu rendah ({$w}×{$h} px). Minimal 320×320 px agar teks terbaca jelas.";
             }
+            if ($w > 8000 || $h > 8000) {
+                return "Dimensi {$label} terlalu besar ({$w}×{$h} px). Maksimal 8000×8000 px.";
+            }
         }
 
         return null;
+    }
+
+    /**
+     * Detect conditional/optional master attachment requirements by label wording
+     * (e.g., KIA photo for age >= 5, deceased KTP "bila ada", SPTJM "bila ...").
+     */
+    private function isRequirementOptional(string $label): bool
+    {
+        $lower = mb_strtolower($label, 'UTF-8');
+
+        return str_contains($lower, 'opsional')
+            || str_contains($lower, 'jika ada')
+            || str_contains($lower, 'bila ada')
+            || str_contains($lower, 'bila di bawah')
+            || str_contains($lower, 'khusus anak usia 5 tahun')
+            || str_contains($lower, 'apabila ada')
+            || str_contains($lower, 'apabila diperlukan');
+    }
+
+    /**
+     * Sanitize client-provided original filename to strip path segments and control chars.
+     */
+    private function sanitizeOriginalFilename(?string $name): string
+    {
+        $base = basename(str_replace('\\', '/', (string) $name));
+        $clean = preg_replace('/[\x00-\x1F\x7F]+/u', '', $base) ?? '';
+        $clean = trim($clean);
+
+        return $clean !== '' ? mb_substr($clean, 0, 200) : 'lampiran';
     }
 }

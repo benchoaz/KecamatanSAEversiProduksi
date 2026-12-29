@@ -983,13 +983,14 @@ class PelayananController extends Controller
         $file = $request->file('file');
         $filename = $file->hashName();
         $path = $file->storeAs('private/public_services/'.$service->id, $filename, 'local');
+        $originalName = $this->sanitizeOriginalFilename($file->getClientOriginalName());
 
         $attachment = \App\Models\PublicServiceAttachment::create([
             'public_service_id' => $service->id,
             'label' => trim($validated['label']),
             'file_path' => $path,
-            'original_name' => $file->getClientOriginalName(),
-            'file_type' => $file->getClientMimeType(),
+            'original_name' => $originalName,
+            'file_type' => $file->getMimeType() ?: 'application/octet-stream',
         ]);
 
         if ($request->expectsJson()) {
@@ -1071,6 +1072,18 @@ class PelayananController extends Controller
         $attachment->delete();
 
         return redirect()->back()->with('success', 'Lampiran "'.$label.'" berhasil dihapus.');
+    }
+
+    /**
+     * Sanitize client-provided original filename to strip path segments and control chars.
+     */
+    private function sanitizeOriginalFilename(?string $name): string
+    {
+        $base = basename(str_replace('\\', '/', (string) $name));
+        $clean = preg_replace('/[\x00-\x1F\x7F]+/u', '', $base) ?? '';
+        $clean = trim($clean);
+
+        return $clean !== '' ? mb_substr($clean, 0, 200) : 'lampiran';
     }
 
     /**

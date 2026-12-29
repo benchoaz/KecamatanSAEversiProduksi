@@ -16,32 +16,55 @@ trait ImageOptimizer
     public function optimizeAndStore(UploadedFile $file, string $directory, int $maxWidth = 1200, int $quality = 80, string $disk = 'public')
     {
         try {
-            $extension = strtolower($file->getClientOriginalExtension());
             $tempPath = $file->getRealPath();
+            if (! $tempPath || ! is_file($tempPath)) {
+                return false;
+            }
 
-            // 1. Create image resource based on extension
-            switch ($extension) {
-                case 'jpeg':
-                case 'jpg':
-                    $image = imagecreatefromjpeg($tempPath);
+            // Guard against decompression bombs / invalid images before decoding into GD
+            $imgInfo = @getimagesize($tempPath);
+            if ($imgInfo === false) {
+                \Log::warning('Image Optimization rejected invalid image file.');
+
+                return false;
+            }
+            $origWidth = (int) ($imgInfo[0] ?? 0);
+            $origHeight = (int) ($imgInfo[1] ?? 0);
+            if ($origWidth <= 0 || $origHeight <= 0 || $origWidth > 8000 || $origHeight > 8000) {
+                \Log::warning("Image Optimization rejected abnormal dimensions: {$origWidth}x{$origHeight}");
+
+                return false;
+            }
+
+            // 1. Create image resource based on server-detected MIME type (never client extension)
+            $mime = strtolower((string) ($file->getMimeType() ?: ($imgInfo['mime'] ?? '')));
+            switch ($mime) {
+                case 'image/jpeg':
+                case 'image/jpg':
+                    $image = @imagecreatefromjpeg($tempPath);
                     break;
-                case 'png':
-                    $image = imagecreatefrompng($tempPath);
-                    // Preserve transparency for PNG
-                    imagepalettetotruecolor($image);
-                    imagealphablending($image, true);
-                    imagesavealpha($image, true);
+                case 'image/png':
+                    $image = @imagecreatefrompng($tempPath);
+                    if ($image) {
+                        // Preserve transparency for PNG
+                        imagepalettetotruecolor($image);
+                        imagealphablending($image, true);
+                        imagesavealpha($image, true);
+                    }
                     break;
-                case 'webp':
-                    $image = imagecreatefromwebp($tempPath);
+                case 'image/webp':
+                    $image = @imagecreatefromwebp($tempPath);
                     break;
                 default:
-                    // If unsupported by our optimizer, just store normally
-                    return $file->store($directory, $disk);
+                    \Log::warning('Image Optimization rejected unsupported MIME: '.$mime);
+
+                    return false;
             }
 
             if (! $image) {
-                return $file->store($directory, $disk);
+                \Log::warning('Image Optimization failed to decode image for MIME: '.$mime);
+
+                return false;
             }
 
             // 2. Get original dimensions
@@ -86,11 +109,10 @@ trait ImageOptimizer
             Storage::disk($disk)->put($finalPath, $content);
 
             return $finalPath;
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             \Log::error('Image Optimization Failed: '.$e->getMessage());
 
-            // Fallback to normal storage if anything fails
-            return $file->store($directory, $disk);
+            return false;
         }
     }
 }

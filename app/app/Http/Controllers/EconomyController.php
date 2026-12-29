@@ -172,12 +172,18 @@ class EconomyController extends Controller
             'service_area' => 'nullable|string|max:255',
             'service_time' => 'nullable|string|max:100',
             'short_description' => 'nullable|string|max:500',
-            'image' => 'nullable|image|max:2048',
+            'image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
         ]);
 
         $imagePath = null;
         if ($request->hasFile('image')) {
-            $imagePath = $this->optimizeAndStore($request->file('image'), 'work_directory');
+            $stored = $this->optimizeAndStore($request->file('image'), 'work_directory');
+            if ($stored === false) {
+                return redirect()->back()
+                    ->withErrors(['image' => 'Gambar rusak, format tidak didukung, atau dimensi terlalu besar. Silakan unggah JPG/PNG/WebP yang valid.'])
+                    ->withInput();
+            }
+            $imagePath = $stored;
         }
 
         // Create WorkDirectory entry

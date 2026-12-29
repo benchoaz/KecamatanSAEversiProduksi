@@ -45,7 +45,7 @@ class MasterLayananSeeder extends Seeder
             [
                 'slug' => 'kia',
                 'nama_layanan' => 'Kartu Identitas Anak (KIA)',
-                'deskripsi_syarat' => 'Akta Kelahiran Asli (atau KIA Lama/Rusak), Kartu Keluarga Asli, KTP Kedua Orang Tua Asli, dan Swafoto/Foto Anak (khusus anak usia 5 tahun ke atas) — maks. 2MB',
+                'deskripsi_syarat' => 'Akta Kelahiran Asli (atau KIA Lama/Rusak), Kartu Keluarga Asli, KTP Kedua Orang Tua Asli, dan Swafoto/Foto Anak (khusus anak usia 5 tahun ke atas) — maks. 5MB',
                 'attachment_requirements' => [
                     'Foto Akta Kelahiran / KIA Lama / KIA Rusak (Asli)',
                     'Foto Kartu Keluarga (KK) Asli',
@@ -64,7 +64,7 @@ class MasterLayananSeeder extends Seeder
             [
                 'slug' => 'akta',
                 'nama_layanan' => 'Akta Kelahiran',
-                'deskripsi_syarat' => 'Surat Keterangan Lahir dari RS/Dokter/Bidan/Desa, Buku Nikah Orang Tua Asli (Depan & Belakang), Kartu Keluarga Asli, KTP Ibu & Ayah Asli, serta Formulir Pendaftaran Akta Kelahiran yang ditandatangani (maks. 2MB)',
+                'deskripsi_syarat' => 'Surat Keterangan Lahir dari RS/Dokter/Bidan/Desa, Buku Nikah Orang Tua Asli (Depan & Belakang), Kartu Keluarga Asli, KTP Ibu & Ayah Asli, serta Formulir Pendaftaran Akta Kelahiran yang ditandatangani (maks. 5MB)',
                 'attachment_requirements' => [
                     'Foto Surat Keterangan Lahir dari RS / Dokter / Bidan / Desa',
                     'Foto Buku Nikah Orang Tua Asli (Bagian Depan)',
@@ -86,7 +86,7 @@ class MasterLayananSeeder extends Seeder
             [
                 'slug' => 'akta-kematian',
                 'nama_layanan' => 'Akta Kematian',
-                'deskripsi_syarat' => 'Surat Kematian dari Desa/RS, Kartu Keluarga (milik Jenazah) Asli, KTP Jenazah Asli (bila ada), KTP Pelapor Asli, dan Formulir Pendaftaran Akta Kematian yang sudah diisi (maks. 2MB)',
+                'deskripsi_syarat' => 'Surat Kematian dari Desa/RS, Kartu Keluarga (milik Jenazah) Asli, KTP Jenazah Asli (bila ada), KTP Pelapor Asli, dan Formulir Pendaftaran Akta Kematian yang sudah diisi (maks. 5MB)',
                 'attachment_requirements' => [
                     'Foto Surat Kematian dari Desa / RS',
                     'Foto Kartu Keluarga (KK) Jenazah Asli',
@@ -106,7 +106,7 @@ class MasterLayananSeeder extends Seeder
             [
                 'slug' => 'pindah',
                 'nama_layanan' => 'Surat Pindah Keluar (SKPWNI)',
-                'deskripsi_syarat' => 'KTP Asli, Kartu Keluarga Asli, Formulir Pendaftaran Surat Pindah, serta SPTJM / Surat Kuasa Pengasuhan Anak / Pernyataan Tidak Keberatan Numpang KK (bila di bawah 17 tahun atau numpang KK) — maks. 2MB',
+                'deskripsi_syarat' => 'KTP Asli, Kartu Keluarga Asli, Formulir Pendaftaran Surat Pindah, serta SPTJM / Surat Kuasa Pengasuhan Anak / Pernyataan Tidak Keberatan Numpang KK (bila di bawah 17 tahun atau numpang KK) — maks. 5MB',
                 'attachment_requirements' => [
                     'Foto KTP Asli (Jadikan 1 foto bila lebih dari satu)',
                     'Foto Kartu Keluarga (KK) Asli',
