@@ -1221,46 +1221,151 @@
     </div>
 
     @if(appProfile()->is_web_chat_active ?? true)
-    <!-- Floating Action Button (Dynamic Civic AI Mascot — Waving Salam Before Click) -->
+    <!-- Floating Action Button (Interactive Peek-a-Boo Civic AI Mascot) -->
     <style>
-        @keyframes sapaFloat {
-            0%, 100% { transform: translateY(0px); }
-            50% { transform: translateY(-5px); }
-        }
-        @keyframes sapaWaveArm {
-            0%, 42%, 100% { transform: rotate(0deg); }
-            10% { transform: rotate(-22deg); }
-            18% { transform: rotate(18deg); }
-            26% { transform: rotate(-18deg); }
-            34% { transform: rotate(12deg); }
-        }
-        @keyframes sapaHeadTilt {
-            0%, 42%, 100% { transform: rotate(0deg); }
-            15%, 30% { transform: rotate(-4deg); }
-        }
-        @keyframes sapaEyeBlink {
-            0%, 45%, 49%, 100% { transform: scaleY(1); }
-            47% { transform: scaleY(0.12); }
-        }
         @keyframes sapaHalo {
-            0%, 100% { box-shadow: 0 12px 26px -6px rgba(15, 118, 110, 0.45), 0 0 0 0 rgba(52, 211, 153, 0.45); }
-            50% { box-shadow: 0 16px 30px -6px rgba(15, 118, 110, 0.55), 0 0 0 10px rgba(52, 211, 153, 0); }
+            0%, 100% { box-shadow: 0 12px 26px -6px rgba(15, 118, 110, 0.45), 0 0 0 0 rgba(52, 211, 153, 0.42); }
+            50% { box-shadow: 0 16px 30px -6px rgba(15, 118, 110, 0.56), 0 0 0 10px rgba(52, 211, 153, 0); }
+        }
+        @keyframes sapaPeekBody {
+            0%, 14%   { transform: translateY(15px) rotate(0deg); }
+            22%       { transform: translateY(11px) rotate(-3deg); }
+            30%       { transform: translateY(11px) rotate(3deg); }
+            42%       { transform: translateY(-2px) rotate(-2deg); }
+            48%, 74%  { transform: translateY(0px) rotate(0deg); }
+            80%       { transform: translateY(2px) rotate(2deg); }
+            90%, 100% { transform: translateY(15px) rotate(0deg); }
+        }
+        @keyframes sapaPeekLook {
+            0%, 14%   { transform: translateX(0px); }
+            22%       { transform: translateX(-2.2px); }
+            30%       { transform: translateX(2.2px); }
+            40%, 100% { transform: translateX(0px); }
+        }
+        @keyframes sapaPeekWave {
+            0%, 42%, 78%, 100% { transform: translateY(0px) rotate(0deg); }
+            48% { transform: translateY(-5px) rotate(-24deg); }
+            54% { transform: translateY(-6px) rotate(14deg); }
+            60% { transform: translateY(-6px) rotate(-20deg); }
+            66% { transform: translateY(-5px) rotate(12deg); }
+            72% { transform: translateY(-4px) rotate(-14deg); }
+        }
+        @keyframes sapaPeekWaveHover {
+            0%, 100% { transform: translateY(-5px) rotate(-22deg); }
+            50%      { transform: translateY(-6px) rotate(16deg); }
+        }
+        @keyframes sapaPeekTapLeft {
+            0%, 40%, 84%, 100% { transform: translateY(0px); }
+            44% { transform: translateY(-1.5px); }
+            48% { transform: translateY(0px); }
+            88% { transform: translateY(-1px); }
+        }
+        @keyframes sapaAntennaGlow {
+            0%, 100% { opacity: 0.9; transform: scale(1); }
+            50%      { opacity: 1; transform: scale(1.18); }
         }
         @keyframes sapaTypingDot {
             0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
             40% { transform: scale(1); opacity: 1; }
         }
+
+        .sapa-bot-btn {
+            isolation: isolate;
+        }
+        .sapa-peek-actor {
+            transform-origin: 32px 54px;
+            transform: translateY(3px);
+            transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+            will-change: transform;
+        }
+        .sapa-peek-hand-left {
+            transform-origin: 18px 47px;
+            transition: transform 0.3s ease;
+        }
+        .sapa-peek-hand-right {
+            transform-origin: 46px 47px;
+            transition: transform 0.3s ease;
+        }
+        .sapa-peek-eye {
+            transform-origin: center;
+            transform-box: fill-box;
+            transition: transform 0.11s ease;
+        }
+        .sapa-peek-is-blinking .sapa-peek-eye {
+            transform: scaleY(0.12);
+        }
+        .sapa-peek-antenna-orb {
+            transform-origin: center;
+            transform-box: fill-box;
+            animation: sapaAntennaGlow 2.4s ease-in-out infinite;
+        }
+        .sapa-peek-smile-happy {
+            opacity: 0;
+            transition: opacity 0.22s ease;
+        }
+        .sapa-peek-smile-idle {
+            opacity: 1;
+            transition: opacity 0.22s ease;
+        }
+        .sapa-peek-eyes-track {
+            transition: transform 0.14s ease-out;
+            will-change: transform;
+        }
+
+        /* Mode aktif sebelum diklik: siklus mengintip + halo lembut */
         .sapa-fab-waving .sapa-bot-btn {
             animation: sapaHalo 3.2s ease-in-out infinite;
         }
+        .sapa-fab-waving .sapa-peek-actor {
+            animation: sapaPeekBody 6.4s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+        }
+        .sapa-fab-waving .sapa-peek-eyes-idle {
+            animation: sapaPeekLook 6.4s ease-in-out infinite;
+        }
+        .sapa-fab-waving .sapa-peek-hand-right {
+            animation: sapaPeekWave 6.4s ease-in-out infinite;
+        }
+        .sapa-fab-waving .sapa-peek-hand-left {
+            animation: sapaPeekTapLeft 6.4s ease-in-out infinite;
+        }
+
+        /* Hover / focus: langsung pop-up penuh, senyum lebar, dan melambai */
+        .sapa-bot-btn:hover .sapa-peek-actor,
+        .sapa-bot-btn:focus-visible .sapa-peek-actor {
+            animation: none;
+            transform: translateY(-2px) rotate(-2deg);
+        }
+        .sapa-bot-btn:hover .sapa-peek-hand-right,
+        .sapa-bot-btn:focus-visible .sapa-peek-hand-right {
+            animation: sapaPeekWaveHover 0.65s ease-in-out infinite;
+        }
+        .sapa-bot-btn:hover .sapa-peek-smile-happy,
+        .sapa-bot-btn:focus-visible .sapa-peek-smile-happy {
+            opacity: 1;
+        }
+        .sapa-bot-btn:hover .sapa-peek-smile-idle,
+        .sapa-bot-btn:focus-visible .sapa-peek-smile-idle {
+            opacity: 0;
+        }
+
         .sapa-typing-dot {
             animation: sapaTypingDot 1.2s infinite ease-in-out;
         }
         .sapa-typing-dot:nth-child(2) { animation-delay: 0.2s; }
         .sapa-typing-dot:nth-child(3) { animation-delay: 0.4s; }
+
         @media (prefers-reduced-motion: reduce) {
-            .sapa-fab-waving .sapa-bot-btn {
+            .sapa-fab-waving .sapa-bot-btn,
+            .sapa-fab-waving .sapa-peek-actor,
+            .sapa-fab-waving .sapa-peek-eyes-idle,
+            .sapa-fab-waving .sapa-peek-hand-right,
+            .sapa-fab-waving .sapa-peek-hand-left,
+            .sapa-peek-antenna-orb,
+            .sapa-bot-btn:hover .sapa-peek-hand-right {
                 animation: none !important;
+            }
+            .sapa-peek-actor {
+                transform: translateY(1px) !important;
             }
         }
     </style>
@@ -1282,23 +1387,100 @@
             </button>
         </div>
 
-        <!-- Tombol Maskot Robot Ramah -->
+        <!-- Tombol Maskot Peek-a-Boo Civic AI -->
         <button type="button"
             id="sapaFabButton"
             aria-label="Buka Asisten Digital AI {{ $botDisplayName }}"
             title="Tanya AI {{ $botDisplayName }}"
             onclick="openWebChatModal()"
-            class="sapa-bot-btn relative w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-teal-600 to-teal-800 hover:from-teal-500 hover:to-teal-700 border-2 border-white/80 shadow-xl flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 focus:outline-none focus:ring-4 focus:ring-teal-300">
+            class="sapa-bot-btn relative w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-teal-600 via-teal-700 to-emerald-900 hover:from-teal-500 hover:to-teal-800 border-2 border-white/90 shadow-xl flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 focus:outline-none focus:ring-4 focus:ring-teal-300">
             <!-- Status Online Dot -->
-            <span class="absolute top-0.5 right-0.5 flex h-3 w-3 sm:h-3.5 sm:w-3.5">
+            <span class="absolute top-0 right-0 z-20 flex h-3 w-3 sm:h-3.5 sm:w-3.5">
                 <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-75"></span>
                 <span class="relative inline-flex rounded-full h-3 w-3 sm:h-3.5 sm:w-3.5 bg-emerald-400 border-2 border-white"></span>
             </span>
-            <!-- Clean Lucide Icon: MessageSquareText -->
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="w-6 h-6 sm:w-7 sm:h-7 text-white" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                <path d="M13 8H7" />
-                <path d="M17 12H7" />
+
+            <!-- Custom SVG Peek-a-Boo Robot Mascot -->
+            <svg viewBox="0 0 64 64" class="w-12 h-12 sm:w-14 sm:h-14 overflow-visible pointer-events-none select-none" aria-hidden="true">
+                <defs>
+                    <!-- Area klip atas tepi kantong saku -->
+                    <clipPath id="sapaPeekClip">
+                        <rect x="0" y="-14" width="64" height="63" />
+                    </clipPath>
+                    <linearGradient id="sapaHeadGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#ffffff" />
+                        <stop offset="100%" stop-color="#e6f7f4" />
+                    </linearGradient>
+                    <linearGradient id="sapaVisorGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#0f3f3c" />
+                        <stop offset="100%" stop-color="#134e4a" />
+                    </linearGradient>
+                    <linearGradient id="sapaRimGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#14b8a6" />
+                        <stop offset="100%" stop-color="#0f766e" />
+                    </linearGradient>
+                </defs>
+
+                <!-- Aktor robot yang mengintip dari balik kantong bawah -->
+                <g clip-path="url(#sapaPeekClip)">
+                    <g id="sapaPeekActor" class="sapa-peek-actor">
+                        <!-- Bahu / badan bawah -->
+                        <rect x="20" y="42" width="24" height="16" rx="8" fill="url(#sapaHeadGrad)" />
+                        <rect x="26" y="47" width="12" height="3.5" rx="1.75" fill="#0f766e" opacity="0.22" />
+
+                        <!-- Antena + Orb hijau berpendar -->
+                        <line x1="32" y1="19" x2="32" y2="11.5" stroke="#ccfbf1" stroke-width="2.6" stroke-linecap="round" />
+                        <circle cx="32" cy="9.5" r="3.4" fill="#34d399" class="sapa-peek-antenna-orb" />
+                        <circle cx="31" cy="8.6" r="1.1" fill="#ecfdf5" opacity="0.85" />
+
+                        <!-- Telinga samping -->
+                        <rect x="11" y="27" width="4.2" height="9.5" rx="2.1" fill="#99f6e4" />
+                        <rect x="48.8" y="27" width="4.2" height="9.5" rx="2.1" fill="#99f6e4" />
+
+                        <!-- Kepala squircle -->
+                        <rect x="14" y="18.5" width="36" height="26.5" rx="11.5" fill="url(#sapaHeadGrad)" />
+                        <!-- Highlight halus atas kepala -->
+                        <path d="M22 21.5 C27 20, 37 20, 42 21.5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" fill="none" opacity="0.9" />
+
+                        <!-- Visor gelap -->
+                        <rect x="18.5" y="23.5" width="27" height="17" rx="7.5" fill="url(#sapaVisorGrad)" />
+
+                        <!-- Mata ramah (berkedip + lirik idle + cursor tracking) -->
+                        <g class="sapa-peek-eyes-idle">
+                            <g id="sapaPeekEyesTrack" class="sapa-peek-eyes-track">
+                                <ellipse class="sapa-peek-eye" cx="26.5" cy="31" rx="2.6" ry="3.1" fill="#5eead4" />
+                                <circle cx="27.3" cy="29.9" r="0.9" fill="#f0fdfa" opacity="0.9" />
+                                <ellipse class="sapa-peek-eye" cx="37.5" cy="31" rx="2.6" ry="3.1" fill="#5eead4" />
+                                <circle cx="38.3" cy="29.9" r="0.9" fill="#f0fdfa" opacity="0.9" />
+                            </g>
+                        </g>
+
+                        <!-- Pipi hangat -->
+                        <ellipse cx="22.2" cy="34.7" rx="2.1" ry="1.2" fill="#2dd4bf" opacity="0.32" />
+                        <ellipse cx="41.8" cy="34.7" rx="2.1" ry="1.2" fill="#2dd4bf" opacity="0.32" />
+
+                        <!-- Mulut idle (senyum kecil) -->
+                        <path class="sapa-peek-smile-idle" d="M29.2 35.4 Q32 37.8 34.8 35.4" stroke="#99f6e4" stroke-width="1.8" stroke-linecap="round" fill="none" />
+                        <!-- Mulut hover (senyum ceria lebar) -->
+                        <path class="sapa-peek-smile-happy" d="M27.8 34.8 Q32 39.2 36.2 34.8" stroke="#5eead4" stroke-width="2" stroke-linecap="round" fill="none" />
+                    </g>
+                </g>
+
+                <!-- Tepi kantong bawah (efek 3D tempat robot mengintip) -->
+                <path d="M12 49 C20 52.5, 44 52.5, 52 49 L52 54 C44 58.5, 20 58.5, 12 54 Z" fill="url(#sapaRimGrad)" opacity="0.92" />
+                <path d="M12 49 C20 52.5, 44 52.5, 52 49" stroke="#99f6e4" stroke-width="1.4" stroke-linecap="round" fill="none" opacity="0.7" />
+
+                <!-- Tangan kiri memegang tepi kantong -->
+                <g class="sapa-peek-hand-left">
+                    <ellipse cx="18.5" cy="48.8" rx="4.2" ry="3.2" fill="#ffffff" />
+                    <ellipse cx="18.5" cy="49.4" rx="2.4" ry="1.3" fill="#ccfbf1" opacity="0.65" />
+                </g>
+
+                <!-- Tangan kanan memegang tepi kantong / melambai saat muncul & hover -->
+                <g class="sapa-peek-hand-right">
+                    <ellipse cx="45.5" cy="48.8" rx="4.2" ry="3.2" fill="#ffffff" />
+                    <ellipse cx="45.5" cy="49.4" rx="2.4" ry="1.3" fill="#ccfbf1" opacity="0.65" />
+                </g>
             </svg>
         </button>
     </div>
@@ -1921,6 +2103,47 @@
                         sapaGreetingBubble.classList.add('flex');
                     }
                 }, 1800);
+            }
+
+            // Interaksi hidup Peek-a-Boo Bot: kedip acak natural + lirik halus ikut kursor (desktop)
+            const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const fabBtn = document.getElementById('sapaFabButton');
+            const eyesTrack = document.getElementById('sapaPeekEyesTrack');
+            if (!fabBtn || prefersReduced) return;
+
+            function schedulePeekBlink() {
+                const wait = Math.random() * 3400 + 2400;
+                setTimeout(() => {
+                    fabBtn.classList.add('sapa-peek-is-blinking');
+                    setTimeout(() => fabBtn.classList.remove('sapa-peek-is-blinking'), 140);
+                    // Kadang berkedip dua kali agar terasa natural
+                    if (Math.random() < 0.25) {
+                        setTimeout(() => {
+                            fabBtn.classList.add('sapa-peek-is-blinking');
+                            setTimeout(() => fabBtn.classList.remove('sapa-peek-is-blinking'), 120);
+                        }, 240);
+                    }
+                    schedulePeekBlink();
+                }, wait);
+            }
+            schedulePeekBlink();
+
+            if (eyesTrack && window.matchMedia && window.matchMedia('(hover: hover)').matches) {
+                let trackRaf = null;
+                window.addEventListener('mousemove', (e) => {
+                    if (trackRaf) return;
+                    trackRaf = requestAnimationFrame(() => {
+                        trackRaf = null;
+                        const rect = fabBtn.getBoundingClientRect();
+                        const dx = e.clientX - (rect.left + rect.width / 2);
+                        const dy = e.clientY - (rect.top + rect.height / 2);
+                        const angle = Math.atan2(dy, dx);
+                        const dist = Math.min(Math.hypot(dx, dy), 260) / 260;
+                        const ox = Math.cos(angle) * dist * 2.1;
+                        const oy = Math.sin(angle) * dist * 1.4;
+                        eyesTrack.style.transform = `translate(${ox.toFixed(2)}px, ${oy.toFixed(2)}px)`;
+                    });
+                }, { passive: true });
             }
         })();
 
