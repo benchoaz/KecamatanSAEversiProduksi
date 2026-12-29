@@ -159,7 +159,7 @@
                     <div class="ad-preview-box" id="singlePreviewBox">
                         <div class="text-center text-slate-400 small px-3">
                             <i class="fas fa-file-image fa-2x mb-2 opacity-50"></i>
-                            <div>Pratinjau dokumen akan tampil di sini setelah dipilih atau dipilih dari riwayat audit.</div>
+                            <div>Pratinjau dokumen akan tampil di sini setelah file diunggah atau dipilih dari riwayat audit.</div>
                         </div>
                     </div>
                 </div>
@@ -176,7 +176,7 @@
                 <div class="card-body p-4" id="auditResultBody">
                     <div class="text-center text-slate-500 py-5">
                         <i class="fas fa-shield-halved fa-2x mb-2 opacity-50"></i>
-                        <div class="small">Belum ada dokumen dipilih. Unggah file di sebelah kiri atau klik salah satu riwayat di bawah.</div>
+                        <div class="small">Belum ada dokumen dipilih. Unggah file pada formulir atau klik salah satu riwayat di bawah.</div>
                     </div>
                 </div>
             </div>
@@ -300,10 +300,16 @@
             errAlert.classList.add('d-none');
             try {
                 const resp = await fetch(btn.dataset.url, { headers: { 'Accept': 'application/json' } });
+                if (!resp.ok) {
+                    throw new Error('HTTP ' + resp.status);
+                }
                 const data = await resp.json();
                 if (data.success && data.audit) {
                     showServerPreview(data.audit);
                     renderAudit(data.audit);
+                    if (window.innerWidth < 992 && previewBox) {
+                        previewBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
                 }
             } catch (err) {
                 errAlert.textContent = 'Gagal memuat detail riwayat audit.';
@@ -387,6 +393,12 @@
             return;
         }
         previewBox.innerHTML = `<img src="${esc(audit.preview_url)}" alt="Pratinjau dokumen ber-watermark">`;
+        const img = previewBox.querySelector('img');
+        if (img) {
+            img.addEventListener('error', () => {
+                previewBox.innerHTML = `<div class="text-center text-danger small p-4"><i class="fas fa-triangle-exclamation fa-2x mb-2 opacity-75"></i><div class="fw-semibold">Gagal memuat pratinjau dokumen</div><div class="text-slate-500 mt-1" style="font-size:0.75rem;">Silakan muat ulang halaman atau coba kembali.</div></div>`;
+            });
+        }
     }
 
     function renderAudit(audit) {
