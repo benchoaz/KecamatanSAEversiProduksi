@@ -499,9 +499,10 @@ def _run_analyze(req: AnalyzeRequest) -> Dict[str, Any]:
         anomaly_score = None
         ela_b64 = None
     elif mode_info["mode_fisik"] == "berwarna":
-        if source_mime == "image/png":
+        if source_mime in ("image/png", "image/webp"):
+            fmt_label = "PNG lossless" if source_mime == "image/png" else "WebP (kompresi non-JPEG)"
             ela_skipped_reason = (
-                "ELA dilewati karena sumber gambar adalah PNG lossless (ELA hanya relevan untuk JPEG)."
+                f"ELA dilewati karena sumber gambar adalah {fmt_label} (ELA 8x8 DCT hanya relevan untuk JPEG)."
             )
             forensic = {
                 "ela_score": None,

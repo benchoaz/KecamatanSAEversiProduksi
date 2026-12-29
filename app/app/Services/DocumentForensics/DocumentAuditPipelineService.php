@@ -36,21 +36,23 @@ class DocumentAuditPipelineService
 
     /**
      * Validated lightweight Gemini models ordered by lowest cost/latency first.
+     * Note: gemini-2.5-flash*, gemini-2.0-flash* returned HTTP 404 on the configured endpoint.
      */
     private const GEMINI_MODELS = [
-        'gemini-2.5-flash-lite',
-        'gemini-2.5-flash',
-        'gemini-2.0-flash-lite',
-        'gemini-2.0-flash',
         'gemini-flash-lite-latest',
         'gemini-flash-latest',
     ];
 
+    protected CrossDocumentMatchService $crossDocMatcher;
+
     public function __construct(
         protected DocumentScreeningService $screeningService,
         protected DocumentPreprocessorService $preprocessor,
-        protected ForensicClientService $forensicClient
-    ) {}
+        protected ForensicClientService $forensicClient,
+        ?CrossDocumentMatchService $crossDocMatcher = null
+    ) {
+        $this->crossDocMatcher = $crossDocMatcher ?? new CrossDocumentMatchService();
+    }
 
     /**
      * Token-efficient advisory document screening pipeline:
@@ -84,8 +86,11 @@ class DocumentAuditPipelineService
         $prep = $this->preprocessor->prepare($absolutePath, $mime, $context['nik'] ?? null, $pdfPage);
 
         try {
-            // Layer 1: Local OpenCV + pyzbar forensics (uses original/unresized primary image)
-            $forensic = $this->forensicClient->analyzeImage($prep['primary_image_path'], true, $mime);
+            // Layer 1: Local OpenCV + pyzbar forensics (uses original/unresized primary image,
+            // or embedded raster extracted by Poppler pdfimages for image-only scanned PDFs).
+            $forensicMime = $prep['forensic_source_mime'] ?? $mime;
+            $forensicInputPath = $prep['forensic_image_path'] ?? $prep['primary_image_path'];
+            $forensic = $this->forensicClient->analyzeImage($forensicInputPath, true, $forensicMime);
             $elaHeatmapB64 = $forensic['ela_heatmap_base64'] ?? null;
             $forensicDb = $forensic;
             unset($forensicDb['ela_heatmap_base64']);
@@ -148,6 +153,30 @@ class DocumentAuditPipelineService
             $primaryNikCheck['mismatch_with_ocr'] = $nikMismatch;
             $primaryNikCheck['ocr_check'] = $nikOcrCheck;
 
+            // Zero-RAM Cross-Document Matching against sibling documents in the same ticket
+            $crossDocResult = null;
+            if ($publicServiceId !== null) {
+                $siblings = DocumentScreening::where('public_service_id', $publicServiceId)
+                    ->when($attachmentId !== null, static fn ($q) => $q->where('attachment_id', '!=', $attachmentId))
+                    ->whereNotNull('ekstraksi_json')
+                    ->latest()
+                    ->limit(10)
+                    ->get()
+                    ->map(static function (DocumentScreening $sib): array {
+                        $sibExt = is_array($sib->ekstraksi_json) ? $sib->ekstraksi_json : [];
+
+                        return [
+                            'id' => $sib->id,
+                            'filename' => $sib->original_filename,
+                            'jenis_dokumen' => $sibExt['jenis_dokumen'] ?? null,
+                            'extraction' => $sibExt,
+                        ];
+                    })
+                    ->all();
+
+                $crossDocResult = $this->crossDocMatcher->compare($extraction, $siblings);
+            }
+
             $layer0 = [
                 'metadata' => $prep['metadata'],
                 'nik_validation' => $primaryNikCheck,
@@ -157,6 +186,7 @@ class DocumentAuditPipelineService
                 'no_kk_validation' => $noKkCheck,
                 'nisn_validation' => $nisnCheck,
                 'qr_verification' => $forensicDb['qr'] ?? [],
+                'cross_document_match' => $crossDocResult,
             ];
 
             $qrStatusRaw = (string) ($forensicDb['qr']['qr_status'] ?? 'not_detected');
@@ -652,6 +682,22 @@ PROMPT;
             $dataChecksPassed[] = $consistency['age_issue_note'];
         }
 
+        $crossDoc = is_array($layer0['cross_document_match'] ?? null) ? $layer0['cross_document_match'] : null;
+        if ($crossDoc && ($crossDoc['checked'] ?? false)) {
+            if ($crossDoc['has_mismatch'] ?? false) {
+                $scoreData -= 15;
+                $dataReasons[] = 'Ada perbedaan data lintas dokumen pada tiket ini (-15)';
+                foreach ((array) ($crossDoc['mismatches'] ?? []) as $mm) {
+                    $temuan[] = 'Cocok silang lintas dokumen: '.$mm;
+                }
+            } elseif (! empty($crossDoc['matches'])) {
+                $dataChecksPassed[] = 'Cocok silang lintas dokumen sesuai';
+            }
+            foreach ((array) ($crossDoc['notes'] ?? []) as $cn) {
+                $temuan[] = 'Cocok silang lintas dokumen: '.$cn;
+            }
+        }
+
         $scoreData = max(0, min(35, $scoreData));
 
         // ============================================================
@@ -710,9 +756,26 @@ PROMPT;
                 $forensicReasons[] = 'Tanda tangan digital PDF rusak / file diubah setelah ditandatangani (-25)';
                 $temuan[] = $pdfSig['summary'] ?? 'Tanda tangan digital PDF tidak utuh (indikasi file dimodifikasi setelah TTE).';
             } elseif ($pdfSig['has_signature'] ?? false) {
-                $dataChecksPassed[] = 'Tanda tangan digital PDF utuh';
-                $temuan[] = $pdfSig['summary'];
+                $dataChecksPassed[] = 'Tanda tangan digital PDF utuh (rantai sertifikat belum diverifikasi penuh)';
+                $temuan[] = $pdfSig['summary'].' Catatan: validasi saat ini menggunakan pdfsig -nocert (belum memverifikasi rantai sertifikat X.509 BSrE).';
             }
+        }
+
+        $pdfInc = is_array($meta['pdf_incremental_updates'] ?? null) ? $meta['pdf_incremental_updates'] : null;
+        if ($pdfInc && ($pdfInc['checked'] ?? false) && ($pdfInc['has_incremental_updates'] ?? false)) {
+            $hasPdfSig = (bool) ($pdfSig['has_signature'] ?? false);
+            if (! $hasPdfSig) {
+                $scoreForensic -= 8;
+                $forensicReasons[] = 'PDF memiliki riwayat simpan ulang (incremental update, -8)';
+                $temuan[] = (string) ($pdfInc['summary'] ?? 'PDF terdeteksi disimpan ulang secara bertahap (incremental update) tanpa tanda tangan digital.');
+            }
+        }
+
+        $pdfStructScore = is_array($meta['pdf_structure'] ?? null) ? $meta['pdf_structure'] : null;
+        if ($pdfStructScore && ($pdfStructScore['checked'] ?? false) && ($pdfStructScore['suspicious_font_detected'] ?? false)) {
+            $scoreForensic -= 8;
+            $forensicReasons[] = 'Pola font PDF tidak lazim (-8)';
+            $temuan[] = (string) ($pdfStructScore['summary'] ?? 'Terdeteksi campuran/jenis font PDF yang tidak lazim.');
         }
 
         $scoreForensic = max(0, min(25, $scoreForensic));
@@ -838,8 +901,6 @@ PROMPT;
 
         if ($kualitasGambar === 'buram_tidak_terbaca') {
             $scoreCompleteness -= 10;
-        } elseif ($kualitasGambar === 'sedang') {
-            $scoreCompleteness -= 2;
         }
 
         $scoreCompleteness = max(0, min(15, $scoreCompleteness));
@@ -1027,13 +1088,27 @@ PROMPT;
         ];
 
         if ($pdfSig && ($pdfSig['checked'] ?? false)) {
+            $sigDetail = (string) ($pdfSig['summary'] ?? '-');
+            if (($pdfSig['has_signature'] ?? false) && ! ($pdfSig['modified_after_signing'] ?? false)) {
+                $sigDetail .= ' (catatan: mode -nocert, rantai sertifikat X.509 belum diverifikasi penuh)';
+            }
             $kelengkapan[] = [
                 'key' => 'pdf_signature',
                 'label' => 'Tanda Tangan Digital PDF (pdfsig)',
                 'status' => ($pdfSig['modified_after_signing'] ?? false)
                     ? 'indikasi'
                     : (($pdfSig['has_signature'] ?? false) ? 'ok' : 'dilewati'),
-                'detail' => (string) ($pdfSig['summary'] ?? '-'),
+                'detail' => $sigDetail,
+            ];
+        }
+
+        if ($pdfInc && ($pdfInc['checked'] ?? false)) {
+            $incSuspicious = ($pdfInc['has_incremental_updates'] ?? false) && ! ($pdfSig['has_signature'] ?? false);
+            $kelengkapan[] = [
+                'key' => 'pdf_incremental',
+                'label' => 'Riwayat Modifikasi PDF (%%EOF /Prev)',
+                'status' => $incSuspicious ? 'indikasi' : 'ok',
+                'detail' => (string) ($pdfInc['summary'] ?? '-'),
             ];
         }
 
@@ -1042,8 +1117,17 @@ PROMPT;
             $kelengkapan[] = [
                 'key' => 'pdf_structure',
                 'label' => 'Struktur Teks & Font PDF',
-                'status' => 'ok',
+                'status' => ($pdfStruct['suspicious_font_detected'] ?? false) ? 'indikasi' : 'ok',
                 'detail' => (string) ($pdfStruct['summary'] ?? '-'),
+            ];
+        }
+
+        if ($crossDoc && ($crossDoc['checked'] ?? false)) {
+            $kelengkapan[] = [
+                'key' => 'cross_document',
+                'label' => 'Cocok Silang Lintas Dokumen',
+                'status' => ($crossDoc['has_mismatch'] ?? false) ? 'indikasi' : (! empty($crossDoc['matches']) ? 'ok' : 'dilewati'),
+                'detail' => (string) ($crossDoc['summary'] ?? '-'),
             ];
         }
 
@@ -1164,7 +1248,7 @@ PROMPT;
 
         // 3. KTP-el age at issue date check (>= 17 years or married)
         if (str_contains($jenisDokumen, 'ktp') && $dobParsed !== null && $issueParsed !== null && $issueParsed->greaterThan($dobParsed)) {
-            $ageAtIssue = $dobParsed->diffInYears($issueParsed);
+            $ageAtIssue = (int) floor($dobParsed->diffInYears($issueParsed, true));
             $marital = strtolower(trim((string) ($extraction['status_perkawinan'] ?? '')));
             $isUnmarried = $marital === '' || str_contains($marital, 'belum');
 

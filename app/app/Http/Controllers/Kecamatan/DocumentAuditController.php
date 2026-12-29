@@ -139,6 +139,18 @@ class DocumentAuditController extends Controller
                             'message' => "Peringatan: Berkas identik (SHA-256 sama) pernah diperiksa pada {$prevDate} dan DITOLAK oleh {$prevOfficer}. Tinjau riwayat sebelumnya atau klik 'Tetap Periksa Ulang' bila diperlukan.",
                         ], 409);
                     }
+                    if (! $request->boolean('force_recheck')
+                        && $prevAudit->screening_status !== DocumentScreening::STATUS_CANNOT_ASSESS
+                        && is_array($prevAudit->hasil_json)
+                        && ! empty($prevAudit->hasil_json)) {
+                        return response()->json([
+                            'success' => true,
+                            'reused_duplicate' => true,
+                            'previous_audit_id' => $prevAudit->id,
+                            'message' => "Berkas identik (SHA-256 sama) pernah diaudit pada {$prevDate}. Menampilkan hasil pemeriksaan sebelumnya untuk menghemat token AI.",
+                            'audit' => $this->formatAuditResponse($prevAudit),
+                        ]);
+                    }
                     $decText = $prevAudit->keputusan_petugas ? str_replace('_', ' ', $prevAudit->keputusan_petugas) : 'belum diputuskan';
                     $previousAuditNote = "Catatan duplikat: Berkas identik ini sebelumnya pernah diaudit pada {$prevDate} (keputusan petugas: {$decText}).";
                 }

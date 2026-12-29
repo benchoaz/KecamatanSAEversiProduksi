@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Models\DocumentScreening;
+use App\Services\DocumentForensics\CrossDocumentMatchService;
 use App\Services\DocumentForensics\DocumentAuditPipelineService;
 use App\Services\DocumentForensics\DocumentPreprocessorService;
 use App\Services\DocumentForensics\ForensicClientService;
@@ -299,5 +300,135 @@ class DocumentAuditAdvisoryRulesTest extends TestCase
         $this->assertSame('skipped', $res['hasil_cek_teknis']['konsistensi_internal']['dob_status']);
         $this->assertSame('skipped', $res['hasil_cek_teknis']['konsistensi_internal']['gender_status']);
         $this->assertSame(DocumentScreening::STATUS_NO_INDICATION, $res['status']);
+    }
+
+    public function test_ktp_age_at_issue_is_integer_not_carbon3_float(): void
+    {
+        $svc = $this->makeService();
+        $screening = new DocumentScreeningService();
+        $nikCheck = $screening->validateNikStructure('3513131001900001'); // 10-01-1990
+
+        $res = $svc->applyDeterministicRules(
+            [
+                'metadata' => ['suspicious_software_detected' => false, 'matched_editors' => [], 'utility_tools_detected' => []],
+                'nik_petugas' => ['provided' => false, 'valid' => null],
+                'nik_ocr' => $nikCheck,
+                'nik_validation' => $nikCheck,
+                'nik_mismatch' => false,
+                'no_kk_validation' => ['provided' => false, 'valid' => null],
+                'qr_verification' => ['qr_status' => 'not_detected'],
+            ],
+            ['available' => true, 'anomaly_score' => 0.04],
+            [
+                'jenis_dokumen' => 'KTP-el',
+                'tanggal_lahir' => '10-01-1990',
+                'tanggal_terbit' => '29-07-2021',
+                'jenis_kelamin' => 'LAKI-LAKI',
+            ],
+            ['skor_visual' => 22, 'kualitas_gambar' => 'sedang', 'temuan_auditor' => []],
+            null,
+            'berwarna'
+        );
+
+        $note = (string) ($res['hasil_cek_teknis']['konsistensi_internal']['age_issue_note'] ?? '');
+        $this->assertStringContainsString('31 tahun', $note);
+        $this->assertStringNotContainsString('.', $note);
+        // Subjective "sedang" should no longer drop completeness score below 15
+        $completeness = collect($res['skor_breakdown'])->firstWhere('key', 'completeness');
+        $this->assertSame(15, $completeness['score']);
+    }
+
+    public function test_cross_document_matcher_detects_mismatch_and_skips_masked_numbers(): void
+    {
+        $matcher = new CrossDocumentMatchService();
+
+        $res = $matcher->compare(
+            [
+                'jenis_dokumen' => 'KTP-el',
+                'nik' => '3513131001900001',
+                'no_kk' => '3513130101200001',
+                'nama' => 'BUDI SANTOSO',
+                'tanggal_lahir' => '10-01-1990',
+                'jenis_kelamin' => 'LAKI-LAKI',
+            ],
+            [
+                [
+                    'filename' => 'ijazah.jpg',
+                    'jenis_dokumen' => 'Ijazah',
+                    'extraction' => [
+                        'jenis_dokumen' => 'Ijazah',
+                        'nik' => '351313xxxx0001', // masked -> must be skipped, not mismatched
+                        'no_kk' => '3513130101200002', // different No. KK
+                        'nama' => 'BUDI SANTOSO',
+                        'tanggal_lahir' => '10 Januari 1990',
+                        'jenis_kelamin' => 'Laki-laki',
+                    ],
+                ],
+            ]
+        );
+
+        $this->assertTrue($res['checked']);
+        $this->assertTrue($res['has_mismatch']);
+        $this->assertCount(1, $res['mismatches']);
+        $this->assertStringContainsString('No. KK BERBEDA', $res['mismatches'][0]);
+        $this->assertGreaterThanOrEqual(2, count($res['matches']));
+    }
+
+    public function test_pdf_incremental_update_detection_and_penalties(): void
+    {
+        $screening = new DocumentScreeningService();
+        $preprocessor = new DocumentPreprocessorService($screening);
+
+        $tmpSingle = tempnam(sys_get_temp_dir(), 'pdf_s_');
+        $tmpMulti = tempnam(sys_get_temp_dir(), 'pdf_m_');
+        file_put_contents($tmpSingle, "%PDF-1.4\n1 0 obj <<>> endobj\ntrailer <<>>\nstartxref\n9\n%%EOF\n");
+        file_put_contents($tmpMulti, "%PDF-1.4\n1 0 obj <<>> endobj\ntrailer <<>>\n%%EOF\ntrailer << /Prev 12 >>\n%%EOF\n");
+
+        try {
+            $clean = $preprocessor->detectPdfIncrementalUpdates($tmpSingle);
+            $this->assertTrue($clean['checked']);
+            $this->assertFalse($clean['has_incremental_updates']);
+
+            $dirty = $preprocessor->detectPdfIncrementalUpdates($tmpMulti);
+            $this->assertTrue($dirty['checked']);
+            $this->assertTrue($dirty['has_incremental_updates']);
+            $this->assertSame(2, $dirty['eof_count']);
+            $this->assertTrue($dirty['has_prev']);
+
+            $svc = $this->makeService();
+            $res = $svc->applyDeterministicRules(
+                [
+                    'metadata' => [
+                        'suspicious_software_detected' => false,
+                        'matched_editors' => [],
+                        'utility_tools_detected' => [],
+                        'pdf_signature' => ['checked' => true, 'has_signature' => false, 'signature_count' => 0, 'modified_after_signing' => false, 'signers' => [], 'summary' => 'Tidak ada signature.'],
+                        'pdf_incremental_updates' => $dirty,
+                        'pdf_structure' => ['checked' => true, 'has_text_layer' => true, 'font_count' => 2, 'fonts_sample' => ['CanvaSans'], 'anomalous_fonts' => ['CanvaSans'], 'suspicious_font_detected' => true, 'summary' => 'Font tidak lazim: CanvaSans.'],
+                    ],
+                    'nik_petugas' => ['provided' => false, 'valid' => null],
+                    'nik_ocr' => ['provided' => false, 'valid' => null],
+                    'nik_validation' => ['provided' => false, 'valid' => null],
+                    'nik_mismatch' => false,
+                    'no_kk_validation' => ['provided' => true, 'valid' => true],
+                    'qr_verification' => ['qr_status' => 'not_detected'],
+                ],
+                ['available' => true, 'anomaly_score' => null],
+                ['jenis_dokumen' => 'Kartu Keluarga'],
+                ['skor_visual' => 22, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
+                null,
+                'dokumen_pdf'
+            );
+
+            $forensicBreakdown = collect($res['skor_breakdown'])->firstWhere('key', 'forensic');
+            $this->assertLessThanOrEqual(9, $forensicBreakdown['score']); // 25 - 8 (incremental) - 8 (font)
+            $incItem = collect($res['kelengkapan_bukti'])->firstWhere('key', 'pdf_incremental');
+            $this->assertSame('indikasi', $incItem['status']);
+            $structItem = collect($res['kelengkapan_bukti'])->firstWhere('key', 'pdf_structure');
+            $this->assertSame('indikasi', $structItem['status']);
+        } finally {
+            @unlink($tmpSingle);
+            @unlink($tmpMulti);
+        }
     }
 }

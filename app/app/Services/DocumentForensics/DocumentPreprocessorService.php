@@ -46,6 +46,8 @@ class DocumentPreprocessorService
         $tempFiles = [];
         $pagePaths = [];
         $analyzedPage = 1;
+        $forensicImagePath = null;
+        $forensicSourceMime = $mime;
 
         if ($isPdf) {
             $metadata = $this->extractPdfMetadata($absolutePath);
@@ -59,11 +61,28 @@ class DocumentPreprocessorService
             $pagePaths = $rendered;
             $primaryImagePath = $rendered[0];
             $primaryImageMime = 'image/png';
+            $forensicImagePath = $primaryImagePath;
+
+            // For image-only scanned PDFs (no vector text layer), extract embedded raster via pdfimages
+            // so OpenCV can run real pixel/photocopy/QR checks on the scanned image instead of skipping PDF.
+            $hasTextLayer = (bool) ($metadata['pdf_structure']['has_text_layer'] ?? false);
+            if (! $hasTextLayer) {
+                $embedded = $this->extractPdfEmbeddedImage($absolutePath, $analyzedPage);
+                if ($embedded !== null) {
+                    $forensicImagePath = $embedded['path'];
+                    $forensicSourceMime = $embedded['mime'];
+                    if ($embedded['is_temp']) {
+                        $tempFiles[] = $embedded['path'];
+                    }
+                    $metadata['pdf_embedded_image_extracted'] = true;
+                }
+            }
         } else {
             $metadata = $this->extractImageMetadata($absolutePath, $mime);
             $pagePaths = [$absolutePath];
             $primaryImagePath = $absolutePath;
             $primaryImageMime = $mime;
+            $forensicImagePath = $primaryImagePath;
         }
 
         // Create a compact resized JPEG specifically for Cloud AI (1536px preserves handwriting & guilloche detail while staying token-efficient)
@@ -80,6 +99,8 @@ class DocumentPreprocessorService
             'pdf_page_analyzed' => $analyzedPage,
             'primary_image_path' => $primaryImagePath,
             'primary_image_mime' => $primaryImageMime,
+            'forensic_image_path' => $forensicImagePath,
+            'forensic_source_mime' => $forensicSourceMime,
             'ai_image_path' => $aiPayload['path'],
             'ai_image_mime' => $aiPayload['mime'],
             'page_paths' => $pagePaths,
@@ -167,6 +188,17 @@ class DocumentPreprocessorService
             }
         }
 
+        $exifTool = $this->extractExifToolMetadata($path);
+        $info['exiftool'] = $exifTool;
+        if (! empty($exifTool['matched_editors'])) {
+            $info['suspicious_software_detected'] = true;
+            $info['matched_editors'] = array_values(array_unique(array_merge($info['matched_editors'], $exifTool['matched_editors'])));
+            $info['notes'][] = 'ExifTool/XMP menemukan jejak pengedit: '.implode(', ', $exifTool['matched_editors']).'.';
+        }
+        if (! empty($exifTool['utility_tools'])) {
+            $info['utility_tools_detected'] = array_values(array_unique(array_merge($info['utility_tools_detected'], $exifTool['utility_tools'])));
+        }
+
         return $info;
     }
 
@@ -242,14 +274,206 @@ class DocumentPreprocessorService
 
         $info['pdf_signature'] = $this->extractPdfSignature($path);
         $info['pdf_structure'] = $this->extractPdfStructure($path);
+        $info['pdf_incremental_updates'] = $this->detectPdfIncrementalUpdates($path);
+
+        $exifTool = $this->extractExifToolMetadata($path);
+        $info['exiftool'] = $exifTool;
+        if (! empty($exifTool['matched_editors'])) {
+            $info['suspicious_software_detected'] = true;
+            $info['matched_editors'] = array_values(array_unique(array_merge($info['matched_editors'], $exifTool['matched_editors'])));
+            $info['notes'][] = 'ExifTool/XMP PDF menemukan jejak pengedit: '.implode(', ', $exifTool['matched_editors']).'.';
+        }
+        if (! empty($exifTool['utility_tools'])) {
+            $info['utility_tools_detected'] = array_values(array_unique(array_merge($info['utility_tools_detected'], $exifTool['utility_tools'])));
+        }
 
         return $info;
     }
 
     /**
+     * Detect PDF incremental updates (%%EOF > 1 or /Prev trailer marker) using pure PHP (zero RAM/binary).
+     *
+     * @return array{checked: bool, eof_count: int, has_prev: bool, has_incremental_updates: bool, summary: string}
+     */
+    public function detectPdfIncrementalUpdates(string $path): array
+    {
+        $size = @filesize($path);
+        if (! is_file($path) || $size === false || $size <= 0 || $size > 12 * 1024 * 1024) {
+            return [
+                'checked' => false,
+                'eof_count' => 0,
+                'has_prev' => false,
+                'has_incremental_updates' => false,
+                'summary' => 'Pemeriksaan incremental update PDF dilewati.',
+            ];
+        }
+
+        $bytes = @file_get_contents($path);
+        if ($bytes === false || $bytes === '') {
+            return [
+                'checked' => false,
+                'eof_count' => 0,
+                'has_prev' => false,
+                'has_incremental_updates' => false,
+                'summary' => 'File PDF tidak dapat dibaca untuk pemeriksaan incremental update.',
+            ];
+        }
+
+        $eofCount = preg_match_all('/%%EOF\b/', $bytes) ?: 0;
+        $hasPrev = (bool) preg_match('/\/Prev\s+\d+\b/', $bytes);
+        $hasIncremental = $eofCount > 1 || $hasPrev;
+
+        $summary = $hasIncremental
+            ? "PDF memiliki {$eofCount} penanda %%EOF".($hasPrev ? ' dan /Prev' : '').' (indikasi file pernah disimpan ulang bertahap).'
+            : 'Struktur PDF tunggal (1 penanda %%EOF, tanpa incremental update).';
+
+        return [
+            'checked' => true,
+            'eof_count' => $eofCount,
+            'has_prev' => $hasPrev,
+            'has_incremental_updates' => $hasIncremental,
+            'summary' => $summary,
+        ];
+    }
+
+    /**
+     * Optional ExifTool CLI scan for XMP edit history (Photoshop/Canva/Lightroom), WebP & PDF metadata.
+     * Gracefully falls back when the exiftool binary is not installed.
+     *
+     * @return array{available: bool, matched_editors: array<int, string>, utility_tools: array<int, string>, tags: array<string, mixed>}
+     */
+    public function extractExifToolMetadata(string $path): array
+    {
+        $default = [
+            'available' => false,
+            'matched_editors' => [],
+            'utility_tools' => [],
+            'tags' => [],
+        ];
+
+        if (! function_exists('exec')) {
+            return $default;
+        }
+
+        $cmd = 'exiftool -j -n -G1 -XMP:CreatorTool -XMP:HistorySoftwareAgent -XMP:HistoryAction '
+            .'-EXIF:Software -IFD0:Software -PDF:Producer -PDF:Creator -PDF:Author -PNG:Software '
+            .escapeshellarg($path).' 2>/dev/null';
+        $output = [];
+        $code = 1;
+        @exec($cmd, $output, $code);
+
+        if ($code !== 0 || empty($output)) {
+            return $default;
+        }
+
+        $decoded = json_decode(implode("\n", $output), true);
+        if (! is_array($decoded) || empty($decoded[0]) || ! is_array($decoded[0])) {
+            return $default;
+        }
+
+        $tags = $decoded[0];
+        unset($tags['SourceFile']);
+        $flattened = [];
+        foreach ($tags as $val) {
+            if (is_array($val)) {
+                $flattened[] = implode(' ', array_map('strval', $val));
+            } elseif (is_scalar($val)) {
+                $flattened[] = (string) $val;
+            }
+        }
+        $haystack = implode(' ', $flattened);
+        $matched = $this->findEditorsByTier($haystack);
+
+        return [
+            'available' => true,
+            'matched_editors' => $matched['high_risk'],
+            'utility_tools' => $matched['utility'],
+            'tags' => $tags,
+        ];
+    }
+
+    /**
+     * Extract the largest embedded raster image from an image-only scanned PDF page using Poppler pdfimages.
+     *
+     * @return array{path: string, mime: string, is_temp: bool}|null
+     */
+    public function extractPdfEmbeddedImage(string $pdfPath, int $page = 1): ?array
+    {
+        if (! function_exists('exec')) {
+            return null;
+        }
+
+        $tmpDir = storage_path('app/private/forensics_tmp');
+        if (! is_dir($tmpDir)) {
+            @mkdir($tmpDir, 0700, true);
+        }
+
+        $targetPage = max(1, min(10, $page));
+        $prefix = $tmpDir.DIRECTORY_SEPARATOR.'pimg_'.bin2hex(random_bytes(8));
+        $cmd = sprintf(
+            'pdfimages -png -f %d -l %d %s %s 2>/dev/null',
+            $targetPage,
+            $targetPage,
+            escapeshellarg($pdfPath),
+            escapeshellarg($prefix)
+        );
+
+        $output = [];
+        $code = 1;
+        @exec($cmd, $output, $code);
+        if ($code !== 0) {
+            return null;
+        }
+
+        $files = glob($prefix.'*.png') ?: [];
+        if (empty($files)) {
+            return null;
+        }
+
+        // Pick the largest extracted image (the actual page scan rather than tiny icons/stamps)
+        $bestPath = null;
+        $bestSize = 0;
+        foreach ($files as $f) {
+            $sz = @filesize($f) ?: 0;
+            if ($sz > $bestSize) {
+                $bestSize = $sz;
+                $bestPath = $f;
+            }
+        }
+
+        // Delete non-selected extracted images immediately
+        foreach ($files as $f) {
+            if ($f !== $bestPath && is_file($f)) {
+                @unlink($f);
+            }
+        }
+
+        if ($bestPath === null || $bestSize < 5000) {
+            if ($bestPath && is_file($bestPath)) {
+                @unlink($bestPath);
+            }
+
+            return null;
+        }
+
+        $imgInfo = @getimagesize($bestPath);
+        if ($imgInfo === false || ($imgInfo[0] ?? 0) < 300 || ($imgInfo[1] ?? 0) < 300) {
+            @unlink($bestPath);
+
+            return null;
+        }
+
+        return [
+            'path' => $bestPath,
+            'mime' => 'image/png',
+            'is_temp' => true,
+        ];
+    }
+
+    /**
      * Inspect PDF font inventory (pdffonts) and text layer (pdftotext) to spot inserted fonts or image-only PDFs.
      *
-     * @return array{checked: bool, has_text_layer: bool, font_count: int, fonts_sample: array<int, string>, summary: string}
+     * @return array{checked: bool, has_text_layer: bool, font_count: int, fonts_sample: array<int, string>, anomalous_fonts: array<int, string>, suspicious_font_detected: bool, summary: string}
      */
     public function extractPdfStructure(string $path): array
     {
@@ -258,6 +482,8 @@ class DocumentPreprocessorService
             'has_text_layer' => false,
             'font_count' => 0,
             'fonts_sample' => [],
+            'anomalous_fonts' => [],
+            'suspicious_font_detected' => false,
             'summary' => 'Pemeriksaan struktur font/teks PDF tidak tersedia.',
         ];
 
@@ -278,6 +504,9 @@ class DocumentPreprocessorService
         }
 
         $fonts = [];
+        $anomalousFonts = [];
+        $suspiciousFontKeywords = ['canva', 'picsart', 'pixellab', 'comic sans', 'lobster', 'pacifico', 'impact'];
+
         if ($fontCode === 0 && count($fontOut) > 2) {
             foreach (array_slice($fontOut, 2) as $line) {
                 $trimmed = trim($line);
@@ -288,22 +517,41 @@ class DocumentPreprocessorService
                 if (! empty($parts[0])) {
                     $name = preg_replace('/^[A-Z]{6}\+/', '', $parts[0]) ?: $parts[0];
                     $fonts[] = $name;
+
+                    $lowerName = strtolower($name);
+                    foreach ($suspiciousFontKeywords as $kw) {
+                        if (str_contains($lowerName, $kw)) {
+                            $anomalousFonts[] = $name;
+                            break;
+                        }
+                    }
                 }
             }
         }
         $uniqueFonts = array_values(array_unique($fonts));
+        $anomalousFonts = array_values(array_unique($anomalousFonts));
         $rawText = trim(implode("\n", $textOut));
         $hasText = mb_strlen($rawText) >= 20;
 
-        $summary = $hasText
-            ? 'PDF memiliki lapisan teks vektor ('.count($uniqueFonts).' jenis font).'
-            : 'PDF berupa gambar hasil scan tanpa lapisan teks vektor.';
+        $suspiciousFontDetected = ! empty($anomalousFonts) || ($hasText && count($uniqueFonts) >= 8);
+
+        if (! empty($anomalousFonts)) {
+            $summary = 'Terdeteksi font tidak lazim pada dokumen resmi: '.implode(', ', array_slice($anomalousFonts, 0, 4)).'.';
+        } elseif ($hasText && count($uniqueFonts) >= 8) {
+            $summary = 'PDF menggunakan banyak variasi font ('.count($uniqueFonts).' jenis) — perlu cek apakah ada sisipan teks.';
+        } else {
+            $summary = $hasText
+                ? 'PDF memiliki lapisan teks vektor ('.count($uniqueFonts).' jenis font).'
+                : 'PDF berupa gambar hasil scan tanpa lapisan teks vektor.';
+        }
 
         return [
             'checked' => true,
             'has_text_layer' => $hasText,
             'font_count' => count($uniqueFonts),
             'fonts_sample' => array_slice($uniqueFonts, 0, 8),
+            'anomalous_fonts' => $anomalousFonts,
+            'suspicious_font_detected' => $suspiciousFontDetected,
             'summary' => $summary,
         ];
     }
