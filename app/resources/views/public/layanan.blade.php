@@ -208,6 +208,14 @@
             });
         }
 
+        function safeUrl(url) {
+            const raw = String(url ?? '').trim();
+            if (raw.startsWith('https://') || raw.startsWith('http://') || raw.startsWith('/')) {
+                return escapeHtml(raw);
+            }
+            return '#';
+        }
+
         window.doTrack = async function() {
             const idInput = document.getElementById('identifier');
             const waInput = document.getElementById('whatsapp_verify');
@@ -308,7 +316,7 @@
                 <div class="bg-white p-5 md:p-10 rounded-[2.5rem] border border-slate-100 shadow-2xl shadow-teal-900/5 animate__animated animate__fadeInUp">
                     <div class="flex flex-col md:flex-row justify-between items-start gap-8 mb-10 pb-10 border-b border-slate-50">
                         <div class="flex items-center gap-6">
-                            <div class="w-16 h-16 rounded-[1.5rem] bg-${data.status_color}-100 text-${data.status_color}-600 flex items-center justify-center text-2xl shadow-inner">
+                            <div class="w-16 h-16 rounded-[1.5rem] bg-${escapeHtml(data.status_color)}-100 text-${escapeHtml(data.status_color)}-600 flex items-center justify-center text-2xl shadow-inner">
                                 <i class="fas ${getStatusIcon(data.status)}"></i>
                             </div>
                             <div>
@@ -338,7 +346,7 @@
                                 <div class="flex items-center gap-2">
                                     <span class="px-3 py-1 bg-slate-100 text-slate-600 rounded-full text-[10px] font-black uppercase tracking-widest border">
                                         <i class="fas ${data.privacy_type === 'anonim' ? 'fa-user-secret' : (data.privacy_type === 'rahasia' ? 'fa-shield-alt' : 'fa-globe')} mr-1"></i>
-                                        ${data.privacy_type.toUpperCase()}
+                                        ${escapeHtml((data.privacy_type || 'publik').toUpperCase())}
                                     </span>
                                 </div>
                             </div>
@@ -348,7 +356,7 @@
                             </div>
                             <div class="group">
                                 <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">Waktu Pengajuan</span>
-                                <p class="text-sm font-bold text-slate-600">${data.created_at}</p>
+                                <p class="text-sm font-bold text-slate-600">${escapeHtml(data.created_at)}</p>
                             </div>
                         </div>
                         
@@ -369,7 +377,7 @@
 
                     ${data.download_url ? `
                         <div class="mt-12">
-                            <a href="${data.download_url}" target="_blank" class="btn btn-lg h-16 w-full bg-emerald-600 hover:bg-emerald-700 text-white border-0 rounded-[1.5rem] font-black text-lg shadow-xl shadow-emerald-900/20 group">
+                            <a href="${safeUrl(data.download_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-lg h-16 w-full bg-emerald-600 hover:bg-emerald-700 text-white border-0 rounded-[1.5rem] font-black text-lg shadow-xl shadow-emerald-900/20 group">
                                 <i class="fas fa-cloud-download-alt mr-3 group-hover:translate-y-1 transition-transform"></i>
                                 Download Berkas Digital
                             </a>
@@ -398,7 +406,7 @@
                             <div class="relative pl-8 pb-8">
                                 <div class="absolute left-[-9px] top-0 w-4 h-4 rounded-full bg-emerald-500 border-4 border-white shadow-sm"></div>
                                 <p class="text-xs font-black text-slate-800 mb-1">Berkas Diterima Sistem</p>
-                                <p class="text-[10px] text-slate-400 font-bold">${data.created_at}</p>
+                                <p class="text-[10px] text-slate-400 font-bold">${escapeHtml(data.created_at)}</p>
                             </div>
                             ${data.histories.map(h => `
                                 <div class="relative pl-8 pb-8">
@@ -445,7 +453,7 @@
                                         <i class="fas fa-star ${i < data.rating ? 'text-amber-400' : 'text-slate-200'} text-lg"></i>
                                     `).join('')}
                                 </div>
-                                <span class="text-[10px] font-black text-teal-400 uppercase tracking-widest">${data.feedback_at}</span>
+                                <span class="text-[10px] font-black text-teal-400 uppercase tracking-widest">${escapeHtml(data.feedback_at)}</span>
                             </div>
                             <p class="text-slate-600 font-bold italic text-sm">"${escapeHtml(data.citizen_feedback || 'Pelayanan memuaskan.')}"</p>
                         </div>
@@ -464,7 +472,7 @@
 
                             <textarea id="feedback_comment" placeholder="Ada saran atau masukan untuk kami? (Opsional)" class="textarea textarea-lg w-full rounded-[1.5rem] bg-white border-slate-200 text-sm focus:border-teal-500 min-h-[120px] mb-6 p-4 md:p-6"></textarea>
                             
-                            <button type="button" onclick="submitFeedback('${data.uuid}')" id="btnSubmitFeedback" class="btn btn-lg h-16 w-full bg-slate-900 hover:bg-black text-white border-0 rounded-2xl font-black text-sm uppercase tracking-widest">
+                            <button type="button" onclick="submitFeedback('${escapeHtml(data.uuid)}')" id="btnSubmitFeedback" class="btn btn-lg h-16 w-full bg-slate-900 hover:bg-black text-white border-0 rounded-2xl font-black text-sm uppercase tracking-widest">
                                 Kirim Penilaian
                             </button>
                         </div>

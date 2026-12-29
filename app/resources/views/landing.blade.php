@@ -1322,6 +1322,9 @@
         .sapa-fab-waving .sapa-peek-eyes-idle {
             animation: sapaPeekLook 6.4s ease-in-out infinite;
         }
+        .sapa-bot-btn.sapa-eyes-tracking .sapa-peek-eyes-idle {
+            animation: none;
+        }
         .sapa-fab-waving .sapa-peek-hand-right {
             animation: sapaPeekWave 6.4s ease-in-out infinite;
         }
@@ -2130,7 +2133,15 @@
 
             if (eyesTrack && window.matchMedia && window.matchMedia('(hover: hover)').matches) {
                 let trackRaf = null;
+                let idleResetTimer = null;
                 window.addEventListener('mousemove', (e) => {
+                    fabBtn.classList.add('sapa-eyes-tracking');
+                    clearTimeout(idleResetTimer);
+                    idleResetTimer = setTimeout(() => {
+                        fabBtn.classList.remove('sapa-eyes-tracking');
+                        eyesTrack.style.transform = '';
+                    }, 2200);
+
                     if (trackRaf) return;
                     trackRaf = requestAnimationFrame(() => {
                         trackRaf = null;

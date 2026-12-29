@@ -122,7 +122,7 @@ class LayananController extends Controller
         ];
 
         $request->validate([
-            'type' => 'required|string',
+            'type' => 'required|string|in:ktp,kk,akta,sktm,domisili,nikah,bpjs',
             'nama_pemohon' => 'required|string|max:255',
             'nik' => 'required|string|size:16|regex:/^[0-9]+$/',
             'whatsapp' => 'required|string|min:10',
@@ -271,6 +271,13 @@ class LayananController extends Controller
 
         // Hard Gate: Pastikan seluruh dokumen persyaratan wajib telah dilampirkan
         $layananCheck = MasterLayanan::findOrFail($request->master_layanan_id);
+        if (! $layananCheck->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => "Pengajuan online untuk layanan {$layananCheck->nama_layanan} sedang dinonaktifkan sementara.",
+            ], 422);
+        }
+
         $nodeCheck = $request->node_id ? ServiceNode::find($request->node_id) : null;
 
         if ($nodeCheck && $nodeCheck->master_layanan_id != $layananCheck->id) {
@@ -278,6 +285,13 @@ class LayananController extends Controller
                 'success' => false,
                 'message' => 'Akses sub-layanan tidak valid untuk jenis layanan ini.',
             ], 403);
+        }
+
+        if ($nodeCheck && ! $nodeCheck->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => "Sub-layanan {$nodeCheck->name} sedang dinonaktifkan sementara.",
+            ], 422);
         }
 
         $uploadedAttachments = (array) $request->file('attachments', []);
