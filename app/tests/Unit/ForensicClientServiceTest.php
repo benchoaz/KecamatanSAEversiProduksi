@@ -23,4 +23,14 @@ class ForensicClientServiceTest extends TestCase
         $this->assertFalse($res['available']);
         $this->assertArrayHasKey('fallback_reason', $res);
     }
+
+    public function test_verify_pdf_signature_returns_graceful_fallback_when_file_missing(): void
+    {
+        $client = new ForensicClientService;
+        $res = $client->verifyPdfSignature('/non-existent-path/missing.pdf');
+
+        $this->assertFalse($res['available']);
+        $this->assertFalse($res['checked']);
+        $this->assertSame('unavailable', $res['engine']);
+    }
 }

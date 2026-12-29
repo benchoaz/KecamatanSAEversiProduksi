@@ -431,4 +431,120 @@ class DocumentAuditAdvisoryRulesTest extends TestCase
             @unlink($tmpMulti);
         }
     }
+
+    public function test_pyhanko_signature_takes_precedence_and_handles_intact_and_tampered(): void
+    {
+        $svc = $this->makeService();
+
+        $intact = $svc->applyDeterministicRules(
+            [
+                'metadata' => [
+                    'suspicious_software_detected' => false,
+                    'matched_editors' => [],
+                    'utility_tools_detected' => [],
+                    'pyhanko_signature' => [
+                        'checked' => true,
+                        'engine' => 'pyhanko',
+                        'has_signature' => true,
+                        'signature_count' => 1,
+                        'intact' => true,
+                        'modified_after_signing' => false,
+                        'trust_chain_verified' => false,
+                        'signers' => ['CN=BSrE BSSN'],
+                        'summary' => 'Terdeteksi 1 tanda tangan digital PDF utuh secara kriptografis (CN=BSrE BSSN).',
+                    ],
+                ],
+                'nik_petugas' => ['provided' => false, 'valid' => null],
+                'nik_ocr' => ['provided' => false, 'valid' => null],
+                'nik_validation' => ['provided' => false, 'valid' => null],
+                'nik_mismatch' => false,
+                'no_kk_validation' => ['provided' => true, 'valid' => true],
+                'qr_verification' => ['qr_status' => 'valid_official'],
+            ],
+            ['available' => true, 'anomaly_score' => null],
+            ['jenis_dokumen' => 'Kartu Keluarga'],
+            ['skor_visual' => 23, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
+            null,
+            'digital_tte'
+        );
+
+        $sigItem = collect($intact['kelengkapan_bukti'])->firstWhere('key', 'pdf_signature');
+        $this->assertSame('Tanda Tangan Digital PDF (pyHanko)', $sigItem['label']);
+        $this->assertSame('ok', $sigItem['status']);
+        $this->assertStringNotContainsString('mode -nocert', $sigItem['detail']);
+        $this->assertSame(DocumentScreening::STATUS_NO_INDICATION, $intact['status']);
+
+        $tampered = $svc->applyDeterministicRules(
+            [
+                'metadata' => [
+                    'suspicious_software_detected' => false,
+                    'matched_editors' => [],
+                    'utility_tools_detected' => [],
+                    'pyhanko_signature' => [
+                        'checked' => true,
+                        'engine' => 'pyhanko',
+                        'has_signature' => true,
+                        'signature_count' => 1,
+                        'intact' => false,
+                        'modified_after_signing' => true,
+                        'trust_chain_verified' => false,
+                        'signers' => ['CN=BSrE BSSN'],
+                        'summary' => 'Tanda tangan digital PDF (1) terdeteksi RUSAK / file dimodifikasi.',
+                    ],
+                ],
+                'nik_petugas' => ['provided' => false, 'valid' => null],
+                'nik_ocr' => ['provided' => false, 'valid' => null],
+                'nik_validation' => ['provided' => false, 'valid' => null],
+                'nik_mismatch' => false,
+                'no_kk_validation' => ['provided' => true, 'valid' => true],
+                'qr_verification' => ['qr_status' => 'valid_official'],
+            ],
+            ['available' => true, 'anomaly_score' => null],
+            ['jenis_dokumen' => 'Kartu Keluarga'],
+            ['skor_visual' => 23, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
+            null,
+            'digital_tte'
+        );
+
+        $sigItemTampered = collect($tampered['kelengkapan_bukti'])->firstWhere('key', 'pdf_signature');
+        $this->assertSame('indikasi', $sigItemTampered['status']);
+        $this->assertLessThan(80, $tampered['skor_kewajaran']);
+    }
+
+    public function test_orb_copy_move_suspected_penalizes_forensic_score_and_records_evidence(): void
+    {
+        $svc = $this->makeService();
+        $res = $svc->applyDeterministicRules(
+            [
+                'metadata' => ['suspicious_software_detected' => false, 'matched_editors' => [], 'utility_tools_detected' => []],
+                'nik_petugas' => ['provided' => false, 'valid' => null],
+                'nik_ocr' => ['provided' => false, 'valid' => null],
+                'nik_validation' => ['provided' => false, 'valid' => null],
+                'nik_mismatch' => false,
+                'no_kk_validation' => ['provided' => true, 'valid' => true],
+                'qr_verification' => ['qr_status' => 'not_detected'],
+            ],
+            [
+                'available' => true,
+                'anomaly_score' => 0.12,
+                'metrics' => [
+                    'copy_move_score' => 0.6,
+                    'copy_move_matches' => 22,
+                    'copy_move_clusters' => 1,
+                    'copy_move_best_cluster' => 14,
+                    'copy_move_suspected' => true,
+                ],
+            ],
+            ['jenis_dokumen' => 'KTP-el'],
+            ['skor_visual' => 22, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
+            null,
+            'berwarna'
+        );
+
+        $forensicBreakdown = collect($res['skor_breakdown'])->firstWhere('key', 'forensic');
+        $this->assertSame(11, $forensicBreakdown['score']); // 25 - 14
+        $cmItem = collect($res['kelengkapan_bukti'])->firstWhere('key', 'copy_move');
+        $this->assertSame('indikasi', $cmItem['status']);
+        $this->assertStringContainsString('14 titik', $cmItem['detail']);
+    }
 }

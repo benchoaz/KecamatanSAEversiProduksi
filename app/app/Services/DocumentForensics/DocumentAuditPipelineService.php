@@ -95,6 +95,14 @@ class DocumentAuditPipelineService
             $forensicDb = $forensic;
             unset($forensicDb['ela_heatmap_base64']);
 
+            // Layer 1b: pyHanko cryptographic PDF signature verification (PAdES / X.509) when input is a PDF
+            if ($prep['is_pdf']) {
+                $pyhankoSig = $this->forensicClient->verifyPdfSignature($absolutePath);
+                if (($pyhankoSig['checked'] ?? false) === true) {
+                    $prep['metadata']['pyhanko_signature'] = $pyhankoSig;
+                }
+            }
+
             // Token-saving: read compact resized JPEG for Cloud AI
             $aiPath = $prep['ai_image_path'] ?? $prep['primary_image_path'];
             $aiMime = $prep['ai_image_mime'] ?? $prep['primary_image_mime'];
@@ -747,23 +755,43 @@ PROMPT;
                     $forensicReasons[] = 'Anomali piksel sedang ('.round($anom, 2).'/1.00) (-6)';
                 }
             }
+
+            $copyMoveSuspected = (bool) ($forensicDb['metrics']['copy_move_suspected'] ?? false);
+            $copyMoveCluster = (int) ($forensicDb['metrics']['copy_move_best_cluster'] ?? 0);
+            if ($copyMoveSuspected) {
+                $scoreForensic -= 14;
+                $forensicReasons[] = "Indikasi duplikasi area/copy-move (klaster {$copyMoveCluster} titik) (-14)";
+                $temuan[] = "Deteksi OpenCV ORB menemukan klaster titik fitur identik di lokasi berbeda ({$copyMoveCluster} pasangan vektor) — indikasi copy-move/tempelan region. Periksa fisik asli pada area teks/cap/foto.";
+            }
         }
 
+        $pyhankoSig = is_array($meta['pyhanko_signature'] ?? null) ? $meta['pyhanko_signature'] : null;
         $pdfSig = is_array($meta['pdf_signature'] ?? null) ? $meta['pdf_signature'] : null;
-        if ($pdfSig && ($pdfSig['checked'] ?? false)) {
-            if ($pdfSig['modified_after_signing'] ?? false) {
+        $effectivePdfSig = ($pyhankoSig && ($pyhankoSig['checked'] ?? false)) ? $pyhankoSig : $pdfSig;
+        $isPyhankoEngine = ($pyhankoSig && ($pyhankoSig['checked'] ?? false));
+
+        if ($effectivePdfSig && ($effectivePdfSig['checked'] ?? false)) {
+            if ($effectivePdfSig['modified_after_signing'] ?? false) {
                 $scoreForensic -= 25;
                 $forensicReasons[] = 'Tanda tangan digital PDF rusak / file diubah setelah ditandatangani (-25)';
-                $temuan[] = $pdfSig['summary'] ?? 'Tanda tangan digital PDF tidak utuh (indikasi file dimodifikasi setelah TTE).';
-            } elseif ($pdfSig['has_signature'] ?? false) {
-                $dataChecksPassed[] = 'Tanda tangan digital PDF utuh (rantai sertifikat belum diverifikasi penuh)';
-                $temuan[] = $pdfSig['summary'].' Catatan: validasi saat ini menggunakan pdfsig -nocert (belum memverifikasi rantai sertifikat X.509 BSrE).';
+                $temuan[] = $effectivePdfSig['summary'] ?? 'Tanda tangan digital PDF tidak utuh (indikasi file dimodifikasi setelah TTE).';
+            } elseif ($effectivePdfSig['has_signature'] ?? false) {
+                if ($isPyhankoEngine && ($effectivePdfSig['trust_chain_verified'] ?? false)) {
+                    $dataChecksPassed[] = 'Tanda tangan digital PDF utuh & rantai X.509 terpercaya (pyHanko)';
+                    $temuan[] = (string) ($effectivePdfSig['summary'] ?? 'Tanda tangan digital PDF utuh dan terpercaya.');
+                } elseif ($isPyhankoEngine) {
+                    $dataChecksPassed[] = 'Tanda tangan digital PDF utuh secara kriptografis (pyHanko, Root CA lokal belum terpasang)';
+                    $temuan[] = (string) ($effectivePdfSig['summary'] ?? 'Tanda tangan digital PDF utuh secara kriptografis, namun rantai sertifikat BSrE belum diverifikasi terhadap Root CA lokal.');
+                } else {
+                    $dataChecksPassed[] = 'Tanda tangan digital PDF utuh (rantai sertifikat belum diverifikasi penuh)';
+                    $temuan[] = $effectivePdfSig['summary'].' Catatan: validasi saat ini menggunakan pdfsig -nocert (belum memverifikasi rantai sertifikat X.509 BSrE).';
+                }
             }
         }
 
         $pdfInc = is_array($meta['pdf_incremental_updates'] ?? null) ? $meta['pdf_incremental_updates'] : null;
         if ($pdfInc && ($pdfInc['checked'] ?? false) && ($pdfInc['has_incremental_updates'] ?? false)) {
-            $hasPdfSig = (bool) ($pdfSig['has_signature'] ?? false);
+            $hasPdfSig = (bool) ($effectivePdfSig['has_signature'] ?? false);
             if (! $hasPdfSig) {
                 $scoreForensic -= 8;
                 $forensicReasons[] = 'PDF memiliki riwayat simpan ulang (incremental update, -8)';
@@ -1087,23 +1115,38 @@ PROMPT;
             ],
         ];
 
-        if ($pdfSig && ($pdfSig['checked'] ?? false)) {
-            $sigDetail = (string) ($pdfSig['summary'] ?? '-');
-            if (($pdfSig['has_signature'] ?? false) && ! ($pdfSig['modified_after_signing'] ?? false)) {
+        if ($effectivePdfSig && ($effectivePdfSig['checked'] ?? false)) {
+            $sigDetail = (string) ($effectivePdfSig['summary'] ?? '-');
+            if (! $isPyhankoEngine && ($effectivePdfSig['has_signature'] ?? false) && ! ($effectivePdfSig['modified_after_signing'] ?? false)) {
                 $sigDetail .= ' (catatan: mode -nocert, rantai sertifikat X.509 belum diverifikasi penuh)';
             }
             $kelengkapan[] = [
                 'key' => 'pdf_signature',
-                'label' => 'Tanda Tangan Digital PDF (pdfsig)',
-                'status' => ($pdfSig['modified_after_signing'] ?? false)
+                'label' => $isPyhankoEngine
+                    ? 'Tanda Tangan Digital PDF (pyHanko)'
+                    : 'Tanda Tangan Digital PDF (pdfsig)',
+                'status' => ($effectivePdfSig['modified_after_signing'] ?? false)
                     ? 'indikasi'
-                    : (($pdfSig['has_signature'] ?? false) ? 'ok' : 'dilewati'),
+                    : (($effectivePdfSig['has_signature'] ?? false) ? 'ok' : 'dilewati'),
                 'detail' => $sigDetail,
             ];
         }
 
+        if ($forensicAvailable && isset($forensicDb['metrics']['copy_move_suspected'])) {
+            $cmSuspected = (bool) $forensicDb['metrics']['copy_move_suspected'];
+            $cmCluster = (int) ($forensicDb['metrics']['copy_move_best_cluster'] ?? 0);
+            $kelengkapan[] = [
+                'key' => 'copy_move',
+                'label' => 'Deteksi Duplikasi Area (ORB Copy-Move)',
+                'status' => $cmSuspected ? 'indikasi' : 'ok',
+                'detail' => $cmSuspected
+                    ? "Terdeteksi klaster duplikasi {$cmCluster} titik fitur serupa di lokasi berbeda"
+                    : 'Tidak terdeteksi klaster duplikasi area yang mencurigakan',
+            ];
+        }
+
         if ($pdfInc && ($pdfInc['checked'] ?? false)) {
-            $incSuspicious = ($pdfInc['has_incremental_updates'] ?? false) && ! ($pdfSig['has_signature'] ?? false);
+            $incSuspicious = ($pdfInc['has_incremental_updates'] ?? false) && ! ($effectivePdfSig['has_signature'] ?? false);
             $kelengkapan[] = [
                 'key' => 'pdf_incremental',
                 'label' => 'Riwayat Modifikasi PDF (%%EOF /Prev)',

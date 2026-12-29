@@ -1,19 +1,22 @@
 """
-Lightweight Document Forensics Microservice (FastAPI + OpenCV headless + NumPy + pyzbar).
-Designed for CPU-only 4 GB RAM VPS (< 200 MB runtime memory, zero deep learning frameworks).
+Lightweight Document Forensics Microservice (FastAPI + OpenCV headless + NumPy + pyzbar + pyHanko).
+Designed for CPU-only 4 GB RAM VPS (mem_limit 512 MB, zero deep learning frameworks).
 
 Endpoints:
 - GET  /health
-- POST /analyze  (JSON: {"image_base64": "...", "return_ela_base64": true})
+- POST /analyze              (JSON: {"image_base64": "...", "return_ela_base64": true})
+- POST /verify-pdf-signature (JSON: {"pdf_base64": "..."})
 """
 
 from __future__ import annotations
 
 import base64
 import hmac
+import io
 import os
 import re
 import threading
+from collections import Counter
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
@@ -31,18 +34,50 @@ try:
 except Exception:
     HAS_ZBAR = False
 
+try:
+    from pyhanko.pdf_utils.reader import PdfFileReader
+    from pyhanko.sign.validation import validate_pdf_signature
+    from pyhanko_certvalidator import ValidationContext
+    from asn1crypto import pem as asn1_pem
+    from asn1crypto import x509 as asn1_x509
+
+    HAS_PYHANKO = True
+except Exception:
+    HAS_PYHANKO = False
+
 _ENABLE_DOCS = os.getenv("FORENSIC_ENABLE_DOCS", "false").lower() == "true"
 app = FastAPI(
     title="BesukSAE Document Forensics",
-    version="1.0.0",
+    version="1.1.0",
     docs_url="/docs" if _ENABLE_DOCS else None,
     redoc_url="/redoc" if _ENABLE_DOCS else None,
     openapi_url="/openapi.json" if _ENABLE_DOCS else None,
 )
 
 MAX_REQUEST_BODY_BYTES = 18 * 1024 * 1024  # 18 MB raw JSON body cap
-_ANALYZE_SEMAPHORE = threading.BoundedSemaphore(2)
+_ANALYZE_SEMAPHORE = threading.BoundedSemaphore(1)
 _FORENSIC_API_TOKEN = os.getenv("FORENSIC_API_TOKEN", "").strip()
+_BSRE_CA_BUNDLE_PATH = os.getenv("BSRE_CA_BUNDLE_PATH", "").strip()
+
+
+def _load_trust_roots() -> List[Any]:
+    if not HAS_PYHANKO or not _BSRE_CA_BUNDLE_PATH or not os.path.isfile(_BSRE_CA_BUNDLE_PATH):
+        return []
+    roots: List[Any] = []
+    try:
+        with open(_BSRE_CA_BUNDLE_PATH, "rb") as fh:
+            raw = fh.read()
+        if asn1_pem.detect(raw):
+            for _type_name, _headers, der_bytes in asn1_pem.unarmor(raw, multiple=True):
+                roots.append(asn1_x509.Certificate.load(der_bytes))
+        else:
+            roots.append(asn1_x509.Certificate.load(raw))
+    except Exception:
+        return []
+    return roots
+
+
+_TRUST_ROOTS = _load_trust_roots()
 
 
 @app.middleware("http")
@@ -75,6 +110,10 @@ class AnalyzeRequest(BaseModel):
     image_base64: str
     return_ela_base64: bool = True
     source_mime: Optional[str] = None
+
+
+class VerifyPdfRequest(BaseModel):
+    pdf_base64: str
 
 
 def _load_image(req: AnalyzeRequest) -> np.ndarray:
@@ -444,13 +483,296 @@ def _detect_qr_tte(img: np.ndarray) -> Dict[str, Any]:
     }
 
 
+def _analyze_copy_move(img: np.ndarray) -> Dict[str, Any]:
+    """
+    Lightweight OpenCV ORB Copy-Move (clone region) detection.
+    Clusters spatial displacement vectors (dx, dy) between distant matching keypoints
+    to avoid false positives from repetitive text characters or clean borders.
+    """
+    try:
+        work = _resize_cap(img, 1600)
+        gray = cv2.cvtColor(work, cv2.COLOR_BGR2GRAY)
+        h, w = gray.shape[:2]
+
+        orb = cv2.ORB_create(nfeatures=2000, scaleFactor=1.2, nlevels=8)
+        keypoints, descriptors = orb.detectAndCompute(gray, None)
+        if descriptors is None or len(keypoints) < 20:
+            return {
+                "copy_move_score": 0.0,
+                "copy_move_matches": 0,
+                "copy_move_clusters": 0,
+                "copy_move_best_cluster": 0,
+                "copy_move_suspected": False,
+            }
+
+        matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
+        raw_matches = matcher.knnMatch(descriptors, descriptors, k=4)
+
+        min_spatial_dist = max(40.0, 0.06 * float(min(h, w)))
+        bin_size = max(12.0, 0.015 * float(max(h, w)))
+        vector_bins: Counter[tuple[int, int]] = Counter()
+        kept_pairs = 0
+
+        for neighbors in raw_matches:
+            if not neighbors:
+                continue
+            q_idx = neighbors[0].queryIdx
+            qx, qy = keypoints[q_idx].pt
+            for m in neighbors[1:]:
+                if m.trainIdx == q_idx:
+                    continue
+                if m.distance > 32:
+                    continue
+                tx, ty = keypoints[m.trainIdx].pt
+                dx = tx - qx
+                dy = ty - qy
+                dist = (dx * dx + dy * dy) ** 0.5
+                if dist < min_spatial_dist:
+                    continue
+                # Canonicalize direction so (A->B) and (B->A) fold into the same cluster
+                if dx < 0 or (dx == 0 and dy < 0):
+                    dx, dy = -dx, -dy
+                bx = int(round(dx / bin_size))
+                by = int(round(dy / bin_size))
+                vector_bins[(bx, by)] += 1
+                kept_pairs += 1
+                break
+
+        strong_clusters = [cnt for cnt in vector_bins.values() if cnt >= 6]
+        best_cluster = max(vector_bins.values()) if vector_bins else 0
+        # Require at least 8 matching keypoints sharing the exact same translation vector
+        suspected = best_cluster >= 8
+        score = round(min(1.0, max(0.0, (best_cluster - 5) / 15.0)), 3) if best_cluster >= 6 else 0.0
+
+        return {
+            "copy_move_score": score,
+            "copy_move_matches": kept_pairs,
+            "copy_move_clusters": len(strong_clusters),
+            "copy_move_best_cluster": int(best_cluster),
+            "copy_move_suspected": suspected,
+        }
+    except Exception:
+        return {
+            "copy_move_score": 0.0,
+            "copy_move_matches": 0,
+            "copy_move_clusters": 0,
+            "copy_move_best_cluster": 0,
+            "copy_move_suspected": False,
+        }
+
+
+def _verify_pdf_signatures(raw_pdf: bytes) -> Dict[str, Any]:
+    if not HAS_PYHANKO:
+        return {
+            "checked": False,
+            "engine": "pyhanko_unavailable",
+            "has_signature": False,
+            "signature_count": 0,
+            "intact": None,
+            "modified_after_signing": False,
+            "trust_chain_verified": False,
+            "validation_mode": "unavailable",
+            "signers": [],
+            "signing_time": None,
+            "summary": "Modul pyHanko belum tersedia di layanan forensik lokal.",
+            "errors": ["pyhanko_not_installed"],
+        }
+
+    errors: List[str] = []
+    try:
+        reader = PdfFileReader(io.BytesIO(raw_pdf), strict=False)
+        embedded_sigs = list(reader.embedded_signatures)
+    except Exception as exc:
+        return {
+            "checked": False,
+            "engine": "pyhanko",
+            "has_signature": False,
+            "signature_count": 0,
+            "intact": None,
+            "modified_after_signing": False,
+            "trust_chain_verified": False,
+            "validation_mode": "pyhanko_offline",
+            "signers": [],
+            "signing_time": None,
+            "summary": "Gagal membaca struktur tanda tangan PDF dengan pyHanko.",
+            "errors": [str(exc)[:200]],
+        }
+
+    if not embedded_sigs:
+        return {
+            "checked": True,
+            "engine": "pyhanko",
+            "has_signature": False,
+            "signature_count": 0,
+            "intact": None,
+            "modified_after_signing": False,
+            "trust_chain_verified": False,
+            "validation_mode": "pyhanko_offline_with_ca" if _TRUST_ROOTS else "pyhanko_offline_no_ca",
+            "signers": [],
+            "signing_time": None,
+            "summary": "Tidak ditemukan tanda tangan digital kriptografis (PAdES/CMS) pada file PDF.",
+            "errors": [],
+        }
+
+    vc_kwargs: Dict[str, Any] = {"allow_fetching": False}
+    if _TRUST_ROOTS:
+        vc_kwargs["trust_roots"] = _TRUST_ROOTS
+    else:
+        vc_kwargs["trust_roots"] = []
+
+    all_intact = True
+    any_modified = False
+    all_trusted = True
+    signers: List[str] = []
+    signing_time: Optional[str] = None
+    details: List[Dict[str, Any]] = []
+
+    for sig in embedded_sigs:
+        signer_name = ""
+        try:
+            vc = ValidationContext(**vc_kwargs)
+            status = validate_pdf_signature(sig, vc)
+
+            is_intact = bool(getattr(status, "intact", False))
+            is_valid = bool(getattr(status, "valid", False))
+            is_trusted = bool(getattr(status, "trusted", False))
+            docmdp_ok = getattr(status, "docmdp_ok", None)
+            coverage_obj = getattr(status, "coverage", None)
+            coverage_str = str(coverage_obj) if coverage_obj is not None else None
+
+            if not is_intact or docmdp_ok is False:
+                all_intact = False
+                any_modified = True
+            if not is_trusted:
+                all_trusted = False
+
+            signing_cert = getattr(status, "signing_cert", None)
+            if signing_cert is not None:
+                try:
+                    signer_name = str(signing_cert.subject.human_friendly)[:160]
+                except Exception:
+                    signer_name = ""
+            if not signer_name:
+                try:
+                    raw_name = sig.sig_object.get("/Name")
+                    if raw_name:
+                        signer_name = str(raw_name)[:160]
+                except Exception:
+                    pass
+            if signer_name and signer_name not in signers:
+                signers.append(signer_name)
+
+            rep_dt = getattr(status, "signer_reported_dt", None)
+            if rep_dt is not None and signing_time is None:
+                signing_time = rep_dt.isoformat()
+
+            details.append(
+                {
+                    "field_name": str(getattr(sig, "field_name", "")),
+                    "signer": signer_name or None,
+                    "intact": is_intact,
+                    "valid_crypto": is_valid,
+                    "trusted": is_trusted,
+                    "docmdp_ok": docmdp_ok,
+                    "coverage": coverage_str,
+                    "signing_time": rep_dt.isoformat() if rep_dt is not None else None,
+                }
+            )
+        except Exception as exc:
+            all_intact = False
+            all_trusted = False
+            errors.append(str(exc)[:200])
+            details.append(
+                {
+                    "field_name": str(getattr(sig, "field_name", "")),
+                    "signer": signer_name or None,
+                    "intact": False,
+                    "valid_crypto": False,
+                    "trusted": False,
+                    "error": str(exc)[:200],
+                }
+            )
+
+    sig_count = len(embedded_sigs)
+    signer_label = ", ".join(signers[:3]) if signers else "Penanda tangan tidak tercantum"
+    if any_modified or not all_intact:
+        summary = (
+            f"Tanda tangan digital PDF ({sig_count}) terdeteksi RUSAK / file dimodifikasi setelah ditandatangani "
+            f"({signer_label})."
+        )
+    elif _TRUST_ROOTS and all_trusted:
+        summary = (
+            f"Terdeteksi {sig_count} tanda tangan digital PDF utuh & rantai sertifikat X.509 terpercaya ({signer_label})."
+        )
+    else:
+        summary = (
+            f"Terdeteksi {sig_count} tanda tangan digital PDF utuh secara kriptografis ({signer_label}), "
+            "namun rantai sertifikat X.509 BSrE/Komdigi belum diverifikasi terhadap Root CA lokal."
+        )
+
+    return {
+        "checked": True,
+        "engine": "pyhanko",
+        "has_signature": True,
+        "signature_count": sig_count,
+        "intact": all_intact,
+        "modified_after_signing": any_modified,
+        "trust_chain_verified": bool(_TRUST_ROOTS and all_trusted),
+        "validation_mode": "pyhanko_offline_with_ca" if _TRUST_ROOTS else "pyhanko_offline_no_ca",
+        "signers": signers,
+        "signing_time": signing_time,
+        "summary": summary,
+        "details": details,
+        "errors": errors,
+    }
+
+
 @app.get("/health")
 def health() -> Dict[str, Any]:
     return {
         "status": "ok",
         "service": "forensic-opencv",
         "has_zbar": HAS_ZBAR,
+        "has_pyhanko": HAS_PYHANKO,
+        "has_bsre_ca_bundle": bool(_TRUST_ROOTS),
     }
+
+
+@app.post("/verify-pdf-signature")
+def verify_pdf_signature(
+    req: VerifyPdfRequest,
+    x_forensic_token: Optional[str] = Header(default=None, alias="X-Forensic-Token"),
+) -> Dict[str, Any]:
+    if _FORENSIC_API_TOKEN:
+        if not x_forensic_token or not hmac.compare_digest(x_forensic_token, _FORENSIC_API_TOKEN):
+            raise HTTPException(status_code=401, detail="Unauthorized forensic request")
+
+    b64 = req.pdf_base64.split(",", 1)[-1].strip()
+    if not b64:
+        raise HTTPException(status_code=400, detail="Empty pdf_base64 payload")
+    if len(b64) > MAX_BASE64_CHARS:
+        raise HTTPException(status_code=413, detail="PDF payload exceeds 12 MB limit")
+
+    try:
+        raw = base64.b64decode(b64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 PDF payload")
+
+    if not raw or not raw.lstrip().startswith(b"%PDF"):
+        raise HTTPException(status_code=400, detail="Payload is not a valid PDF document")
+    if len(raw) > MAX_DECODED_BYTES:
+        raise HTTPException(status_code=413, detail="Decoded PDF exceeds 12 MB limit")
+
+    acquired = _ANALYZE_SEMAPHORE.acquire(timeout=15)
+    if not acquired:
+        raise HTTPException(status_code=503, detail="Forensic worker busy, please retry")
+
+    try:
+        result = _verify_pdf_signatures(raw)
+        result["success"] = True
+        return result
+    finally:
+        _ANALYZE_SEMAPHORE.release()
 
 
 @app.post("/analyze")
@@ -519,6 +841,9 @@ def _run_analyze(req: AnalyzeRequest) -> Dict[str, Any]:
             forensic = _analyze_color_ela(ela_input, req.return_ela_base64)
             anomaly_score = forensic["ela_score"]
             ela_b64 = forensic.pop("ela_heatmap_base64", None)
+
+        # Lightweight ORB Copy-Move (clone region) check for color raster images (JPEG/PNG/WebP)
+        forensic.update(_analyze_copy_move(img))
     else:
         forensic = _analyze_photocopy_tampering(img)
         anomaly_score = forensic["photocopy_tamper_score"]
