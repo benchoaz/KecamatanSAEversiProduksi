@@ -60,24 +60,31 @@ _FORENSIC_API_TOKEN = os.getenv("FORENSIC_API_TOKEN", "").strip()
 _BSRE_CA_BUNDLE_PATH = os.getenv("BSRE_CA_BUNDLE_PATH", "").strip()
 
 
-def _load_trust_roots() -> List[Any]:
+def _load_ca_bundle() -> tuple[List[Any], List[Any]]:
     if not HAS_PYHANKO or not _BSRE_CA_BUNDLE_PATH or not os.path.isfile(_BSRE_CA_BUNDLE_PATH):
-        return []
+        return [], []
     roots: List[Any] = []
+    intermediates: List[Any] = []
     try:
         with open(_BSRE_CA_BUNDLE_PATH, "rb") as fh:
             raw = fh.read()
+        certs: List[Any] = []
         if asn1_pem.detect(raw):
             for _type_name, _headers, der_bytes in asn1_pem.unarmor(raw, multiple=True):
-                roots.append(asn1_x509.Certificate.load(der_bytes))
+                certs.append(asn1_x509.Certificate.load(der_bytes))
         else:
-            roots.append(asn1_x509.Certificate.load(raw))
+            certs.append(asn1_x509.Certificate.load(raw))
+        for cert in certs:
+            if cert.subject.dump() == cert.issuer.dump():
+                roots.append(cert)
+            else:
+                intermediates.append(cert)
     except Exception:
-        return []
-    return roots
+        return [], []
+    return roots, intermediates
 
 
-_TRUST_ROOTS = _load_trust_roots()
+_TRUST_ROOTS, _INTERMEDIATE_CERTS = _load_ca_bundle()
 
 
 @app.middleware("http")
@@ -619,6 +626,8 @@ def _verify_pdf_signatures(raw_pdf: bytes) -> Dict[str, Any]:
         vc_kwargs["trust_roots"] = _TRUST_ROOTS
     else:
         vc_kwargs["trust_roots"] = []
+    if _INTERMEDIATE_CERTS:
+        vc_kwargs["other_certs"] = _INTERMEDIATE_CERTS
 
     all_intact = True
     any_modified = False
