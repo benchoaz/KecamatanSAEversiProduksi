@@ -13,6 +13,7 @@ use App\Models\ServiceNode;
 use App\Models\Umkm;
 use App\Models\WhatsappSession;
 use App\Models\WorkDirectory;
+use App\Services\AI\AiRouterService;
 use App\Services\ProbolinggoOfficialsService;
 use App\Services\PublicFeedsService;
 use App\Services\SpatialPoiService;
@@ -248,46 +249,19 @@ class AiHandler
                 'system_prompt_length' => strlen($systemPrompt),
             ]);
 
-            $provider = $profile->ai_provider ?? 'gemini';
-            $reply = '';
-            $aiModelUsed = $provider;
-
-            if ($provider === 'gemini') {
-                try {
-                    $reply = $this->askGemini(
-                        $profile->google_api_key,
-                        $systemPrompt,
-                        $sanitizedMessage,
-                        $sanitizedHistory,
-                        $profile->getGeminiBaseUrl(),
-                        $useWebGrounding
-                    );
-                    $aiModelUsed = $useWebGrounding ? 'gemini_grounded' : 'gemini';
-                } catch (\Throwable $geminiError) {
-                    $zaiKey = trim((string) ($profile->zhipu_api_key ?? ''));
-                    if ($zaiKey !== '') {
-                        try {
-                            Log::warning('Gemini gagal, otomatis beralih ke Z.AI (GLM): '.$geminiError->getMessage());
-                        } catch (\Throwable) {
-                        }
-                        $reply = $this->askZai($zaiKey, $systemPrompt, $sanitizedMessage, $sanitizedHistory);
-                        $aiModelUsed = 'zai';
-                    } else {
-                        throw $geminiError;
-                    }
-                }
-            } elseif (in_array($provider, ['zai', 'zhipu'], true)) {
-                $reply = $this->askZai($profile->zhipu_api_key, $systemPrompt, $sanitizedMessage, $sanitizedHistory);
-                $aiModelUsed = 'zai';
-            } elseif ($provider === 'openai') {
-                $reply = $this->askOpenAI($profile->openai_api_key, $systemPrompt, $sanitizedMessage, $sanitizedHistory);
-                $aiModelUsed = 'openai';
-            } elseif (in_array($provider, ['deepseek', 'xai', 'openrouter', 'dashscope'])) {
-                $reply = $this->askOpenAICompatible($provider, $profile, $systemPrompt, $sanitizedMessage, $sanitizedHistory);
-                $aiModelUsed = $provider;
-            } else {
+            $routed = $this->callWithTieredRouting(
+                $profile,
+                $systemPrompt,
+                $sanitizedMessage,
+                $sanitizedHistory,
+                $useWebGrounding,
+                'wa'
+            );
+            if ($routed === null) {
                 return null;
             }
+            $reply = $routed['reply'];
+            $aiModelUsed = $routed['model'];
 
             // Post-Processing: Deteksi Nama
             if (preg_match('/\[SET_NAME:(.*?)\]/', $reply, $matches)) {
@@ -489,42 +463,19 @@ class AiHandler
                 ];
             }
 
-            $provider = $profile->ai_provider ?? 'gemini';
-            $reply = '';
-            $aiModelUsed = $provider;
-
-            if ($provider === 'gemini') {
-                try {
-                    $reply = $this->askGemini(
-                        $profile->google_api_key,
-                        $systemPrompt,
-                        $message,
-                        $history,
-                        $profile->getGeminiBaseUrl(),
-                        $useWebGrounding
-                    );
-                    $aiModelUsed = $useWebGrounding ? 'gemini_grounded' : 'gemini';
-                } catch (\Throwable $geminiError) {
-                    $zaiKey = trim((string) ($profile->zhipu_api_key ?? ''));
-                    if ($zaiKey !== '') {
-                        $reply = $this->askZai($zaiKey, $systemPrompt, $message, $history);
-                        $aiModelUsed = 'zai';
-                    } else {
-                        throw $geminiError;
-                    }
-                }
-            } elseif (in_array($provider, ['zai', 'zhipu'], true)) {
-                $reply = $this->askZai($profile->zhipu_api_key, $systemPrompt, $message, $history);
-                $aiModelUsed = 'zai';
-            } elseif ($provider === 'openai') {
-                $reply = $this->askOpenAI($profile->openai_api_key, $systemPrompt, $message, $history);
-                $aiModelUsed = 'openai';
-            } elseif (in_array($provider, ['deepseek', 'xai', 'openrouter', 'dashscope'], true)) {
-                $reply = $this->askOpenAICompatible($provider, $profile, $systemPrompt, $message, $history);
-                $aiModelUsed = $provider;
-            } else {
+            $routed = $this->callWithTieredRouting(
+                $profile,
+                $systemPrompt,
+                $message,
+                $history,
+                $useWebGrounding,
+                'web'
+            );
+            if ($routed === null) {
                 return null;
             }
+            $reply = $routed['reply'];
+            $aiModelUsed = $routed['model'];
 
             // Strip any accidental [SET_NAME:...] tag
             $reply = (string) preg_replace('/\[SET_NAME:.*?\]/', '', $reply);
@@ -580,6 +531,141 @@ class AiHandler
         }
     }
 
+    /**
+     * Route AI requests using cost-saving Tier 1 (Gemini) -> Tier 2 (Z.AI) -> Tier 3 (OpenAI USD last resort)
+     * with Redis circuit breakers and daily OpenAI budget protection.
+     *
+     * @return array{reply: string, model: string}|null
+     */
+    private function callWithTieredRouting(
+        AppProfile $profile,
+        string $systemPrompt,
+        string $message,
+        array $history,
+        bool $useWebGrounding,
+        string $scope = 'wa'
+    ): ?array {
+        $router = app(AiRouterService::class);
+        $provider = $profile->ai_provider ?? 'gemini';
+        $geminiKey = trim((string) ($profile->google_api_key ?? ''));
+        $zaiKey = trim((string) ($profile->zhipu_api_key ?? ''));
+        $openaiKey = trim((string) ($profile->openai_api_key ?? ''));
+        $lastError = null;
+
+        if ($provider === 'gemini') {
+            // Tier 1: Gemini (gratis & cepat, skip saat circuit breaker terbuka)
+            if ($geminiKey !== '' && $router->isAvailable('gemini')) {
+                try {
+                    $reply = $this->askGemini(
+                        $geminiKey,
+                        $systemPrompt,
+                        $message,
+                        $history,
+                        $profile->getGeminiBaseUrl(),
+                        $useWebGrounding
+                    );
+                    $router->recordSuccess('gemini');
+
+                    return ['reply' => $reply, 'model' => $useWebGrounding ? 'gemini_grounded' : 'gemini'];
+                } catch (\Throwable $e) {
+                    $lastError = $e;
+                    $router->recordFailure('gemini', AiRouterService::DEFAULT_FAILURE_THRESHOLD, AiRouterService::DEFAULT_GEMINI_COOLDOWN_SECONDS);
+                    try {
+                        Log::warning('AI Tier 1 (Gemini) gagal, mencoba Tier 2 (Z.AI): '.$e->getMessage());
+                    } catch (\Throwable) {
+                    }
+                }
+            }
+
+            // Tier 2: Z.AI / GLM (gratis/murah, agak lambat, circuit breaker terpisah)
+            if ($zaiKey !== '' && $router->isAvailable('zai')) {
+                try {
+                    $reply = $this->askZai($zaiKey, $systemPrompt, $message, $history);
+                    $router->recordSuccess('zai');
+
+                    return ['reply' => $reply, 'model' => 'zai'];
+                } catch (\Throwable $e) {
+                    $lastError = $e;
+                    $router->recordFailure('zai', AiRouterService::DEFAULT_FAILURE_THRESHOLD, AiRouterService::DEFAULT_ZAI_COOLDOWN_SECONDS);
+                    try {
+                        Log::warning('AI Tier 2 (Z.AI) gagal, mencoba Tier 3 (OpenAI darurat): '.$e->getMessage());
+                    } catch (\Throwable) {
+                    }
+                }
+            }
+
+            // Tier 3: OpenAI (USD berbayar — HANYA darurat saat Gemini & Z.AI gagal/cooldown + kuota harian)
+            if ($openaiKey !== '' && $router->isAvailable('openai') && $router->canSpendOpenAi($scope, AiRouterService::DEFAULT_OPENAI_DAILY_LIMIT)) {
+                try {
+                    $trimmedHistory = $router->trimHistoryForBudget($history, 6);
+                    $reply = $this->askOpenAI($openaiKey, $systemPrompt, $message, $trimmedHistory);
+                    $router->recordSuccess('openai');
+                    $router->recordOpenAiUsage($scope);
+
+                    return ['reply' => $reply, 'model' => 'openai_fallback'];
+                } catch (\Throwable $e) {
+                    $lastError = $e;
+                    $router->recordFailure('openai', AiRouterService::DEFAULT_FAILURE_THRESHOLD, AiRouterService::DEFAULT_OPENAI_COOLDOWN_SECONDS);
+                    try {
+                        Log::warning('AI Tier 3 (OpenAI darurat) gagal: '.$e->getMessage());
+                    } catch (\Throwable) {
+                    }
+                }
+            }
+
+            throw $lastError ?? new \Exception('Seluruh provider AI sedang tidak tersedia atau dalam cooldown.');
+        }
+
+        if (in_array($provider, ['zai', 'zhipu'], true)) {
+            if ($zaiKey !== '' && $router->isAvailable('zai')) {
+                try {
+                    $reply = $this->askZai($zaiKey, $systemPrompt, $message, $history);
+                    $router->recordSuccess('zai');
+
+                    return ['reply' => $reply, 'model' => 'zai'];
+                } catch (\Throwable $e) {
+                    $lastError = $e;
+                    $router->recordFailure('zai', AiRouterService::DEFAULT_FAILURE_THRESHOLD, AiRouterService::DEFAULT_ZAI_COOLDOWN_SECONDS);
+                }
+            }
+
+            if ($openaiKey !== '' && $router->isAvailable('openai') && $router->canSpendOpenAi($scope, AiRouterService::DEFAULT_OPENAI_DAILY_LIMIT)) {
+                try {
+                    $trimmedHistory = $router->trimHistoryForBudget($history, 6);
+                    $reply = $this->askOpenAI($openaiKey, $systemPrompt, $message, $trimmedHistory);
+                    $router->recordSuccess('openai');
+                    $router->recordOpenAiUsage($scope);
+
+                    return ['reply' => $reply, 'model' => 'openai_fallback'];
+                } catch (\Throwable $e) {
+                    $lastError = $e;
+                    $router->recordFailure('openai', AiRouterService::DEFAULT_FAILURE_THRESHOLD, AiRouterService::DEFAULT_OPENAI_COOLDOWN_SECONDS);
+                }
+            }
+
+            throw $lastError ?? new \Exception('Z.AI dan OpenAI cadangan sedang tidak tersedia.');
+        }
+
+        if ($provider === 'openai') {
+            if (! $router->canSpendOpenAi($scope, 100)) {
+                throw new \Exception('Batas kuota harian OpenAI tercapai.');
+            }
+            $trimmedHistory = $router->trimHistoryForBudget($history, 6);
+            $reply = $this->askOpenAI($openaiKey, $systemPrompt, $message, $trimmedHistory);
+            $router->recordOpenAiUsage($scope);
+
+            return ['reply' => $reply, 'model' => 'openai'];
+        }
+
+        if (in_array($provider, ['deepseek', 'xai', 'openrouter', 'dashscope'], true)) {
+            $reply = $this->askOpenAICompatible($provider, $profile, $systemPrompt, $message, $history);
+
+            return ['reply' => $reply, 'model' => $provider];
+        }
+
+        return null;
+    }
+
     private function askGemini($apiKey, $systemPrompt, $message, $history = [], ?string $baseUrl = null, bool $enableWebGrounding = false)
     {
         if (empty($apiKey)) {
@@ -621,11 +707,11 @@ class AiHandler
         // Firm timeout budget for Gemini (prioritize active fast models)
         $models = $enableWebGrounding
             ? [
-                ['name' => 'gemini-3.1-flash-lite', 'timeout' => 7],
-                ['name' => 'gemini-flash-lite-latest', 'timeout' => 5],
+                ['name' => 'gemini-3.1-flash-lite', 'timeout' => 6],
+                ['name' => 'gemini-flash-lite-latest', 'timeout' => 4],
             ]
             : [
-                ['name' => 'gemini-3.1-flash-lite', 'timeout' => 5],
+                ['name' => 'gemini-3.1-flash-lite', 'timeout' => 4],
                 ['name' => 'gemini-flash-lite-latest', 'timeout' => 3],
             ];
 
@@ -790,14 +876,15 @@ class AiHandler
         }
         $messages[] = ['role' => 'user', 'content' => $message];
 
-        // Firm ~15s fallback budget for Z.AI
+        // Firm ~12s fallback budget for Z.AI with IPv4 lock to avoid IPv6 hang
         $models = ['glm-4.5-flash'];
         $lastError = '';
 
         foreach ($models as $model) {
             try {
-                $response = Http::timeout(15)
-                    ->connectTimeout(4)
+                $response = Http::timeout(12)
+                    ->connectTimeout(3)
+                    ->withOptions(['force_ip_resolve' => 'v4'])
                     ->withHeaders([
                         'Authorization' => "Bearer {$apiKey}",
                         'Accept-Language' => 'id-ID,id;q=0.9,en-US;q=0.8',
@@ -807,7 +894,7 @@ class AiHandler
                         'thinking' => ['type' => 'disabled'],
                         'messages' => $messages,
                         'temperature' => 0.7,
-                        'max_tokens' => 768,
+                        'max_tokens' => 640,
                         'stream' => false,
                     ]);
 
@@ -833,7 +920,8 @@ class AiHandler
 
     private function askOpenAI($apiKey, $systemPrompt, $message, $history = [])
     {
-        if (empty($apiKey)) {
+        $apiKey = trim((string) $apiKey);
+        if ($apiKey === '') {
             throw new \Exception('OpenAI API Key belum diisi.');
         }
 
@@ -844,10 +932,13 @@ class AiHandler
         $messages[] = ['role' => 'user', 'content' => $message];
 
         $response = Http::withHeaders(['Authorization' => "Bearer {$apiKey}"])
-            ->timeout(15)
+            ->connectTimeout(4)
+            ->timeout(12)
+            ->withOptions(['force_ip_resolve' => 'v4'])
             ->post('https://api.openai.com/v1/chat/completions', [
                 'model' => 'gpt-4o-mini',
                 'messages' => $messages,
+                'max_tokens' => 550,
             ]);
 
         if ($response->successful()) {

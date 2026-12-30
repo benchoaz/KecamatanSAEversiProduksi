@@ -4,6 +4,7 @@ namespace App\Services\WhatsApp;
 
 use App\Models\AppProfile;
 use App\Models\PublicService;
+use App\Services\AI\AiRouterService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -344,38 +345,69 @@ TXT,
     protected function callConfiguredProvider(AppProfile $profile, string $systemPrompt, string $userPrompt): string
     {
         $provider = $profile->ai_provider ?? 'gemini';
+        $router = app(AiRouterService::class);
 
         if ($provider === 'gemini') {
             $geminiKey = trim((string) ($profile->google_api_key ?? ''));
-            if ($geminiKey !== '') {
+            $zaiKey = trim((string) ($profile->zhipu_api_key ?? ''));
+            $lastError = null;
+
+            if ($geminiKey !== '' && $router->isAvailable('gemini')) {
                 try {
-                    return $this->askGeminiJson($geminiKey, $profile->getGeminiBaseUrl(), $systemPrompt, $userPrompt);
+                    $result = $this->askGeminiJson($geminiKey, $profile->getGeminiBaseUrl(), $systemPrompt, $userPrompt);
+                    $router->recordSuccess('gemini');
+
+                    return $result;
                 } catch (\Throwable $e) {
-                    $zaiKey = trim((string) ($profile->zhipu_api_key ?? ''));
-                    if ($zaiKey !== '') {
-                        return $this->askOpenAiCompatibleJson(
-                            'https://api.z.ai/api/paas/v4/chat/completions',
-                            $zaiKey,
-                            'glm-4.5-flash',
-                            $systemPrompt,
-                            $userPrompt,
-                            ['thinking' => ['type' => 'disabled']]
-                        );
-                    }
-                    throw $e;
+                    $lastError = $e;
+                    $router->recordFailure('gemini', AiRouterService::DEFAULT_FAILURE_THRESHOLD, AiRouterService::DEFAULT_GEMINI_COOLDOWN_SECONDS);
                 }
             }
+
+            // Strictly Z.AI only as fallback (NEVER spend paid OpenAI USD on form extraction)
+            if ($zaiKey !== '' && $router->isAvailable('zai')) {
+                try {
+                    $result = $this->askOpenAiCompatibleJson(
+                        'https://api.z.ai/api/paas/v4/chat/completions',
+                        $zaiKey,
+                        'glm-4.5-flash',
+                        $systemPrompt,
+                        $userPrompt,
+                        ['thinking' => ['type' => 'disabled']]
+                    );
+                    $router->recordSuccess('zai');
+
+                    return $result;
+                } catch (\Throwable $e) {
+                    $lastError = $e;
+                    $router->recordFailure('zai', AiRouterService::DEFAULT_FAILURE_THRESHOLD, AiRouterService::DEFAULT_ZAI_COOLDOWN_SECONDS);
+                }
+            }
+
+            throw $lastError ?? new \RuntimeException('Gemini and Z.AI unavailable or in circuit cooldown.');
         }
 
         if (in_array($provider, ['zai', 'zhipu'], true)) {
-            return $this->askOpenAiCompatibleJson(
-                'https://api.z.ai/api/paas/v4/chat/completions',
-                trim((string) ($profile->zhipu_api_key ?? '')),
-                'glm-4.5-flash',
-                $systemPrompt,
-                $userPrompt,
-                ['thinking' => ['type' => 'disabled']]
-            );
+            if (! $router->isAvailable('zai')) {
+                throw new \RuntimeException('Z.AI circuit breaker is open.');
+            }
+
+            try {
+                $result = $this->askOpenAiCompatibleJson(
+                    'https://api.z.ai/api/paas/v4/chat/completions',
+                    trim((string) ($profile->zhipu_api_key ?? '')),
+                    'glm-4.5-flash',
+                    $systemPrompt,
+                    $userPrompt,
+                    ['thinking' => ['type' => 'disabled']]
+                );
+                $router->recordSuccess('zai');
+
+                return $result;
+            } catch (\Throwable $e) {
+                $router->recordFailure('zai', AiRouterService::DEFAULT_FAILURE_THRESHOLD, AiRouterService::DEFAULT_ZAI_COOLDOWN_SECONDS);
+                throw $e;
+            }
         }
 
         if ($provider === 'openai') {
@@ -491,8 +523,10 @@ TXT,
             'stream' => false,
         ], $extraBody);
 
-        $response = Http::timeout(4)
+        $timeout = str_contains($url, 'api.z.ai') ? 6 : 4;
+        $response = Http::timeout($timeout)
             ->connectTimeout(2)
+            ->withOptions(['force_ip_resolve' => 'v4'])
             ->withHeaders([
                 'Authorization' => "Bearer {$apiKey}",
                 'HTTP-Referer' => (string) config('app.url'),

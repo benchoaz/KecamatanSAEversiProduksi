@@ -217,11 +217,13 @@ class AiAssistantController extends Controller
 
     private function askOpenAI($apiKey, $systemPrompt, $message)
     {
-        if (empty($apiKey)) {
+        $apiKey = trim((string) $apiKey);
+        if ($apiKey === '') {
             throw new \Exception('API Key kosong.');
         }
         $response = Http::timeout(15)
             ->connectTimeout(5)
+            ->withOptions(['force_ip_resolve' => 'v4'])
             ->withHeaders(['Authorization' => "Bearer {$apiKey}"])
             ->post('https://api.openai.com/v1/chat/completions', [
                 'model' => 'gpt-4o-mini',
@@ -229,6 +231,7 @@ class AiAssistantController extends Controller
                     ['role' => 'system', 'content' => $systemPrompt],
                     ['role' => 'user', 'content' => $message],
                 ],
+                'max_tokens' => 550,
             ]);
         if ($response->successful()) {
             $data = $response->json();

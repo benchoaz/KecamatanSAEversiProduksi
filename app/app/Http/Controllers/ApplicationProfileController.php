@@ -294,16 +294,50 @@ class ApplicationProfileController extends Controller
 
                 return response()->json(['success' => false, 'message' => $lastMsg]);
             } elseif ($provider === 'openai') {
-                $response = \Illuminate\Support\Facades\Http::withHeaders(['Authorization' => "Bearer {$apiKey}"])
-                    ->timeout(10)->post('https://api.openai.com/v1/chat/completions', [
-                        'model' => 'gpt-3.5-turbo',
-                        'messages' => [['role' => 'user', 'content' => 'Test']],
-                    ]);
-                if ($response->successful()) {
-                    return response()->json(['success' => true]);
+                $apiKey = trim((string) $apiKey);
+                $models = ['gpt-4o-mini', 'gpt-4.1-mini'];
+                $lastMsg = 'Kunci OpenAI tidak valid.';
+
+                foreach ($models as $model) {
+                    $response = \Illuminate\Support\Facades\Http::withHeaders([
+                        'Authorization' => "Bearer {$apiKey}",
+                    ])
+                        ->connectTimeout(5)
+                        ->timeout(12)
+                        ->withOptions(['force_ip_resolve' => 'v4'])
+                        ->post('https://api.openai.com/v1/chat/completions', [
+                            'model' => $model,
+                            'messages' => [['role' => 'user', 'content' => 'OK']],
+                            'max_tokens' => 8,
+                        ]);
+
+                    if ($response->successful()) {
+                        if ($profile = \App\Models\AppProfile::first()) {
+                            $profile->update([
+                                'openai_api_key' => $apiKey,
+                                'is_ai_active' => true,
+                            ]);
+                            app(\App\Services\ApplicationProfileService::class)->clearCache();
+                        }
+
+                        return response()->json([
+                            'success' => true,
+                            'saved' => true,
+                            'model' => $model,
+                            'message' => "Koneksi OpenAI ({$model}) sukses dan API Key berhasil disimpan.",
+                        ]);
+                    }
+
+                    $errMsg = $response->json('error.message');
+                    $lastMsg = $errMsg ? "({$response->status()}) {$errMsg}" : "HTTP {$response->status()} ({$model})";
+
+                    // Do not retry other models on auth, permission, or quota errors
+                    if (in_array($response->status(), [401, 403, 429], true)) {
+                        break;
+                    }
                 }
 
-                return response()->json(['success' => false, 'message' => 'Kunci OpenAI tidak valid.']);
+                return response()->json(['success' => false, 'message' => $lastMsg]);
             }
             // For Deepseek, xAI, OpenRouter, DashScope
             else {
