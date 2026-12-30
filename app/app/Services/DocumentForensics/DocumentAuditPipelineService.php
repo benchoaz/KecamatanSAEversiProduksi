@@ -230,8 +230,16 @@ class DocumentAuditPipelineService
             $aiIndikasiFisik = strtolower(trim((string) ($aiData['tipe_dokumen_fisik'] ?? '')));
 
             if ($prep['is_pdf']) {
-                // Official SIAK/BSrE PDFs (Permendagri 109/2019) are natively monochrome HVS + QR TTE, NOT photocopies
-                $modeFisik = ($qrStatusRaw === 'valid_official') ? 'digital_tte' : 'dokumen_pdf';
+                $pyhankoForMode = is_array($prep['metadata']['pyhanko_signature'] ?? null) ? $prep['metadata']['pyhanko_signature'] : null;
+                $pdfSigForMode = is_array($prep['metadata']['pdf_signature'] ?? null) ? $prep['metadata']['pdf_signature'] : null;
+                $effSigForMode = ($pyhankoForMode && ($pyhankoForMode['checked'] ?? false)) ? $pyhankoForMode : $pdfSigForMode;
+                $hasIntactPdfSig = $effSigForMode
+                    && ($effSigForMode['checked'] ?? false)
+                    && ($effSigForMode['has_signature'] ?? false)
+                    && ! ($effSigForMode['modified_after_signing'] ?? false);
+
+                // Official SIAK/BSrE PDFs (Permendagri 109/2019) require BOTH official QR and intact cryptographic signature
+                $modeFisik = ($qrStatusRaw === 'valid_official' && $hasIntactPdfSig) ? 'digital_tte' : 'dokumen_pdf';
             } elseif ($aiIndikasiFisik === 'foto_layar') {
                 $modeFisik = 'foto_layar';
             } elseif ($modeFisik === 'fotokopi' || ($modeFisik !== 'berwarna' && $aiIndikasiFisik === 'fotokopi')) {
@@ -507,6 +515,8 @@ Pemeriksaan khusus edit teks:
 - Pada KTP-el / dokumen cetak: periksa kontinuitas pola latar belakang (garis biru/guilloche) tepat di belakang teks Nama, Tanggal Lahir, dan Alamat (editan sering memutus pola latar atau menyisakan bercak polos).
 - Pada dokumen tulisan tangan (Surat Keterangan Lahir/SKL bidan, Buku Nikah, Ijazah lama, surat tulis tangan): periksa penimpaan tinta/angka menebal (mis. 1->4, 3->8, 0->6), bekas tip-ex/kerokan/garis formulir terputus, perbedaan warna/ketebalan pulpen, perbedaan gaya tulisan antar kolom, serta ada/tidaknya paraf & stempel koreksi.
 - Pada Ijazah (SD/SMP/SMA/SMK/MA/Perguruan Tinggi): ekstrak nisn (10 digit) dan no_ijazah; periksa apakah pasfoto tertimpa sebagian oleh cap tiga jari/stempel instansi (bila pasfoto tampak bersih menempel di atas stempel yang terpotong, set pasfoto_tidak_tertimpa_stempel = true).
+- Periksa watermark/teks penanda tidak resmi (SIMULASI, SPECIMEN, CONTOH, SAMPLE, BUKAN DOKUMEN RESMI, TEST, DRAFT) di mana pun termasuk teks miring/transparan/merah. Bila ada, WAJIB skor_visual 0-5.
+- Periksa ciri template/generator AI: font angka tidak standar, campuran font, tata letak tabel tidak sesuai blanko resmi, teks 'ditandatangani elektronik' tanpa unsur resmi.
 
 Ringkasan teknis awal: {$compactJson}{$extraBlock}{$noteLine}
 
@@ -514,7 +524,7 @@ Rubrik skor_visual (WAJIB isi integer 0-25, semakin tinggi = visual makin wajar 
 - 22-25: Font, kelurusan baris, latar belakang, foto, dan tata letak konsisten dengan standar dokumen resmi (termasuk bila ada watermark pemindai HP biasa).
 - 16-21: Umumnya wajar namun agak buram, miring, pantulan cahaya, atau kompresi cukup berat.
 - 8-15: Ada kejanggalan visual/tipografi ringan (misal ketajaman teks tidak seragam atau spasi janggal) yang perlu dicek fisik.
-- 0-7: Tampak jelas indikasi tempelan/suntingan kasar atau gambar tidak terbaca sama sekali.
+- 0-7: Tampak jelas indikasi tempelan/suntingan kasar, watermark simulasi/specimen/bukan dokumen resmi, atau gambar tidak terbaca sama sekali.
 
 Keluarkan HANYA JSON valid:
 {
@@ -523,6 +533,9 @@ Keluarkan HANYA JSON valid:
   "tipe_dokumen_fisik": "berwarna | fotokopi | foto_layar | tidak_jelas",
   "kualitas_gambar": "jelas | sedang | buram_tidak_terbaca",
   "watermark_pemindai": false,
+  "watermark_tidak_resmi": false,
+  "teks_watermark": null,
+  "indikasi_template_atau_ai": false,
   "indikasi_edit_teks": {
     "dokumen_tulisan_tangan": false,
     "timpaan_tinta": false,
@@ -1001,11 +1014,54 @@ PROMPT;
             }
         }
 
+        $qr = $layer0['qr_verification'] ?? [];
+        $qrStatus = $qr['qr_status'] ?? 'not_detected';
+        $hasNonOfficialMarker = false;
+        $tteClaimNoSig = false;
+        $nonOfficialMarkerSnippet = '';
+
         $pdfStructScore = is_array($meta['pdf_structure'] ?? null) ? $meta['pdf_structure'] : null;
         if ($pdfStructScore && ($pdfStructScore['checked'] ?? false) && ($pdfStructScore['suspicious_font_detected'] ?? false)) {
             $scoreForensic -= 8;
             $forensicReasons[] = 'Pola font PDF tidak lazim (-8)';
             $temuan[] = (string) ($pdfStructScore['summary'] ?? 'Terdeteksi campuran/jenis font PDF yang tidak lazim.');
+        }
+
+        $markers = is_array($pdfStructScore['non_official_markers'] ?? null)
+            ? array_values(array_filter(array_map(static fn ($m) => trim((string) $m), $pdfStructScore['non_official_markers'])))
+            : [];
+        $aiWatermark = (bool) ($aiData['watermark_tidak_resmi'] ?? false);
+        $aiWatermarkText = trim((string) ($aiData['teks_watermark'] ?? ''));
+        $hasNonOfficialMarker = ! empty($markers) || $aiWatermark;
+        if ($hasNonOfficialMarker) {
+            $rawSnippet = ! empty($markers) ? implode(', ', $markers) : ($aiWatermarkText !== '' ? $aiWatermarkText : 'watermark tidak resmi');
+            $nonOfficialMarkerSnippet = mb_substr($rawSnippet, 0, 80);
+            $markerMsg = "Dokumen memuat penanda tidak resmi (SIMULASI/SPECIMEN/BUKAN DOKUMEN RESMI): {$nonOfficialMarkerSnippet}";
+            $forensicReasons[] = $markerMsg;
+            $temuan[] = $markerMsg.'.';
+        }
+
+        $pdfSigChecked = (bool) ($effectivePdfSig['checked'] ?? false);
+        $hasPdfSig = (bool) ($effectivePdfSig['has_signature'] ?? false);
+        $tteClaimText = (bool) ($pdfStructScore['tte_claim_text'] ?? false);
+        $tteClaimNoSig = ($tteClaimText || ($modeFisik === 'dokumen_pdf' && $qrStatus === 'valid_official'))
+            && $pdfSigChecked
+            && ! $hasPdfSig;
+        if ($tteClaimNoSig) {
+            $scoreForensic -= 12;
+            $forensicReasons[] = 'Mengklaim TTE BSrE tetapi tidak ada tanda tangan digital kriptografis (-12)';
+            $temuan[] = 'PDF memuat klaim TTE BSrE/elektronik atau QR resmi tetapi tidak memiliki tanda tangan digital kriptografis (PDF SIAK/BSrE asli selalu bertanda tangan digital).';
+        }
+
+        if (($pdfStructScore['mixed_embedding'] ?? false) && $pdfSigChecked && ! $hasPdfSig) {
+            $scoreForensic -= 5;
+            $forensicReasons[] = 'Campuran font tertanam & tidak tertanam (indikasi teks sisipan) (-5)';
+            $temuan[] = 'PDF mencampur font tertanam (embedded) dan tidak tertanam (non-embedded) tanpa tanda tangan digital — indikasi teks sisipan.';
+        }
+
+        if (($meta['producer_missing'] ?? false) && $pdfSigChecked && ! $hasPdfSig) {
+            $scoreForensic -= 3;
+            $forensicReasons[] = 'Metadata Producer/Creator PDF dihapus (-3)';
         }
 
         $scoreForensic = max(0, min(25, $scoreForensic));
@@ -1091,6 +1147,13 @@ PROMPT;
             }
         }
 
+        $isTemplateOrAi = (bool) ($aiData['indikasi_template_atau_ai'] ?? false);
+        if ($isTemplateOrAi) {
+            $scoreVisual = min($scoreVisual, 10);
+            $visualReasons[] = 'Indikasi tampilan template/generator AI non-standar';
+            $temuan[] = 'Observasi AI mendeteksi ciri template/generator non-standar (font angka, campuran font, atau tata letak tidak sesuai blanko resmi).';
+        }
+
         if ($kualitasGambar === 'buram_tidak_terbaca') {
             $scoreVisual = min($scoreVisual, 5);
             $visualReasons[] = 'Gambar terlalu buram/terpotong';
@@ -1104,8 +1167,6 @@ PROMPT;
         // ============================================================
         $scoreCompleteness = 15;
         $completenessReasons = [];
-        $qr = $layer0['qr_verification'] ?? [];
-        $qrStatus = $qr['qr_status'] ?? 'not_detected';
         $expectsQr = ! str_contains($jenisDokumen, 'ktp')
             && ! str_contains($jenisDokumen, 'buku nikah')
             && ! $isIjazah
@@ -1125,8 +1186,14 @@ PROMPT;
             $completenessReasons[] = 'Pola QR buram/tidak terbaca (-8)';
             $temuan[] = 'Terdeteksi pola menyerupai QR Code namun tidak terbaca jelas — sarankan pemindaian ulang atau cek langsung berkas asli.';
         } elseif ($qrStatus === 'valid_official') {
-            $completenessReasons[] = 'QR domain HTTPS resmi terdeteksi';
-            $temuan[] = 'QR Code mengarah ke domain resmi HTTPS pemerintah — tetap verifikasi isi halamannya secara langsung.';
+            if ($tteClaimNoSig) {
+                $scoreCompleteness -= 7;
+                $completenessReasons[] = 'QR hanya mengarah ke domain resmi; isi & tanda tangan belum terverifikasi (-7)';
+                $temuan[] = 'QR Code mengarah ke domain resmi HTTPS pemerintah, tetapi isi halaman belum diverifikasi dan PDF tidak bertanda tangan digital.';
+            } else {
+                $completenessReasons[] = 'QR domain HTTPS resmi terdeteksi';
+                $temuan[] = 'QR Code mengarah ke domain resmi HTTPS pemerintah — tetap verifikasi isi halamannya secara langsung.';
+            }
         }
 
         if ($kualitasGambar === 'buram_tidak_terbaca') {
@@ -1162,6 +1229,12 @@ PROMPT;
         if (($hasInkOverwrite || $hasTipex || $hasBrokenBg || $hasUnstampedPhoto) && ! $hasParafKoreksi) {
             $totalScore = min($totalScore, $hasUnstampedPhoto ? 60 : 65);
         }
+        if ($tteClaimNoSig) {
+            $totalScore = min($totalScore, 60);
+        }
+        if ($hasNonOfficialMarker) {
+            $totalScore = min($totalScore, 25);
+        }
 
         $totalScore = max(0, min(100, $totalScore));
 
@@ -1177,6 +1250,9 @@ PROMPT;
         }
 
         // Build concrete, document-specific operational recommendation
+        $criticalNote = $hasNonOfficialMarker
+            ? 'Dokumen memuat watermark/penanda SIMULASI/BUKAN DOKUMEN RESMI — tolak dan minta dokumen asli.'
+            : null;
         $rekomendasi = $this->buildSpecificRecommendation(
             $status,
             $totalScore,
@@ -1185,7 +1261,9 @@ PROMPT;
             array_merge($dataReasons, $forensicReasons, $visualReasons, $completenessReasons),
             $consistency['domicile_note'],
             $qrStatus,
-            $handwritingWarning
+            $handwritingWarning,
+            $criticalNote,
+            $qrStatus === 'valid_official' && $tteClaimNoSig
         );
 
         // Extract safe official HTTPS QR URL for 1-click officer verification in UI
@@ -1291,7 +1369,7 @@ PROMPT;
                 'detail' => ! $forensicAvailable
                     ? 'Tidak diperiksa (OpenCV offline)'
                     : match ($qrStatus) {
-                        'valid_official' => 'Domain HTTPS resmi terdeteksi',
+                        'valid_official' => 'QR mengarah ke domain HTTPS resmi (isi halaman belum diverifikasi)',
                         'decoded_non_official' => 'QR mengarah ke domain non-resmi/non-HTTPS',
                         'qr_blurry_unreadable' => $expectsQr ? 'Pola QR buram/tidak terbaca' : 'Tidak wajib pada jenis dokumen ini',
                         default => $expectsQr ? 'Tidak ada QR terdeteksi' : 'Tidak wajib pada jenis dokumen ini',
@@ -1359,11 +1437,25 @@ PROMPT;
 
         $pdfStruct = is_array($meta['pdf_structure'] ?? null) ? $meta['pdf_structure'] : null;
         if ($pdfStruct && ($pdfStruct['checked'] ?? false)) {
+            $structHasIssue = ($pdfStruct['suspicious_font_detected'] ?? false)
+                || ! empty($markers)
+                || (bool) ($pdfStruct['mixed_embedding'] ?? false);
             $kelengkapan[] = [
                 'key' => 'pdf_structure',
                 'label' => 'Struktur Teks & Font PDF',
-                'status' => ($pdfStruct['suspicious_font_detected'] ?? false) ? 'indikasi' : 'ok',
+                'status' => $structHasIssue ? 'indikasi' : 'ok',
                 'detail' => (string) ($pdfStruct['summary'] ?? '-'),
+            ];
+        }
+
+        if (($pdfStruct && ($pdfStruct['checked'] ?? false)) || array_key_exists('watermark_tidak_resmi', $aiData)) {
+            $kelengkapan[] = [
+                'key' => 'non_official_marker',
+                'label' => 'Penanda Dokumen Tidak Resmi (Watermark)',
+                'status' => $hasNonOfficialMarker ? 'indikasi' : 'ok',
+                'detail' => $hasNonOfficialMarker
+                    ? 'Terdeteksi penanda tidak resmi: '.$nonOfficialMarkerSnippet
+                    : 'Tidak ditemukan watermark simulasi/specimen/tidak resmi',
             ];
         }
 
@@ -1589,9 +1681,15 @@ PROMPT;
         array $deductions,
         ?string $domicileNote,
         string $qrStatus,
-        ?string $handwritingWarning = null
+        ?string $handwritingWarning = null,
+        ?string $criticalNote = null,
+        bool $qrWithoutSignature = false
     ): string {
         $parts = [];
+
+        if ($status === DocumentScreening::STATUS_STRONG_INDICATION && $criticalNote) {
+            $parts[] = $criticalNote;
+        }
 
         if ($handwritingWarning) {
             $parts[] = $handwritingWarning;
@@ -1622,7 +1720,11 @@ PROMPT;
         }
 
         if ($qrStatus === 'valid_official') {
-            $parts[] = 'Klik tautan atau pindai QR Code TTE resmi untuk mencocokkan Nama, Alamat, dan Tanggal Lahir langsung di portal Dukcapil/BSrE.';
+            if ($qrWithoutSignature) {
+                $parts[] = 'Pindai QR dan pastikan halaman yang terbuka benar-benar menampilkan data yang sama (nama/No. KK); domain resmi saja tidak membuktikan keaslian.';
+            } else {
+                $parts[] = 'Klik tautan atau pindai QR Code TTE resmi untuk mencocokkan Nama, Alamat, dan Tanggal Lahir langsung di portal Dukcapil/BSrE.';
+            }
         }
 
         if ($domicileNote) {

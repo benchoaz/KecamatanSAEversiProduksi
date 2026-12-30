@@ -216,6 +216,7 @@ class DocumentPreprocessorService
             'producer' => null,
             'creator' => null,
             'author' => null,
+            'producer_missing' => false,
             'creation_date' => null,
             'mod_date' => null,
             'pages' => null,
@@ -249,6 +250,7 @@ class DocumentPreprocessorService
             $info['producer'] = $map['producer'] ?? null;
             $info['creator'] = $map['creator'] ?? null;
             $info['author'] = $map['author'] ?? null;
+            $info['producer_missing'] = ($info['producer'] === null && $info['creator'] === null);
             $info['creation_date'] = $map['creationdate'] ?? null;
             $info['mod_date'] = $map['moddate'] ?? null;
             $info['pages'] = isset($map['pages']) ? (int) $map['pages'] : null;
@@ -473,7 +475,7 @@ class DocumentPreprocessorService
     /**
      * Inspect PDF font inventory (pdffonts) and text layer (pdftotext) to spot inserted fonts or image-only PDFs.
      *
-     * @return array{checked: bool, has_text_layer: bool, font_count: int, fonts_sample: array<int, string>, anomalous_fonts: array<int, string>, suspicious_font_detected: bool, summary: string}
+     * @return array{checked: bool, has_text_layer: bool, font_count: int, fonts_sample: array<int, string>, anomalous_fonts: array<int, string>, non_embedded_fonts: array<int, string>, mixed_embedding: bool, non_official_markers: array<int, string>, tte_claim_text: bool, suspicious_font_detected: bool, summary: string}
      */
     public function extractPdfStructure(string $path): array
     {
@@ -483,6 +485,10 @@ class DocumentPreprocessorService
             'font_count' => 0,
             'fonts_sample' => [],
             'anomalous_fonts' => [],
+            'non_embedded_fonts' => [],
+            'mixed_embedding' => false,
+            'non_official_markers' => [],
+            'tte_claim_text' => false,
             'suspicious_font_detected' => false,
             'summary' => 'Pemeriksaan struktur font/teks PDF tidak tersedia.',
         ];
@@ -505,6 +511,8 @@ class DocumentPreprocessorService
 
         $fonts = [];
         $anomalousFonts = [];
+        $embeddedFonts = [];
+        $nonEmbeddedFonts = [];
         $suspiciousFontKeywords = ['canva', 'picsart', 'pixellab', 'comic sans', 'lobster', 'pacifico', 'impact'];
 
         if ($fontCode === 0 && count($fontOut) > 2) {
@@ -518,6 +526,14 @@ class DocumentPreprocessorService
                     $name = preg_replace('/^[A-Z]{6}\+/', '', $parts[0]) ?: $parts[0];
                     $fonts[] = $name;
 
+                    if (preg_match('/\s(yes|no)\s+(yes|no)\s+(yes|no)\s+\d+\s+\d+\s*$/', $trimmed, $embMatch)) {
+                        if ($embMatch[1] === 'yes') {
+                            $embeddedFonts[] = $name;
+                        } else {
+                            $nonEmbeddedFonts[] = $name;
+                        }
+                    }
+
                     $lowerName = strtolower($name);
                     foreach ($suspiciousFontKeywords as $kw) {
                         if (str_contains($lowerName, $kw)) {
@@ -530,12 +546,41 @@ class DocumentPreprocessorService
         }
         $uniqueFonts = array_values(array_unique($fonts));
         $anomalousFonts = array_values(array_unique($anomalousFonts));
+        $embeddedFonts = array_values(array_unique($embeddedFonts));
+        $nonEmbeddedFonts = array_values(array_unique($nonEmbeddedFonts));
+        $mixedEmbedding = ! empty($embeddedFonts) && ! empty($nonEmbeddedFonts);
+
         $rawText = trim(implode("\n", $textOut));
         $hasText = mb_strlen($rawText) >= 20;
 
+        $norm = mb_strtoupper((string) preg_replace('/\s+/', ' ', $rawText));
+        $markerPatterns = [
+            'SIMULASI' => '/\bSIMULASI\b/u',
+            'SPECIMEN' => '/\bSPECIMEN\b/u',
+            'SPESIMEN' => '/\bSPESIMEN\b/u',
+            'SAMPLE' => '/\bSAMPLE\b/u',
+            'CONTOH DOKUMEN' => '/\bCONTOH\s+DOKUMEN\b/u',
+            'BUKAN DOKUMEN RESMI' => '/\bBUKAN\s+DOKUMEN\s+RESMI\b/u',
+            'TIDAK SAH' => '/\bTIDAK\s+SAH\b/u',
+            'TEST SCREENING' => '/\bTEST\s+SCREENING\b/u',
+            'DOKUMEN UJI' => '/\bDOKUMEN\s+UJI\b/u',
+            'DRAFT' => '/\bDRAFT\b/u',
+            'WATERMARK' => '/\bWATERMARK\b/u',
+        ];
+        $nonOfficialMarkers = [];
+        foreach ($markerPatterns as $label => $pattern) {
+            if (preg_match($pattern, $norm)) {
+                $nonOfficialMarkers[] = $label;
+            }
+        }
+        $nonOfficialMarkers = array_values(array_unique($nonOfficialMarkers));
+        $tteClaimText = (bool) preg_match('/DITANDATANGANI SECARA ELEKTRONIK|SERTIFIKAT ELEKTRONIK|BSRE|BALAI SERTIFIKASI ELEKTRONIK/u', $norm);
+
         $suspiciousFontDetected = ! empty($anomalousFonts) || ($hasText && count($uniqueFonts) >= 8);
 
-        if (! empty($anomalousFonts)) {
+        if (! empty($nonOfficialMarkers)) {
+            $summary = 'Teks PDF memuat penanda dokumen tidak resmi: '.implode(', ', $nonOfficialMarkers).'.';
+        } elseif (! empty($anomalousFonts)) {
             $summary = 'Terdeteksi font tidak lazim pada dokumen resmi: '.implode(', ', array_slice($anomalousFonts, 0, 4)).'.';
         } elseif ($hasText && count($uniqueFonts) >= 8) {
             $summary = 'PDF menggunakan banyak variasi font ('.count($uniqueFonts).' jenis) — perlu cek apakah ada sisipan teks.';
@@ -551,6 +596,10 @@ class DocumentPreprocessorService
             'font_count' => count($uniqueFonts),
             'fonts_sample' => array_slice($uniqueFonts, 0, 8),
             'anomalous_fonts' => $anomalousFonts,
+            'non_embedded_fonts' => $nonEmbeddedFonts,
+            'mixed_embedding' => $mixedEmbedding,
+            'non_official_markers' => $nonOfficialMarkers,
+            'tte_claim_text' => $tteClaimText,
             'suspicious_font_detected' => $suspiciousFontDetected,
             'summary' => $summary,
         ];
