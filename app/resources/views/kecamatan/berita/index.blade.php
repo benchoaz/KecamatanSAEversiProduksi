@@ -207,6 +207,7 @@
                                 <tr>
                                     <th class="px-4 py-3 text-slate-500 uppercase small fw-bold" style="width: 50px;">No</th>
                                     <th class="px-4 py-3 text-slate-500 uppercase small fw-bold">Banner</th>
+                                    <th class="px-4 py-3 text-slate-500 uppercase small fw-bold">Posisi Slot</th>
                                     <th class="px-4 py-3 text-slate-500 uppercase small fw-bold">Tautan</th>
                                     <th class="px-4 py-3 text-slate-500 uppercase small fw-bold">Status</th>
                                     <th class="px-4 py-3 text-slate-500 uppercase small fw-bold">Prioritas</th>
@@ -220,16 +221,19 @@
                                         <td class="px-4 py-3">
                                             <div class="d-flex align-items-center">
                                                 <div class="flex-shrink-0 me-3">
-                                                    <img src="{{ asset('storage/' . $banner->image_path) }}"
-                                                        class="rounded-3 shadow-sm object-cover" width="120" height="40" style="object-fit: cover; width: 120px; height: 40px;" alt="">
+                                                    <img src="{{ $banner->image_url }}"
+                                                        class="rounded-3 shadow-sm object-cover" width="120" height="40" style="object-fit: cover; width: 120px; height: 40px;" alt="{{ $banner->title }}">
                                                 </div>
                                                 <div class="fw-bold text-slate-800">{{ $banner->title }}</div>
                                             </div>
                                         </td>
+                                        <td class="px-4 py-3">
+                                            <span class="badge bg-slate-100 text-slate-700 border border-slate-200 rounded-pill px-3 fw-medium">{{ $banner->position_label }}</span>
+                                        </td>
                                         <td class="px-4 py-3 text-slate-500 small">
-                                            @if($banner->link_url)
-                                                <a href="{{ $banner->link_url }}" target="_blank" class="text-blue-500 hover:underline">
-                                                    {{ Str::limit($banner->link_url, 40) }}
+                                            @if($banner->safe_link_url)
+                                                <a href="{{ $banner->safe_link_url }}" target="_blank" rel="noopener noreferrer" class="text-blue-500 hover:underline">
+                                                    {{ Str::limit($banner->safe_link_url, 40) }}
                                                 </a>
                                             @else
                                                 <span class="text-slate-300 italic">Tidak ada tautan</span>
@@ -270,7 +274,7 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="6" class="py-5 text-center">
+                                        <td colspan="7" class="py-5 text-center">
                                             <div class="opacity-20 mb-3">
                                                 <i class="fas fa-ad fa-3x text-slate-300"></i>
                                             </div>

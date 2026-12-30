@@ -64,15 +64,30 @@
                                 @enderror
                             </div>
 
+                            <div class="mb-4">
+                                <label class="form-label fw-bold text-slate-700" for="banner-position">Posisi Slot Tampilan</label>
+                                <select name="position" id="banner-position" class="form-select rounded-3 @error('position') is-invalid @enderror">
+                                    @foreach(\App\Models\NewsBanner::POSITIONS as $posKey => $posLabel)
+                                        <option value="{{ $posKey }}" {{ old('position', \App\Models\NewsBanner::POSITION_AUTO) === $posKey ? 'selected' : '' }}>
+                                            {{ $posLabel }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                                <div class="form-text small">Pilih slot spesifik di portal /berita, atau biarkan Otomatis untuk mengisi slot kosong.</div>
+                                @error('position')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+
                             <div class="row mb-4">
                                 <div class="col-md-6">
                                     <label class="form-label fw-bold text-slate-700">Prioritas Tampilan</label>
-                                    <input type="number" name="priority" class="form-control rounded-3" value="0" min="0">
+                                    <input type="number" name="priority" class="form-control rounded-3" value="{{ old('priority', 0) }}" min="0" max="9999">
                                     <div class="form-text small">Angka lebih tinggi akan muncul lebih atas.</div>
                                 </div>
                                 <div class="col-md-6 d-flex align-items-center">
                                     <div class="form-check form-switch mt-3">
-                                        <input class="form-check-input" type="checkbox" name="is_active" id="isActive" checked>
+                                        <input class="form-check-input" type="checkbox" name="is_active" id="isActive" value="1" {{ old('is_active', true) ? 'checked' : '' }}>
                                         <label class="form-check-label fw-bold text-slate-700 ms-2" for="isActive">Aktifkan Sekarang</label>
                                     </div>
                                 </div>
