@@ -8,8 +8,11 @@ use App\Models\MasterLayanan;
 use App\Models\PublicService;
 use App\Models\PublicServiceAttachment;
 use App\Models\ServiceNode;
+use App\Services\DesaConfirmationService;
+use App\Services\WhatsApp\ServiceMemoryMatcher;
 use App\Traits\HasWhatsAppNotifications;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -33,7 +36,7 @@ class LayananController extends Controller
             abort(404);
         }
 
-        $activeServiceNotices = app(\App\Services\WhatsApp\ServiceMemoryMatcher::class)->getActiveNoticesForService($layanan);
+        $activeServiceNotices = app(ServiceMemoryMatcher::class)->getActiveNoticesForService($layanan);
 
         // Jika layanan terdaftar namun sedang dinonaktifkan sementara, redirect ramah ke /layanan (jangan layar 404 kosong)
         if (! $layanan->is_active) {
@@ -200,8 +203,9 @@ class LayananController extends Controller
                     if (! $fresh) {
                         return;
                     }
+                    app(DesaConfirmationService::class)->initiateIfRequired($fresh);
+                    $fresh->refresh();
                     $this->sendWaNotification($fresh, 'submission');
-                    app(\App\Services\DesaConfirmationService::class)->initiateIfRequired($fresh);
                 });
 
                 return response()->json([
@@ -489,8 +493,9 @@ class LayananController extends Controller
                     if (! $fresh) {
                         return;
                     }
+                    app(DesaConfirmationService::class)->initiateIfRequired($fresh);
+                    $fresh->refresh();
                     $this->sendWaNotification($fresh, 'submission');
-                    app(\App\Services\DesaConfirmationService::class)->initiateIfRequired($fresh);
                 });
 
                 return response()->json([
@@ -593,7 +598,7 @@ class LayananController extends Controller
      * Validate uploaded image attachments are readable and meet minimum resolution (>= 320x320 px)
      * so forensic/OCR screening stays reliable. PDFs are skipped here.
      *
-     * @param  array<int, \Illuminate\Http\UploadedFile|null>  $files
+     * @param  array<int, UploadedFile|null>  $files
      */
     private function validateAttachmentImages(array $files): ?string
     {

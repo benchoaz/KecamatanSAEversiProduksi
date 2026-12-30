@@ -180,7 +180,7 @@ class WeatherService
                 continue;
             }
 
-            if (! $time || $time->diffInDays($now) > 1) {
+            if (! $time || abs($time->diffInDays($now, true)) > 1) {
                 continue;
             }
 

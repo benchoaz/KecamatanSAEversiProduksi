@@ -13,6 +13,7 @@ use App\Models\WaNewsSession;
 use App\Models\WaUmkmPromoSession;
 use App\Services\UmkmBlastingService;
 use App\Services\UmkmMarketingAiService;
+use App\Services\UmkmTakedownService;
 use App\Support\PhoneNormalizer;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
@@ -134,7 +135,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
 
         // Anti-duplikat webhook dalam 10 detik terakhir
         $msgHash = hash('sha256', $trimmed.'|'.(string) $mediaInput);
-        if ($activeSession->last_message_hash === $msgHash && $activeSession->updated_at?->diffInSeconds(now()) <= 10) {
+        if ($activeSession->last_message_hash === $msgHash && $activeSession->updated_at !== null && abs($activeSession->updated_at->diffInSeconds(now(), true)) <= 10) {
             return $this->reply('umkm_promo_duplicate', '⏳ Pesan sebelumnya sedang diproses, mohon tunggu sebentar.');
         }
 
@@ -204,7 +205,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             $mediaPaths[] = $stored;
             $session->update(['media_paths' => $mediaPaths]);
             if ($text === '') {
-                return $this->reply('umkm_promo_media', "📷 Foto produk tersimpan (total ".count($mediaPaths)." foto).\nSilakan balas *1* (Mode Panduan) atau *2* (Mode Cerita Bebas).");
+                return $this->reply('umkm_promo_media', '📷 Foto produk tersimpan (total '.count($mediaPaths)." foto).\nSilakan balas *1* (Mode Panduan) atau *2* (Mode Cerita Bebas).");
             }
         }
 
@@ -841,7 +842,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         }
 
         $finalReason = $reason !== '' ? $reason : 'Penarikan promosi via WA Admin ('.$trusted->name.')';
-        $res = app(\App\Services\UmkmTakedownService::class)->withdrawCampaign(
+        $res = app(UmkmTakedownService::class)->withdrawCampaign(
             $campaign,
             'wa_admin:'.$trusted->name,
             $finalReason,
@@ -885,7 +886,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             return $this->reply('umkm_promo_not_found', "Kampanye promosi #{$campaignId} tidak ditemukan.");
         }
 
-        $res = app(\App\Services\UmkmTakedownService::class)->completeAllManualTakedown(
+        $res = app(UmkmTakedownService::class)->completeAllManualTakedown(
             $campaign,
             'wa_admin:'.$trusted->name
         );

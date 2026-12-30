@@ -392,14 +392,15 @@ class MusdesController extends Controller
         } elseif ($type === 'absen') {
             $filename = "Draft_Daftar_Hadir_Musdes_{$desaName}.doc";
 
-            // Ambil jumlah undangan dari submission jika ada di request id
+            // Ambil jumlah undangan dari submission jika ada di request id (strictly scoped to own desa)
             $jumlahUndangan = 15;
             if ($request->submission_id) {
-                $sub = DesaSubmission::find($request->submission_id);
+                $sub = DesaSubmission::where('desa_id', auth()->user()->desa_id)->find($request->submission_id);
                 if ($sub) {
                     $jumlahUndangan = $sub->details->where('field_key', 'jumlah_undangan')->first()->field_value ?? 15;
                 }
             }
+            $jumlahUndangan = min(500, max(10, (int) $jumlahUndangan));
 
             $content = "
                 <h2 style='text-align:center;'>DAFTAR HADIR PESERTA</h2>
@@ -416,7 +417,7 @@ class MusdesController extends Controller
                         </tr>
                     </thead>
                     <tbody>
-                        ".implode('', array_map(fn ($i) => "<tr><td style='text-align:center;'>{$i}</td><td></td><td></td><td>".($i % 2 != 0 ? "{$i}. " : "&nbsp;&nbsp;&nbsp;&nbsp;{$i}. ").'</td></tr>', range(1, max(10, $jumlahUndangan))))."
+                        ".implode('', array_map(fn ($i) => "<tr><td style='text-align:center;'>{$i}</td><td></td><td></td><td>".($i % 2 != 0 ? "{$i}. " : "&nbsp;&nbsp;&nbsp;&nbsp;{$i}. ").'</td></tr>', range(1, $jumlahUndangan)))."
                     </tbody>
                 </table>
                 <br><br>

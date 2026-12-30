@@ -5,6 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 
 class ServiceNode extends Model
 {
@@ -20,6 +22,8 @@ class ServiceNode extends Model
         'is_active',
         'show_identity_form',
         'requirement_text',
+        'handler_scope',
+        'requires_camat_sign',
     ];
 
     protected $casts = [
@@ -28,6 +32,7 @@ class ServiceNode extends Model
         'depth' => 'integer',
         'urutan' => 'integer',
         'show_identity_form' => 'boolean',
+        'requires_camat_sign' => 'boolean',
     ];
 
     // ─── Relasi ──────────────────────────────────────────
@@ -81,8 +86,8 @@ class ServiceNode extends Model
 
     protected static function booted()
     {
-        static::saved(fn () => \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
-        static::deleted(fn () => \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
+        static::saved(fn () => Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
+        static::deleted(fn () => Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
     }
 
     // ─── Helpers ─────────────────────────────────────────
@@ -91,7 +96,7 @@ class ServiceNode extends Model
      * Ambil breadcrumb dari root ke node ini.
      * Return: Collection of ServiceNode
      */
-    public function getBreadcrumb(): \Illuminate\Support\Collection
+    public function getBreadcrumb(): Collection
     {
         $breadcrumb = collect();
         $node = $this;

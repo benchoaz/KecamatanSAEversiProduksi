@@ -47,6 +47,10 @@
                     <a href="{{ route('economy.create') }}" class="btn btn-brand-600 rounded-3 px-3 small fw-bold text-white shadow-sm hover-up">
                         <i class="fas fa-plus me-2"></i> Bantu Daftar Ekonomi
                     </a>
+                @elseif($category == 'pelayanan')
+                    <button type="button" class="btn btn-primary rounded-3 px-3 small fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#walkInLoketModal">
+                        <i class="fas fa-user-check me-2"></i> Catat Loket Tatap Muka
+                    </button>
                 @endif
             </div>
         </div>
@@ -316,4 +320,67 @@
             @endif
         </div>
     </div>
+
+    @if($category === 'pelayanan')
+        <div class="modal fade" id="walkInLoketModal" tabindex="-1" aria-labelledby="walkInLoketLabel" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                    <div class="modal-header border-0 bg-slate-50 px-4 py-3">
+                        <div>
+                            <h5 class="modal-title fw-bold mb-0" id="walkInLoketLabel">Catat Loket Tatap Muka (Walk-In)</h5>
+                            <small class="text-slate-500">Otomatis melewati konfirmasi desa &amp; masuk buku tamu.</small>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                    </div>
+                    <form action="{{ route('kecamatan.pelayanan.loket-store') }}" method="POST">
+                        @csrf
+                        <div class="modal-body px-4 py-4">
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold text-slate-700">Jenis Layanan <span class="text-danger">*</span></label>
+                                <select name="master_layanan_id" class="form-select rounded-3 bg-slate-50 border-slate-200" required>
+                                    <option value="">-- Pilih Layanan --</option>
+                                    @foreach(($masterLayanans ?? collect()) as $ml)
+                                        <option value="{{ $ml->id }}" data-requires-camat="{{ $ml->requires_camat_sign ? '1' : '0' }}">
+                                            {{ $ml->nama_layanan }}{{ $ml->requires_camat_sign ? ' (TTD Camat)' : '' }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold text-slate-700">Nama Pemohon <span class="text-danger">*</span></label>
+                                <input type="text" name="nama_pemohon" class="form-control rounded-3 bg-slate-50 border-slate-200" placeholder="Sesuai KTP / berkas fisik" required>
+                            </div>
+                            <div class="row g-3 mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold text-slate-700">Desa Asal</label>
+                                    <select name="desa_id" class="form-select rounded-3 bg-slate-50 border-slate-200">
+                                        <option value="">-- Pilih Desa --</option>
+                                        @foreach(($desas ?? collect()) as $d)
+                                            <option value="{{ $d->id }}">{{ $d->nama_desa }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold text-slate-700">No. WA Pemohon (Opsional)</label>
+                                    <input type="text" name="whatsapp" class="form-control rounded-3 bg-slate-50 border-slate-200" placeholder="08xxxxxxxxxx">
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small fw-bold text-slate-700">Catatan Verifikasi (Opsional)</label>
+                                <textarea name="catatan" rows="2" class="form-control rounded-3 bg-slate-50 border-slate-200" placeholder="Mis. berkas pengantar desa lengkap, draf rekom siap TTD Camat"></textarea>
+                            </div>
+                        </div>
+                        <div class="modal-footer border-0 bg-slate-50 px-4 py-3 d-flex flex-wrap gap-2 justify-content-between">
+                            <button type="submit" name="mode" value="acc_camat" class="btn btn-outline-primary rounded-3 px-3 fw-bold">
+                                <i class="fab fa-whatsapp me-1"></i> Ajukan ACC Camat
+                            </button>
+                            <button type="submit" name="mode" value="selesai" class="btn btn-success rounded-3 px-4 fw-bold">
+                                <i class="fas fa-check me-1"></i> Simpan &amp; Selesai (TTD di Tempat)
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    @endif
 @endsection

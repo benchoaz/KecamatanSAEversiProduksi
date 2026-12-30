@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Kecamatan;
 
 use App\Http\Controllers\Controller;
+use App\Models\AiTrustedNumber;
 use App\Models\MasterLayanan;
 use App\Models\ServiceNode;
 use App\Models\ServiceRequirement;
 use App\Services\ServiceTreeService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 class ServiceNodeController extends Controller
@@ -36,7 +38,7 @@ class ServiceNodeController extends Controller
     /**
      * Simpan node baru
      */
-    public function store(Request $request): \Illuminate\Http\RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
             'master_layanan_id' => 'required|exists:master_layanan,id',
@@ -52,6 +54,8 @@ class ServiceNodeController extends Controller
             'requirement_text' => 'nullable|string',
             'requirements' => 'nullable|array',
             'requirements.*' => 'required|string|max:255',
+            'handler_scope' => 'nullable|string|in:'.implode(',', AiTrustedNumber::ALL_SCOPES),
+            'requires_camat_sign' => 'nullable|in:inherit,1,0',
         ]);
 
         $masterLayananId = $request->input('master_layanan_id');
@@ -60,6 +64,9 @@ class ServiceNodeController extends Controller
         $validated['is_active'] = $request->boolean('is_active', true);
         $validated['show_identity_form'] = $request->boolean('show_identity_form', true);
         $validated['parent_id'] = $validated['parent_id'] ?: null;
+        $validated['handler_scope'] = ! empty($validated['handler_scope']) ? $validated['handler_scope'] : null;
+        $reqSign = $request->input('requires_camat_sign', 'inherit');
+        $validated['requires_camat_sign'] = $reqSign === '1' ? true : ($reqSign === '0' ? false : null);
 
         $node = ServiceNode::create($validated);
 
@@ -90,7 +97,7 @@ class ServiceNodeController extends Controller
     /**
      * Update node
      */
-    public function update(Request $request, ServiceNode $node): \Illuminate\Http\RedirectResponse
+    public function update(Request $request, ServiceNode $node): RedirectResponse
     {
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -103,11 +110,16 @@ class ServiceNodeController extends Controller
             'requirement_text' => 'nullable|string',
             'requirements' => 'nullable|array',
             'requirements.*' => 'required|string|max:255',
+            'handler_scope' => 'nullable|string|in:'.implode(',', AiTrustedNumber::ALL_SCOPES),
+            'requires_camat_sign' => 'nullable|in:inherit,1,0',
         ]);
 
         $validated['is_leaf'] = $request->boolean('is_leaf');
         $validated['is_active'] = $request->boolean('is_active', true);
         $validated['show_identity_form'] = $request->boolean('show_identity_form', true);
+        $validated['handler_scope'] = ! empty($validated['handler_scope']) ? $validated['handler_scope'] : null;
+        $reqSign = $request->input('requires_camat_sign', 'inherit');
+        $validated['requires_camat_sign'] = $reqSign === '1' ? true : ($reqSign === '0' ? false : null);
 
         $node->update($validated);
 
@@ -133,7 +145,7 @@ class ServiceNodeController extends Controller
     /**
      * Hapus node (cascade ke children & requirements)
      */
-    public function destroy(ServiceNode $node): \Illuminate\Http\RedirectResponse
+    public function destroy(ServiceNode $node): RedirectResponse
     {
         $layananId = $node->master_layanan_id;
         $node->delete();

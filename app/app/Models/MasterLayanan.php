@@ -4,6 +4,9 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 class MasterLayanan extends Model
 {
@@ -28,11 +31,13 @@ class MasterLayanan extends Model
         'has_nodes',
         'requires_desa_confirmation',
         'desa_sla_hours',
+        'handler_scope',
+        'requires_camat_sign',
     ];
 
-    public function serviceNodes(): \Illuminate\Database\Eloquent\Relations\HasMany
+    public function serviceNodes(): HasMany
     {
-        return $this->hasMany(\App\Models\ServiceNode::class, 'master_layanan_id')
+        return $this->hasMany(ServiceNode::class, 'master_layanan_id')
             ->whereNull('parent_id')
             ->orderBy('urutan');
     }
@@ -44,6 +49,7 @@ class MasterLayanan extends Model
         'attachment_requirements' => 'array',
         'requires_desa_confirmation' => 'boolean',
         'desa_sla_hours' => 'integer',
+        'requires_camat_sign' => 'boolean',
     ];
 
     /**
@@ -53,11 +59,11 @@ class MasterLayanan extends Model
     {
         static::saving(function ($layanan) {
             if (empty($layanan->slug) && ! empty($layanan->nama_layanan)) {
-                $layanan->slug = \Illuminate\Support\Str::slug($layanan->nama_layanan);
+                $layanan->slug = Str::slug($layanan->nama_layanan);
             }
         });
 
-        static::saved(fn () => \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
-        static::deleted(fn () => \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
+        static::saved(fn () => Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
+        static::deleted(fn () => Cache::forget('whatsapp_ai_knowledge_blocks_v2'));
     }
 }

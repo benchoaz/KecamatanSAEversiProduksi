@@ -3,17 +3,28 @@
 namespace App\Http\Controllers\Kecamatan;
 
 use App\Http\Controllers\Controller;
+use App\Models\AiCommandLog;
+use App\Models\AiGlobalMemory;
+use App\Models\AiTrustedNumber;
 use App\Models\AppProfile;
 use App\Models\BmkgAlertLog;
+use App\Models\User;
 use App\Models\WaBroadcastDelivery;
 use App\Models\WaBroadcastGroup;
 use App\Models\WahaN8nSetting;
+use App\Services\ApplicationProfileService;
+use App\Services\DocumentScreeningService;
+use App\Services\ProbolinggoOfficialsService;
+use App\Services\UmkmMarketingAiService;
 use App\Services\WeatherBroadcastService;
 use App\Services\WeatherService;
 use App\Services\WhatsApp\Providers\GowaProvider;
+use App\Services\WhatsApp\TrustedMemoryService;
 use App\Services\WhatsApp\WhatsAppManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 
 class BotSettingsController extends Controller
 {
@@ -246,8 +257,8 @@ class BotSettingsController extends Controller
                 'zhipu_api_key',
             ];
             $existingProfile = AppProfile::first();
-            $screeningService = app(\App\Services\DocumentScreeningService::class);
-            $umkmAiService = app(\App\Services\UmkmMarketingAiService::class);
+            $screeningService = app(DocumentScreeningService::class);
+            $umkmAiService = app(UmkmMarketingAiService::class);
             foreach ($botKeyFields as $keyField) {
                 if ($request->filled($keyField)) {
                     try {
@@ -279,7 +290,7 @@ class BotSettingsController extends Controller
             $profileData['is_web_chat_active'] = $request->has('is_web_chat_active');
             $profileData['ai_bot_name'] = $request->input('ai_bot_name');
             $profileData['ai_bot_instruction'] = $request->input('ai_bot_instruction');
-            \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2');
+            Cache::forget('whatsapp_ai_knowledge_blocks_v2');
         }
 
         if ($request->has('whatsapp_bot_menu')) {
@@ -306,7 +317,7 @@ class BotSettingsController extends Controller
             }
 
             // Clear cache using the service to ensure consistency
-            app(\App\Services\ApplicationProfileService::class)->clearCache();
+            app(ApplicationProfileService::class)->clearCache();
             if ($existingAdm4 !== ($profileData['bmkg_adm4_code'] ?? $existingAdm4)) {
                 app(WeatherService::class)->clearCache($existingAdm4);
                 app(WeatherService::class)->clearCache($profileData['bmkg_adm4_code'] ?? null);
@@ -432,7 +443,7 @@ class BotSettingsController extends Controller
     public function syncMemory(Request $request)
     {
         // 1. Clear Laravel Application & AI Knowledge Cache
-        app(\App\Services\ApplicationProfileService::class)->clearCache();
+        app(ApplicationProfileService::class)->clearCache();
         WahaN8nSetting::clearCache();
         Cache::forget('ai_context_data');
         Cache::forget('whatsapp_ai_knowledge_blocks_v2');
@@ -441,7 +452,7 @@ class BotSettingsController extends Controller
         // 2. Sync latest Kabupaten Probolinggo officials from https://probolinggokab.go.id
         $pejabatInfo = '';
         try {
-            $syncRes = app(\App\Services\ProbolinggoOfficialsService::class)->sync();
+            $syncRes = app(ProbolinggoOfficialsService::class)->sync();
             $pejabatInfo = " Daftar {$syncRes['count']} pejabat Pemkab Probolinggo (update {$syncRes['last_updated']}) tersinkron.";
         } catch (\Throwable $e) {
             $pejabatInfo = ' (Catatan: gagal cek pembaruan probolinggokab.go.id, tetap memakai data lokal terakhir).';
@@ -454,7 +465,7 @@ class BotSettingsController extends Controller
         $n8nStatus = 'not_configured';
         if ($webhookUrl) {
             try {
-                $response = \Illuminate\Support\Facades\Http::timeout(5)->post($webhookUrl, [
+                $response = Http::timeout(5)->post($webhookUrl, [
                     'type' => 'clear_memory',
                     'action' => 'sync_context',
                     'source' => 'admin_dashboard',
@@ -480,7 +491,7 @@ class BotSettingsController extends Controller
     public function trustedMemoryIndex(Request $request)
     {
         $statusFilter = $request->query('status', 'active');
-        $memoryQuery = \App\Models\AiGlobalMemory::with(['trustedNumber', 'creator', 'supersedes'])
+        $memoryQuery = AiGlobalMemory::with(['trustedNumber', 'creator', 'supersedes'])
             ->orderByDesc('priority')
             ->orderByDesc('updated_at');
 
@@ -491,23 +502,30 @@ class BotSettingsController extends Controller
         }
 
         $memories = $memoryQuery->paginate(20)->withQueryString();
-        $trustedNumbers = \App\Models\AiTrustedNumber::withCount('memories')
+        $trustedNumbers = AiTrustedNumber::with(['user'])
+            ->withCount('memories')
             ->orderByDesc('is_active')
             ->orderBy('role')
             ->orderBy('name')
             ->get();
 
-        $commandLogs = \App\Models\AiCommandLog::with('trustedNumber')
+        $users = User::whereRaw('LOWER(COALESCE(status, ?)) = ?', ['aktif', 'aktif'])
+            ->orderBy('nama_lengkap')
+            ->get(['id', 'nama_lengkap', 'username']);
+        $allScopes = AiTrustedNumber::ALL_SCOPES;
+        $profile = appProfile();
+
+        $commandLogs = AiCommandLog::with('trustedNumber')
             ->orderByDesc('created_at')
             ->limit(50)
             ->get();
 
         $metrics = [
-            'trusted_active' => \App\Models\AiTrustedNumber::where('is_active', true)->count(),
-            'memories_active' => \App\Models\AiGlobalMemory::activeNow()->count(),
-            'memories_pending' => \App\Models\AiGlobalMemory::where('status', \App\Models\AiGlobalMemory::STATUS_PENDING)->count(),
-            'memories_archived' => \App\Models\AiGlobalMemory::where('status', \App\Models\AiGlobalMemory::STATUS_ARCHIVED)->count(),
-            'commands_7d' => \App\Models\AiCommandLog::where('created_at', '>=', now()->subDays(7))->count(),
+            'trusted_active' => AiTrustedNumber::where('is_active', true)->count(),
+            'memories_active' => AiGlobalMemory::activeNow()->count(),
+            'memories_pending' => AiGlobalMemory::where('status', AiGlobalMemory::STATUS_PENDING)->count(),
+            'memories_archived' => AiGlobalMemory::where('status', AiGlobalMemory::STATUS_ARCHIVED)->count(),
+            'commands_7d' => AiCommandLog::where('created_at', '>=', now()->subDays(7))->count(),
         ];
 
         return view('kecamatan.settings.bot-trusted-memory', compact(
@@ -515,8 +533,39 @@ class BotSettingsController extends Controller
             'trustedNumbers',
             'commandLogs',
             'metrics',
-            'statusFilter'
+            'statusFilter',
+            'users',
+            'allScopes',
+            'profile'
         ));
+    }
+
+    public function updateAiManagerSchedule(Request $request)
+    {
+        $validated = $request->validate([
+            'office_hours_mon_thu' => 'required|string|max:60',
+            'office_hours_fri' => 'required|string|max:60',
+            'wa_morning_digest_time' => ['required', 'regex:/^\d{2}:\d{2}$/'],
+            'wa_manager_enabled' => 'nullable|boolean',
+            'wa_quiet_hours_enabled' => 'nullable|boolean',
+            'wa_closing_digest_enabled' => 'nullable|boolean',
+        ]);
+
+        $profile = AppProfile::first() ?? new AppProfile;
+        $profile->fill([
+            'office_hours_mon_thu' => trim($validated['office_hours_mon_thu']),
+            'office_hours_fri' => trim($validated['office_hours_fri']),
+            'wa_morning_digest_time' => $validated['wa_morning_digest_time'],
+            'wa_manager_enabled' => $request->boolean('wa_manager_enabled'),
+            'wa_quiet_hours_enabled' => $request->boolean('wa_quiet_hours_enabled'),
+            'wa_closing_digest_enabled' => $request->boolean('wa_closing_digest_enabled'),
+        ]);
+        $profile->save();
+
+        Cache::forget('app_profile_global');
+
+        return redirect()->route('kecamatan.settings.bot.trusted-memory.index')
+            ->with('success', 'Pengaturan jadwal & jam kerja AI Asisten Manager berhasil disimpan.');
     }
 
     public function storeTrustedNumber(Request $request)
@@ -524,31 +573,42 @@ class BotSettingsController extends Controller
         $validated = $request->validate([
             'phone_number' => 'required|string|max:25',
             'lid_identifier' => 'nullable|string|max:64',
+            'telegram_chat_id' => 'nullable|string|max:32',
+            'user_id' => 'nullable|exists:users,id',
             'name' => 'required|string|max:120',
             'position' => 'nullable|string|max:120',
             'role' => 'required|in:super_admin,editor,contributor',
+            'scopes' => 'nullable|array',
+            'scopes.*' => 'string|in:'.implode(',', AiTrustedNumber::ALL_SCOPES),
             'pin' => 'nullable|digits_between:4,6',
+            'on_duty' => 'nullable|boolean',
             'can_create_news' => 'nullable|boolean',
             'can_auto_publish_news' => 'nullable|boolean',
         ]);
 
-        $normalized = \App\Models\AiTrustedNumber::normalizePhone($validated['phone_number']);
+        $normalized = AiTrustedNumber::normalizePhone($validated['phone_number']);
         if (strlen($normalized) < 10) {
             return redirect()->back()->withErrors(['phone_number' => 'Format nomor WhatsApp tidak valid.'])->withInput();
         }
 
-        if (\App\Models\AiTrustedNumber::where('phone_number', $normalized)->exists()) {
+        if (AiTrustedNumber::where('phone_number', $normalized)->exists()) {
             return redirect()->back()->withErrors(['phone_number' => 'Nomor WhatsApp tersebut sudah terdaftar sebagai nomor khusus.'])->withInput();
         }
 
-        \App\Models\AiTrustedNumber::create([
+        $scopes = ! empty($validated['scopes']) ? array_values(array_unique($validated['scopes'])) : null;
+
+        AiTrustedNumber::create([
+            'user_id' => $validated['user_id'] ?? null,
             'phone_number' => $normalized,
             'lid_identifier' => ! empty($validated['lid_identifier']) ? preg_replace('/[^0-9]/', '', $validated['lid_identifier']) : null,
+            'telegram_chat_id' => ! empty($validated['telegram_chat_id']) ? trim($validated['telegram_chat_id']) : null,
             'name' => trim($validated['name']),
             'position' => ! empty($validated['position']) ? trim($validated['position']) : null,
             'role' => $validated['role'],
-            'pin_hash' => ! empty($validated['pin']) ? \Illuminate\Support\Facades\Hash::make($validated['pin']) : null,
+            'scopes' => $scopes,
+            'pin_hash' => ! empty($validated['pin']) ? Hash::make($validated['pin']) : null,
             'is_active' => true,
+            'on_duty' => $request->boolean('on_duty', true),
             'can_create_news' => $request->boolean('can_create_news', true),
             'can_auto_publish_news' => $request->boolean('can_auto_publish_news', $validated['role'] !== 'contributor'),
             'created_by' => auth()->id(),
@@ -560,14 +620,19 @@ class BotSettingsController extends Controller
 
     public function updateTrustedNumber(Request $request, $id)
     {
-        $trusted = \App\Models\AiTrustedNumber::findOrFail($id);
+        $trusted = AiTrustedNumber::findOrFail($id);
 
         $validated = $request->validate([
             'name' => 'required|string|max:120',
             'position' => 'nullable|string|max:120',
             'role' => 'required|in:super_admin,editor,contributor',
+            'user_id' => 'nullable|exists:users,id',
             'lid_identifier' => 'nullable|string|max:64',
+            'telegram_chat_id' => 'nullable|string|max:32',
+            'scopes' => 'nullable|array',
+            'scopes.*' => 'string|in:'.implode(',', AiTrustedNumber::ALL_SCOPES),
             'is_active' => 'nullable|boolean',
+            'on_duty' => 'nullable|boolean',
             'can_create_news' => 'nullable|boolean',
             'can_auto_publish_news' => 'nullable|boolean',
             'pin' => 'nullable|digits_between:4,6',
@@ -580,14 +645,25 @@ class BotSettingsController extends Controller
             'role' => $validated['role'],
             'lid_identifier' => ! empty($validated['lid_identifier']) ? preg_replace('/[^0-9]/', '', $validated['lid_identifier']) : null,
             'is_active' => $request->has('is_active'),
+            'on_duty' => $request->has('on_duty_present') ? $request->boolean('on_duty') : (bool) ($trusted->on_duty ?? true),
             'can_create_news' => $request->boolean('can_create_news', (bool) $trusted->can_create_news),
             'can_auto_publish_news' => $request->boolean('can_auto_publish_news', (bool) $trusted->can_auto_publish_news),
         ];
 
+        if ($request->has('user_id')) {
+            $data['user_id'] = $validated['user_id'] ?? null;
+        }
+        if ($request->has('telegram_chat_id')) {
+            $data['telegram_chat_id'] = ! empty($validated['telegram_chat_id']) ? trim($validated['telegram_chat_id']) : null;
+        }
+        if ($request->has('scopes_present') || $request->has('scopes')) {
+            $data['scopes'] = ! empty($validated['scopes']) ? array_values(array_unique($validated['scopes'])) : null;
+        }
+
         if ($request->boolean('clear_pin')) {
             $data['pin_hash'] = null;
         } elseif (! empty($validated['pin'])) {
-            $data['pin_hash'] = \Illuminate\Support\Facades\Hash::make($validated['pin']);
+            $data['pin_hash'] = Hash::make($validated['pin']);
         }
 
         $trusted->update($data);
@@ -598,7 +674,7 @@ class BotSettingsController extends Controller
 
     public function destroyTrustedNumber($id)
     {
-        $trusted = \App\Models\AiTrustedNumber::findOrFail($id);
+        $trusted = AiTrustedNumber::findOrFail($id);
         $name = $trusted->name;
         $trusted->delete();
 
@@ -606,7 +682,7 @@ class BotSettingsController extends Controller
             ->with('success', 'Nomor khusus "'.$name.'" berhasil dihapus.');
     }
 
-    public function storeGlobalMemory(Request $request, \App\Services\WhatsApp\TrustedMemoryService $memoryService)
+    public function storeGlobalMemory(Request $request, TrustedMemoryService $memoryService)
     {
         $validated = $request->validate([
             'category' => 'required|in:pengumuman,layanan,jadwal,kegiatan,kebijakan,pejabat,instruksi_ai',
@@ -626,25 +702,25 @@ class BotSettingsController extends Controller
             'priority' => $validated['priority'] ?? 6,
             'is_permanent' => $dur['is_permanent'],
             'expires_at' => $dur['expires_at']?->toIso8601String(),
-            'status' => \App\Models\AiGlobalMemory::STATUS_ACTIVE,
+            'status' => AiGlobalMemory::STATUS_ACTIVE,
         ], null, auth()->id());
 
         return redirect()->route('kecamatan.settings.bot.trusted-memory.index')
             ->with('success', "Memori {$memory->code} berhasil disimpan dan langsung aktif di otak AI.");
     }
 
-    public function approveGlobalMemory($id, \App\Services\WhatsApp\TrustedMemoryService $memoryService)
+    public function approveGlobalMemory($id, TrustedMemoryService $memoryService)
     {
-        $memory = \App\Models\AiGlobalMemory::findOrFail($id);
+        $memory = AiGlobalMemory::findOrFail($id);
         $approver = auth()->user()->nama_lengkap ?? auth()->user()->username ?? 'Admin';
         $memoryService->approveMemory($memory, $approver);
 
         return redirect()->back()->with('success', "Usulan {$memory->code} berhasil disetujui dan langsung aktif di AI.");
     }
 
-    public function extendGlobalMemory(Request $request, $id, \App\Services\WhatsApp\TrustedMemoryService $memoryService)
+    public function extendGlobalMemory(Request $request, $id, TrustedMemoryService $memoryService)
     {
-        $memory = \App\Models\AiGlobalMemory::findOrFail($id);
+        $memory = AiGlobalMemory::findOrFail($id);
         $request->validate(['duration' => 'required|in:3h,7h,30h,permanen']);
         $dur = $memoryService->parseDurationToken((string) $request->input('duration'));
         $memoryService->extendMemory($memory, $dur['expires_at'], $dur['is_permanent']);
@@ -652,9 +728,9 @@ class BotSettingsController extends Controller
         return redirect()->back()->with('success', "Masa berlaku {$memory->code} berhasil diperbarui.");
     }
 
-    public function updateGlobalMemory(Request $request, $id, \App\Services\WhatsApp\TrustedMemoryService $memoryService)
+    public function updateGlobalMemory(Request $request, $id, TrustedMemoryService $memoryService)
     {
-        $memory = \App\Models\AiGlobalMemory::findOrFail($id);
+        $memory = AiGlobalMemory::findOrFail($id);
 
         $validated = $request->validate([
             'content' => 'required|string|max:1000',
@@ -665,12 +741,12 @@ class BotSettingsController extends Controller
 
         $memoryService->editMemory($memory, $validated);
 
-        return redirect()->back()->with('success', "Memori {$memory->code} berhasil diperbarui".($memory->status === \App\Models\AiGlobalMemory::STATUS_ACTIVE ? ' dan langsung berlaku di AI.' : ' (masih nonaktif, klik Aktifkan untuk memakainya).'));
+        return redirect()->back()->with('success', "Memori {$memory->code} berhasil diperbarui".($memory->status === AiGlobalMemory::STATUS_ACTIVE ? ' dan langsung berlaku di AI.' : ' (masih nonaktif, klik Aktifkan untuk memakainya).'));
     }
 
-    public function destroyGlobalMemory($id, \App\Services\WhatsApp\TrustedMemoryService $memoryService)
+    public function destroyGlobalMemory($id, TrustedMemoryService $memoryService)
     {
-        $memory = \App\Models\AiGlobalMemory::findOrFail($id);
+        $memory = AiGlobalMemory::findOrFail($id);
         $code = $memory->code;
 
         try {
@@ -682,7 +758,7 @@ class BotSettingsController extends Controller
         return redirect()->back()->with('success', "Memori {$code} dihapus permanen.");
     }
 
-    public function purgeExpiredGlobalMemories(\App\Services\WhatsApp\TrustedMemoryService $memoryService)
+    public function purgeExpiredGlobalMemories(TrustedMemoryService $memoryService)
     {
         $count = $memoryService->purgeExpiredMemories();
 
@@ -691,18 +767,18 @@ class BotSettingsController extends Controller
             : 'Tidak ada memori kedaluwarsa untuk dihapus.');
     }
 
-    public function activateGlobalMemory($id, \App\Services\WhatsApp\TrustedMemoryService $memoryService)
+    public function activateGlobalMemory($id, TrustedMemoryService $memoryService)
     {
-        $memory = \App\Models\AiGlobalMemory::findOrFail($id);
+        $memory = AiGlobalMemory::findOrFail($id);
         $approver = auth()->user()->nama_lengkap ?? auth()->user()->username ?? 'Admin';
         $memoryService->activateMemory($memory, $approver);
 
         return redirect()->back()->with('success', "Memori {$memory->code} berhasil diaktifkan kembali dan langsung digunakan AI.");
     }
 
-    public function archiveGlobalMemory($id, \App\Services\WhatsApp\TrustedMemoryService $memoryService)
+    public function archiveGlobalMemory($id, TrustedMemoryService $memoryService)
     {
-        $memory = \App\Models\AiGlobalMemory::findOrFail($id);
+        $memory = AiGlobalMemory::findOrFail($id);
         $memoryService->deactivateMemory($memory);
 
         return redirect()->back()->with('success', "Memori {$memory->code} dinonaktifkan dan disimpan di tab Nonaktif (bisa diaktifkan lagi kapan saja).");

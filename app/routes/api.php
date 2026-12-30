@@ -4,11 +4,11 @@ use App\Http\Controllers\Api\AiAssistantController;
 use App\Http\Controllers\Api\HubWhatsappController;
 use App\Http\Controllers\Api\OpenDataController;
 use App\Http\Controllers\Api\PartnerStatsController;
+use App\Http\Controllers\Api\TelegramSecurityWebhookController;
 use App\Http\Controllers\Api\WebChatController;
 use App\Http\Controllers\Api\WhatsappController;
 use App\Http\Controllers\ApplicationProfileController;
 use App\Http\Controllers\Desa\PembangunanController;
-use App\Http\Controllers\Desa\SubmissionController;
 use App\Http\Controllers\ExternalApiController;
 use App\Http\Controllers\PublicServiceController;
 use App\Http\Controllers\SpjTemplateController;
@@ -27,9 +27,6 @@ use App\Http\Controllers\WhatsAppReplyController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth:sanctum', 'throttle:60,1'])->group(function () {
-    Route::apiResource('submissions', SubmissionController::class);
-    Route::post('submissions/{id}/status', [SubmissionController::class, 'changeStatus']);
-
     // SPJ Template & Draft Routes
     Route::get('/spj-template/{id}/download', [SpjTemplateController::class, 'downloadDraft'])->name('spj.download');
     Route::delete('/spj-template/{id}', [SpjTemplateController::class, 'destroy'])->name('spj.destroy');
@@ -51,7 +48,7 @@ Route::get('/faq/search', [PublicServiceController::class, 'faqSearch'])
 
 // Website / App AI Chat API (terpisah dari laporan WhatsApp -> web_chat_logs)
 Route::post('/web-chat/ask', [WebChatController::class, 'ask'])
-    ->middleware(['throttle:15,1'])
+    ->middleware(['public.lockdown', 'throttle:15,1'])
     ->name('api.web-chat.ask');
 
 // WhatsApp Status Check API (for bot integration)
@@ -153,6 +150,11 @@ Route::prefix('whatsapp')->middleware(['api.token', 'throttle:60,1'])->group(fun
 
 // Global health check for n8n (compatibility alias)
 Route::get('/health', [WhatsappController::class, 'health'])->name('api.health');
+
+// Telegram 2-Way Break-Glass Security Webhook (verified via X-Telegram-Bot-Api-Secret-Token + strict chat_id allowlist)
+Route::post('/telegram/security-webhook', [TelegramSecurityWebhookController::class, 'handle'])
+    ->middleware(['throttle:60,1'])
+    ->name('api.telegram.security-webhook');
 
 // AI Assistant Webhook for n8n
 

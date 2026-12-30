@@ -21,7 +21,8 @@ Route::prefix('portal-warga')->name('portal_warga.')->group(function () {
         ->middleware('throttle:10,1')
         ->name('verify');
     Route::get('/dashboard', [WargaPortalController::class, 'dashboard'])->name('dashboard');
-    Route::get('/keluar', [WargaPortalController::class, 'logout'])->name('logout');
+    Route::post('/keluar', [WargaPortalController::class, 'logout'])->name('logout');
+    Route::get('/keluar', fn () => redirect()->route('portal_warga.dashboard'))->name('logout.get');
 
     // Operational & Holiday Management
     Route::post('/status-update', [WargaPortalController::class, 'updateOperationalStatus'])->name('status_update');

@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\AppProfile;
 use App\Models\Berita;
+use App\Services\WhatsApp\AiManagerDispatcher;
 use DOMDocument;
 use DOMXPath;
 use Illuminate\Console\Command;
@@ -136,7 +137,7 @@ class ScrapeKecamatanNews extends Command
                 $clickbait_words = ['TERKINI', 'INFO PENTING', 'INFO KECAMATAN', 'KABAR KECAMATAN'];
                 $clickbait = $clickbait_words[array_rand($clickbait_words)].': '.Str::limit($title, 50);
 
-                Berita::create([
+                $berita = Berita::create([
                     'desa_id' => null, // null means Kecamatan level
                     'scope' => 'kecamatan',
                     'source_type' => 'scraped',
@@ -156,6 +157,12 @@ class ScrapeKecamatanNews extends Command
                     'clickbait_headline' => $clickbait,
                     'priority_level' => 4, // slightly higher priority than desa
                 ]);
+                if ($berita->status === 'draft') {
+                    try {
+                        app(AiManagerDispatcher::class)->dispatchBeritaCard($berita);
+                    } catch (\Throwable) {
+                    }
+                }
 
                 $count++;
             }

@@ -103,6 +103,8 @@ class PublicService extends Model
         'result_download_count' => 'integer',
         'result_expires_at' => 'datetime',
         'result_purged_at' => 'datetime',
+        'camat_approved_at' => 'datetime',
+        'camat_approved_by_trusted_id' => 'integer',
     ];
 
     public function histories()
@@ -189,7 +191,7 @@ class PublicService extends Model
             return false;
         }
 
-        return $this->created_at->diffInMinutes(now()) >= $this->slaThresholdsMinutes()['breach'];
+        return $this->created_at->diffInMinutes(now(), true) >= $this->slaThresholdsMinutes()['breach'];
     }
 
     /**

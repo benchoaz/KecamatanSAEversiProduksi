@@ -83,9 +83,12 @@
             </div>
         @endif
 
-        <a href="{{ route('portal_warga.logout') }}" class="flex items-center gap-4 px-5 py-4 text-rose-500 hover:bg-rose-50 rounded-2xl transition-all font-bold text-sm">
-            <i class="fas fa-power-off"></i>
-            <span>Keluar Sesi</span>
-        </a>
+        <form action="{{ route('portal_warga.logout') }}" method="POST" class="m-0">
+            @csrf
+            <button type="submit" class="w-full flex items-center gap-4 px-5 py-4 text-rose-500 hover:bg-rose-50 rounded-2xl transition-all font-bold text-sm bg-transparent border-0 cursor-pointer text-left">
+                <i class="fas fa-power-off"></i>
+                <span>Keluar Sesi</span>
+            </button>
+        </form>
     </div>
 </aside>

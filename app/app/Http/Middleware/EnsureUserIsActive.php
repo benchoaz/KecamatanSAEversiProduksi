@@ -30,6 +30,24 @@ class EnsureUserIsActive
                 return redirect()->route('login')
                     ->withErrors(['username' => 'Akun Anda telah dinonaktifkan oleh administrator.']);
             }
+
+            if ($user && $user->force_logout_at !== null) {
+                $loginAt = $request->hasSession() ? (int) $request->session()->get('login_at', 0) : 0;
+                if ($loginAt < $user->force_logout_at->timestamp) {
+                    Auth::logout();
+                    if ($request->hasSession()) {
+                        $request->session()->invalidate();
+                        $request->session()->regenerateToken();
+                    }
+
+                    if ($request->expectsJson()) {
+                        return response()->json(['message' => 'Sesi Anda telah diputus oleh administrator keamanan. Silakan login kembali.'], 401);
+                    }
+
+                    return redirect()->route('login')
+                        ->withErrors(['username' => 'Sesi Anda telah diputus oleh administrator keamanan. Silakan login kembali.']);
+                }
+            }
         }
 
         return $next($request);

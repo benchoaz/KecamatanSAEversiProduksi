@@ -12,7 +12,6 @@ class UmkmProduct extends Model
     protected $table = 'umkm_products';
 
     protected $fillable = [
-        'umkm_id',
         'nama_produk',
         'harga',
         'satuan_harga',

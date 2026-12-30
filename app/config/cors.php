@@ -19,11 +19,11 @@ return [
 
     'allowed_methods' => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
 
-    'allowed_origins' => [
+    'allowed_origins' => array_values(array_filter([
         env('APP_URL', 'http://localhost'),
-        'http://localhost:3000',
-        'http://localhost:5173',
-    ],
+        env('APP_ENV', 'production') !== 'production' ? 'http://localhost:3000' : null,
+        env('APP_ENV', 'production') !== 'production' ? 'http://localhost:5173' : null,
+    ])),
 
     'allowed_origins_patterns' => [],
 

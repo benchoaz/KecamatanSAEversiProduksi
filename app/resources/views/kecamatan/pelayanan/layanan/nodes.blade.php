@@ -167,6 +167,30 @@
                         <label class="form-check-label fw-bold small text-slate-700" for="nodeIsActive">Aktif (tampil ke warga)</label>
                     </div>
 
+                    <div class="row g-2 mt-2 pt-2 border-top border-slate-100">
+                        <div class="col-7">
+                            <label class="form-label fw-bold small text-slate-700">Override Seksi WA (Opsional)</label>
+                            <select name="handler_scope" id="nodeHandlerScope" class="form-select form-select-sm rounded-3 bg-slate-50 border-slate-200">
+                                <option value="">Ikut Layanan Induk</option>
+                                <option value="pelayanan_capil">Pelayanan &amp; Capil</option>
+                                <option value="kesra">Kasi Kesra</option>
+                                <option value="pemerintahan">Seksi Pemerintahan</option>
+                                <option value="trantibum">Trantibum</option>
+                                <option value="umkm_ekonomi">Ekbang &amp; UMKM</option>
+                                <option value="pengaduan">Operator Pengaduan</option>
+                                <option value="camat">Langsung Camat</option>
+                            </select>
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label fw-bold small text-slate-700">TTD Camat</label>
+                            <select name="requires_camat_sign" id="nodeRequiresCamatSign" class="form-select form-select-sm rounded-3 bg-slate-50 border-slate-200">
+                                <option value="inherit">Ikut Induk</option>
+                                <option value="1">Wajib ACC</option>
+                                <option value="0">Tidak Perlu</option>
+                            </select>
+                        </div>
+                    </div>
+
                     {{-- ── Leaf Configurations (Only if is_leaf active) ── --}}
                     <div id="leafConfigs" class="d-none border-top border-slate-100 mt-3 pt-3">
                         <div class="form-check form-switch mb-3">
@@ -432,6 +456,8 @@ document.addEventListener('DOMContentLoaded', function() {
             document.getElementById('nodeIsActive').checked = isActive;
             document.getElementById('nodeShowIdentity').checked = showIdentity;
             document.getElementById('nodeReqText').value = nodeReqText;
+            document.getElementById('nodeHandlerScope').value = btn.getAttribute('data-handler-scope') || '';
+            document.getElementById('nodeRequiresCamatSign').value = btn.getAttribute('data-requires-camat-sign') || 'inherit';
 
             if (isLeaf) {
                 leafConfigs.classList.remove('d-none');
@@ -461,6 +487,8 @@ document.addEventListener('DOMContentLoaded', function() {
             document.getElementById('nodeIsActive').checked = true;
             document.getElementById('nodeShowIdentity').checked = true;
             document.getElementById('nodeReqText').value = '';
+            document.getElementById('nodeHandlerScope').value = '';
+            document.getElementById('nodeRequiresCamatSign').value = 'inherit';
             leafConfigs.classList.add('d-none');
         }
     });

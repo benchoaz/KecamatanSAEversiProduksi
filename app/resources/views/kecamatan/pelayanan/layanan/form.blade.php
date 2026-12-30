@@ -230,6 +230,46 @@
                                     <input type="text" name="custom_link" value="{{ old('custom_link', $layanan->custom_link ?? '') }}" class="form-control border-slate-200 bg-slate-50 rounded-3" placeholder="https://...">
                                 </div>
 
+                                <!-- Routing AI Asisten Manager (Seksi Penanggung Jawab & TTD Camat) -->
+                                <div class="col-12 pt-3 border-top border-slate-100">
+                                    <label class="form-label text-slate-700 fw-bold small uppercase tracking-wider mb-2">
+                                        <i class="fas fa-route text-primary me-1"></i> Pengarahan WA AI Asisten Manager
+                                    </label>
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <label class="form-label small text-slate-600 fw-semibold">Seksi Penanggung Jawab</label>
+                                            @php
+                                                $scopeLabels = [
+                                                    'pelayanan_capil' => 'Pelayanan & Capil (KTP/KK/Akta)',
+                                                    'kesra' => 'Kasi Kesra (Nikah/SKTM/Bansos)',
+                                                    'pemerintahan' => 'Seksi Pemerintahan',
+                                                    'trantibum' => 'Trantibum (Izin/Keamanan)',
+                                                    'umkm_ekonomi' => 'Ekbang & UMKM',
+                                                    'pengaduan' => 'Operator Pengaduan',
+                                                    'humas_berita' => 'Humas & Berita',
+                                                    'camat' => 'Langsung Camat',
+                                                ];
+                                                $currentScope = old('handler_scope', $layanan->handler_scope ?? 'pelayanan_capil');
+                                            @endphp
+                                            <select name="handler_scope" class="form-select border-slate-200 bg-slate-50 rounded-3">
+                                                @foreach($scopeLabels as $sKey => $sLabel)
+                                                    <option value="{{ $sKey }}" {{ $currentScope === $sKey ? 'selected' : '' }}>{{ $sLabel }}</option>
+                                                @endforeach
+                                            </select>
+                                        </div>
+                                        <div class="col-md-6 d-flex align-items-center">
+                                            <div class="form-check form-switch mt-3">
+                                                <input type="hidden" name="requires_camat_sign" value="0">
+                                                <input class="form-check-input" type="checkbox" name="requires_camat_sign" value="1" id="requiresCamatSignSwitch" {{ old('requires_camat_sign', $layanan->requires_camat_sign ?? false) ? 'checked' : '' }}>
+                                                <label class="form-check-label text-slate-700 fw-semibold small ms-2" for="requiresCamatSignSwitch">
+                                                    Wajib ACC / TTD Camat (2 Tahap)
+                                                </label>
+                                                <div class="form-text x-small text-slate-400 ms-2">Setelah diverifikasi Kasi, kartu ACC otomatis naik ke WA Camat.</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <div class="col-12 mt-4 pt-3 border-top border-slate-50">
                                     <button type="submit" class="btn btn-primary rounded-pill px-5 shadow-sm fw-bold">
                                         {{ $isEdit ? 'Simpan Perubahan' : 'Terbitkan Layanan' }}

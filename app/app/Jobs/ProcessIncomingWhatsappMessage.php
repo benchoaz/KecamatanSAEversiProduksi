@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Http\Controllers\Api\WhatsappController;
+use App\Models\AiTrustedNumber;
 use App\Models\WaNewsSession;
 use App\Models\WaUmkmPromoSession;
 use App\Models\WhatsappLog;
@@ -57,6 +58,12 @@ class ProcessIncomingWhatsappMessage implements ShouldQueue
             $userLock->block(20);
 
             $activeSession = WhatsappSession::where('phone', $this->phone)->first();
+            $isTrustedSender = false;
+            try {
+                $isTrustedSender = AiTrustedNumber::findActiveByPhone($this->phone) !== null;
+            } catch (\Throwable) {
+            }
+
             $isWaitingWaPhoto = ($activeSession
                 && ! $activeSession->isStale()
                 && in_array($activeSession->state, [
@@ -65,6 +72,7 @@ class ProcessIncomingWhatsappMessage implements ShouldQueue
                     ComplaintHandler::STATE_CONTENT,
                     OperatorComplaintReplyHandler::STATE_CONFIRM,
                 ], true))
+                || $isTrustedSender
                 || ($this->repliedId !== '')
                 || (WaNewsSession::findActiveForPhone($this->phone) !== null)
                 || (WaUmkmPromoSession::findActiveForPhone($this->phone) !== null);
@@ -118,6 +126,7 @@ class ProcessIncomingWhatsappMessage implements ShouldQueue
                 && ! str_starts_with($intent, 'complaint_')
                 && ! str_starts_with($intent, 'operator_complaint_')
                 && ! str_starts_with($intent, 'partner_complaint_')
+                && ! str_starts_with($intent, 'ai_manager_')
             ) {
                 $profile = appProfile();
                 $baseUrl = rtrim($profile->public_url ?: config('app.url'), '/');

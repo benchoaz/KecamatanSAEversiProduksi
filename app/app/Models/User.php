@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Traits\Auditable;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Models\Contracts\HasName;
 use Filament\Panel;
@@ -14,7 +15,7 @@ use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable implements FilamentUser, HasName
 {
-    use \App\Traits\Auditable, HasApiTokens, HasFactory, HasRoles, Notifiable;
+    use Auditable, HasApiTokens, HasFactory, HasRoles, Notifiable;
 
     /**
      * Determine if the user can access the given Filament panel.
@@ -54,6 +55,7 @@ class User extends Authenticatable implements FilamentUser, HasName
         'desa_id',
         'status',
         'last_login',
+        'force_logout_at',
         'foto',
         'no_hp',
     ];
@@ -106,6 +108,7 @@ class User extends Authenticatable implements FilamentUser, HasName
 
     protected $casts = [
         'last_login' => 'datetime',
+        'force_logout_at' => 'datetime',
     ];
 
     // Cache role name to avoid repeated lookups

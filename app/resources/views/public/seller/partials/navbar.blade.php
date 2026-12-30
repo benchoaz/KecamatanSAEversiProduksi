@@ -24,8 +24,11 @@
         </button>
 
         <!-- Profile / Logout Mobile -->
-        <a href="{{ route('portal_warga.logout') }}" class="lg:hidden w-12 h-12 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center">
-            <i class="fas fa-power-off"></i>
-        </a>
+        <form action="{{ route('portal_warga.logout') }}" method="POST" class="lg:hidden m-0">
+            @csrf
+            <button type="submit" aria-label="Keluar" class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center border-0 cursor-pointer">
+                <i class="fas fa-power-off"></i>
+            </button>
+        </form>
     </div>
 </header>

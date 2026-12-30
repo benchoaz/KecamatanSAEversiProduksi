@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Desa;
 
 use App\Http\Controllers\Controller;
 use App\Models\TrantibumRelawan;
+use App\Services\WhatsApp\AiManagerDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -50,7 +51,15 @@ class TrantibumRelawanController extends Controller
             $data['sk_file'] = $request->file('sk_file')->store('trantibum/relawan/sk', 'local');
         }
 
-        TrantibumRelawan::create($data);
+        $relawan = TrantibumRelawan::create($data);
+
+        try {
+            $dispatcher = app(AiManagerDispatcher::class);
+            if ($dispatcher->isEnabled()) {
+                $dispatcher->dispatchTrantibumRelawanCard($relawan);
+            }
+        } catch (\Throwable) {
+        }
 
         return redirect()->route('desa.trantibum.relawan.index')
             ->with('success', 'Anggota relawan berhasil ditambahkan.');

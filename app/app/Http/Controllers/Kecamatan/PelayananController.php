@@ -2,18 +2,34 @@
 
 namespace App\Http\Controllers\Kecamatan;
 
+use App\Actions\Pelayanan\UpdatePublicServiceStatusAction;
 use App\Http\Controllers\Controller;
+use App\Models\AiTrustedNumber;
+use App\Models\ComplaintAccessLog;
+use App\Models\ComplaintDisposition;
+use App\Models\ComplaintPartner;
 use App\Models\Desa;
 use App\Models\JobVacancy;
 use App\Models\MasterLayanan;
 use App\Models\PelayananFaq;
 use App\Models\PengunjungKecamatan;
 use App\Models\PublicService;
+use App\Models\PublicServiceAttachment;
+use App\Models\PublicServiceHistory;
 use App\Models\Umkm;
 use App\Models\WorkDirectory;
+use App\Services\DocumentForensics\DocumentAuditPipelineService;
+use App\Services\DocumentScreeningService;
+use App\Services\Pelayanan\PelayananInboxQueryService;
+use App\Services\Pelayanan\WalkInLoketService;
+use App\Services\WhatsApp\ComplaintDispositionService;
 use App\Traits\HasWhatsAppNotifications;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 class PelayananController extends Controller
 {
@@ -29,11 +45,45 @@ class PelayananController extends Controller
         $statusFilter = $request->query('status');
         $desaConfirmFilter = $request->query('desa_confirmation_status');
 
-        $inboxService = app(\App\Services\Pelayanan\PelayananInboxQueryService::class);
+        $inboxService = app(PelayananInboxQueryService::class);
         $complaints = $inboxService->paginateInbox($category, $search, $statusFilter, $desaConfirmFilter);
         $inboxStats = $inboxService->getInboxStats($category);
 
-        return view('kecamatan.pelayanan.inbox', compact('complaints', 'category', 'search', 'statusFilter', 'desaConfirmFilter', 'inboxStats'));
+        $masterLayanans = $category === 'pelayanan'
+            ? MasterLayanan::where('is_active', true)->orderBy('urutan')->get()
+            : collect();
+        $desas = $category === 'pelayanan'
+            ? Desa::orderBy('nama_desa')->get(['id', 'nama_desa'])
+            : collect();
+
+        return view('kecamatan.pelayanan.inbox', compact('complaints', 'category', 'search', 'statusFilter', 'desaConfirmFilter', 'inboxStats', 'masterLayanans', 'desas'));
+    }
+
+    /**
+     * Fast-track Input Loket Tatap Muka (Walk-In)
+     */
+    public function loketStore(Request $request, WalkInLoketService $loketService)
+    {
+        $validated = $request->validate([
+            'master_layanan_id' => 'nullable|exists:master_layanan,id',
+            'layanan_query' => 'nullable|string|max:120',
+            'nama_pemohon' => 'required|string|max:255',
+            'desa_id' => 'nullable|exists:desa,id',
+            'whatsapp' => 'nullable|string|max:25',
+            'catatan' => 'nullable|string|max:500',
+            'mode' => 'required|in:selesai,acc_camat,proses',
+        ]);
+
+        if (empty($validated['master_layanan_id']) && empty($validated['layanan_query'])) {
+            return redirect()->back()->withErrors(['master_layanan_id' => 'Pilih jenis layanan terlebih dahulu.'])->withInput();
+        }
+
+        $result = $loketService->createWalkIn($validated, auth()->user());
+        $cleanMsg = str_replace('*', '', $result['message']);
+
+        return redirect()
+            ->route('kecamatan.pelayanan.inbox', ['category' => 'pelayanan'])
+            ->with('success', 'Loket tatap muka tercatat ('.$result['service']->tracking_code.'). '.($result['mode'] === 'selesai' ? 'Status langsung Selesai (TTD fisik di tempat).' : ($result['mode'] === 'acc_camat' ? 'Kartu ACC dikirim ke WA Camat.' : 'Status Diproses.')));
     }
 
     /**
@@ -58,7 +108,7 @@ class PelayananController extends Controller
         }
 
         if ($complaint->is_sensitive) {
-            \App\Models\ComplaintAccessLog::create([
+            ComplaintAccessLog::create([
                 'public_service_id' => $complaint->id,
                 'user_id' => auth()->id(),
                 'action' => 'view_sensitive',
@@ -69,7 +119,7 @@ class PelayananController extends Controller
         }
 
         if (in_array($complaint->category, [PublicService::CATEGORY_UMKM, PublicService::CATEGORY_PEKERJAAN])) {
-            $workDir = \App\Models\WorkDirectory::where('contact_phone', $complaint->whatsapp)
+            $workDir = WorkDirectory::where('contact_phone', $complaint->whatsapp)
                 ->where('display_name', $complaint->nama_pemohon)
                 ->latest()
                 ->first();
@@ -80,7 +130,7 @@ class PelayananController extends Controller
         $documentAiReady = false;
         $documentAiReason = null;
         try {
-            app(\App\Services\DocumentScreeningService::class)->ensureConfigured();
+            app(DocumentScreeningService::class)->ensureConfigured();
             $documentAiReady = true;
         } catch (\RuntimeException $e) {
             $documentAiReason = $e->getMessage();
@@ -139,7 +189,7 @@ class PelayananController extends Controller
         }
 
         // Jalankan seluruh mutasi DB secara atomik via UpdatePublicServiceStatusAction
-        $actionResult = app(\App\Actions\Pelayanan\UpdatePublicServiceStatusAction::class)->execute(
+        $actionResult = app(UpdatePublicServiceStatusAction::class)->execute(
             $complaint,
             $request->all(),
             $request->file('result_file'),
@@ -293,7 +343,7 @@ class PelayananController extends Controller
         $validated['last_updated_by'] = auth()->id();
 
         PelayananFaq::create($validated);
-        \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2');
+        Cache::forget('whatsapp_ai_knowledge_blocks_v2');
 
         return redirect()->route('kecamatan.pelayanan.faq.index')
             ->with('success', 'FAQ berhasil ditambahkan.');
@@ -305,8 +355,8 @@ class PelayananController extends Controller
     public function faqSync()
     {
         try {
-            \Illuminate\Support\Facades\Artisan::call('faq:sync-services');
-            \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2');
+            Artisan::call('faq:sync-services');
+            Cache::forget('whatsapp_ai_knowledge_blocks_v2');
 
             return response()->json([
                 'status' => 'success',
@@ -335,7 +385,7 @@ class PelayananController extends Controller
         $validated['last_updated_by'] = auth()->id();
 
         $faq->update($validated);
-        \Illuminate\Support\Facades\Cache::forget('whatsapp_ai_knowledge_blocks_v2');
+        Cache::forget('whatsapp_ai_knowledge_blocks_v2');
 
         return redirect()->route('kecamatan.pelayanan.faq.index')
             ->with('success', 'FAQ berhasil diperbarui.');
@@ -372,7 +422,12 @@ class PelayananController extends Controller
             'urutan' => 'required|integer',
             'attachment_requirements' => 'nullable|array',
             'attachment_requirements.*' => 'required|string|max:255',
+            'handler_scope' => 'nullable|string|in:'.implode(',', AiTrustedNumber::ALL_SCOPES),
+            'requires_camat_sign' => 'nullable|boolean',
         ]);
+
+        $validated['handler_scope'] = $validated['handler_scope'] ?? AiTrustedNumber::SCOPE_PELAYANAN_CAPIL;
+        $validated['requires_camat_sign'] = $request->boolean('requires_camat_sign');
 
         MasterLayanan::create($validated);
 
@@ -403,7 +458,12 @@ class PelayananController extends Controller
             'urutan' => 'required|integer',
             'attachment_requirements' => 'nullable|array',
             'attachment_requirements.*' => 'required|string|max:255',
+            'handler_scope' => 'nullable|string|in:'.implode(',', AiTrustedNumber::ALL_SCOPES),
+            'requires_camat_sign' => 'nullable|boolean',
         ]);
+
+        $validated['handler_scope'] = $validated['handler_scope'] ?? $layanan->handler_scope ?? AiTrustedNumber::SCOPE_PELAYANAN_CAPIL;
+        $validated['requires_camat_sign'] = $request->boolean('requires_camat_sign');
 
         $layanan->update($validated);
 
@@ -467,6 +527,9 @@ class PelayananController extends Controller
             ->where('category', PublicService::CATEGORY_PENGADUAN);
 
         if ($search) {
+            if (! auth()->user()?->isSuperAdmin()) {
+                $query->where('is_sensitive', false);
+            }
             $query->where(function ($q) use ($search) {
                 $q->where('nama_pemohon', 'like', "%{$search}%")
                     ->orWhere('uraian', 'like', "%{$search}%")
@@ -526,7 +589,7 @@ class PelayananController extends Controller
         }
 
         if ($pengaduan->is_sensitive) {
-            \App\Models\ComplaintAccessLog::create([
+            ComplaintAccessLog::create([
                 'public_service_id' => $pengaduan->id,
                 'user_id' => auth()->id(),
                 'action' => 'view_sensitive',
@@ -536,11 +599,11 @@ class PelayananController extends Controller
             ]);
         }
 
-        $desas = \App\Models\Desa::orderBy('nama_desa')->get();
+        $desas = Desa::orderBy('nama_desa')->get();
         $activePartners = $pengaduan->is_sensitive
             ? collect()
-            : \App\Models\ComplaintPartner::with('desa')->where('is_active', true)->orderBy('role_label')->orderBy('name')->get();
-        $suggestedPartners = app(\App\Services\WhatsApp\ComplaintDispositionService::class)->suggestPartners($pengaduan);
+            : ComplaintPartner::with('desa')->where('is_active', true)->orderBy('role_label')->orderBy('name')->get();
+        $suggestedPartners = app(ComplaintDispositionService::class)->suggestPartners($pengaduan);
 
         return view('kecamatan.pelayanan.pengaduan.show', compact('pengaduan', 'desas', 'activePartners', 'suggestedPartners'));
     }
@@ -560,7 +623,7 @@ class PelayananController extends Controller
         ]);
 
         try {
-            $res = app(\App\Services\WhatsApp\ComplaintDispositionService::class)->dispatchToPartners(
+            $res = app(ComplaintDispositionService::class)->dispatchToPartners(
                 $pengaduan,
                 $validated['partner_ids'],
                 $validated['instruction_note'] ?? null,
@@ -590,7 +653,7 @@ class PelayananController extends Controller
             abort(403, 'Hanya Pimpinan / Super Admin yang berwenang mencetak Berita Acara aduan sensitif.');
         }
 
-        \App\Models\ComplaintAccessLog::create([
+        ComplaintAccessLog::create([
             'public_service_id' => $pengaduan->id,
             'user_id' => auth()->id(),
             'action' => 'export_pdf',
@@ -632,7 +695,7 @@ class PelayananController extends Controller
 
         $responded = $items->filter(fn ($i) => ($i->first_responded_at ?? $i->responded_at) !== null);
         $avgFirstRespMins = $responded->isNotEmpty()
-            ? round($responded->avg(fn ($i) => $i->created_at->diffInMinutes($i->first_responded_at ?? $i->responded_at)))
+            ? round($responded->avg(fn ($i) => abs($i->created_at->diffInMinutes($i->first_responded_at ?? $i->responded_at, true))))
             : null;
 
         $rated = $items->whereNotNull('rating');
@@ -648,7 +711,7 @@ class PelayananController extends Controller
             ->sortByDesc('total');
 
         // Kinerja Mitra Wilayah dalam rentang tanggal
-        $dispositions = \App\Models\ComplaintDisposition::with('partner')
+        $dispositions = ComplaintDisposition::with('partner')
             ->whereDate('dispatched_at', '>=', $from)
             ->whereDate('dispatched_at', '<=', $to)
             ->get();
@@ -657,19 +720,19 @@ class PelayananController extends Controller
             ->map(function ($g) {
                 $acked = $g->whereNotNull('acknowledged_at');
                 $avgAck = $acked->isNotEmpty()
-                    ? round($acked->avg(fn ($d) => $d->dispatched_at->diffInMinutes($d->acknowledged_at)))
+                    ? round($acked->avg(fn ($d) => abs($d->dispatched_at->diffInMinutes($d->acknowledged_at, true))))
                     : null;
 
                 return [
                     'total' => $g->count(),
-                    'selesai' => $g->where('status', \App\Models\ComplaintDisposition::STATUS_SELESAI)->count(),
-                    'diproses' => $g->whereIn('status', [\App\Models\ComplaintDisposition::STATUS_DITERIMA, \App\Models\ComplaintDisposition::STATUS_DIPROSES])->count(),
+                    'selesai' => $g->where('status', ComplaintDisposition::STATUS_SELESAI)->count(),
+                    'diproses' => $g->whereIn('status', [ComplaintDisposition::STATUS_DITERIMA, ComplaintDisposition::STATUS_DIPROSES])->count(),
                     'avg_ack_mins' => $avgAck,
                 ];
             })
             ->sortByDesc('total');
 
-        $desas = \App\Models\Desa::orderBy('nama_desa')->get();
+        $desas = Desa::orderBy('nama_desa')->get();
 
         return view('kecamatan.pelayanan.pengaduan.rekap', compact(
             'from', 'to', 'desaId', 'urgency', 'desas',
@@ -704,7 +767,7 @@ class PelayananController extends Controller
 
         return response()->streamDownload(function () use ($items, $canViewSensitive) {
             $out = fopen('php://output', 'w');
-            fputs($out, "\xEF\xBB\xBF"); // UTF-8 BOM for Excel
+            fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM for Excel
             fputcsv($out, ['PIN Lacak', 'Waktu Masuk (WIB)', 'Kanal', 'Desa', 'Urgensi', 'Sensitif', 'Status', 'Mitra Disposisi', 'Waktu Respons Pertama', 'SLA Lewat', 'Hash SHA-256']);
 
             foreach ($items as $item) {
@@ -759,7 +822,7 @@ class PelayananController extends Controller
             'desa_id' => $request->desa_id,
         ]);
 
-        \App\Models\PublicServiceHistory::create([
+        PublicServiceHistory::create([
             'public_service_id' => $pengaduan->id,
             'user_id' => auth()->id(),
             'status_from' => $pengaduan->status,
@@ -831,7 +894,7 @@ class PelayananController extends Controller
         }
 
         // LOG HISTORY (append-only audit trail)
-        \App\Models\PublicServiceHistory::create([
+        PublicServiceHistory::create([
             'public_service_id' => $pengaduan->id,
             'user_id' => auth()->id(),
             'status_from' => $oldStatus,
@@ -880,7 +943,11 @@ class PelayananController extends Controller
 
         $service = PublicService::findOrFail($id);
 
-        \App\Models\PublicServiceHistory::create([
+        if ($service->is_sensitive && ! auth()->user()?->isSuperAdmin()) {
+            abort(403, 'Hanya Pimpinan / Super Admin yang berwenang mengakses aduan sensitif.');
+        }
+
+        PublicServiceHistory::create([
             'public_service_id' => $service->id,
             'user_id' => auth()->id(),
             'status_from' => $service->status,
@@ -905,12 +972,12 @@ class PelayananController extends Controller
             return;
         }
 
-        $localDisk = \Illuminate\Support\Facades\Storage::disk('local');
+        $localDisk = Storage::disk('local');
         if ($localDisk->exists($clean)) {
             $localDisk->delete($clean);
         }
 
-        $publicDisk = \Illuminate\Support\Facades\Storage::disk('public');
+        $publicDisk = Storage::disk('public');
         if ($publicDisk->exists($clean)) {
             $publicDisk->delete($clean);
         }
@@ -1007,6 +1074,10 @@ class PelayananController extends Controller
     {
         $service = PublicService::findOrFail($id);
 
+        if ($service->is_sensitive && ! auth()->user()?->isSuperAdmin()) {
+            abort(403, 'Hanya Pimpinan / Super Admin yang berwenang menambah lampiran pada aduan sensitif.');
+        }
+
         $validated = $request->validate([
             'label' => 'required|string|max:120',
             'file' => 'required|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
@@ -1017,7 +1088,7 @@ class PelayananController extends Controller
         $path = $file->storeAs('private/public_services/'.$service->id, $filename, 'local');
         $originalName = $this->sanitizeOriginalFilename($file->getClientOriginalName());
 
-        $attachment = \App\Models\PublicServiceAttachment::create([
+        $attachment = PublicServiceAttachment::create([
             'public_service_id' => $service->id,
             'label' => trim($validated['label']),
             'file_path' => $path,
@@ -1041,13 +1112,13 @@ class PelayananController extends Controller
      */
     public function serveAttachment($attachmentId)
     {
-        $attachment = \App\Models\PublicServiceAttachment::with('service')->findOrFail($attachmentId);
+        $attachment = PublicServiceAttachment::with('service')->findOrFail($attachmentId);
 
         if ($attachment->service && $attachment->service->is_sensitive) {
             if (! auth()->user()?->isSuperAdmin()) {
                 abort(403, 'Lampiran aduan sensitif hanya dapat diakses oleh Pimpinan / Super Admin.');
             }
-            \App\Models\ComplaintAccessLog::create([
+            ComplaintAccessLog::create([
                 'public_service_id' => $attachment->service->id,
                 'user_id' => auth()->id(),
                 'action' => 'download_attachment',
@@ -1098,7 +1169,7 @@ class PelayananController extends Controller
     {
         abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Hanya Super Admin yang berwenang menghapus lampiran warga.');
 
-        $attachment = \App\Models\PublicServiceAttachment::findOrFail($attachmentId);
+        $attachment = PublicServiceAttachment::findOrFail($attachmentId);
         $label = $attachment->label;
         $this->deletePhysicalFile($attachment->file_path);
         $attachment->delete();
@@ -1124,10 +1195,20 @@ class PelayananController extends Controller
     public function screenDocuments(
         Request $request,
         $id,
-        \App\Services\DocumentScreeningService $screeningService,
-        \App\Services\DocumentForensics\DocumentAuditPipelineService $pipeline
+        DocumentScreeningService $screeningService,
+        DocumentAuditPipelineService $pipeline
     ) {
         $service = PublicService::findOrFail($id);
+
+        if ($service->is_sensitive && ! auth()->user()?->isSuperAdmin()) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Hanya Pimpinan / Super Admin yang berwenang memeriksa dokumen aduan sensitif.',
+                ], 403);
+            }
+            abort(403, 'Hanya Pimpinan / Super Admin yang berwenang memeriksa dokumen aduan sensitif.');
+        }
 
         $validated = $request->validate([
             'tahun_terbit' => 'nullable|string|max:20',
@@ -1138,7 +1219,7 @@ class PelayananController extends Controller
             'force_recheck' => 'nullable|boolean',
         ]);
 
-        $lock = \Illuminate\Support\Facades\Cache::lock("doc_screen_service_{$service->id}", 120);
+        $lock = Cache::lock("doc_screen_service_{$service->id}", 120);
         if (! $lock->get()) {
             return response()->json([
                 'success' => false,
@@ -1171,7 +1252,7 @@ class PelayananController extends Controller
                         }
                     } catch (\Throwable $attErr) {
                         $errors[] = ($attachment->label ?: $attachment->original_name ?: 'Lampiran #'.$attachment->id).': '.$attErr->getMessage();
-                        \Illuminate\Support\Facades\Log::warning('Batch document screening skipped attachment', [
+                        Log::warning('Batch document screening skipped attachment', [
                             'service_id' => $service->id,
                             'attachment_id' => $attachment->id,
                             'error' => $attErr->getMessage(),
@@ -1216,7 +1297,7 @@ class PelayananController extends Controller
                 'message' => $e->getMessage(),
             ], 422);
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error('Document screening error', [
+            Log::error('Document screening error', [
                 'service_id' => $service->id,
                 'user_id' => auth()->id(),
                 'exception' => $e,
@@ -1235,14 +1316,24 @@ class PelayananController extends Controller
      * Validate a single attachment using the isolated Document Screening AI.
      */
     public function validateAttachment(
-        \Illuminate\Http\Request $request,
+        Request $request,
         $attachmentId,
-        \App\Services\DocumentScreeningService $screeningService,
-        \App\Services\DocumentForensics\DocumentAuditPipelineService $pipeline
+        DocumentScreeningService $screeningService,
+        DocumentAuditPipelineService $pipeline
     ) {
-        $attachment = \App\Models\PublicServiceAttachment::with('publicService')->findOrFail($attachmentId);
+        $attachment = PublicServiceAttachment::with('publicService')->findOrFail($attachmentId);
 
-        $lock = \Illuminate\Support\Facades\Cache::lock("doc_screen_att_{$attachment->id}", 60);
+        if ($attachment->publicService?->is_sensitive && ! auth()->user()?->isSuperAdmin()) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Hanya Pimpinan / Super Admin yang berwenang memeriksa lampiran aduan sensitif.',
+                ], 403);
+            }
+            abort(403, 'Hanya Pimpinan / Super Admin yang berwenang memeriksa lampiran aduan sensitif.');
+        }
+
+        $lock = Cache::lock("doc_screen_att_{$attachment->id}", 60);
         if (! $lock->get()) {
             return response()->json([
                 'success' => false,
@@ -1291,7 +1382,7 @@ class PelayananController extends Controller
                 'message' => $e->getMessage(),
             ], 422);
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error('Attachment screening error', [
+            Log::error('Attachment screening error', [
                 'attachment_id' => $attachment->id,
                 'user_id' => auth()->id(),
                 'exception' => $e,

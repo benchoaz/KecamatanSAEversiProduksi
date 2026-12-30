@@ -2,25 +2,35 @@
 
 namespace App\Http\Controllers\Kecamatan;
 
+use App\Helpers\YoutubeHelper;
 use App\Http\Controllers\Controller;
+use App\Jobs\RenderUmkmPromoVideoJob;
 use App\Models\AppProfile;
 use App\Models\SocialMediaAccount;
 use App\Models\Umkm;
 use App\Models\UmkmAdminLog;
 use App\Models\UmkmBlastCampaign;
 use App\Models\UmkmBlastClick;
+use App\Models\UmkmBlastTarget;
 use App\Models\UmkmProduct;
+use App\Services\ApplicationProfileService;
 use App\Services\ModuleSettingsService;
 use App\Services\SocialMedia\MetaGraphService;
 use App\Services\SocialMedia\TikTokPostingService;
 use App\Services\UmkmBlastingService;
+use App\Services\UmkmFiveAnglePromptService;
 use App\Services\UmkmHashtagService;
 use App\Services\UmkmMarketingAiService;
 use App\Services\UmkmPhotoStudioService;
+use App\Services\UmkmPosterService;
 use App\Services\UmkmPromptGeneratorService;
+use App\Services\UmkmTakedownService;
+use App\Services\UmkmVoiceOverService;
+use App\Services\WhatsApp\AiManagerDispatcher;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class UmkmBlastingController extends Controller
@@ -182,7 +192,7 @@ class UmkmBlastingController extends Controller
             'social_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
         ]);
 
-        if (! empty($validated['youtube_url']) && ! \App\Helpers\YoutubeHelper::extractId($validated['youtube_url'])) {
+        if (! empty($validated['youtube_url']) && ! YoutubeHelper::extractId($validated['youtube_url'])) {
             return redirect()->back()->withErrors(['youtube_url' => 'Tautan YouTube tidak valid.']);
         }
 
@@ -232,7 +242,7 @@ class UmkmBlastingController extends Controller
             if (! in_array($vExt, ['mp4', 'mov'], true)) {
                 $vExt = 'mp4';
             }
-            $storedVid = $vFile->storeAs('social_videos/umkm', \Illuminate\Support\Str::uuid().'.'.$vExt, 'public');
+            $storedVid = $vFile->storeAs('social_videos/umkm', Str::uuid().'.'.$vExt, 'public');
             $extraVideo['social_video_path'] = $storedVid;
             $caps = is_array($campaign->captions) ? $campaign->captions : [];
             $caps['_video_studio'] = array_merge(is_array($caps['_video_studio'] ?? null) ? $caps['_video_studio'] : [], [
@@ -250,6 +260,14 @@ class UmkmBlastingController extends Controller
             'no_photo' => 'Belum Ada Foto (unggah atau buat via Prompt Studio)',
             default => 'Foto Asli Polos',
         };
+
+        try {
+            $dispatcher = app(AiManagerDispatcher::class);
+            if ($dispatcher->isEnabled()) {
+                $dispatcher->dispatchBlastPreviewCard($campaign);
+            }
+        } catch (\Throwable) {
+        }
 
         return redirect()->route('kecamatan.umkm.blasting.index')
             ->with('success', "Draf kampanye & caption untuk \"{$campaign->title}\" berhasil dibuat (media: {$engineLabel}).");
@@ -300,7 +318,7 @@ class UmkmBlastingController extends Controller
             'social_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
         ]);
 
-        if (! empty($validated['youtube_url']) && ! \App\Helpers\YoutubeHelper::extractId($validated['youtube_url'])) {
+        if (! empty($validated['youtube_url']) && ! YoutubeHelper::extractId($validated['youtube_url'])) {
             return redirect()->back()->withErrors(['youtube_url' => 'Tautan YouTube tidak valid.']);
         }
 
@@ -638,7 +656,7 @@ class UmkmBlastingController extends Controller
         }
 
         $profile->update($data);
-        app(\App\Services\ApplicationProfileService::class)->clearCache();
+        app(ApplicationProfileService::class)->clearCache();
 
         $moduleSettings = app(ModuleSettingsService::class);
         $moduleSettings->set('umkm', 'seasonal_hashtags', trim((string) ($validated['seasonal_hashtags'] ?? '')), 'string', 'Tagar musiman/event aktif untuk Blasting UMKM');
@@ -984,7 +1002,7 @@ class UmkmBlastingController extends Controller
     /**
      * 5-Angle Product Image & Video Prompt Generator (5 scenes x 3s = 15s promo pack).
      */
-    public function generateFiveAnglePrompt(Request $request, \App\Services\UmkmFiveAnglePromptService $service)
+    public function generateFiveAnglePrompt(Request $request, UmkmFiveAnglePromptService $service)
     {
         if (! config('umkm_prompt.enabled', true)) {
             return response()->json(['success' => false, 'message' => 'Prompt Studio sedang dinonaktifkan.'], 403);
@@ -992,9 +1010,9 @@ class UmkmBlastingController extends Controller
 
         $validated = $request->validate([
             'product_name' => 'required|string|max:80',
-            'category' => 'required|in:'.implode(',', array_keys(\App\Services\UmkmFiveAnglePromptService::CATEGORIES)),
+            'category' => 'required|in:'.implode(',', array_keys(UmkmFiveAnglePromptService::CATEGORIES)),
             'advantage' => 'nullable|string|max:140',
-            'theme' => 'required|in:'.implode(',', array_keys(\App\Services\UmkmFiveAnglePromptService::THEMES)),
+            'theme' => 'required|in:'.implode(',', array_keys(UmkmFiveAnglePromptService::THEMES)),
         ], [
             'product_name.required' => 'Isi nama produk terlebih dahulu.',
         ]);
@@ -1098,7 +1116,7 @@ class UmkmBlastingController extends Controller
         }
     }
 
-    protected function storeSocialVideo(\Illuminate\Http\UploadedFile $file): string
+    protected function storeSocialVideo(UploadedFile $file): string
     {
         $ext = strtolower($file->extension() ?: 'mp4');
         if (! in_array($ext, ['mp4', 'mov'], true)) {
@@ -1138,7 +1156,7 @@ class UmkmBlastingController extends Controller
         $campaign->saveQuietly();
     }
 
-    public function withdraw(Request $request, int $id, \App\Services\UmkmTakedownService $takedown)
+    public function withdraw(Request $request, int $id, UmkmTakedownService $takedown)
     {
         $campaign = UmkmBlastCampaign::with(['umkm', 'product', 'targets'])->findOrFail($id);
         $validated = $request->validate([
@@ -1149,7 +1167,7 @@ class UmkmBlastingController extends Controller
             'deactivate_product' => 'nullable|boolean',
         ]);
 
-        $presetText = \App\Services\UmkmTakedownService::REASON_PRESETS[$validated['reason_preset'] ?? ''] ?? '';
+        $presetText = UmkmTakedownService::REASON_PRESETS[$validated['reason_preset'] ?? ''] ?? '';
         $noteText = trim((string) ($validated['reason_note'] ?? ''));
         $reason = trim($presetText.($presetText !== '' && $noteText !== '' ? ' — ' : '').$noteText)
             ?: 'Penarikan promosi oleh Admin Kecamatan';
@@ -1177,10 +1195,10 @@ class UmkmBlastingController extends Controller
         return redirect()->back()->with('success', "Promosi \"{$campaign->title}\" ditarik. ".implode(' · ', $parts).'.');
     }
 
-    public function confirmManualTakedown(int $id, int $targetId, \App\Services\UmkmTakedownService $takedown)
+    public function confirmManualTakedown(int $id, int $targetId, UmkmTakedownService $takedown)
     {
         $campaign = UmkmBlastCampaign::findOrFail($id);
-        $target = \App\Models\UmkmBlastTarget::where('campaign_id', $campaign->id)->findOrFail($targetId);
+        $target = UmkmBlastTarget::where('campaign_id', $campaign->id)->findOrFail($targetId);
 
         $res = $takedown->confirmManualTargetDeleted(
             $campaign,
@@ -1214,7 +1232,7 @@ class UmkmBlastingController extends Controller
     /**
      * Studio Video (Tahap 1): Generate Gemini TTS WAV preview or store mic/uploaded audio.
      */
-    public function videoStudioVoPreview(Request $request, int $id, \App\Services\UmkmVoiceOverService $voService)
+    public function videoStudioVoPreview(Request $request, int $id, UmkmVoiceOverService $voService)
     {
         $campaign = UmkmBlastCampaign::findOrFail($id);
         $validated = $request->validate([
@@ -1274,7 +1292,7 @@ class UmkmBlastingController extends Controller
     /**
      * Studio Video (Tahap 2): Save raw video + overlay texts + VO config & dispatch async FFmpeg render job.
      */
-    public function videoStudioRender(Request $request, int $id, \App\Services\UmkmVoiceOverService $voService)
+    public function videoStudioRender(Request $request, int $id, UmkmVoiceOverService $voService)
     {
         $campaign = UmkmBlastCampaign::findOrFail($id);
         $validated = $request->validate([
@@ -1335,7 +1353,7 @@ class UmkmBlastingController extends Controller
         $caps['_video_studio'] = $studio;
         $campaign->update(['captions' => $caps]);
 
-        \App\Jobs\RenderUmkmPromoVideoJob::dispatch($campaign->id);
+        RenderUmkmPromoVideoJob::dispatch($campaign->id);
 
         return response()->json([
             'success' => true,
@@ -1391,7 +1409,7 @@ class UmkmBlastingController extends Controller
     /**
      * Curate multi-photo campaign: promote chosen slide to primary (FB, Slide #1 IG/TikTok & Etalase product photo).
      */
-    public function selectPrimarySlide(int $id, int $index, \App\Services\UmkmPosterService $posterService)
+    public function selectPrimarySlide(int $id, int $index, UmkmPosterService $posterService)
     {
         $campaign = UmkmBlastCampaign::with(['umkm', 'product'])->findOrFail($id);
         if (in_array($campaign->status, ['withdrawn', 'cancelled'], true)) {
@@ -1453,7 +1471,7 @@ class UmkmBlastingController extends Controller
     /**
      * Curate multi-photo campaign: remove an unwanted/blurry slide from the carousel.
      */
-    public function removeSlide(int $id, int $index, \App\Services\UmkmPosterService $posterService)
+    public function removeSlide(int $id, int $index, UmkmPosterService $posterService)
     {
         $campaign = UmkmBlastCampaign::with(['umkm', 'product'])->findOrFail($id);
         if (in_array($campaign->status, ['withdrawn', 'cancelled'], true)) {

@@ -8,12 +8,15 @@ use App\Models\Umkm;
 use App\Models\UmkmLocal;
 use App\Models\WahaN8nSetting;
 use App\Models\WorkDirectory;
+use App\Services\WhatsApp\AiManagerDispatcher;
+use App\Services\WhatsApp\WhatsAppManager;
+use App\Traits\ImageOptimizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 class EconomyController extends Controller
 {
-    use \App\Traits\ImageOptimizer;
+    use ImageOptimizer;
 
     /**
      * Display listing of economy (Jobs & UMKM)
@@ -59,7 +62,7 @@ class EconomyController extends Controller
             ->pluck('job_category');
 
         // Ambil UMKM Resmi (Verified) - Prioritas utama
-        $officialQuery = \App\Models\Umkm::where('status', 'aktif');
+        $officialQuery = Umkm::where('status', 'aktif');
         if ($request->filled('q')) {
             $search = $request->q;
             $officialQuery->where(function ($q) use ($search) {
@@ -71,7 +74,7 @@ class EconomyController extends Controller
         $officialUmkms = $officialQuery->latest()->limit(24)->get();
 
         // Ambil UMKM Lokal (Quick Directory) — khusus produk UMKM terverifikasi (bukan jasa)
-        $localQuery = \App\Models\UmkmLocal::where('module', UmkmLocal::MODULE_UMKM)
+        $localQuery = UmkmLocal::where('module', UmkmLocal::MODULE_UMKM)
             ->where('is_active', true)
             ->where('is_verified', true)
             ->where('is_flagged', false); // Tambahan keamanan: jangan tampilkan yang di-flag
@@ -129,10 +132,10 @@ class EconomyController extends Controller
      */
     public function showProduk($id)
     {
-        $produk = \App\Models\UmkmLocal::where('is_active', true)->findOrFail($id);
+        $produk = UmkmLocal::where('is_active', true)->findOrFail($id);
 
         // Semua produk dari toko yang sama (berdasarkan nama toko)
-        $produkLainnya = \App\Models\UmkmLocal::where('is_active', true)
+        $produkLainnya = UmkmLocal::where('is_active', true)
             ->where('name', $produk->name)
             ->where('id', '!=', $produk->id)
             ->get();
@@ -218,6 +221,14 @@ class EconomyController extends Controller
 
         // Send WhatsApp notification
         $this->sendWhatsAppNotification($workDir);
+
+        try {
+            $dispatcher = app(AiManagerDispatcher::class);
+            if ($dispatcher->isEnabled()) {
+                $dispatcher->dispatchWorkDirectoryCard($workDir);
+            }
+        } catch (\Throwable) {
+        }
 
         $message = $request->job_type == 'umkm' ? 'Terima kasih. Data UMKM/Usaha Anda akan ditampilkan setelah diverifikasi.' : 'Terima kasih. Data pekerjaan/jasa Anda akan ditampilkan setelah diverifikasi.';
 
@@ -328,7 +339,7 @@ class EconomyController extends Controller
             $message .= 'Ketik *MENU* untuk kembali.';
 
             // Gunakan WhatsAppManager agar kompatibel dengan GOWA & WAHA
-            app(\App\Services\WhatsApp\WhatsAppManager::class)->send($phone, $message);
+            app(WhatsAppManager::class)->send($phone, $message);
         } catch (\Exception $e) {
             \Log::warning('WA notification gagal untuk Economia: '.$e->getMessage());
         }

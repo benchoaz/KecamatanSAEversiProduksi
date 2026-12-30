@@ -22,7 +22,7 @@ Route::get('/ekonomi', [EconomyController::class, 'index'])
 Route::get('/ekonomi/daftar', [EconomyController::class, 'create'])
     ->name('economy.create');
 Route::post('/ekonomi/daftar', [EconomyController::class, 'store'])
-    ->middleware('throttle:5,1')
+    ->middleware(['public.lockdown', 'throttle:5,1'])
     ->name('economy.store');
 
 // Kelola Jasa Mandiri (Akses menggunakan Super Dasbor Warga)
@@ -65,7 +65,7 @@ Route::prefix('umkm-rakyat')->name('umkm_rakyat.')->group(function () {
 
     // Pendaftaran & Verifikasi Mandiri
     Route::get('/daftar', [UmkmRakyatController::class, 'create'])->name('create');
-    Route::post('/daftar', [UmkmRakyatController::class, 'store'])->middleware('throttle:5,1')->name('store');
+    Route::post('/daftar', [UmkmRakyatController::class, 'store'])->middleware(['public.lockdown', 'throttle:5,1'])->name('store');
     Route::get('/{id}/verifikasi', [UmkmRakyatController::class, 'verifyStep'])->name('verify_step');
     Route::post('/{id}/verifikasi', [UmkmRakyatController::class, 'processVerify'])->middleware('throttle:5,10')->name('process_verify');
 

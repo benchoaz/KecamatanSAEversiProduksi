@@ -199,24 +199,24 @@ class WhatsappSession extends Model
         if ($this->isActive()) {
             // Trusted admin confirmation/PIN flows need 5 minutes to read preview & reply
             if (str_starts_with((string) $this->state, 'TRUSTED_')) {
-                return $this->updated_at->diffInSeconds(Carbon::now()) > 300;
+                return abs($this->updated_at->diffInSeconds(Carbon::now(), true)) > 300;
             }
 
             // Multi-step guided citizen flows (UMKM, Jasa, Pengaduan): 12 hours so citizens have time to prepare photos/info
             if ($this->isGuidedFlow()) {
-                return $this->updated_at->diffInSeconds(Carbon::now()) > 43200;
+                return abs($this->updated_at->diffInSeconds(Carbon::now(), true)) > 43200;
             }
 
             // Search modes expire faster (15 minutes) so returning citizens aren't trapped in search
             if (in_array((string) $this->state, ['MENU_JASA', 'WAITING_UMKM_SEARCH'], true)) {
-                return $this->updated_at->diffInSeconds(Carbon::now()) > 900;
+                return abs($this->updated_at->diffInSeconds(Carbon::now(), true)) > 900;
             }
 
             // Menu navigation / sub-menus / status PIN: 30 minutes
-            return $this->updated_at->diffInSeconds(Carbon::now()) > 1800;
+            return abs($this->updated_at->diffInSeconds(Carbon::now(), true)) > 1800;
         }
 
-        return $this->updated_at->diffInMinutes(Carbon::now()) > 30;
+        return abs($this->updated_at->diffInMinutes(Carbon::now(), true)) > 30;
     }
 
     /**

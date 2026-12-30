@@ -3,6 +3,7 @@
 namespace App\Listeners;
 
 use App\Models\AuditLog;
+use App\Models\User;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Support\Facades\Request;
@@ -11,8 +12,12 @@ class AuditActivityListener
 {
     public function handleLogin(Login $event)
     {
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = $event->user;
+
+        if (request()->hasSession()) {
+            request()->session()->put('login_at', now()->timestamp);
+        }
 
         AuditLog::create([
             'user_id' => $user->id,
@@ -31,7 +36,7 @@ class AuditActivityListener
             return;
         }
 
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = $event->user;
 
         AuditLog::create([

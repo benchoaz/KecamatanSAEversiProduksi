@@ -9,15 +9,17 @@ use App\Models\UmkmAdminLog;
 use App\Models\UmkmProduct;
 use App\Models\UmkmVerification;
 use App\Models\WahaN8nSetting;
+use App\Services\WhatsApp\AiManagerDispatcher;
+use App\Services\WhatsApp\WhatsAppManager;
+use App\Traits\ImageOptimizer;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class UmkmRakyatController extends Controller
 {
-    use \App\Traits\ImageOptimizer;
+    use ImageOptimizer;
 
     public function index(Request $request)
     {
@@ -99,7 +101,7 @@ class UmkmRakyatController extends Controller
         ]);
 
         // Create Public Service entry for Inbox
-        \App\Models\PublicService::create([
+        PublicService::create([
             'uuid' => (string) Str::uuid(),
             'desa_id' => is_numeric($request->desa) ? $request->desa : Desa::where('nama_desa', $request->desa)->first()?->id,
             'nama_desa_manual' => ! is_numeric($request->desa) ? $request->desa : null,
@@ -119,6 +121,14 @@ class UmkmRakyatController extends Controller
             'actor' => 'system',
             'notes' => 'Pendaftaran mandiri via web. Masuk ke Inbox verifikasi.',
         ]);
+
+        try {
+            $dispatcher = app(AiManagerDispatcher::class);
+            if ($dispatcher->isEnabled()) {
+                $dispatcher->dispatchUmkmCard($umkm);
+            }
+        } catch (\Throwable) {
+        }
 
         session(['pending_umkm_id' => $umkm->id]);
 
@@ -285,15 +295,23 @@ class UmkmRakyatController extends Controller
     {
         $umkm = Umkm::where('manage_token', $token)->firstOrFail();
 
-        $request->validate([
+        $validated = $request->validate([
             'nama_produk' => 'required|string|max:255',
-            'harga' => 'required|numeric',
+            'harga' => 'required|numeric|min:0',
             'satuan_harga' => 'nullable|string|max:50',
-            'deskripsi' => 'nullable|string',
+            'deskripsi' => 'nullable|string|max:5000',
             'foto_produk' => 'nullable|image|max:2048',
+            'stock' => 'nullable|integer|min:0',
+            'sku' => 'nullable|string|max:100',
+            'weight' => 'nullable|numeric|min:0',
+            'is_preorder' => 'nullable|boolean',
+            'discount_price' => 'nullable|numeric|min:0',
+            'discount_percentage' => 'nullable|numeric|min:0|max:100',
         ]);
 
-        $product = new UmkmProduct($request->except('foto_produk'));
+        unset($validated['foto_produk']);
+
+        $product = new UmkmProduct($validated);
         $product->umkm_id = $umkm->id;
         $product->is_available = true;
 
@@ -312,15 +330,22 @@ class UmkmRakyatController extends Controller
         $umkm = Umkm::where('manage_token', $token)->firstOrFail();
         $product = UmkmProduct::where('umkm_id', $umkm->id)->findOrFail($productId);
 
-        $request->validate([
+        $validated = $request->validate([
             'nama_produk' => 'required|string|max:255',
-            'harga' => 'required|numeric',
+            'harga' => 'required|numeric|min:0',
             'satuan_harga' => 'nullable|string|max:50',
-            'deskripsi' => 'nullable|string',
+            'deskripsi' => 'nullable|string|max:5000',
             'foto_produk' => 'nullable|image|max:2048',
+            'stock' => 'nullable|integer|min:0',
+            'sku' => 'nullable|string|max:100',
+            'weight' => 'nullable|numeric|min:0',
+            'is_preorder' => 'nullable|boolean',
+            'discount_price' => 'nullable|numeric|min:0',
+            'discount_percentage' => 'nullable|numeric|min:0|max:100',
         ]);
 
-        $data = $request->except('foto_produk');
+        unset($validated['foto_produk']);
+        $data = $validated;
 
         if ($request->hasFile('foto_produk')) {
             // Optional: delete old photo
@@ -359,9 +384,12 @@ class UmkmRakyatController extends Controller
             $q->where('status', Umkm::STATUS_AKTIF);
         });
 
-        if ($request->has('q')) {
-            $query->where('nama_produk', 'like', '%'.$request->q.'%')
-                ->orWhere('deskripsi', 'like', '%'.$request->q.'%');
+        if ($request->filled('q')) {
+            $q = trim((string) $request->query('q'));
+            $query->where(function ($sub) use ($q) {
+                $sub->where('nama_produk', 'like', '%'.$q.'%')
+                    ->orWhere('deskripsi', 'like', '%'.$q.'%');
+            });
         }
 
         $products = $query->latest()->paginate(16);
@@ -441,7 +469,7 @@ class UmkmRakyatController extends Controller
                        '_PENTING: Link ini adalah akses sensitif yang mengizinkan pengeditan data produk toko Anda. JANGAN BAGIKAN link ini kepada siapa pun._';
 
             // Gunakan WhatsAppManager agar kompatibel dengan GOWA & WAHA
-            $sent = app(\App\Services\WhatsApp\WhatsAppManager::class)->send($phone, $message);
+            $sent = app(WhatsAppManager::class)->send($phone, $message);
 
             return ['success' => (bool) $sent, 'url' => $dashboardUrl];
         } catch (\Exception $e) {

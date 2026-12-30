@@ -40,10 +40,18 @@ class ExternalApiController extends Controller
      */
     private function maskPhone(string $phone): string
     {
-        $phone = preg_replace('/[^0-9]/', '', $phone);
+        $phone = preg_replace('/[^0-9]/', '', $phone) ?? '';
+
+        if ($phone === '') {
+            return '';
+        }
+
+        if (strlen($phone) <= 4) {
+            return str_repeat('x', strlen($phone));
+        }
 
         if (strlen($phone) < 10) {
-            return $phone;
+            return substr($phone, 0, 2).'xxxx'.substr($phone, -2);
         }
 
         return substr($phone, 0, 4).'xxxx'.substr($phone, -3);

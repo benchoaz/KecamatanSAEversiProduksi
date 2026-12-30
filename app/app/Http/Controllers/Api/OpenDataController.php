@@ -48,9 +48,17 @@ class OpenDataController extends Controller
             return null;
         }
 
-        $digits = preg_replace('/[^0-9]/', '', $phone);
+        $digits = preg_replace('/[^0-9]/', '', $phone) ?? '';
+        if ($digits === '') {
+            return null;
+        }
+
+        if (strlen($digits) <= 4) {
+            return str_repeat('x', strlen($digits));
+        }
+
         if (strlen($digits) < 10) {
-            return $digits;
+            return substr($digits, 0, 2).'xxxx'.substr($digits, -2);
         }
 
         return substr($digits, 0, 4).'xxxx'.substr($digits, -3);
@@ -207,7 +215,7 @@ class OpenDataController extends Controller
                 ."<lastBuildDate>{$lastBuild}</lastBuildDate>\n"
                 ."{$rssItems}\n"
                 ."</channel>\n"
-                ."</rss>";
+                .'</rss>';
         });
 
         return response($xml, 200, [

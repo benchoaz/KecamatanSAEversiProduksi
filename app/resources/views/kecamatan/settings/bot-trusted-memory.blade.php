@@ -285,6 +285,9 @@
             <p class="tm-sub">Kelola nomor WhatsApp terverifikasi yang dapat memperbarui informasi terbaru, instruksi AI, dan sinkronisasi langsung dari chat WhatsApp.</p>
         </div>
         <div class="d-flex flex-wrap gap-2">
+            <a href="{{ route('kecamatan.settings.bot.ai-manager-audit.index') }}" class="tm-btn-primary">
+                <i class="fas fa-clipboard-check"></i> Audit &amp; Observability AI
+            </a>
             <a href="{{ route('kecamatan.settings.bot.index') }}" class="tm-btn-secondary">
                 <i class="fas fa-arrow-left"></i> Kembali ke Pengaturan Bot
             </a>
@@ -319,6 +322,60 @@
         <div class="tm-ledger-cell">
             <div class="tm-ledger-k">Perintah WA (7 Hari)</div>
             <div class="tm-ledger-v tm-mono">{{ $metrics['commands_7d'] }}</div>
+        </div>
+    </div>
+
+    {{-- Section 0: Jam Kerja & Jadwal Digest AI Asisten Manager --}}
+    <div class="tm-card">
+        <div class="tm-card-head">
+            <div>
+                <h2 class="tm-card-title">Jadwal &amp; Jam Kerja AI Asisten Manager</h2>
+            </div>
+            <button type="button" class="tm-btn-secondary" data-bs-toggle="collapse" data-bs-target="#tmScheduleBox">
+                <i class="fas fa-clock"></i> Atur Jadwal
+            </button>
+        </div>
+        <div class="collapse" id="tmScheduleBox">
+            <div class="tm-card-body" style="background: #f8fafc;">
+                <form action="{{ route('kecamatan.settings.bot.ai-manager-schedule.update') }}" method="POST">
+                    @csrf
+                    @method('PUT')
+                    <div class="row g-3 align-items-end">
+                        <div class="col-md-3">
+                            <label class="tm-label">Jam Kerja Senin-Kamis</label>
+                            <input type="text" name="office_hours_mon_thu" class="tm-input tm-mono" value="{{ old('office_hours_mon_thu', $profile->office_hours_mon_thu ?? '07:30 - 16:00 WIB') }}" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="tm-label">Jam Kerja Jumat</label>
+                            <input type="text" name="office_hours_fri" class="tm-input tm-mono" value="{{ old('office_hours_fri', $profile->office_hours_fri ?? '07:30 - 15:00 WIB') }}" required>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="tm-label">Digest Pagi (WIB)</label>
+                            <input type="text" name="wa_morning_digest_time" class="tm-input tm-mono" value="{{ old('wa_morning_digest_time', $profile->wa_morning_digest_time ?? '07:35') }}" placeholder="07:35" required>
+                        </div>
+                        <div class="col-md-4 d-flex flex-wrap gap-3 pb-1">
+                            <div class="form-check">
+                                <input type="hidden" name="wa_manager_enabled" value="0">
+                                <input class="form-check-input" type="checkbox" name="wa_manager_enabled" value="1" id="tmMgrEnabled" @checked($profile->wa_manager_enabled ?? true)>
+                                <label class="form-check-label small fw-semibold" for="tmMgrEnabled">Aktif</label>
+                            </div>
+                            <div class="form-check">
+                                <input type="hidden" name="wa_quiet_hours_enabled" value="0">
+                                <input class="form-check-input" type="checkbox" name="wa_quiet_hours_enabled" value="1" id="tmQuietEnabled" @checked($profile->wa_quiet_hours_enabled ?? true)>
+                                <label class="form-check-label small fw-semibold" for="tmQuietEnabled">Jam Tenang (21:00-06:30)</label>
+                            </div>
+                            <div class="form-check">
+                                <input type="hidden" name="wa_closing_digest_enabled" value="0">
+                                <input class="form-check-input" type="checkbox" name="wa_closing_digest_enabled" value="1" id="tmClosingEnabled" @checked($profile->wa_closing_digest_enabled ?? true)>
+                                <label class="form-check-label small fw-semibold" for="tmClosingEnabled">Rekap Sore</label>
+                            </div>
+                        </div>
+                        <div class="col-12 d-flex justify-content-end">
+                            <button type="submit" class="tm-btn-primary">Simpan Jadwal Manager</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 
@@ -580,6 +637,30 @@
                                     <label class="tm-label">LID GOWA (Opsional)</label>
                                     <input type="text" name="lid_identifier" value="{{ old('lid_identifier') }}" class="tm-input tm-mono" placeholder="Opsional bila pakai @lid">
                                 </div>
+                                <div class="col-md-6">
+                                    <label class="tm-label">Akun Pengguna Terkait (Untuk Audit Aksi)</label>
+                                    <select name="user_id" class="tm-select">
+                                        <option value="">-- Tidak terhubung (baca saja) --</option>
+                                        @foreach(($users ?? collect()) as $u)
+                                            <option value="{{ $u->id }}">{{ $u->nama_lengkap ?: $u->username }} ({{ $u->username }})</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="tm-label">Telegram Chat ID (Opsional Break-Glass)</label>
+                                    <input type="text" name="telegram_chat_id" value="{{ old('telegram_chat_id') }}" class="tm-input tm-mono" placeholder="Contoh: 123456789">
+                                </div>
+                                <div class="col-12">
+                                    <label class="tm-label">Scope / Bidang Kewenangan WA (kosongkan = semua untuk Super Admin)</label>
+                                    <div class="d-flex flex-wrap gap-3">
+                                        @foreach(($allScopes ?? \App\Models\AiTrustedNumber::ALL_SCOPES) as $sc)
+                                            <label class="small d-inline-flex align-items-center gap-1" style="cursor:pointer;">
+                                                <input type="checkbox" name="scopes[]" value="{{ $sc }}" class="form-check-input mt-0">
+                                                <span class="tm-mono">{{ $sc }}</span>
+                                            </label>
+                                        @endforeach
+                                    </div>
+                                </div>
                                 <div class="col-12 mt-2 d-flex flex-wrap gap-4 align-items-center">
                                     <div class="form-check">
                                         <input type="hidden" name="can_create_news" value="0">
@@ -637,6 +718,12 @@
                                             @if($tn->canAutoPublishNews())
                                                 <span class="tm-pill" style="font-size: 0.68rem; background:#dbeafe; color:#1d4ed8;">Auto-Publish</span>
                                             @endif
+                                            @if(isset($tn->on_duty) && ! $tn->on_duty)
+                                                <span class="tm-pill is-pending_approval" style="font-size: 0.68rem;">Cuti</span>
+                                            @endif
+                                            @foreach(($tn->scopes ?? []) as $scBadge)
+                                                <span class="tm-pill" style="font-size: 0.64rem;">{{ $scBadge }}</span>
+                                            @endforeach
                                         </div>
                                     </td>
                                     <td class="text-end">

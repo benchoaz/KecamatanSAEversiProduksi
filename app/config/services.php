@@ -64,6 +64,18 @@ return [
         'url' => env('GOWA_API_URL', 'http://gowa:3000'),
         'basic_auth' => env('GOWA_BASIC_AUTH'),
         'webhook_secret' => env('GOWA_WEBHOOK_SECRET'),
+        'outbound_rate_per_minute' => (int) env('GOWA_OUTBOUND_RATE_LIMIT', 45),
+    ],
+
+    'telegram_security' => [
+        'bot_token' => env('TELEGRAM_SECURITY_BOT_TOKEN'),
+        'chat_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('TELEGRAM_SECURITY_CHAT_ID', ''))))),
+        'allowed_chat_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('TELEGRAM_SECURITY_ALLOWED_CHAT_IDS', ''))))),
+        'webhook_secret' => env('TELEGRAM_SECURITY_WEBHOOK_SECRET'),
+    ],
+
+    'vps' => [
+        'public_ip' => env('VPS_PUBLIC_IP', '43.173.6.29'),
     ],
 
     'forensic' => [

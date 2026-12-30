@@ -22,6 +22,10 @@
                    class="btn btn-sm fw-semibold" style="background-color: #0f5c4d; color: #ffffff; border: 1px solid #0b473b;">
                     <i class="fas fa-user-shield me-1"></i> Nomor Khusus &amp; Memori AI
                 </a>
+                <a href="{{ route('kecamatan.settings.bot.ai-manager-audit.index') }}"
+                   class="btn btn-sm fw-semibold" style="background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;">
+                    <i class="fas fa-clipboard-check me-1"></i> Audit &amp; Observability AI
+                </a>
                 <button type="button" onclick="syncMemory()" class="btn btn-outline-indigo btn-sm">
                     <i class="fas fa-sync me-1"></i> Sinkronkan Memori AI
                 </button>

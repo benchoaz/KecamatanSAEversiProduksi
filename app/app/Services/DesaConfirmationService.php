@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Jobs\ScreenPublicServiceForManagerJob;
 use App\Models\DesaConfirmation;
 use App\Models\DesaServiceOperator;
 use App\Models\MasterLayanan;
 use App\Models\PublicService;
 use App\Models\PublicServiceHistory;
+use App\Models\ServiceNode;
 use App\Models\WahaN8nSetting;
 use App\Services\WhatsApp\WhatsAppManager;
 use Illuminate\Support\Facades\Log;
@@ -38,7 +40,7 @@ class DesaConfirmationService
     {
         // Prefer exact relation via service_node_id when submitted via ServiceNavigator tree
         if (! empty($service->service_node_id)) {
-            $node = \App\Models\ServiceNode::with('masterLayanan')->find($service->service_node_id);
+            $node = ServiceNode::with('masterLayanan')->find($service->service_node_id);
             if ($node?->masterLayanan) {
                 return $node->masterLayanan;
             }
@@ -129,8 +131,8 @@ class DesaConfirmationService
                 }
             }
 
-            // Assisted submission by OLD is already confirmed by creator
-            if ($service->source === 'operator_layanan_desa') {
+            // Assisted submission by OLD or walk-in verified at Kecamatan loket skips village confirmation
+            if (in_array($service->source, ['operator_layanan_desa', 'loket_kecamatan'], true)) {
                 return;
             }
 
@@ -168,11 +170,13 @@ class DesaConfirmationService
                     'desa_id' => $service->desa_id,
                     'operator_id' => null,
                     'decision' => 'notified',
-                    'reason' => 'Belum ada Operator Layanan Desa aktif/terverifikasi di desa ini.',
+                    'reason' => 'Belum ada Operator Layanan Desa aktif/terverifikasi di desa ini. Berkas diteruskan ke Kecamatan.',
                     'channel' => 'system',
                     'notified_at' => now(),
                     'meta' => ['no_active_old' => true],
                 ]);
+
+                $service->update(['desa_confirmation_status' => PublicService::DESA_CONFIRM_TIDAK_PERLU]);
 
                 return;
             }
@@ -372,6 +376,10 @@ class DesaConfirmationService
             $this->safeSend($service->whatsapp, $citizenMsg);
         }
 
+        if ($decision === 'valid') {
+            ScreenPublicServiceForManagerJob::dispatch($service->id)->onQueue('default');
+        }
+
         return [
             'success' => true,
             'status' => $newConfirmStatus,
@@ -477,6 +485,7 @@ class DesaConfirmationService
                     'channel' => 'system',
                     'responded_at' => now(),
                 ]);
+                ScreenPublicServiceForManagerJob::dispatch($service->id)->onQueue('default');
                 $expired++;
 
                 continue;

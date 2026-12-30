@@ -2,7 +2,11 @@
 
 namespace App\Services\WhatsApp\Providers;
 
+use App\Models\AiTrustedNumber;
+use App\Services\Security\SecurityControlService;
+use App\Services\Security\TelegramSecurityService;
 use App\Services\WhatsApp\Contracts\WhatsAppProviderInterface;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -35,6 +39,13 @@ class GowaProvider implements WhatsAppProviderInterface
     public function sendMessage(string $phone, string $message): array
     {
         try {
+            if ($this->isBlockedByOutboundRateGuard($phone)) {
+                return [
+                    'success' => false,
+                    'message' => 'Pengiriman WA ditahan sementara oleh Outbound Rate Guard untuk mencegah ban nomor.',
+                ];
+            }
+
             $jid = $this->resolveTargetJid($phone);
             $deviceId = $this->resolveDeviceId();
 
@@ -164,10 +175,10 @@ class GowaProvider implements WhatsAppProviderInterface
     {
         $cacheKey = 'gowa:active_device_id:'.md5($this->apiUrl);
         if ($forceRefresh) {
-            \Illuminate\Support\Facades\Cache::forget($cacheKey);
+            Cache::forget($cacheKey);
         }
 
-        return \Illuminate\Support\Facades\Cache::remember($cacheKey, now()->addMinutes(10), function () {
+        return Cache::remember($cacheKey, now()->addMinutes(10), function () {
             try {
                 $resp = $this->client(5)->get("{$this->apiUrl}/devices");
                 if ($resp->successful()) {
@@ -228,5 +239,53 @@ class GowaProvider implements WhatsAppProviderInterface
         }
 
         return $phone;
+    }
+
+    /**
+     * Outbound Rate Guard: caps non-emergency replies per minute to protect the WA number from Meta bans.
+     * Active `sistem_keamanan` admins always bypass this guard so emergency alerts still arrive.
+     */
+    protected function isBlockedByOutboundRateGuard(string $targetPhone): bool
+    {
+        $limit = max(0, (int) config('services.gowa.outbound_rate_per_minute', 45));
+        if ($limit === 0) {
+            return false;
+        }
+
+        try {
+            $trusted = AiTrustedNumber::findActiveByPhone($targetPhone);
+            if ($trusted && $trusted->hasScope(AiTrustedNumber::SCOPE_SISTEM_KEAMANAN)) {
+                return false;
+            }
+        } catch (\Throwable) {
+            // Continue with normal rate check when DB is unavailable
+        }
+
+        $bucketKey = 'gowa:outbound_rate:'.now()->format('YmdHi');
+        $count = (int) Cache::get($bucketKey, 0) + 1;
+        Cache::put($bucketKey, $count, 90);
+
+        if ($count > $limit) {
+            Log::warning('[GOWA] Outbound Rate Guard aktif', [
+                'count_per_min' => $count,
+                'limit' => $limit,
+            ]);
+
+            try {
+                app(SecurityControlService::class)->recordSecurityMetric('outbound_rate_guard', $targetPhone);
+                app(TelegramSecurityService::class)->sendAlert(
+                    "PERINGATAN GOWA — OUTBOUND RATE GUARD\n".
+                    "Trafik keluar WA melampaui batas {$limit} pesan/menit (tercatat: {$count}).\n".
+                    'Pengiriman non-darurat ditahan sementara untuk mencegah ban nomor oleh Meta.',
+                    'gowa_outbound_rate_guard',
+                    600
+                );
+            } catch (\Throwable) {
+            }
+
+            return true;
+        }
+
+        return false;
     }
 }

@@ -2,13 +2,21 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\MasterLayanan;
+use App\Models\PelayananFaq;
 use App\Models\PengunjungKecamatan;
 use App\Models\PublicService;
 use App\Models\PublicServiceAttachment;
+use App\Services\DesaConfirmationService;
+use App\Services\FaqSearchService;
 use App\Services\PortalService;
+use App\Services\WhatsApp\AiManagerDispatcher;
 use App\Traits\HasWhatsAppNotifications;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
@@ -91,7 +99,7 @@ class PublicServiceController extends Controller
         // 5. FAQ Logic Integration (only for non-complaint requests so citizen complaints are never blocked by FAQ)
         if ($categoryInput !== PublicService::CATEGORY_PENGADUAN && $request->filled('uraian') && ! $forceSubmit && ! $isHandoff) {
             $userQuestion = strtolower($request->uraian);
-            $matchingFaq = \App\Models\PelayananFaq::where('is_active', true)->get()->first(function ($faq) use ($userQuestion) {
+            $matchingFaq = PelayananFaq::where('is_active', true)->get()->first(function ($faq) use ($userQuestion) {
                 $keywords = explode(',', strtolower($faq->keywords));
                 foreach ($keywords as $kw) {
                     if (trim($kw) !== '' && str_contains($userQuestion, trim($kw))) {
@@ -140,7 +148,7 @@ class PublicServiceController extends Controller
             ));
 
             if (count($uploadedFiles) === 0) {
-                $matchedMaster = \App\Models\MasterLayanan::where('is_active', true)
+                $matchedMaster = MasterLayanan::where('is_active', true)
                     ->where(function ($q) use ($request) {
                         $q->where('nama_layanan', $request->jenis_layanan)
                             ->orWhere('slug', strtolower((string) $request->jenis_layanan));
@@ -187,7 +195,7 @@ class PublicServiceController extends Controller
         // 6. Create record, guest book entry & attachments atomically inside DB transaction
         $storedPaths = [];
         try {
-            $service = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $namaPemohon, $nik, $desaId, $normalizedWa, $privacyType, $classification, $category, &$storedPaths) {
+            $service = DB::transaction(function () use ($request, $namaPemohon, $nik, $desaId, $normalizedWa, $privacyType, $classification, $category, &$storedPaths) {
                 $created = PublicService::create([
                     'uuid' => (string) Str::uuid(),
                     'nama_pemohon' => $namaPemohon,
@@ -268,13 +276,13 @@ class PublicServiceController extends Controller
             });
         } catch (\Throwable $e) {
             foreach ($storedPaths as $p) {
-                \Illuminate\Support\Facades\Storage::disk('local')->delete($p);
+                Storage::disk('local')->delete($p);
             }
             throw $e;
         }
 
         // 8. Send WhatsApp notification to reporter, operator & OLD village confirmation after commit
-        \Illuminate\Support\Facades\DB::afterCommit(function () use ($service) {
+        DB::afterCommit(function () use ($service) {
             try {
                 $fresh = PublicService::with('desa')->find($service->id);
                 if (! $fresh) {
@@ -282,7 +290,7 @@ class PublicServiceController extends Controller
                 }
                 $this->portalService->sendComplaintConfirmation($fresh);
                 $this->sendToOperator($fresh);
-                app(\App\Services\DesaConfirmationService::class)->initiateIfRequired($fresh);
+                app(DesaConfirmationService::class)->initiateIfRequired($fresh);
             } catch (\Exception $e) {
                 \Log::warning('WA notification gagal (non-fatal): '.$e->getMessage());
             }
@@ -307,7 +315,7 @@ class PublicServiceController extends Controller
     public function faqSearch(Request $request)
     {
         // Use injected service instead of standalone
-        $faqSearchService = app(\App\Services\FaqSearchService::class);
+        $faqSearchService = app(FaqSearchService::class);
         $query = $request->query('q', '');
         $data = $faqSearchService->search($query);
 
@@ -324,7 +332,7 @@ class PublicServiceController extends Controller
      */
     public function trackingPage()
     {
-        $masterLayanan = \App\Models\MasterLayanan::where('is_active', true)
+        $masterLayanan = MasterLayanan::where('is_active', true)
             ->orderBy('urutan')
             ->get();
 
@@ -468,7 +476,7 @@ class PublicServiceController extends Controller
             $expiresAt = ($service->result_expires_at && $service->result_expires_at->isFuture())
                 ? $service->result_expires_at
                 : now()->addDays(7);
-            $response['download_url'] = \Illuminate\Support\Facades\URL::temporarySignedRoute(
+            $response['download_url'] = URL::temporarySignedRoute(
                 'public.service.download-result',
                 $expiresAt,
                 ['service' => $service->id]
@@ -509,9 +517,9 @@ class PublicServiceController extends Controller
         }
 
         $disk = null;
-        if (\Illuminate\Support\Facades\Storage::disk('local')->exists($rel)) {
+        if (Storage::disk('local')->exists($rel)) {
             $disk = 'local';
-        } elseif (\Illuminate\Support\Facades\Storage::disk('public')->exists($rel)) {
+        } elseif (Storage::disk('public')->exists($rel)) {
             // Backward compatibility for legacy tickets stored before private migration
             $disk = 'public';
         }
@@ -525,7 +533,7 @@ class PublicServiceController extends Controller
             'result_download_count' => (int) $service->result_download_count + 1,
         ]);
 
-        $full = \Illuminate\Support\Facades\Storage::disk($disk)->path($rel);
+        $full = Storage::disk($disk)->path($rel);
         $safeName = 'dokumen_hasil_'.preg_replace('/[^A-Za-z0-9_-]/', '', (string) $service->uuid).'.pdf';
 
         return response()->file($full, [
@@ -640,6 +648,15 @@ class PublicServiceController extends Controller
             'citizen_feedback' => $request->citizen_feedback,
             'feedback_at' => now(),
         ]);
+
+        if ((int) $request->rating <= 2) {
+            try {
+                app(AiManagerDispatcher::class)
+                    ->dispatchLowRatingAlert($service->fresh(['desa']));
+            } catch (\Throwable $e) {
+                \Log::warning('Low rating alert failed: '.$e->getMessage());
+            }
+        }
 
         return response()->json([
             'success' => true,

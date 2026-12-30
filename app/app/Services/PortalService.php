@@ -8,7 +8,7 @@ use App\Models\Umkm;
 use App\Models\UmkmLocal;
 use App\Models\WahaN8nSetting;
 use App\Models\WorkDirectory;
-use Illuminate\Support\Facades\Http;
+use App\Services\WhatsApp\WhatsAppManager;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 
@@ -47,12 +47,32 @@ class PortalService
         return $clean;
     }
 
+    /**
+     * Return exact normalized phone variants for strict WHERE IN queries (prevents LIKE substring IDOR).
+     *
+     * @return array<int, string>
+     */
+    public function phoneVariants(?string $phone): array
+    {
+        $base = $this->normalizePhone($phone);
+        if (strlen($base) < 9) {
+            return [];
+        }
+
+        return array_values(array_unique([
+            $base,
+            '0'.$base,
+            '62'.$base,
+            '+62'.$base,
+        ]));
+    }
+
     public function findAssetsByPhone(string $phone): array
     {
-        $basePhone = $this->normalizePhone($phone);
+        $variants = $this->phoneVariants($phone);
 
-        // Guard against short/invalid inputs causing false-positive LIKE matches across citizen records
-        if (strlen($basePhone) < 9) {
+        // Guard against short/invalid inputs causing false-positive matches across citizen records
+        if (empty($variants)) {
             return [
                 'umkm' => null,
                 'jasa' => null,
@@ -61,13 +81,11 @@ class PortalService
             ];
         }
 
-        $likeClause = '%'.$basePhone.'%';
-
         return [
-            'umkm' => Umkm::where('no_wa', 'like', $likeClause)->first(),
-            'jasa' => WorkDirectory::where('contact_phone', 'like', $likeClause)->first(),
-            'umkmLocal' => UmkmLocal::where('contact_wa', 'like', $likeClause)->first(),
-            'services' => PublicService::where('whatsapp', 'like', $likeClause)->latest()->get(),
+            'umkm' => Umkm::whereIn('no_wa', $variants)->first(),
+            'jasa' => WorkDirectory::whereIn('contact_phone', $variants)->first(),
+            'umkmLocal' => UmkmLocal::whereIn('contact_wa', $variants)->first(),
+            'services' => PublicService::whereIn('whatsapp', $variants)->latest()->get(),
         ];
     }
 
@@ -136,7 +154,7 @@ class PortalService
             }
 
             $formattedPhone = $this->formatForWA($phone);
-            $result = \App\Services\WhatsApp\WhatsAppManager::send($formattedPhone, $message);
+            $result = WhatsAppManager::send($formattedPhone, $message);
 
             if (! ($result['success'] ?? false)) {
                 Log::error('PortalService: WhatsApp send failed', [

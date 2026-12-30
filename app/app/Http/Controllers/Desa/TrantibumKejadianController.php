@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Desa;
 use App\Helpers\AuditHelper;
 use App\Http\Controllers\Controller;
 use App\Models\TrantibumKejadian;
+use App\Services\WhatsApp\AiManagerDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -54,6 +55,14 @@ class TrantibumKejadianController extends Controller
         $kejadian = TrantibumKejadian::create($data);
 
         AuditHelper::log('create', 'trantibum_kejadian', $kejadian->id, null, $kejadian->toArray());
+
+        try {
+            $dispatcher = app(AiManagerDispatcher::class);
+            if ($dispatcher->isEnabled()) {
+                $dispatcher->dispatchTrantibumKejadianCard($kejadian);
+            }
+        } catch (\Throwable) {
+        }
 
         return redirect()->route('desa.trantibum.kejadian.index')
             ->with('success', 'Laporan kejadian berhasil dikirim ke Kecamatan.');

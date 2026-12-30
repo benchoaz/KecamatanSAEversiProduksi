@@ -8,12 +8,14 @@ use App\Models\DokumenDesa;
 use App\Models\LembagaDesa;
 use App\Models\PersonilDesa;
 use App\Models\RiwayatJabatanPersonil;
+use App\Traits\ImageOptimizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class AdministrasiController extends Controller
 {
-    use \App\Traits\ImageOptimizer;
+    use ImageOptimizer;
 
     /**
      * Menu Utama Administrasi Desa
@@ -244,12 +246,7 @@ class AdministrasiController extends Controller
         ]);
 
         DB::transaction(function () use ($request, $personil) {
-            $data = $request->except(['file_sk', 'kategori']); // Kategori tidak boleh ubah
-
-            // Handle File Upload
-            if ($request->hasFile('file_sk')) {
-                $data['file_sk'] = $request->file('file_sk')->store('sk_personil', 'local');
-            }
+            $oldValues = $personil->toArray();
 
             // Record History if specific fields change (Jabatan/SK)
             if ($personil->jabatan != $request->jabatan || $personil->nomor_sk != $request->nomor_sk) {
@@ -282,23 +279,25 @@ class AdministrasiController extends Controller
             $personil->no_hp = $request->no_hp;
 
             if ($request->hasFile('file_sk')) {
+                if ($personil->file_sk && Storage::disk('local')->exists($personil->file_sk)) {
+                    Storage::disk('local')->delete($personil->file_sk);
+                }
                 $personil->file_sk = $request->file('file_sk')->store('sk_personil', 'local');
             }
 
             if ($request->hasFile('foto')) {
                 // Delete old photo if exists
-                if ($personil->foto && \Illuminate\Support\Facades\Storage::disk('local')->exists($personil->foto)) {
-                    \Illuminate\Support\Facades\Storage::disk('local')->delete($personil->foto);
+                if ($personil->foto && Storage::disk('local')->exists($personil->foto)) {
+                    Storage::disk('local')->delete($personil->foto);
                 }
                 $personil->foto = $this->optimizeAndStore($request->file('foto'), 'foto_personil', 1200, 80, 'local');
             }
 
-            $oldValues = $personil->getRawOriginal(); // Since we are mid-transaction and some fields might be assigned
-            // Actually better to get it before assignments
-            // But personil update here is manual assignment
+            $personil->save();
+
+            AuditHelper::log('update', 'personil_desa', $personil->id, $oldValues, $personil->fresh()->toArray());
         });
 
-        // Need to refactor update to get old values properly
         return redirect()->route('desa.administrasi.personil.index', ['kategori' => $personil->kategori])
             ->with('success', 'Perubahan berhasil disimpan.');
     }
@@ -311,8 +310,8 @@ class AdministrasiController extends Controller
 
         DB::transaction(function () use ($personil) {
             // Hapus file SK jika ada
-            if ($personil->file_sk && \Illuminate\Support\Facades\Storage::disk('local')->exists($personil->file_sk)) {
-                \Illuminate\Support\Facades\Storage::disk('local')->delete($personil->file_sk);
+            if ($personil->file_sk && Storage::disk('local')->exists($personil->file_sk)) {
+                Storage::disk('local')->delete($personil->file_sk);
             }
 
             // Hapus riwayat (Cascade di DB sebenarnya sudah handle, tapi explicit lebih aman)
@@ -434,8 +433,8 @@ class AdministrasiController extends Controller
         abort_unless($lembaga->isEditable(), 403, 'Data tidak dapat dihapus.');
 
         DB::transaction(function () use ($lembaga) {
-            if ($lembaga->file_sk && \Illuminate\Support\Facades\Storage::disk('local')->exists($lembaga->file_sk)) {
-                \Illuminate\Support\Facades\Storage::disk('local')->delete($lembaga->file_sk);
+            if ($lembaga->file_sk && Storage::disk('local')->exists($lembaga->file_sk)) {
+                Storage::disk('local')->delete($lembaga->file_sk);
             }
             $oldValues = $lembaga->toArray();
             $lembaga->delete();
@@ -569,8 +568,8 @@ class AdministrasiController extends Controller
         abort_unless($dokumen->isEditable(), 403, 'Data tidak dapat dihapus.');
 
         DB::transaction(function () use ($dokumen) {
-            if ($dokumen->file_path && \Illuminate\Support\Facades\Storage::disk('local')->exists($dokumen->file_path)) {
-                \Illuminate\Support\Facades\Storage::disk('local')->delete($dokumen->file_path);
+            if ($dokumen->file_path && Storage::disk('local')->exists($dokumen->file_path)) {
+                Storage::disk('local')->delete($dokumen->file_path);
             }
             $oldValues = $dokumen->toArray();
             $dokumen->delete();

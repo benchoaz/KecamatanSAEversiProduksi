@@ -3,11 +3,36 @@
 namespace App\Providers;
 
 use App\Models\Announcement;
+use App\Models\AppProfile;
+use App\Models\Aspek;
+use App\Models\Berita;
+use App\Models\Indikator;
+use App\Models\JobVacancy;
+use App\Models\Loker;
+use App\Models\Menu;
+use App\Models\PublicService;
+use App\Models\Umkm;
+use App\Models\UmkmLocal;
+use App\Observers\AspekObserver;
+use App\Observers\IndikatorObserver;
+use App\Observers\MenuObserver;
+use App\Repositories\Interfaces\SubmissionRepositoryInterface;
+use App\Repositories\SubmissionRepository;
+use App\Services\AnnouncementService;
 use App\Services\ModuleSettingsService;
+use App\Services\NavigationService;
+use App\Services\WebhookDispatcherService;
 use App\Support\ModelCache;
+use Google\Client;
+use Google\Service\Drive;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use League\Flysystem\Filesystem;
+use Masbug\Flysystem\GoogleDriveAdapter;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -17,8 +42,8 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(
-            \App\Repositories\Interfaces\SubmissionRepositoryInterface::class,
-            \App\Repositories\SubmissionRepository::class
+            SubmissionRepositoryInterface::class,
+            SubmissionRepository::class
         );
 
         // Register ModuleSettingsService as singleton
@@ -33,12 +58,12 @@ class AppServiceProvider extends ServiceProvider
         Paginator::useBootstrapFive();
 
         try {
-            \Illuminate\Support\Facades\Storage::extend('google', function ($app, $config) {
-                $profile = \App\Models\AppProfile::first();
+            Storage::extend('google', function ($app, $config) {
+                $profile = AppProfile::first();
                 $jsonContent = $profile->google_drive_json ?? null;
                 $folderId = $profile->google_drive_folder_id ?? $config['folderId'] ?? '/';
 
-                $client = new \Google\Client;
+                $client = new Client;
 
                 if ($jsonContent) {
                     $authData = json_decode($jsonContent, true);
@@ -47,8 +72,8 @@ class AppServiceProvider extends ServiceProvider
                     }
                 }
 
-                $client->addScope(\Google\Service\Drive::DRIVE);
-                $service = new \Google\Service\Drive($client);
+                $client->addScope(Drive::DRIVE);
+                $service = new Drive($client);
 
                 $options = [
                     'supportsAllDrives' => true,
@@ -67,26 +92,26 @@ class AppServiceProvider extends ServiceProvider
                     }
                 }
 
-                $adapter = new \Masbug\Flysystem\GoogleDriveAdapter($service, $folderId, $options);
-                $driver = new \League\Flysystem\Filesystem($adapter);
+                $adapter = new GoogleDriveAdapter($service, $folderId, $options);
+                $driver = new Filesystem($adapter);
 
-                return new \Illuminate\Filesystem\FilesystemAdapter($driver, $adapter);
+                return new FilesystemAdapter($driver, $adapter);
             });
         } catch (\Exception $e) {
             // Silence driver errors if config is missing
         }
 
         if (str_contains(config('app.url'), 'https://') && ! request()->is('api/*')) {
-            \Illuminate\Support\Facades\URL::forceScheme('https');
+            URL::forceScheme('https');
         }
-        \App\Models\Menu::observe(\App\Observers\MenuObserver::class);
-        \App\Models\Aspek::observe(\App\Observers\AspekObserver::class);
-        \App\Models\Indikator::observe(\App\Observers\IndikatorObserver::class);
+        Menu::observe(MenuObserver::class);
+        Aspek::observe(AspekObserver::class);
+        Indikator::observe(IndikatorObserver::class);
 
         // Site Wide Announcements (Public) - With Caching
         view()->composer('landing', function ($view) {
             $announcements = ModelCache::rememberCollection('public_announcements', 1800, Announcement::class, function () {
-                return app(\App\Services\AnnouncementService::class)->getPublicAnnouncements();
+                return app(AnnouncementService::class)->getPublicAnnouncements();
             });
             $view->with('publicAnnouncements', $announcements);
         });
@@ -95,7 +120,7 @@ class AppServiceProvider extends ServiceProvider
         view()->composer(['desa.*', 'layouts.desa'], function ($view) {
             if (auth()->check() && auth()->user()->desa_id) {
                 $cacheKey = 'desa_announcements_'.auth()->user()->desa_id;
-                $service = app(\App\Services\AnnouncementService::class);
+                $service = app(AnnouncementService::class);
                 $view->with('internalAnnouncements', ModelCache::rememberCollection($cacheKey, 600, Announcement::class, fn () => $service->getDesaAnnouncements(auth()->user()->desa_id)));
             }
         });
@@ -124,7 +149,7 @@ class AppServiceProvider extends ServiceProvider
                     $moduleService = app(ModuleSettingsService::class);
                     $view->with('moduleAnnouncements', $moduleService->getModuleAnnouncements('umkm'));
                     $view->with('umkmStats', $moduleService->getUmkmStats());
-                    $view->with('pendingUmkmCount', \App\Models\UmkmLocal::where('is_verified', false)->where('is_active', false)->count());
+                    $view->with('pendingUmkmCount', Umkm::where('status', Umkm::STATUS_PENDING)->count());
                 }
             }
         });
@@ -139,7 +164,7 @@ class AppServiceProvider extends ServiceProvider
                     $moduleService = app(ModuleSettingsService::class);
                     $view->with('moduleAnnouncements', $moduleService->getModuleAnnouncements('loker'));
                     $view->with('lokerStats', $moduleService->getLokerStats());
-                    $view->with('pendingLokerCount', \App\Models\Loker::where('status', 'pending')->count());
+                    $view->with('pendingLokerCount', JobVacancy::where('is_active', false)->count());
                 }
             }
         });
@@ -147,16 +172,16 @@ class AppServiceProvider extends ServiceProvider
         // Kecamatan General Layout Composer (for shared components) - With Caching
         view()->composer(['layouts.kecamatan', 'kecamatan.dashboard.*'], function ($view) {
             if (auth()->check() && ! auth()->user()->desa_id) {
-                $service = app(\App\Services\AnnouncementService::class);
+                $service = app(AnnouncementService::class);
                 $view->with('internalAnnouncements', ModelCache::rememberCollection('kecamatan_announcements', 600, Announcement::class, fn () => $service->getInternalAnnouncements()));
 
                 // Specific for Kecamatan: Service Submissions Notifications - Cached
                 $view->with('unreadServiceCount', Cache::remember(
                     'unread_service_count',
                     300,
-                    fn () => \App\Models\PublicService::whereIn('status', ['Menunggu', 'Menunggu Klarifikasi'])->count()
+                    fn () => PublicService::whereIn('status', ['Menunggu', 'Menunggu Klarifikasi'])->count()
                 ));
-                $view->with('recentUnreadServices', \App\Models\PublicService::whereIn('status', ['Menunggu', 'Menunggu Klarifikasi'])
+                $view->with('recentUnreadServices', PublicService::whereIn('status', ['Menunggu', 'Menunggu Klarifikasi'])
                     ->orderBy('created_at', 'desc')
                     ->take(5)
                     ->get());
@@ -167,7 +192,7 @@ class AppServiceProvider extends ServiceProvider
         view()->composer(['layouts.partials.sidebar.*'], function ($view) {
             if (auth()->check()) {
                 $dashboard = request()->is('desa*') ? 'desa' : 'kecamatan';
-                $navService = app(\App\Services\NavigationService::class);
+                $navService = app(NavigationService::class);
                 $view->with('dynamicMenus', $navService->getMenus($dashboard));
             }
         });
@@ -181,9 +206,9 @@ class AppServiceProvider extends ServiceProvider
      */
     private function registerOutboundWebhookHooks(): void
     {
-        \App\Models\Berita::saved(function (\App\Models\Berita $berita) {
+        Berita::saved(function (Berita $berita) {
             if ($berita->status === 'published' && ($berita->wasRecentlyCreated || $berita->wasChanged('status'))) {
-                app(\App\Services\WebhookDispatcherService::class)->dispatch('berita.published', [
+                app(WebhookDispatcherService::class)->dispatch('berita.published', [
                     'id' => $berita->id,
                     'judul' => $berita->judul,
                     'slug' => $berita->slug,
@@ -193,9 +218,31 @@ class AppServiceProvider extends ServiceProvider
             }
         });
 
-        \App\Models\UmkmLocal::saved(function (\App\Models\UmkmLocal $umkm) {
+        Umkm::saved(function (Umkm $umkm) {
+            if ($umkm->is_verified && $umkm->status === Umkm::STATUS_AKTIF
+                && ($umkm->wasRecentlyCreated || $umkm->wasChanged(['is_verified', 'status']))) {
+                app(WebhookDispatcherService::class)->dispatch('umkm.verified', [
+                    'id' => $umkm->id,
+                    'jenis' => $umkm->jenis_usaha ?? 'umkm',
+                    'nama_usaha' => $umkm->nama_usaha,
+                    'desa' => $umkm->desa,
+                ]);
+            }
+        });
+
+        JobVacancy::saved(function (JobVacancy $job) {
+            if ($job->is_active && ($job->wasRecentlyCreated || $job->wasChanged('is_active'))) {
+                app(WebhookDispatcherService::class)->dispatch('loker.published', [
+                    'id' => $job->id,
+                    'judul' => $job->title,
+                    'perusahaan' => $job->company_name,
+                ]);
+            }
+        });
+
+        UmkmLocal::saved(function (UmkmLocal $umkm) {
             if ($umkm->is_verified && $umkm->is_active && ($umkm->wasRecentlyCreated || $umkm->wasChanged('is_verified'))) {
-                app(\App\Services\WebhookDispatcherService::class)->dispatch('umkm.verified', [
+                app(WebhookDispatcherService::class)->dispatch('umkm.verified', [
                     'id' => $umkm->id,
                     'jenis' => $umkm->module ?? 'umkm',
                     'nama_usaha' => $umkm->name,
@@ -204,10 +251,10 @@ class AppServiceProvider extends ServiceProvider
             }
         });
 
-        \App\Models\Loker::saved(function (\App\Models\Loker $loker) {
-            if ($loker->is_verified && $loker->status === \App\Models\Loker::STATUS_AKTIF
+        Loker::saved(function (Loker $loker) {
+            if ($loker->is_verified && $loker->status === Loker::STATUS_AKTIF
                 && ($loker->wasRecentlyCreated || $loker->wasChanged('is_verified'))) {
-                app(\App\Services\WebhookDispatcherService::class)->dispatch('loker.published', [
+                app(WebhookDispatcherService::class)->dispatch('loker.published', [
                     'id' => $loker->id,
                     'judul' => $loker->title,
                     'kategori' => $loker->job_category,
@@ -215,9 +262,9 @@ class AppServiceProvider extends ServiceProvider
             }
         });
 
-        \App\Models\PublicService::created(function (\App\Models\PublicService $service) {
-            if ($service->category === \App\Models\PublicService::CATEGORY_PENGADUAN) {
-                app(\App\Services\WebhookDispatcherService::class)->dispatch('pengaduan.created', [
+        PublicService::created(function (PublicService $service) {
+            if ($service->category === PublicService::CATEGORY_PENGADUAN) {
+                app(WebhookDispatcherService::class)->dispatch('pengaduan.created', [
                     'tracking_code' => $service->tracking_code ?? $service->uuid,
                     'category' => $service->category,
                     'desa_id' => $service->desa_id,
@@ -227,9 +274,9 @@ class AppServiceProvider extends ServiceProvider
             }
         });
 
-        \App\Models\PublicService::updated(function (\App\Models\PublicService $service) {
-            if ($service->category === \App\Models\PublicService::CATEGORY_PENGADUAN && $service->wasChanged('status')) {
-                app(\App\Services\WebhookDispatcherService::class)->dispatch('pengaduan.status_changed', [
+        PublicService::updated(function (PublicService $service) {
+            if ($service->category === PublicService::CATEGORY_PENGADUAN && $service->wasChanged('status')) {
+                app(WebhookDispatcherService::class)->dispatch('pengaduan.status_changed', [
                     'tracking_code' => $service->tracking_code ?? $service->uuid,
                     'status' => $service->status,
                     'updated_at' => $service->updated_at?->toIso8601String(),

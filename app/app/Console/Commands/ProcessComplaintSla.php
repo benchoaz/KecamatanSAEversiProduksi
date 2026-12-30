@@ -3,8 +3,11 @@
 namespace App\Console\Commands;
 
 use App\Models\AiTrustedNumber;
+use App\Models\ComplaintDisposition;
 use App\Models\PublicService;
+use App\Models\WaComplaintMessageLink;
 use App\Services\WhatsApp\WhatsAppManager;
+use App\Services\WhatsApp\WorkingHoursGuard;
 use App\Support\PhoneNormalizer;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
@@ -23,8 +26,7 @@ class ProcessComplaintSla extends Command
         }
 
         $now = Carbon::now('Asia/Jakarta');
-        $hour = (int) $now->format('G');
-        $inWorkingHours = ($hour >= 7 && $hour < 20);
+        $inWorkingHours = ! app(WorkingHoursGuard::class)->isQuietHours($now);
 
         $openComplaints = PublicService::with('desa')
             ->where('category', PublicService::CATEGORY_PENGADUAN)
@@ -67,13 +69,14 @@ class ProcessComplaintSla extends Command
 
                 $targets = $item->is_sensitive ? $pimpinanPhones : array_values(array_unique(array_merge($pimpinanPhones, $operatorPhones)));
                 $msg = "*PERINGATAN SLA PENGADUAN LEWAT*\n\n".
-                    "• ID: `LAPOR-{$item->tracking_code}` | Urgensi: *{$urgencyLabel}*\n".
+                    "• ID: *LAPOR-{$item->tracking_code}* | Urgensi: *{$urgencyLabel}*\n".
                     "• Lokasi: {$desaLabel}\n".
                     "• Status: *{$item->status_label}*\n".
                     '• Usia aduan: *'.$this->formatAge($ageMinutes)."*\n\n".
                     "Mohon segera ditindaklanjuti:\n{$detailUrl}";
 
                 $this->broadcast($targets, $msg, $item->id);
+
                 continue;
             }
 
@@ -84,13 +87,14 @@ class ProcessComplaintSla extends Command
 
                 $targets = $item->is_sensitive ? $pimpinanPhones : array_values(array_unique(array_merge($pimpinanPhones, $operatorPhones)));
                 $msg = "*ESKALASI PENGADUAN KE PIMPINAN*\n\n".
-                    "• ID: `LAPOR-{$item->tracking_code}` | Urgensi: *{$urgencyLabel}*\n".
+                    "• ID: *LAPOR-{$item->tracking_code}* | Urgensi: *{$urgencyLabel}*\n".
                     "• Lokasi: {$desaLabel}\n".
                     "• Status: *{$item->status_label}*\n".
                     '• Belum tuntas sejak *'.$this->formatAge($ageMinutes)."* lalu.\n\n".
                     "Buka detail:\n{$detailUrl}";
 
                 $this->broadcast($targets, $msg, $item->id);
+
                 continue;
             }
 
@@ -105,7 +109,7 @@ class ProcessComplaintSla extends Command
 
                 $targets = $item->is_sensitive ? $pimpinanPhones : $operatorPhones;
                 $msg = "*PENGINGAT PENGADUAN BELUM DIVERIFIKASI*\n\n".
-                    "• ID: `LAPOR-{$item->tracking_code}` | Urgensi: *{$urgencyLabel}*\n".
+                    "• ID: *LAPOR-{$item->tracking_code}* | Urgensi: *{$urgencyLabel}*\n".
                     "• Lokasi: {$desaLabel}\n".
                     '• Masuk *'.$this->formatAge($ageMinutes)."* lalu dan belum disentuh.\n\n".
                     "Klik untuk proses:\n{$detailUrl}";
@@ -116,8 +120,8 @@ class ProcessComplaintSla extends Command
 
         // 4. Pengingat SLA Disposisi Mitra (> 24 jam masih 'dikirim' & belum diingatkan)
         $partnerReminded = 0;
-        $staleDisps = \App\Models\ComplaintDisposition::with(['partner', 'service'])
-            ->where('status', \App\Models\ComplaintDisposition::STATUS_DIKIRIM)
+        $staleDisps = ComplaintDisposition::with(['partner', 'service'])
+            ->where('status', ComplaintDisposition::STATUS_DIKIRIM)
             ->whereNull('reminded_at')
             ->where('dispatched_at', '<=', $now->copy()->subHours(24))
             ->get();
@@ -135,14 +139,14 @@ class ProcessComplaintSla extends Command
 
             $pMsg = "*PENGINGAT DISPOSISI PENGADUAN — DISP-{$disp->dispatch_code}*\n\n".
                 "Yth. *{$disp->partner->name}* ({$disp->partner->institution_name}),\n".
-                "Mohon berkenan memberikan konfirmasi atau perkembangan atas disposisi pengaduan `LAPOR-{$disp->service->tracking_code}` yang dikirim lebih dari 24 jam lalu.\n\n".
+                "Mohon berkenan memberikan konfirmasi atau perkembangan atas disposisi pengaduan *LAPOR-{$disp->service->tracking_code}* yang dikirim lebih dari 24 jam lalu.\n\n".
                 'Cukup klik *Reply* pesan ini dengan bahasa biasa (mis. _"sedang ditangani"_ atau _"sudah selesai"_). Terima kasih.';
 
             try {
                 $res = WhatsAppManager::driver()->sendMessage($disp->partner->whatsapp_number, $pMsg);
                 $waMsgId = data_get($res, 'data.results.message_id') ?? data_get($res, 'data.message_id') ?? data_get($res, 'message_id');
                 if (is_string($waMsgId) && trim($waMsgId) !== '') {
-                    \App\Models\WaComplaintMessageLink::create([
+                    WaComplaintMessageLink::create([
                         'wa_message_id' => trim($waMsgId),
                         'phone' => $disp->partner->whatsapp_number,
                         'actor_type' => 'partner',
@@ -194,7 +198,7 @@ class ProcessComplaintSla extends Command
             $n = $idx + 1;
             $desa = $item->desa?->nama_desa ?? 'Umum';
             $overdueTag = $item->isSlaOverdue() ? ' [SLA LEWAT]' : '';
-            $lines[] = "{$n}. `{$item->tracking_code}` ({$desa}, {$item->status_label}){$overdueTag}";
+            $lines[] = "{$n}. *{$item->tracking_code}* ({$desa}, {$item->status_label}){$overdueTag}";
         }
 
         $msg = "*REKAP PAGI PENGADUAN MASYARAKAT*\n".
@@ -261,7 +265,7 @@ class ProcessComplaintSla extends Command
                     ?? data_get($res, 'message_id');
 
                 if ($serviceId && is_string($waMsgId) && trim($waMsgId) !== '') {
-                    \App\Models\WaComplaintMessageLink::create([
+                    WaComplaintMessageLink::create([
                         'wa_message_id' => trim($waMsgId),
                         'phone' => $phone,
                         'actor_type' => 'operator',

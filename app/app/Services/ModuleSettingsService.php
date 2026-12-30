@@ -2,8 +2,18 @@
 
 namespace App\Services;
 
+use App\Models\Announcement;
+use App\Models\JobVacancy;
+use App\Models\Loker;
 use App\Models\ModuleSetting;
+use App\Models\TrantibumKejadian;
+use App\Models\TrantibumRelawan;
+use App\Models\Umkm;
+use App\Models\UmkmLocal;
+use App\Models\UmkmProduct;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 
 class ModuleSettingsService
 {
@@ -131,7 +141,7 @@ class ModuleSettingsService
      * Uses target_type field to filter announcements for specific modules
      *
      * @param  string  $module  Module name
-     * @return \Illuminate\Database\Eloquent\Collection
+     * @return Collection
      */
     public function getModuleAnnouncements(string $module)
     {
@@ -145,7 +155,7 @@ class ModuleSettingsService
 
         $targetType = $targetTypeMap[$module] ?? $module;
 
-        return \App\Models\Announcement::where('target_type', $targetType)
+        return Announcement::where('target_type', $targetType)
             ->where('is_active', true)
             ->where('start_date', '<=', now()->toDateString())
             ->where('end_date', '>=', now()->toDateString())
@@ -160,12 +170,12 @@ class ModuleSettingsService
     public function getTrantibumStats(): array
     {
         return [
-            'total_kejadian' => \App\Models\TrantibumKejadian::count(),
-            'kejadian_bulan_ini' => \App\Models\TrantibumKejadian::whereMonth('waktu_kejadian', now()->month)
+            'total_kejadian' => TrantibumKejadian::count(),
+            'kejadian_bulan_ini' => TrantibumKejadian::whereMonth('waktu_kejadian', now()->month)
                 ->whereYear('waktu_kejadian', now()->year)
                 ->count(),
-            'total_relawan' => \App\Models\TrantibumRelawan::count(),
-            'kejadian_belum_ditangani' => \App\Models\TrantibumKejadian::where('status', '!=', 'Selesai')->count(),
+            'total_relawan' => TrantibumRelawan::count(),
+            'kejadian_belum_ditangani' => TrantibumKejadian::where('status', '!=', 'Selesai')->count(),
         ];
     }
 
@@ -174,18 +184,31 @@ class ModuleSettingsService
      */
     public function getUmkmStats(): array
     {
+        if (Schema::hasTable('umkm')) {
+            return [
+                'total_umkm' => Umkm::count(),
+                'umkm_aktif' => Umkm::where('status', Umkm::STATUS_AKTIF)
+                    ->where('is_verified', true)
+                    ->count(),
+                'umkm_pending' => Umkm::where('status', Umkm::STATUS_PENDING)->count(),
+                'total_produk' => Schema::hasTable('umkm_products')
+                    ? UmkmProduct::count()
+                    : 0,
+            ];
+        }
+
         return [
-            'total_umkm' => \App\Models\UmkmLocal::count(),
-            'umkm_aktif' => \App\Models\UmkmLocal::where('is_active', true)
+            'total_umkm' => UmkmLocal::count(),
+            'umkm_aktif' => UmkmLocal::where('is_active', true)
                 ->where('is_verified', true)
                 ->where('is_flagged', false)
                 ->count(),
-            'umkm_pending' => \App\Models\UmkmLocal::where(function ($query) {
+            'umkm_pending' => UmkmLocal::where(function ($query) {
                 $query->where('is_active', false)
                     ->orWhere('is_verified', false)
                     ->orWhere('is_flagged', true);
             })->count(),
-            'total_produk' => \App\Models\UmkmProduct::count(),
+            'total_produk' => UmkmProduct::count(),
         ];
     }
 
@@ -194,11 +217,20 @@ class ModuleSettingsService
      */
     public function getLokerStats(): array
     {
+        if (Schema::hasTable('job_vacancies')) {
+            return [
+                'total_loker' => JobVacancy::count(),
+                'loker_aktif' => JobVacancy::where('is_active', true)->count(),
+                'loker_pending' => JobVacancy::where('is_active', false)->count(),
+                'loker_ditutup' => 0,
+            ];
+        }
+
         return [
-            'total_loker' => \App\Models\Loker::count(),
-            'loker_aktif' => \App\Models\Loker::where('status', 'aktif')->count(),
-            'loker_pending' => \App\Models\Loker::where('status', 'pending')->count(),
-            'loker_ditutup' => \App\Models\Loker::where('status', 'ditutup')->count(),
+            'total_loker' => Loker::count(),
+            'loker_aktif' => Loker::where('status', 'aktif')->count(),
+            'loker_pending' => Loker::where('status', 'pending')->count(),
+            'loker_ditutup' => Loker::where('status', 'ditutup')->count(),
         ];
     }
 }

@@ -28,11 +28,12 @@ class AuditLogController extends Controller
     {
         $user = auth()->user();
         $desa_id = $user->desa_id;
+        abort_unless($desa_id !== null, 403);
 
         $log = AuditLog::with('user')->findOrFail($id);
 
-        // Security check: only see logs from the same village
-        abort_unless($log->user->desa_id === $desa_id, 403);
+        // Security check: only see logs from the same village (guard null user)
+        abort_unless($log->user !== null && (int) $log->user->desa_id === (int) $desa_id, 403);
 
         return view('desa.audit.show', compact('log'));
     }

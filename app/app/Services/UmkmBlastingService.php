@@ -3,12 +3,16 @@
 namespace App\Services;
 
 use App\Models\AppProfile;
+use App\Models\SocialMediaAccount;
 use App\Models\Umkm;
 use App\Models\UmkmBlastCampaign;
 use App\Models\UmkmBlastTarget;
 use App\Models\UmkmProduct;
 use App\Models\WahaN8nSetting;
+use App\Services\SocialMedia\MetaGraphService;
+use App\Services\SocialMedia\TikTokPostingService;
 use App\Services\WhatsApp\WhatsAppManager;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -57,7 +61,8 @@ class UmkmBlastingService
         array $platforms = ['facebook', 'instagram', 'tiktok'],
         string $posterStyle = UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
         ?string $customPhotoAbs = null,
-        array $extraPhotoAbsList = []
+        array $extraPhotoAbsList = [],
+        ?int $actorUserId = null
     ): UmkmBlastCampaign {
         if (! $product) {
             $product = $umkm->products()->where('is_available', true)->first();
@@ -74,7 +79,7 @@ class UmkmBlastingService
             'umkm_product_id' => $product?->id,
             'title' => mb_substr($title, 0, 180),
             'status' => 'draft',
-            'approved_by' => auth()->id(),
+            'approved_by' => $actorUserId ?? auth()->id(),
         ]);
 
         $smartUrl = $this->buildSmartUrl($umkm, $campaign->id, 'facebook');
@@ -341,7 +346,7 @@ class UmkmBlastingService
     /**
      * F4: Buat 1 kampanye Kompilasi Mingguan (gabungkan hingga 3 UMKM dari 3 desa berbeda menjadi 4-slide Carousel).
      */
-    public function createWeeklyCompilationCampaign(int $count = 3): ?UmkmBlastCampaign
+    public function createWeeklyCompilationCampaign(int $count = 3, ?int $actorUserId = null): ?UmkmBlastCampaign
     {
         $pool = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->limit(1)])
             ->where('status', Umkm::STATUS_AKTIF)
@@ -391,7 +396,7 @@ class UmkmBlastingService
             'umkm_product_id' => $primary->products->first()?->id,
             'title' => "Kompilasi Mingguan: {$n} UMKM Pilihan Kecamatan {$region}",
             'status' => 'draft',
-            'approved_by' => auth()->id(),
+            'approved_by' => $actorUserId ?? auth()->id(),
         ]);
 
         $items = [];
@@ -461,7 +466,7 @@ class UmkmBlastingService
                 '_carousel_slides' => $compiled['slides'],
                 '_compilation_umkm_ids' => $picked->pluck('id')->values()->all(),
             ],
-            'tiktok_video_script' => "Gunakan mode TikTok Photo Mode (4 slide) yang sudah siap di Draf Inbox TikTok, tambahkan musik ceria dari Commercial Music Library.",
+            'tiktok_video_script' => 'Gunakan mode TikTok Photo Mode (4 slide) yang sudah siap di Draf Inbox TikTok, tambahkan musik ceria dari Commercial Music Library.',
             'ai_source' => 'compilation_local',
         ]);
 
@@ -473,6 +478,255 @@ class UmkmBlastingService
                 'status' => 'pending',
             ]);
         }
+
+        return $campaign->fresh(['umkm', 'product', 'targets']);
+    }
+
+    public function scheduleCampaign(
+        UmkmBlastCampaign $campaign,
+        Carbon $scheduledAt,
+        ?int $actorUserId = null
+    ): UmkmBlastCampaign {
+        $campaign->update([
+            'status' => 'scheduled',
+            'scheduled_at' => $scheduledAt,
+            'approved_by' => $actorUserId ?? $campaign->approved_by ?? auth()->id(),
+            'approved_at' => now(),
+        ]);
+
+        return $campaign->fresh(['umkm', 'product', 'targets']);
+    }
+
+    /**
+     * Unified publish path for Web, Scheduler, and WhatsApp AI Manager.
+     *
+     * @return array{success: bool, published: array<int, string>, errors: array<int, string>, message: string}
+     */
+    public function publishCampaignNow(
+        UmkmBlastCampaign $campaign,
+        ?int $actorUserId = null
+    ): array {
+        $campaign->loadMissing(['umkm', 'product', 'targets']);
+
+        if (in_array($campaign->status, ['withdrawn', 'cancelled'], true)) {
+            return [
+                'success' => false,
+                'published' => [],
+                'errors' => ['Kampanye sudah ditarik atau dibatalkan.'],
+                'message' => 'Kampanye yang sudah ditarik/dibatalkan tidak dapat dipublikasikan.',
+            ];
+        }
+
+        $baseUrl = rtrim((string) (AppProfile::first()?->public_url ?: config('app.url')), '/');
+        $caps = is_array($campaign->captions) ? $campaign->captions : [];
+        $sqRel = $campaign->poster_square_path ?: $campaign->poster_vertical_path;
+        $vtRel = $campaign->poster_vertical_path ?: $campaign->poster_square_path;
+        $videoRel = (string) ($campaign->social_video_path ?? '');
+        $videoUrl = ($videoRel !== '' && ! str_contains($videoRel, '..') && Storage::disk('public')->exists($videoRel))
+            ? "{$baseUrl}/storage/{$videoRel}"
+            : null;
+        $carouselUrls = array_values(array_map(
+            fn ($rel) => "{$baseUrl}/storage/{$rel}",
+            array_filter(
+                is_array($caps['_carousel_slides'] ?? null) ? $caps['_carousel_slides'] : [],
+                fn ($rel) => is_string($rel) && ! str_contains($rel, '..') && Storage::disk('public')->exists($rel)
+            )
+        ));
+        $sqUrl = $sqRel ? "{$baseUrl}/storage/{$sqRel}" : null;
+        $vtUrl = $vtRel ? "{$baseUrl}/storage/{$vtRel}" : null;
+
+        if (! $videoUrl && ! $sqUrl && empty($carouselUrls)) {
+            return [
+                'success' => false,
+                'published' => [],
+                'errors' => ['Media poster/video belum tersedia.'],
+                'message' => 'Kampanye belum memiliki foto atau video untuk dipublikasikan.',
+            ];
+        }
+
+        $accounts = SocialMediaAccount::whereIn('platform', ['facebook', 'instagram', 'tiktok'])
+            ->get()
+            ->keyBy('platform');
+        $fbFirstCommentEnabled = (bool) app(ModuleSettingsService::class)->get('umkm', 'fb_first_comment_enabled', true);
+        $hashtagSvc = app(UmkmHashtagService::class);
+        $meta = app(MetaGraphService::class);
+        $tiktok = app(TikTokPostingService::class);
+
+        $published = [];
+        $errors = [];
+
+        foreach (['facebook', 'instagram', 'tiktok'] as $platform) {
+            $acc = $accounts->get($platform);
+            if (! $acc || ! $acc->is_active || empty($acc->access_token)) {
+                continue;
+            }
+
+            if ($platform === 'facebook' && ! empty($acc->external_account_id) && ($videoUrl || $sqUrl)) {
+                $fbCaption = (string) ($caps['facebook'] ?? $campaign->title);
+                $fbFirstCommentText = null;
+                if ($fbFirstCommentEnabled && $campaign->umkm) {
+                    $smartUrl = $this->buildSmartUrl($campaign->umkm, $campaign->id, 'facebook');
+                    $prepared = $hashtagSvc->prepareFacebookFirstComment($fbCaption, $smartUrl, $campaign->umkm);
+                    $fbCaption = $prepared['caption'];
+                    $fbFirstCommentText = $prepared['first_comment'];
+                }
+
+                $res = $videoUrl
+                    ? $meta->publishFacebookVideo((string) $acc->external_account_id, (string) $acc->access_token, $videoUrl, $fbCaption)
+                    : $meta->publishFacebookPhoto((string) $acc->external_account_id, (string) $acc->access_token, (string) $sqUrl, $fbCaption);
+
+                if ($res['success'] ?? false) {
+                    $campaign->targets()->updateOrCreate(
+                        ['platform' => 'facebook'],
+                        [
+                            'mode' => 'auto_api',
+                            'status' => 'published',
+                            'external_post_id' => $res['external_post_id'] ?? null,
+                            'permalink_url' => $res['permalink_url'] ?? null,
+                            'published_at' => now(),
+                            'error_message' => null,
+                        ]
+                    );
+                    if ($fbFirstCommentText && ! empty($res['external_post_id'])) {
+                        $cmtRes = $meta->postFacebookComment((string) $acc->external_account_id, (string) $acc->access_token, (string) $res['external_post_id'], $fbFirstCommentText);
+                        if ($cmtRes['success'] ?? false) {
+                            $caps['_fb_first_comment_id'] = $cmtRes['comment_id'] ?? 'ok';
+                            $campaign->update(['captions' => $caps]);
+                        }
+                    }
+                    $published[] = 'Facebook';
+                } else {
+                    $errMsg = mb_substr((string) ($res['message'] ?? 'Facebook error'), 0, 500);
+                    $campaign->targets()->updateOrCreate(
+                        ['platform' => 'facebook'],
+                        ['mode' => 'auto_api', 'status' => 'failed', 'error_message' => $errMsg]
+                    );
+                    $errors[] = "Facebook: {$errMsg}";
+                }
+            } elseif ($platform === 'instagram' && ! empty($acc->external_account_id) && ($videoUrl || count($carouselUrls) >= 2 || $sqUrl)) {
+                $igCaption = (string) ($caps['instagram'] ?? $campaign->title);
+                if ($videoUrl) {
+                    $res = $meta->publishInstagramReel((string) $acc->external_account_id, (string) $acc->access_token, $videoUrl, $igCaption);
+                } elseif (count($carouselUrls) >= 2) {
+                    $res = $meta->publishInstagramCarousel((string) $acc->external_account_id, (string) $acc->access_token, $carouselUrls, $igCaption);
+                } else {
+                    $res = $meta->publishInstagramPhoto((string) $acc->external_account_id, (string) $acc->access_token, (string) $sqUrl, $igCaption, false);
+                }
+
+                if ($res['success'] ?? false) {
+                    $campaign->targets()->updateOrCreate(
+                        ['platform' => 'instagram'],
+                        [
+                            'mode' => 'auto_api',
+                            'status' => 'published',
+                            'external_post_id' => $res['external_post_id'] ?? null,
+                            'permalink_url' => $res['permalink_url'] ?? null,
+                            'published_at' => now(),
+                            'error_message' => null,
+                        ]
+                    );
+                    $published[] = 'Instagram';
+                } else {
+                    $errMsg = mb_substr((string) ($res['message'] ?? 'Instagram error'), 0, 500);
+                    $campaign->targets()->updateOrCreate(
+                        ['platform' => 'instagram'],
+                        ['mode' => 'auto_api', 'status' => 'failed', 'error_message' => $errMsg]
+                    );
+                    $errors[] = "Instagram: {$errMsg}";
+                }
+            } elseif ($platform === 'tiktok' && ($videoUrl || count($carouselUrls) >= 2 || $vtUrl)) {
+                if ($videoUrl) {
+                    $res = $tiktok->uploadVideoToInbox($acc, $videoUrl, $campaign->title);
+                } elseif (count($carouselUrls) >= 2) {
+                    $res = $tiktok->uploadPhotoToInbox($acc, $carouselUrls, $campaign->title);
+                } else {
+                    $res = $tiktok->uploadPhotoToInbox($acc, [(string) $vtUrl], $campaign->title);
+                }
+
+                if ($res['success'] ?? false) {
+                    $campaign->targets()->updateOrCreate(
+                        ['platform' => 'tiktok'],
+                        [
+                            'mode' => 'inbox_draft',
+                            'status' => 'ready_manual',
+                            'external_post_id' => $res['external_post_id'] ?? null,
+                            'error_message' => null,
+                        ]
+                    );
+                    $published[] = 'TikTok Inbox';
+                } else {
+                    $errMsg = mb_substr((string) ($res['message'] ?? 'TikTok error'), 0, 500);
+                    $campaign->targets()->updateOrCreate(
+                        ['platform' => 'tiktok'],
+                        ['mode' => 'inbox_draft', 'status' => 'failed', 'error_message' => $errMsg]
+                    );
+                    $errors[] = "TikTok: {$errMsg}";
+                }
+            }
+        }
+
+        if (! empty($published)) {
+            $hasMeta = in_array('Facebook', $published, true) || in_array('Instagram', $published, true);
+            $campaign->update([
+                'status' => $hasMeta ? 'published' : 'ready_manual',
+                'approved_by' => $actorUserId ?? $campaign->approved_by ?? auth()->id(),
+                'approved_at' => now(),
+            ]);
+
+            if ($campaign->umkm) {
+                $umkmUpdates = [];
+                if ($campaign->umkm->status === Umkm::STATUS_PENDING) {
+                    $umkmUpdates['status'] = Umkm::STATUS_AKTIF;
+                    $umkmUpdates['is_verified'] = true;
+                }
+                if (! $campaign->umkm->last_blasted_at?->isToday()) {
+                    $umkmUpdates['last_blasted_at'] = now();
+                    $umkmUpdates['blast_count'] = (int) ($campaign->umkm->blast_count ?? 0) + 1;
+                }
+                if (! empty($umkmUpdates)) {
+                    $campaign->umkm->update($umkmUpdates);
+                }
+            }
+
+            if ($hasMeta) {
+                $this->notifyOwnerPublished($campaign->fresh(['umkm', 'product', 'targets']));
+            }
+
+            $summary = 'Berhasil tayang ke: '.implode(', ', $published).'.'.(! empty($errors) ? ' Kendala: '.implode('; ', $errors) : '');
+
+            return ['success' => true, 'published' => $published, 'errors' => $errors, 'message' => $summary];
+        }
+
+        $errSummary = ! empty($errors) ? implode('; ', $errors) : 'Tidak ada akun media sosial aktif yang siap tayang.';
+
+        return ['success' => false, 'published' => [], 'errors' => $errors ?: [$errSummary], 'message' => $errSummary];
+    }
+
+    /**
+     * Regenerate or refine campaign captions based on admin WhatsApp instruction.
+     */
+    public function regenerateCaptionWithInstruction(UmkmBlastCampaign $campaign, string $instruction): UmkmBlastCampaign
+    {
+        $campaign->loadMissing(['umkm', 'product']);
+        $caps = is_array($campaign->captions) ? $campaign->captions : [];
+        $cleanNote = trim($instruction);
+
+        if ($campaign->umkm) {
+            try {
+                $smartUrl = $this->buildSmartUrl($campaign->umkm, $campaign->id, 'facebook');
+                $copy = $this->aiService->generateCampaignCopy($campaign->umkm, $campaign->product, $smartUrl);
+                $caps['facebook'] = $copy['facebook'] ?? ($caps['facebook'] ?? $campaign->title);
+                $caps['instagram'] = $copy['instagram'] ?? ($caps['instagram'] ?? $campaign->title);
+                $caps['tiktok'] = $copy['tiktok'] ?? ($caps['tiktok'] ?? $campaign->title);
+                $caps['whatsapp'] = $copy['whatsapp'] ?? ($caps['whatsapp'] ?? $campaign->title);
+            } catch (\Throwable $e) {
+                Log::info('[UmkmBlastingService] Fallback revisi caption: '.$e->getMessage());
+            }
+        }
+
+        $caps['_last_revision_note'] = $cleanNote;
+        $caps['_revised_at'] = now()->toIso8601String();
+        $campaign->update(['captions' => $caps]);
 
         return $campaign->fresh(['umkm', 'product', 'targets']);
     }

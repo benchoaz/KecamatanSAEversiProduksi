@@ -7,6 +7,8 @@ use App\Models\AiGlobalMemory;
 use App\Models\AiTrustedNumber;
 use App\Models\PublicService;
 use App\Models\WhatsappSession;
+use App\Services\ProbolinggoOfficialsService;
+use App\Services\Security\SystemSecurityExecutor;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
@@ -113,23 +115,33 @@ class TrustedCommandHandler
         }
 
         if ($session->state === self::STATE_CONFIRM_PIN) {
-            if (! $trusted->verifyPin($trimmed)) {
-                $attempts = ((int) ($pending['pin_attempts'] ?? 0)) + 1;
-                if ($attempts >= 3) {
-                    $this->logCommand($trusted, '[PIN_REDACTED]', (string) $pending['action'], ['reason' => 'max_pin_attempts'], null, 'denied', 'PIN salah 3 kali.');
+            if ($trusted->isPinLocked()) {
+                $session->clear();
+
+                return [
+                    'success' => false,
+                    'intent' => 'trusted_pin_locked',
+                    'reply' => 'Aksi Level 3 sedang dikunci karena 3x salah PIN. Coba lagi dalam '.$trusted->pinLockRemainingMinutes().' menit.',
+                    'state_update' => null,
+                ];
+            }
+
+            if (! $trusted->verifyPinFailClosed($trimmed)) {
+                $fail = $trusted->recordPinFailure();
+                if ($fail['locked']) {
+                    $this->logCommand($trusted, '[PIN_REDACTED]', (string) $pending['action'], ['reason' => 'max_pin_attempts'], null, 'denied', 'PIN salah 3 kali (lockout 30 menit).');
+                    app(SystemSecurityExecutor::class)->notifyPinLockout($trusted, 'whatsapp');
                     $session->clear();
 
                     return [
                         'success' => false,
                         'intent' => 'trusted_pin_locked',
-                        'reply' => 'PIN salah 3 kali. Perintah dibatalkan demi keamanan.',
+                        'reply' => 'PIN salah 3 kali. Perintah dibatalkan dan akses Level 3 dikunci selama '.AiTrustedNumber::PIN_LOCK_MINUTES.' menit demi keamanan.',
                         'state_update' => null,
                     ];
                 }
 
-                $pending['pin_attempts'] = $attempts;
-                $session->updateState(self::STATE_CONFIRM_PIN, $pending);
-                $remaining = 3 - $attempts;
+                $remaining = AiTrustedNumber::MAX_PIN_ATTEMPTS - $fail['attempts'];
 
                 return [
                     'success' => false,
@@ -139,6 +151,7 @@ class TrustedCommandHandler
                 ];
             }
 
+            $trusted->resetPinFailures();
             // PIN verified — execute without storing plaintext PIN in command logs
             $result = $this->executeStagedAction($trusted, $pending, '[PIN_VERIFIED]');
             $session->clear();
@@ -200,28 +213,28 @@ class TrustedCommandHandler
         $reply = "*PANDUAN PERINTAH KHUSUS AI BOT*\n";
         $reply .= "Halo {$trusted->name} ({$trusted->role_label}).\n\n";
         $reply .= "Perintah cepat:\n";
-        $reply .= "- `#catat <isi>` — Simpan info baru (default 7 hari)\n";
-        $reply .= "- `#catat <kategori> <durasi> <isi>` — Contoh: `#catat layanan 3h Blanko KTP kosong`\n";
+        $reply .= "• #catat <isi> — Simpan info baru (default 7 hari)\n";
+        $reply .= "• #catat <kategori> <durasi> <isi> — Contoh: #catat layanan 3h Blanko KTP kosong\n";
         $reply .= "  Kategori: pengumuman, layanan, jadwal, kegiatan, kebijakan, pejabat\n";
         $reply .= "  Durasi: 1h, 3h, 7h, 30h, permanen\n";
-        $reply .= "- `#daftar` — Lihat memori aktif saat ini\n";
-        $reply .= "- `#cari <kata>` — Cari memori aktif\n";
+        $reply .= "• #daftar — Lihat memori aktif saat ini\n";
+        $reply .= "• #cari <kata> — Cari memori aktif\n";
 
         if ($trusted->canManageGlobalMemories()) {
-            $reply .= "- `#update M-12 <isi baru>` — Ganti info lama dengan versi baru\n";
-            $reply .= "- `#hapus M-12` — Nonaktifkan memori tertentu\n";
-            $reply .= "- `#perpanjang M-12 7h` — Perpanjang masa berlaku\n";
-            $reply .= "- `#setujui M-12` — Setujui usulan kontributor\n";
-            $reply .= "- `#sync` — Segarkan cache AI, data pejabat, & FAQ\n";
-            $reply .= "- `#status` — Cek ringkasan bot & antrean berkas\n";
+            $reply .= "• #update M-12 <isi baru> — Ganti info lama dengan versi baru\n";
+            $reply .= "• #hapus M-12 — Nonaktifkan memori tertentu\n";
+            $reply .= "• #perpanjang M-12 7h — Perpanjang masa berlaku\n";
+            $reply .= "• #setujui M-12 — Setujui usulan kontributor\n";
+            $reply .= "• #sync — Segarkan cache AI, data pejabat, & FAQ\n";
+            $reply .= "• #status — Cek ringkasan bot & antrean berkas\n";
         }
 
         if ($trusted->canModifySystemInstruction()) {
-            $reply .= "- `#perintah <instruksi>` — Tambah aturan perilaku AI\n";
+            $reply .= "• #perintah <instruksi> — Tambah aturan perilaku AI\n";
         }
 
         $reply .= "\nAnda juga bisa menulis bahasa biasa, contoh:\n";
-        $reply .= "\"Bot, catat ya: besok loket tutup jam 12.00 karena rakor.\"";
+        $reply .= '"Bot, catat ya: besok loket tutup jam 12.00 karena rakor."';
 
         return [
             'success' => true,
@@ -245,19 +258,19 @@ class TrustedCommandHandler
             return [
                 'success' => true,
                 'intent' => 'trusted_list',
-                'reply' => "Belum ada memori global AI yang aktif.\nKetik `#catat <isi informasi>` untuk menambahkan.",
+                'reply' => "Belum ada memori global AI yang aktif.\nKetik #catat <isi informasi> untuk menambahkan.",
                 'state_update' => null,
             ];
         }
 
-        $lines = ["*MEMORI GLOBAL AI AKTIF ({$active->count()}/".TrustedMemoryService::MAX_ACTIVE_IN_PROMPT.")*"];
+        $lines = ["*MEMORI GLOBAL AI AKTIF ({$active->count()}/".TrustedMemoryService::MAX_ACTIVE_IN_PROMPT.')*'];
         foreach ($active as $m) {
             $exp = $m->expires_at ? $m->expires_at->timezone('Asia/Jakarta')->format('d/m/Y') : 'Permanen';
             $lines[] = "- *{$m->code}* [{$m->category}] ({$exp}): ".Str::limit($m->content, 95);
         }
 
         if ($pendingCount > 0) {
-            $lines[] = "\nMenunggu persetujuan: *{$pendingCount}* entri (kelola via `#setujui M-ID` atau Dashboard Web).";
+            $lines[] = "\nMenunggu persetujuan: *{$pendingCount}* entri (kelola via #setujui M-ID atau Dashboard Web).";
         }
 
         $this->logCommand($trusted, '#daftar', 'list', null, null, 'executed', 'Menampilkan '.$active->count().' memori aktif.');
@@ -276,7 +289,7 @@ class TrustedCommandHandler
             return [
                 'success' => true,
                 'intent' => 'trusted_search',
-                'reply' => 'Format: `#cari <kata kunci>` (contoh: `#cari blanko`).',
+                'reply' => 'Format: #cari <kata kunci> (contoh: #cari blanko).',
                 'state_update' => null,
             ];
         }
@@ -327,7 +340,7 @@ class TrustedCommandHandler
         $waitingServices = PublicService::where('status', PublicService::STATUS_MENUNGGU)->count();
 
         $reply = "*STATUS BOT & MEMORI AI BESUKSAE*\n";
-        $reply .= "- Waktu Server: ".Carbon::now('Asia/Jakarta')->format('d M Y, H:i')." WIB\n";
+        $reply .= '- Waktu Server: '.Carbon::now('Asia/Jakarta')->format('d M Y, H:i')." WIB\n";
         $reply .= "- Nomor Khusus Aktif: {$trustedCount}\n";
         $reply .= "- Memori Global Aktif: {$activeMem}/".TrustedMemoryService::MAX_ACTIVE_IN_PROMPT."\n";
         $reply .= "- Usulan Menunggu Persetujuan: {$pendingMem}\n";
@@ -355,7 +368,7 @@ class TrustedCommandHandler
 
         $pejabatNote = 'tetap memakai data terakhir';
         try {
-            $res = app(\App\Services\ProbolinggoOfficialsService::class)->sync();
+            $res = app(ProbolinggoOfficialsService::class)->sync();
             $pejabatNote = "{$res['count']} pejabat (update {$res['last_updated']})";
         } catch (\Throwable $e) {
             // Keep graceful fallback
@@ -389,7 +402,7 @@ class TrustedCommandHandler
             return [
                 'success' => true,
                 'intent' => 'trusted_catat_usage',
-                'reply' => "Format:\n`#catat <isi informasi>`\natau\n`#catat <kategori> <durasi> <isi>`\n\nContoh:\n`#catat layanan 3h Blanko KTP-el sedang kosong hingga Senin.`",
+                'reply' => "Format:\n#catat <isi informasi>\natau\n#catat <kategori> <durasi> <isi>\n\nContoh:\n#catat layanan 3h Blanko KTP-el sedang kosong hingga Senin.",
                 'state_update' => null,
             ];
         }
@@ -457,7 +470,7 @@ class TrustedCommandHandler
             return [
                 'success' => true,
                 'intent' => 'trusted_update_usage',
-                'reply' => 'Format: `#update M-12 <isi informasi terbaru>`',
+                'reply' => 'Format: #update M-12 <isi informasi terbaru>',
                 'state_update' => null,
             ];
         }
@@ -497,7 +510,7 @@ class TrustedCommandHandler
             return [
                 'success' => true,
                 'intent' => 'trusted_delete_usage',
-                'reply' => 'Format: `#hapus M-12` (gunakan `#daftar` untuk melihat kode memori).',
+                'reply' => 'Format: #hapus M-12 (gunakan #daftar untuk melihat kode memori).',
                 'state_update' => null,
             ];
         }
@@ -520,7 +533,7 @@ class TrustedCommandHandler
             'raw_message' => $raw,
         ];
 
-        $requirePin = $trusted->hasPin() && (is_null($memory->expires_at) || $memory->category === 'instruksi_ai');
+        $requirePin = (is_null($memory->expires_at) || $memory->category === 'instruksi_ai');
 
         return $this->promptConfirmation($trusted, $staged, $session, $requirePin);
     }
@@ -539,7 +552,7 @@ class TrustedCommandHandler
             return [
                 'success' => true,
                 'intent' => 'trusted_extend_usage',
-                'reply' => 'Format: `#perpanjang M-12 7h` atau `#perpanjang M-12 permanen`.',
+                'reply' => 'Format: #perpanjang M-12 7h atau #perpanjang M-12 permanen.',
                 'state_update' => null,
             ];
         }
@@ -559,7 +572,7 @@ class TrustedCommandHandler
             return [
                 'success' => true,
                 'intent' => 'trusted_extend_usage',
-                'reply' => 'Durasi tidak valid. Gunakan contoh `3h`, `7h`, `30h`, atau `permanen`.',
+                'reply' => 'Durasi tidak valid. Gunakan contoh 3h, 7h, 30h, atau permanen.',
                 'state_update' => null,
             ];
         }
@@ -587,7 +600,7 @@ class TrustedCommandHandler
             return [
                 'success' => true,
                 'intent' => 'trusted_approve_usage',
-                'reply' => 'Format: `#setujui M-12`.',
+                'reply' => 'Format: #setujui M-12.',
                 'state_update' => null,
             ];
         }
@@ -623,7 +636,7 @@ class TrustedCommandHandler
             return [
                 'success' => true,
                 'intent' => 'trusted_instruction_usage',
-                'reply' => 'Format: `#perintah <aturan perilaku AI>` (contoh: `#perintah Selama libur Nataru, sebutkan jadwal piket di akhir balasan.`).',
+                'reply' => 'Format: #perintah <aturan perilaku AI> (contoh: #perintah Selama libur Nataru, sebutkan jadwal piket di akhir balasan.).',
                 'state_update' => null,
             ];
         }
@@ -640,7 +653,7 @@ class TrustedCommandHandler
             'raw_message' => $raw,
         ];
 
-        return $this->promptConfirmation($trusted, $staged, $session, $trusted->hasPin());
+        return $this->promptConfirmation($trusted, $staged, $session, true);
     }
 
     private function stageNaturalCommand(AiTrustedNumber $trusted, string $raw, array $extracted, WhatsappSession $session): array
@@ -656,7 +669,7 @@ class TrustedCommandHandler
         }
 
         $extracted['raw_message'] = $raw;
-        $requirePin = $trusted->hasPin() && (
+        $requirePin = (
             ($extracted['category'] ?? '') === 'instruksi_ai'
             || ($action === 'deactivate' && ! empty($extracted['target_memory_id']) && is_null(AiGlobalMemory::find($extracted['target_memory_id'])?->expires_at))
         );
@@ -666,6 +679,24 @@ class TrustedCommandHandler
 
     private function promptConfirmation(AiTrustedNumber $trusted, array $staged, WhatsappSession $session, bool $requirePin): array
     {
+        if ($requirePin && ! $trusted->hasPin()) {
+            return [
+                'success' => false,
+                'intent' => 'trusted_pin_unset',
+                'reply' => 'Akses ditolak (Fail-Closed): PIN keamanan belum diatur pada nomor petugas Anda. Atur PIN terlebih dahulu di Dashboard.',
+                'state_update' => null,
+            ];
+        }
+
+        if ($requirePin && $trusted->isPinLocked()) {
+            return [
+                'success' => false,
+                'intent' => 'trusted_pin_locked',
+                'reply' => 'Aksi Level 3 sedang dikunci karena 3x salah PIN. Coba lagi dalam '.$trusted->pinLockRemainingMinutes().' menit.',
+                'state_update' => null,
+            ];
+        }
+
         $nextState = $requirePin ? self::STATE_CONFIRM_PIN : self::STATE_CONFIRM_ACTION;
         $session->updateState($nextState, $staged);
 

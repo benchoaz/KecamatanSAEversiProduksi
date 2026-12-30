@@ -1,10 +1,25 @@
 <?php
 
+use App\Http\Controllers\ApiDocsController;
 use App\Http\Controllers\AuthController;
-use App\Http\Controllers\LandingController;
 // use App\Http\Controllers\Public\LayananController;
+use App\Http\Controllers\Desa\OperatorLayananController;
+use App\Http\Controllers\EmbedWidgetController;
+use App\Http\Controllers\Hub\Auth\LoginController;
+use App\Http\Controllers\Hub\DashboardController;
+use App\Http\Controllers\Hub\DistrictController;
+use App\Http\Controllers\Hub\ExternalApiController;
+use App\Http\Controllers\Hub\WhatsAppController;
+use App\Http\Controllers\Kecamatan\PelayananController;
+use App\Http\Controllers\Kecamatan\ServiceNodeController;
+use App\Http\Controllers\LandingController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\PublicBeritaController;
 use App\Http\Controllers\PublicServiceController;
+use App\Http\Controllers\ReceiptController;
+use App\Http\Controllers\SignedPreviewController;
 use App\Http\Controllers\SitemapController;
+use App\Http\Controllers\UmkmSmartLinkController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -17,8 +32,8 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [LandingController::class, 'index'])->name('landing');
 
 // Public Visitor (Buku Tamu)
-Route::post('/public/visitor', [\App\Http\Controllers\Kecamatan\PelayananController::class, 'visitorStore'])
-    ->middleware('throttle:10,1')
+Route::post('/public/visitor', [PelayananController::class, 'visitorStore'])
+    ->middleware(['public.lockdown', 'throttle:10,1'])
     ->name('public.visitor.store');
 // Laporan Demografi & Statistik (Separate Pages)
 Route::prefix('statistik')->group(function () {
@@ -31,37 +46,37 @@ Route::prefix('statistik')->group(function () {
 });
 // Prevent Logout CSRF on GET requests (safe redirect without terminating session)
 Route::get('/logout', fn () => redirect('/'));
-Route::get('/berita', [\App\Http\Controllers\PublicBeritaController::class, 'index'])->name('public.berita.index');
-Route::get('/berita/{slug}', [\App\Http\Controllers\PublicBeritaController::class, 'show'])->name('public.berita.show');
+Route::get('/berita', [PublicBeritaController::class, 'index'])->name('public.berita.index');
+Route::get('/berita/{slug}', [PublicBeritaController::class, 'show'])->name('public.berita.show');
 
 // ============================================================
 // KABUPATEN GATEWAY (HUB) ROUTES
 // ============================================================
 Route::prefix('hub')->name('hub.')->group(function () {
-    Route::get('/login', [App\Http\Controllers\Hub\DashboardController::class, 'loginForm'])->name('login');
-    Route::post('/login', [App\Http\Controllers\Hub\Auth\LoginController::class, 'login'])
+    Route::get('/login', [DashboardController::class, 'loginForm'])->name('login');
+    Route::post('/login', [LoginController::class, 'login'])
         ->middleware('throttle:5,1')
         ->name('login.post');
-    Route::post('/logout', [App\Http\Controllers\Hub\Auth\LoginController::class, 'logout'])->name('logout');
+    Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
     // Prevent Logout CSRF on GET requests
     Route::get('/logout', fn () => redirect()->route('hub.login'))->name('logout.get');
 
     Route::middleware(['auth', 'hub.admin'])->group(function () {
         // Dashboard Utama
-        Route::get('/', [App\Http\Controllers\Hub\DashboardController::class, 'index'])->name('dashboard');
-        Route::get('/districts', [App\Http\Controllers\Hub\DistrictController::class, 'index'])->name('districts.index');
-        Route::post('/districts', [App\Http\Controllers\Hub\DistrictController::class, 'store'])->name('districts.store');
-        Route::patch('/districts/{district}/toggle', [App\Http\Controllers\Hub\DistrictController::class, 'toggleStatus'])->name('districts.toggle');
+        Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+        Route::get('/districts', [DistrictController::class, 'index'])->name('districts.index');
+        Route::post('/districts', [DistrictController::class, 'store'])->name('districts.store');
+        Route::patch('/districts/{district}/toggle', [DistrictController::class, 'toggleStatus'])->name('districts.toggle');
 
         // WhatsApp & AI Hub
-        Route::get('/whatsapp', [App\Http\Controllers\Hub\WhatsAppController::class, 'index'])->name('whatsapp.index');
-        Route::post('/whatsapp/config', [App\Http\Controllers\Hub\WhatsAppController::class, 'storeConfig'])->name('whatsapp.config.store');
-        Route::patch('/whatsapp/district/{district}', [App\Http\Controllers\Hub\WhatsAppController::class, 'updateDistrictConfig'])->name('whatsapp.district.update');
+        Route::get('/whatsapp', [WhatsAppController::class, 'index'])->name('whatsapp.index');
+        Route::post('/whatsapp/config', [WhatsAppController::class, 'storeConfig'])->name('whatsapp.config.store');
+        Route::patch('/whatsapp/district/{district}', [WhatsAppController::class, 'updateDistrictConfig'])->name('whatsapp.district.update');
 
         // External API Settings
-        Route::get('/api-settings', [App\Http\Controllers\Hub\ExternalApiController::class, 'index'])->name('api.index');
-        Route::post('/api-settings', [App\Http\Controllers\Hub\ExternalApiController::class, 'store'])->name('api.store');
-        Route::patch('/api-settings/{id}/toggle', [App\Http\Controllers\Hub\ExternalApiController::class, 'toggleStatus'])->name('api.toggle');
+        Route::get('/api-settings', [ExternalApiController::class, 'index'])->name('api.index');
+        Route::post('/api-settings', [ExternalApiController::class, 'store'])->name('api.store');
+        Route::patch('/api-settings/{id}/toggle', [ExternalApiController::class, 'toggleStatus'])->name('api.toggle');
     });
 });
 
@@ -76,7 +91,7 @@ Route::get('/lacak-berkas', function () {
     return redirect()->route('public.tracking');
 });
 Route::post('/service/submit', [PublicServiceController::class, 'submit'])
-    ->middleware('throttle:5,1')
+    ->middleware(['public.lockdown', 'throttle:5,1'])
     ->name('public.service.submit');
 Route::post('/service/feedback/{uuid}', [PublicServiceController::class, 'submitFeedback'])
     ->middleware('throttle:10,1')
@@ -94,31 +109,37 @@ Route::view('/terms', 'public.legal_terms');
 
 // Receipt Routes (rate-limited to protect DomPDF CPU/RAM)
 Route::middleware('throttle:15,1')->group(function () {
-    Route::get('/receipt/{uuid}/download', [\App\Http\Controllers\ReceiptController::class, 'generateReceipt'])->name('receipt.download');
-    Route::get('/receipt/{uuid}/preview', [\App\Http\Controllers\ReceiptController::class, 'previewReceipt'])->name('receipt.preview');
+    Route::get('/receipt/{uuid}/download', [ReceiptController::class, 'generateReceipt'])->name('receipt.download');
+    Route::get('/receipt/{uuid}/preview', [ReceiptController::class, 'previewReceipt'])->name('receipt.preview');
 });
 
 // Smart Redirect Tracking & OpenGraph Landing for UMKM Social Media Blasting
 Route::middleware('throttle:60,1')->prefix('go/umkm')->name('umkm.smart_link')->group(function () {
-    Route::get('/{slug}', [\App\Http\Controllers\UmkmSmartLinkController::class, 'show']);
-    Route::get('/{slug}/wa', [\App\Http\Controllers\UmkmSmartLinkController::class, 'redirectWhatsapp'])->name('.wa');
+    Route::get('/{slug}', [UmkmSmartLinkController::class, 'show']);
+    Route::get('/{slug}/wa', [UmkmSmartLinkController::class, 'redirectWhatsapp'])->name('.wa');
 });
 
 // Temporary Signed Attachment Routes for Operator Layanan Desa (expires 30m)
 Route::middleware(['signed', 'throttle:30,1'])->group(function () {
-    Route::get('/konfirmasi-old/berkas/{token}', [\App\Http\Controllers\Desa\OperatorLayananController::class, 'viewSignedAttachments'])->name('old.berkas.view');
-    Route::get('/konfirmasi-old/berkas/{token}/file/{attachmentId}', [\App\Http\Controllers\Desa\OperatorLayananController::class, 'streamSignedAttachment'])->name('old.berkas.file');
+    Route::get('/konfirmasi-old/berkas/{token}', [OperatorLayananController::class, 'viewSignedAttachments'])->name('old.berkas.view');
+    Route::get('/konfirmasi-old/berkas/{token}/file/{attachmentId}', [OperatorLayananController::class, 'streamSignedAttachment'])->name('old.berkas.file');
 });
 
+// Unified Hardened Signed Preview Routes (/s/*) — no-store, noindex, no-referrer
+Route::get('/s/{type}/{id}', [SignedPreviewController::class, 'show'])
+    ->middleware(['signed', 'throttle:30,1'])
+    ->where('id', '[A-Za-z0-9\-]+')
+    ->name('signed.preview');
+
 // Interactive API Documentation (OpenAPI 3.1 + Scalar)
-Route::get('/docs/api', [\App\Http\Controllers\ApiDocsController::class, 'index'])->name('docs.api');
-Route::get('/docs/api.json', [\App\Http\Controllers\ApiDocsController::class, 'spec'])->name('docs.api.spec');
+Route::get('/docs/api', [ApiDocsController::class, 'index'])->name('docs.api');
+Route::get('/docs/api.json', [ApiDocsController::class, 'spec'])->name('docs.api.spec');
 
 // No-Code Embed Widgets for Website Desa & External Portals
 Route::prefix('embed')->middleware('throttle:120,1')->name('embed.')->group(function () {
-    Route::get('/berita', [\App\Http\Controllers\EmbedWidgetController::class, 'berita'])->name('berita');
-    Route::get('/layanan', [\App\Http\Controllers\EmbedWidgetController::class, 'layanan'])->name('layanan');
-    Route::get('/umkm', [\App\Http\Controllers\EmbedWidgetController::class, 'umkm'])->name('umkm');
+    Route::get('/berita', [EmbedWidgetController::class, 'berita'])->name('berita');
+    Route::get('/layanan', [EmbedWidgetController::class, 'layanan'])->name('layanan');
+    Route::get('/umkm', [EmbedWidgetController::class, 'umkm'])->name('umkm');
 });
 
 // Auth Routes
@@ -152,10 +173,10 @@ Route::middleware(['auth'])->group(function () {
     })->name('dashboard');
 
     // Profile Management
-    Route::get('/profile', [\App\Http\Controllers\ProfileController::class, 'edit'])->name('profile.edit');
-    Route::put('/profile', [\App\Http\Controllers\ProfileController::class, 'update'])->name('profile.update');
-    Route::get('/profile/password', [\App\Http\Controllers\ProfileController::class, 'editPassword'])->name('profile.password.edit');
-    Route::put('/profile/password', [\App\Http\Controllers\ProfileController::class, 'updatePassword'])->name('profile.password.update');
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::get('/profile/password', [ProfileController::class, 'editPassword'])->name('profile.password.edit');
+    Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password.update');
 });
 
 // Sitemap
@@ -163,15 +184,15 @@ Route::get('/sitemap.xml', [SitemapController::class, 'index']);
 
 // Internal API: Service Decision Tree (AJAX — auth protected)
 Route::middleware(['auth'])->prefix('api/layanan')->name('api.layanan.')->group(function () {
-    Route::get('/nodes/{nodeId}/requirements', [\App\Http\Controllers\Kecamatan\ServiceNodeController::class, 'getRequirements'])->name('requirements');
-    Route::get('/nodes/{nodeId}/children', [\App\Http\Controllers\Kecamatan\ServiceNodeController::class, 'getChildren'])->name('children');
-    Route::delete('/requirements/{id}', [\App\Http\Controllers\Kecamatan\ServiceNodeController::class, 'destroyRequirement'])
+    Route::get('/nodes/{nodeId}/requirements', [ServiceNodeController::class, 'getRequirements'])->name('requirements');
+    Route::get('/nodes/{nodeId}/children', [ServiceNodeController::class, 'getChildren'])->name('children');
+    Route::delete('/requirements/{id}', [ServiceNodeController::class, 'destroyRequirement'])
         ->middleware('permission:view_seksi_pelayanan')
         ->name('requirements.destroy');
 });
 
 // Public API: Decision Tree untuk warga (tanpa auth)
 Route::prefix('api/public/layanan')->name('api.public.layanan.')->group(function () {
-    Route::get('/nodes/{nodeId}/children', [\App\Http\Controllers\Kecamatan\ServiceNodeController::class, 'getChildren'])->name('nodes');
-    Route::get('/nodes/{nodeId}/requirements', [\App\Http\Controllers\Kecamatan\ServiceNodeController::class, 'getRequirements'])->name('requirements');
+    Route::get('/nodes/{nodeId}/children', [ServiceNodeController::class, 'getChildren'])->name('nodes');
+    Route::get('/nodes/{nodeId}/requirements', [ServiceNodeController::class, 'getRequirements'])->name('requirements');
 });

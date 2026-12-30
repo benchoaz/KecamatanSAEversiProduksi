@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Berita;
 use App\Models\Desa;
+use App\Services\WhatsApp\AiManagerDispatcher;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
@@ -126,6 +127,7 @@ class ScrapeDesaNews extends Command
                         if (empty($existing->thumbnail) && ! empty($thumbnailUrl)) {
                             $existing->update(['thumbnail' => $thumbnailUrl]);
                         }
+
                         continue;
                     }
 
@@ -146,7 +148,7 @@ class ScrapeDesaNews extends Command
 
                     $pubDate = $item['publishedAt'] ?? $item['createdAt'] ?? null;
 
-                    Berita::create([
+                    $berita = Berita::create([
                         'desa_id' => $desa->id,
                         'scope' => 'desa',
                         'source_type' => 'scraped',
@@ -166,6 +168,12 @@ class ScrapeDesaNews extends Command
                         'clickbait_headline' => $clickbait,
                         'priority_level' => 3,
                     ]);
+                    if ($berita->status === 'draft') {
+                        try {
+                            app(AiManagerDispatcher::class)->dispatchBeritaCard($berita);
+                        } catch (\Throwable) {
+                        }
+                    }
                     $count++;
                 }
 

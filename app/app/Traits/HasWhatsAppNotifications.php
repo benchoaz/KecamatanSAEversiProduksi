@@ -2,10 +2,18 @@
 
 namespace App\Traits;
 
+use App\Jobs\ScreenPublicServiceForManagerJob;
+use App\Models\AiTrustedNumber;
 use App\Models\PublicService;
+use App\Models\WaComplaintMessageLink;
 use App\Models\WahaN8nSetting;
+use App\Models\WorkDirectory;
+use App\Services\WhatsApp\AiManagerDispatcher;
+use App\Services\WhatsApp\WhatsAppManager;
+use App\Support\PhoneNormalizer;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\URL;
 
 trait HasWhatsAppNotifications
 {
@@ -38,7 +46,7 @@ trait HasWhatsAppNotifications
             // 1. PRIMARY: Active WhatsApp Provider (WAHA / Fonnte / UltraMsg / Generic HTTP)
             //    Langsung kirim ke provider yang dipilih admin di dashboard
             try {
-                $provider = \App\Services\WhatsApp\WhatsAppManager::driver();
+                $provider = WhatsAppManager::driver();
                 $providerType = $provider->getProviderType();
                 $result = $provider->sendMessage($phone, $message);
 
@@ -128,8 +136,8 @@ trait HasWhatsAppNotifications
 
         // Aduan sensitif (korupsi/pungli/dana desa/pidana): HANYA ke Pimpinan (Super Admin Trusted Numbers)
         if (($model->category ?? '') === PublicService::CATEGORY_PENGADUAN && ! empty($model->is_sensitive)) {
-            $pimpinan = \App\Models\AiTrustedNumber::where('is_active', true)
-                ->where('role', \App\Models\AiTrustedNumber::ROLE_SUPER_ADMIN)
+            $pimpinan = AiTrustedNumber::where('is_active', true)
+                ->where('role', AiTrustedNumber::ROLE_SUPER_ADMIN)
                 ->pluck('phone_number');
 
             foreach ($pimpinan as $p) {
@@ -183,6 +191,26 @@ trait HasWhatsAppNotifications
     protected function sendToOperator($model): void
     {
         try {
+            // Fase 2 AI Asisten Manager: gunakan kartu keputusan terpadu bila ada nomor trusted aktif
+            if ($model instanceof PublicService) {
+                $dispatcher = app(AiManagerDispatcher::class);
+                if ($dispatcher->isEnabled()) {
+                    if ($model->category === PublicService::CATEGORY_PELAYANAN) {
+                        if ($model->desa_confirmation_status === PublicService::DESA_CONFIRM_MENUNGGU) {
+                            return;
+                        }
+                        ScreenPublicServiceForManagerJob::dispatch($model->id)->onQueue('default');
+
+                        return;
+                    }
+                    if ($model->category === PublicService::CATEGORY_PENGADUAN) {
+                        $dispatcher->dispatchComplaintCard($model);
+
+                        return;
+                    }
+                }
+            }
+
             $profile = appProfile();
 
             if ($profile && ! $profile->is_operator_notification_enabled && empty($model->is_sensitive)) {
@@ -247,7 +275,7 @@ trait HasWhatsAppNotifications
                 $msg .= "Layanan Digital Kecamatan {$regionName}";
             }
 
-            $provider = \App\Services\WhatsApp\WhatsAppManager::driver();
+            $provider = WhatsAppManager::driver();
             foreach ($operatorPhones as $operatorPhone) {
                 $res = $provider->sendMessage($operatorPhone, $msg);
                 $waMsgId = data_get($res, 'data.results.message_id')
@@ -256,7 +284,7 @@ trait HasWhatsAppNotifications
 
                 if ($isComplaint && is_string($waMsgId) && trim($waMsgId) !== '' && ! empty($model->id)) {
                     try {
-                        \App\Models\WaComplaintMessageLink::create([
+                        WaComplaintMessageLink::create([
                             'wa_message_id' => trim($waMsgId),
                             'phone' => $operatorPhone,
                             'actor_type' => 'operator',
@@ -285,7 +313,7 @@ trait HasWhatsAppNotifications
      */
     protected function normalizePhone($phone): ?string
     {
-        $normalized = \App\Support\PhoneNormalizer::toIndonesian($phone ? (string) $phone : null, true);
+        $normalized = PhoneNormalizer::toIndonesian($phone ? (string) $phone : null, true);
 
         return $normalized !== '' ? $normalized : null;
     }
@@ -353,7 +381,7 @@ trait HasWhatsAppNotifications
 
         if ($model->status === PublicService::STATUS_SELESAI) {
             if (in_array($model->category ?? '', [PublicService::CATEGORY_UMKM, PublicService::CATEGORY_PEKERJAAN])) {
-                $workDir = \App\Models\WorkDirectory::where('contact_phone', $model->whatsapp)
+                $workDir = WorkDirectory::where('contact_phone', $model->whatsapp)
                     ->where('display_name', $model->nama_pemohon)
                     ->latest()
                     ->first();
@@ -370,12 +398,12 @@ trait HasWhatsAppNotifications
                 $expiresAt = ($model->result_expires_at && $model->result_expires_at->isFuture())
                     ? $model->result_expires_at
                     : now()->addDays(7);
-                $signedDownloadUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute(
+                $signedDownloadUrl = URL::temporarySignedRoute(
                     'public.service.download-result',
                     $expiresAt,
                     ['service' => $model->id]
                 );
-                $msg .= "📎 *Dokumen PDF Anda sudah siap (berlaku s/d ".$expiresAt->timezone('Asia/Jakarta')->format('d M Y, H:i')." WIB):*\n";
+                $msg .= '📎 *Dokumen PDF Anda sudah siap (berlaku s/d '.$expiresAt->timezone('Asia/Jakarta')->format('d M Y, H:i')." WIB):*\n";
                 $msg .= $signedDownloadUrl."\n\n";
             } elseif ($model->completion_type === 'physical') {
                 $msg .= "📍 *Dokumen Siap Diambil di Kantor:*\n";

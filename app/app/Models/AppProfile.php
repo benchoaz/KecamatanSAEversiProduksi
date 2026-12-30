@@ -89,6 +89,10 @@ class AppProfile extends Model
         'umkm_blast_admin_wa',
         'social_default_hashtags',
         'social_default_mentions',
+        'wa_manager_enabled',
+        'wa_quiet_hours_enabled',
+        'wa_morning_digest_time',
+        'wa_closing_digest_enabled',
     ];
 
     protected $casts = [
@@ -113,6 +117,9 @@ class AppProfile extends Model
         'is_umkm_ai_active' => 'boolean',
         'complaint_ai_key' => 'encrypted',
         'umkm_blast_cooldown_days' => 'integer',
+        'wa_manager_enabled' => 'boolean',
+        'wa_quiet_hours_enabled' => 'boolean',
+        'wa_closing_digest_enabled' => 'boolean',
     ];
 
     /**

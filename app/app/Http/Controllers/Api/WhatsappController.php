@@ -8,6 +8,9 @@ use App\Models\ModuleSetting;
 use App\Models\WahaN8nSetting;
 use App\Models\WhatsappLog;
 use App\Models\WhatsappSession;
+use App\Services\Security\SecurityControlService;
+use App\Services\Security\TelegramSecurityService;
+use App\Services\WhatsApp\AiManagerRouter;
 use App\Services\WhatsApp\IntentHandler;
 use App\Services\WhatsApp\OperatorComplaintReplyHandler;
 use App\Services\WhatsApp\PartnerComplaintReplyHandler;
@@ -15,6 +18,7 @@ use App\Services\WhatsApp\StateHandler;
 use App\Services\WhatsApp\WaBotRouter;
 use App\Services\WhatsApp\WaRateLimiter;
 use App\Services\WhatsApp\WhatsAppManager;
+use App\Services\WhatsApp\WorkingHoursGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -170,10 +174,11 @@ class WhatsappController extends Controller
                 );
             }
 
-            // Human-handoff auto-pause: stay silent for 30m after an officer replies manually,
-            // unless citizen explicitly types MENU/0/help/bantuan to resume the bot.
+            // Step 1: Human-handoff auto-pause (bypassed strictly for active trusted numbers)
+            $aiManagerRouter = app(AiManagerRouter::class);
+            $isTrustedSender = $aiManagerRouter->isActiveTrustedNumber($phone);
             $resumeKeywords = ['menu', '0', 'help', 'bantuan', 'lihat menu', 'daftar menu'];
-            if (WaRateLimiter::isBotPaused($phone)) {
+            if (! $isTrustedSender && WaRateLimiter::isBotPaused($phone)) {
                 if (in_array(strtolower($message), $resumeKeywords, true)) {
                     WaRateLimiter::resumeBot($phone);
                 } else {
@@ -199,55 +204,49 @@ class WhatsappController extends Controller
             $repliedId = (string) $request->input('replied_id', '');
             $quotedText = (string) $request->input('quoted_text', '');
             $maskedPhone = $this->maskPhone($phone);
+            $mediaArg = is_string($request->input('media_path')) ? $request->input('media_path') : (is_string($extractedMediaUrl) ? $extractedMediaUrl : null);
+            $hasMediaFlag = (bool) $request->boolean('has_media', false);
 
-            // 0a. PRIORITY: Operator Complaint Reply via native WhatsApp Reply (or active confirmation state)
-            $operatorComplaintResponse = app(OperatorComplaintReplyHandler::class)->tryHandle(
-                $phone,
-                $message,
-                $session,
-                is_string($request->input('media_path')) ? $request->input('media_path') : (is_string($extractedMediaUrl) ? $extractedMediaUrl : null),
-                (bool) $request->boolean('has_media', false),
-                $msgId,
-                $repliedId,
-                $quotedText
-            );
+            // 8-Step Single Precedence Pipeline:
+            // Step 2: Active AI Manager confirmation / PIN state (TTL 5m, auto-switch on new card Reply)
+            $response = $aiManagerRouter->tryHandleActiveState($phone, $message, $session, $repliedId, $quotedText);
 
-            if ($operatorComplaintResponse !== null) {
-                $response = $operatorComplaintResponse;
-            } else {
-                // 0a-2. PRIORITY: Regional Partner Reply via native WhatsApp Reply (Kades/Polsek/Bidan/KUA/dll.)
-                $partnerComplaintResponse = app(PartnerComplaintReplyHandler::class)->tryHandle(
+            // Step 3: Native Reply to decision card (wa_decision_message_links -> legacy OperatorComplaintReplyHandler)
+            if ($response === null) {
+                $response = $aiManagerRouter->tryHandleCardReply($phone, $message, $session, $mediaArg, $hasMediaFlag, $msgId, $repliedId, $quotedText)
+                    ?? app(OperatorComplaintReplyHandler::class)->tryHandle($phone, $message, $session, $mediaArg, $hasMediaFlag, $msgId, $repliedId, $quotedText);
+            }
+
+            // Step 4: Regional Partner Reply via native WhatsApp Reply (Kades/Polsek/Bidan/KUA/dll.)
+            if ($response === null) {
+                $response = app(PartnerComplaintReplyHandler::class)->tryHandle($phone, $message, $mediaArg, $hasMediaFlag, $msgId, $repliedId, $quotedText);
+            }
+
+            // Step 5: Explicit AI Manager / security / trusted commands (`#...`, `/...`, defense keywords)
+            if ($response === null) {
+                $response = $aiManagerRouter->tryHandleExplicitCommand($phone, $message, $session);
+            }
+
+            // Step 6: WaBotRouter priority flows (Berita & Promosi UMKM Dual-Mode)
+            if ($response === null) {
+                $response = app(WaBotRouter::class)->dispatchPriorityFlows(
                     $phone,
                     $message,
-                    is_string($request->input('media_path')) ? $request->input('media_path') : (is_string($extractedMediaUrl) ? $extractedMediaUrl : null),
-                    (bool) $request->boolean('has_media', false),
-                    $msgId,
-                    $repliedId,
-                    $quotedText
+                    is_string($extractedMediaUrl) ? $extractedMediaUrl : null
                 );
+            }
 
-                if ($partnerComplaintResponse !== null) {
-                    $response = $partnerComplaintResponse;
-                } else {
-                    // 0b. PRIORITY: Router alur prioritas Nomor Khusus (Berita & Promosi UMKM Dual-Mode)
-                    $priorityFlowResponse = app(WaBotRouter::class)->dispatchPriorityFlows(
-                        $phone,
+            // Step 7 & 8: DesaConfirmationBotHandler (inside IntentHandler) & normal citizen flow
+            if ($response === null) {
+                if ($session->isActive()) {
+                    $response = $this->stateHandler->handle(
+                        $session,
                         $message,
-                        is_string($extractedMediaUrl) ? $extractedMediaUrl : null
+                        is_string($request->input('media_path')) ? $request->input('media_path') : null,
+                        $hasMediaFlag
                     );
-
-                    if ($priorityFlowResponse !== null) {
-                        $response = $priorityFlowResponse;
-                    } elseif ($session->isActive()) {
-                        $response = $this->stateHandler->handle(
-                            $session,
-                            $message,
-                            is_string($request->input('media_path')) ? $request->input('media_path') : null,
-                            (bool) $request->boolean('has_media', false)
-                        );
-                    } else {
-                        $response = $this->intentHandler->handle($phone, $message);
-                    }
+                } else {
+                    $response = $this->intentHandler->handle($phone, $message);
                 }
             }
 
@@ -380,8 +379,29 @@ class WhatsappController extends Controller
             $sigHeader = (string) $request->header('X-Hub-Signature-256', '');
             $expected = 'sha256='.hash_hmac('sha256', $request->getContent(), $secret);
             if (! hash_equals($expected, $sigHeader)) {
+                $sourceIp = (string) ($request->ip() ?? '');
+                $hits10m = app(SecurityControlService::class)->recordSecurityMetric('gowa_hmac_401', $sourceIp);
+                if ($hits10m >= 5) {
+                    app(TelegramSecurityService::class)->sendAlert(
+                        "PERINGATAN KEAMANAN — SPOOFING WEBHOOK GOWA\n".
+                        "Terdeteksi {$hits10m} percobaan signature HMAC palsu (401) dalam 10 menit.\n".
+                        "IP sumber terakhir: {$sourceIp}\n".
+                        "Saran mitigasi: /blokir_ip {$sourceIp} 24J atau /kunci_gowa",
+                        'gowa_hmac_spike_'.$sourceIp,
+                        600
+                    );
+                }
+
                 return response()->json(['success' => false, 'message' => 'Invalid webhook signature'], 401);
             }
+        }
+
+        // Kill-Switch: immediately reject all GOWA webhooks with HTTP 503 when locked by Admin IT
+        if (app(SecurityControlService::class)->isGowaWebhookLocked()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'GOWA webhook sedang dikunci sementara oleh Admin Keamanan.',
+            ], 503);
         }
 
         // 1. Only process incoming message events (ignore ack, receipt, presence, call, etc.)
@@ -509,18 +529,27 @@ class WhatsappController extends Controller
             $request->input('video'),
             $request->input('video.media_path'),
             $request->input('video.url'),
+            $request->input('document'),
+            $request->input('document.media_path'),
+            $request->input('document.url'),
             $request->input('message.image'),
             $request->input('message.image.media_path'),
             $request->input('message.image.url'),
             $request->input('message.video'),
             $request->input('message.video.media_path'),
             $request->input('message.video.url'),
+            $request->input('message.document'),
+            $request->input('message.document.media_path'),
+            $request->input('message.document.url'),
             $request->input('payload.image.media_path'),
             $request->input('payload.image.url'),
             $request->input('payload.image'),
             $request->input('payload.video.media_path'),
             $request->input('payload.video.url'),
             $request->input('payload.video'),
+            $request->input('payload.document.media_path'),
+            $request->input('payload.document.url'),
+            $request->input('payload.document'),
             $request->input('payload.media.url'),
             $request->input('data.message.image'),
             $request->input('data.message.video'),
@@ -584,15 +613,14 @@ class WhatsappController extends Controller
         if ($isVoiceNote && $text === '') {
             $profile = appProfile();
             $regionName = $profile->full_region_name ?: 'Kecamatan Besuk';
-            $monThu = $profile->office_hours_mon_thu ?: '07.30 - 16.00 WIB';
-            $fri = $profile->office_hours_fri ?: '07.30 - 15.00 WIB';
+            $hoursSummary = app(WorkingHoursGuard::class)->officeHoursSummary();
             $voiceReply = "Mohon maaf Bapak/Ibu, saat ini layanan otomatis {$regionName} belum dapat mendengarkan *pesan suara (voice note)*.\n\n".
                 "Agar bisa langsung dibantu, silakan ketik pesan singkat seperti:\n".
                 "• *MENU* — Melihat daftar layanan\n".
                 "• *syarat KTP* atau *syarat KK*\n".
                 "• *cek status* — Melacak berkas\n".
                 "• *PENGADUAN* — Menyampaikan laporan warga\n\n".
-                "Atau Bapak/Ibu dapat datang langsung ke Kantor {$regionName} pada jam kerja (Senin–Kamis {$monThu}, Jumat {$fri}).";
+                "Atau Bapak/Ibu dapat datang langsung ke Kantor {$regionName} pada jam kerja ({$hoursSummary}).";
 
             dispatch(function () use ($replyTarget, $phone, $voiceReply) {
                 WhatsAppManager::send($replyTarget, $voiceReply);

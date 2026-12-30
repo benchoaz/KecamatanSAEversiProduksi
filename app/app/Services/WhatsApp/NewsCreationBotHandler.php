@@ -3,15 +3,18 @@
 namespace App\Services\WhatsApp;
 
 use App\Contracts\WaBotFlowInterface;
+use App\Helpers\YoutubeHelper;
 use App\Models\AiCommandLog;
 use App\Models\AiTrustedNumber;
 use App\Models\Berita;
 use App\Models\NewsDistributionTarget;
 use App\Models\SocialMediaAccount;
+use App\Models\User;
 use App\Models\WahaN8nSetting;
 use App\Models\WaNewsSession;
-use App\Services\News\NewsAiWriterService;
+use App\Models\WaUmkmPromoSession;
 use App\Services\Media\NewsImageCompressor;
+use App\Services\News\NewsAiWriterService;
 use App\Services\News\NewsDistributionOrchestrator;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
@@ -103,9 +106,9 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             if ($activeSession) {
                 $activeSession->update(['state' => WaNewsSession::STATE_CANCELLED]);
             }
-            \App\Models\WaUmkmPromoSession::where('phone', $phone)
-                ->whereIn('state', \App\Models\WaUmkmPromoSession::activeStates())
-                ->update(['state' => \App\Models\WaUmkmPromoSession::STATE_CANCELLED]);
+            WaUmkmPromoSession::where('phone', $phone)
+                ->whereIn('state', WaUmkmPromoSession::activeStates())
+                ->update(['state' => WaUmkmPromoSession::STATE_CANCELLED]);
 
             $initialText = trim($m[2]);
 
@@ -125,7 +128,7 @@ class NewsCreationBotHandler implements WaBotFlowInterface
 
         // Anti-duplikat webhook dalam 10 detik terakhir
         $msgHash = hash('sha256', $trimmed.'|'.(string) $mediaInput);
-        if ($activeSession->last_message_hash === $msgHash && $activeSession->updated_at?->diffInSeconds(now()) <= 10) {
+        if ($activeSession->last_message_hash === $msgHash && $activeSession->updated_at !== null && abs($activeSession->updated_at->diffInSeconds(now(), true)) <= 10) {
             return $this->reply('news_duplicate_ignored', '⏳ Pesan sebelumnya sedang diproses, mohon tunggu sebentar.');
         }
 
@@ -135,7 +138,7 @@ class NewsCreationBotHandler implements WaBotFlowInterface
         ]);
 
         // Deteksi otomatis link YouTube jika pengirim menyertakannya di tengah sesi berita
-        if ($trimmed !== '' && \App\Helpers\YoutubeHelper::extractId($trimmed)) {
+        if ($trimmed !== '' && YoutubeHelper::extractId($trimmed)) {
             $colData = is_array($activeSession->collected_data) ? $activeSession->collected_data : [];
             if (preg_match('#https?://(?:www\.|m\.)?(?:youtube\.com|youtu\.be)/\S+#i', $trimmed, $ym)) {
                 $colData['youtube_url'] = rtrim($ym[0], '.,;)');
@@ -235,7 +238,7 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             $mediaPaths[] = $stored;
             $session->update(['media_paths' => $mediaPaths]);
             if ($text === '') {
-                return $this->reply('news_choose_mode_media', "📷 Foto tersimpan (total ".count($mediaPaths)." foto).\nSilakan balas *1* (Mode 5W+1H) atau *2* (Mode Cerita Bebas).");
+                return $this->reply('news_choose_mode_media', '📷 Foto tersimpan (total '.count($mediaPaths)." foto).\nSilakan balas *1* (Mode 5W+1H) atau *2* (Mode Cerita Bebas).");
             }
         }
 
@@ -487,7 +490,7 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             $mediaPaths[] = $stored;
             $session->update(['media_paths' => $mediaPaths]);
             if ($text === '') {
-                return $this->reply('news_media_added', "📷 Foto tambahan tersimpan (total ".count($mediaPaths)." foto).\nBalas *YA* jika data sudah benar.");
+                return $this->reply('news_media_added', '📷 Foto tambahan tersimpan (total '.count($mediaPaths)." foto).\nBalas *YA* jika data sudah benar.");
             }
         }
 
@@ -570,7 +573,7 @@ class NewsCreationBotHandler implements WaBotFlowInterface
                 ."• *When* (Hari, tanggal, jam)\n"
                 ."• *Where* (Lokasi spesifik)\n"
                 ."• *Why/How* (Tujuan & hasil kegiatan)\n\n"
-                ."Anda juga dapat mengirim foto kegiatan tambahan. Ketik *BATAL* untuk membatalkan."
+                .'Anda juga dapat mengirim foto kegiatan tambahan. Ketik *BATAL* untuk membatalkan.'
             );
         }
 
@@ -767,7 +770,7 @@ class NewsCreationBotHandler implements WaBotFlowInterface
         $gallery = count($photoPaths) > 1 ? array_slice($photoPaths, 1) : null;
         $socialVideoPath = $videoPaths[0] ?? null;
         $colData = is_array($session->collected_data) ? $session->collected_data : [];
-        $youtubeUrl = ! empty($colData['youtube_url']) && \App\Helpers\YoutubeHelper::extractId($colData['youtube_url'])
+        $youtubeUrl = ! empty($colData['youtube_url']) && YoutubeHelper::extractId($colData['youtube_url'])
             ? $colData['youtube_url']
             : null;
 
@@ -839,7 +842,7 @@ class NewsCreationBotHandler implements WaBotFlowInterface
      */
     protected function resolveAuthorId(): int
     {
-        $id = \App\Models\User::query()->orderBy('id')->value('id');
+        $id = User::query()->orderBy('id')->value('id');
 
         return (int) ($id ?: 1);
     }
@@ -978,10 +981,10 @@ class NewsCreationBotHandler implements WaBotFlowInterface
         }
 
         return "📋 *DRAF BERITA — MOHON DIPERIKSA*\n\n"
-            ."*Judul:* ".($draft['judul'] ?? '-')."\n"
-            ."*Kategori:* ".($draft['kategori_saran'] ?? 'Pemerintahan')."\n"
+            .'*Judul:* '.($draft['judul'] ?? '-')."\n"
+            .'*Kategori:* '.($draft['kategori_saran'] ?? 'Pemerintahan')."\n"
             ."*Foto terlampir:* {$photoCount} gambar{$vidLine}{$ytLine}\n"
-            ."*Target:* ".implode(', ', $targetNames)."\n\n"
+            .'*Target:* '.implode(', ', $targetNames)."\n\n"
             ."*Isi Berita:*\n{$plain}\n\n"
             ."*Konfirmasi:*\n"
             ."• *YA{$pinHint}* atau *OK{$pinHint}* — {$publishActionLabel}\n"

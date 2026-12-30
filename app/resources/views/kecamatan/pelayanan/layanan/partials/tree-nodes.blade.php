@@ -49,6 +49,8 @@
                     data-node-ikon="{{ $node->ikon }}"
                     data-node-urutan="{{ $node->urutan }}"
                     data-node-req-text="{{ $node->requirement_text }}"
+                    data-handler-scope="{{ $node->handler_scope ?? '' }}"
+                    data-requires-camat-sign="{{ $node->requires_camat_sign === null ? 'inherit' : ($node->requires_camat_sign ? '1' : '0') }}"
                     data-is-leaf="{{ $node->is_leaf }}"
                     data-is-active="{{ $node->is_active }}"
                     data-show-identity="{{ $node->show_identity_form }}"

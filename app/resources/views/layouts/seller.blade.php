@@ -73,10 +73,13 @@
             <i class="fas fa-shopping-cart text-lg"></i>
             <span class="text-[9px] font-black uppercase">Pesanan</span>
         </a>
-        <a href="{{ route('portal_warga.logout') }}" class="flex flex-col items-center gap-1 text-rose-400">
-            <i class="fas fa-power-off text-lg"></i>
-            <span class="text-[9px] font-black uppercase">Keluar</span>
-        </a>
+        <form action="{{ route('portal_warga.logout') }}" method="POST" class="m-0">
+            @csrf
+            <button type="submit" class="flex flex-col items-center gap-1 text-rose-400 bg-transparent border-0 p-0 cursor-pointer">
+                <i class="fas fa-power-off text-lg"></i>
+                <span class="text-[9px] font-black uppercase">Keluar</span>
+            </button>
+        </form>
     </div>
 
     @yield('extra_js')

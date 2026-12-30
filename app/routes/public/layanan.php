@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Public\LayananController;
 use App\Http\Controllers\PublicServiceController;
 use Illuminate\Support\Facades\Route;
 
@@ -21,7 +22,7 @@ Route::post('/layanan/check', [PublicServiceController::class, 'checkStatus'])
     ->name('public.tracking.check');
 
 // Application Routes - KTP, KK, Akta, dll
-Route::get('/layanan/apply/{type}', [App\Http\Controllers\Public\LayananController::class, 'showForm'])
+Route::get('/layanan/apply/{type}', [LayananController::class, 'showForm'])
     ->name('apply.form');
 
 // Direct aliases — semua redirect ke form baru (node-based) di /layanan/{slug}
@@ -34,13 +35,13 @@ Route::get('/domisili', fn () => redirect('/layanan/domisili', 301))->name('appl
 Route::get('/nikah', fn () => redirect('/layanan/nikah', 301))->name('apply.nikah');
 Route::get('/bpjs', fn () => redirect('/layanan/bpjs', 301))->name('apply.bpjs');
 
-Route::post('/layanan/apply', [App\Http\Controllers\Public\LayananController::class, 'store'])
-    ->middleware('throttle:5,1')
+Route::post('/layanan/apply', [LayananController::class, 'store'])
+    ->middleware(['public.lockdown', 'throttle:5,1'])
     ->name('apply.store');
 
 // NEW: Dynamic Decision Tree Route (slug-based, backward compatible)
-Route::get('/layanan/{slug}', [App\Http\Controllers\Public\LayananController::class, 'showLayanan'])
+Route::get('/layanan/{slug}', [LayananController::class, 'showLayanan'])
     ->name('apply.layanan');
-Route::post('/layanan/node/submit', [App\Http\Controllers\Public\LayananController::class, 'storeNodeBased'])
-    ->middleware('throttle:5,1')
+Route::post('/layanan/node/submit', [LayananController::class, 'storeNodeBased'])
+    ->middleware(['public.lockdown', 'throttle:5,1'])
     ->name('apply.node.store');

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\PortalLoginToken;
+use App\Models\PublicService;
 use App\Models\Umkm;
 use App\Models\UmkmLocal;
 use App\Models\WorkDirectory;
@@ -74,8 +75,11 @@ class WargaPortalController extends Controller
         // Mark as Used (Invalidate for future clicks)
         $loginToken->markAsUsed();
 
-        // Simpan sesi login warga
-        session(['warga_phone' => $phone]);
+        // Regenerate session ID to prevent session fixation
+        $request->session()->regenerate();
+
+        // Simpan sesi login warga dengan format kanonik
+        session(['warga_phone' => $this->portalService->formatForWA((string) $phone)]);
 
         return redirect()->route('portal_warga.dashboard')->with('success', 'Berhasil terautentikasi.');
     }
@@ -88,15 +92,19 @@ class WargaPortalController extends Controller
             return redirect()->route('portal_warga.login')->with('error', 'Sesi berakhir. Silakan login kembali.');
         }
 
-        // Get matching phone numbers via service
-        $basePhone = $this->portalService->normalizePhone($phone);
-        $likeClause = '%'.$basePhone.'%';
+        // Strict normalized phone variants (prevents substring LIKE IDOR across citizens)
+        $variants = $this->portalService->phoneVariants((string) $phone);
+        if (empty($variants)) {
+            $request->session()->forget('warga_phone');
+
+            return redirect()->route('portal_warga.login')->with('error', 'Sesi tidak valid. Silakan login kembali.');
+        }
 
         // Fetch User's Assets
-        $umkms = Umkm::where('no_wa', 'like', $likeClause)->get();
-        $jasas = WorkDirectory::where('contact_phone', 'like', $likeClause)->get();
-        $umkmLocals = UmkmLocal::where('contact_wa', 'like', $likeClause)->get();
-        $services = \App\Models\PublicService::where('whatsapp', 'like', $likeClause)->latest()->get();
+        $umkms = Umkm::whereIn('no_wa', $variants)->get();
+        $jasas = WorkDirectory::whereIn('contact_phone', $variants)->get();
+        $umkmLocals = UmkmLocal::whereIn('contact_wa', $variants)->get();
+        $services = PublicService::whereIn('whatsapp', $variants)->latest()->get();
 
         // Group UmkmLocal by phone number to handle shops with multiple products
         $consolidatedUmkmLocals = $umkmLocals->groupBy('contact_wa')->map(function ($group) {
@@ -255,10 +263,10 @@ class WargaPortalController extends Controller
         return redirect()->route('economy.manage', $jasa->id);
     }
 
-    public function logout()
+    public function logout(Request $request)
     {
-        session()->forget('warga_phone');
-        session()->forget('manage_jasa_id');
+        $request->session()->forget(['warga_phone', 'manage_jasa_id']);
+        $request->session()->regenerateToken();
 
         return redirect()->route('landing')->with('success', 'Anda telah keluar dari Dasbor Warga.');
     }

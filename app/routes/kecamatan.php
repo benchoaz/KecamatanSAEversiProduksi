@@ -1,27 +1,38 @@
 <?php
 
+use App\Http\Controllers\ApiTokenController;
 use App\Http\Controllers\ApplicationProfileController;
+use App\Http\Controllers\Kecamatan\AiManagerObservabilityController;
 use App\Http\Controllers\Kecamatan\AnnouncementController;
+use App\Http\Controllers\Kecamatan\AuditLogController;
+use App\Http\Controllers\Kecamatan\BackupController;
 use App\Http\Controllers\Kecamatan\BeritaController;
-use App\Http\Controllers\Kecamatan\NewsTargetController;
+use App\Http\Controllers\Kecamatan\BotSettingsController;
+use App\Http\Controllers\Kecamatan\ComplaintPartnerController;
 use App\Http\Controllers\Kecamatan\DashboardController;
+// Removed RoleManagementController
+use App\Http\Controllers\Kecamatan\DocumentAuditController;
 use App\Http\Controllers\Kecamatan\EkbangController;
+use App\Http\Controllers\Kecamatan\FileController;
+use App\Http\Controllers\Kecamatan\GeospasialWilayahController;
 use App\Http\Controllers\Kecamatan\KesraController;
 use App\Http\Controllers\Kecamatan\LaporanController;
 use App\Http\Controllers\Kecamatan\LayananPublikController;
-// Removed RoleManagementController
 use App\Http\Controllers\Kecamatan\NewsBannerController;
+use App\Http\Controllers\Kecamatan\NewsTargetController;
+use App\Http\Controllers\Kecamatan\OperatorLayananDesaController;
 use App\Http\Controllers\Kecamatan\PelayananController;
-use App\Http\Controllers\Kecamatan\PembangunanController;
+use App\Http\Controllers\Kecamatan\PembangunanController; // Keep for now or move
 use App\Http\Controllers\Kecamatan\PemerintahanController;
 use App\Http\Controllers\Kecamatan\ReferenceDataController;
 use App\Http\Controllers\Kecamatan\ServiceNodeController;
 use App\Http\Controllers\Kecamatan\TrantibumController;
+use App\Http\Controllers\Kecamatan\UmkmBlastingController;
 use App\Http\Controllers\Kecamatan\UserManagementController;
 use App\Http\Controllers\Kecamatan\VerifikasiController;
-use App\Http\Controllers\Kecamatan\BotSettingsController;
 use App\Http\Controllers\Master\DesaMasterController;
-use App\Http\Controllers\Pemerintahan\AparaturController; // Keep for now or move
+use App\Http\Controllers\Pemerintahan\AparaturController;
+use App\Http\Controllers\WebhookEndpointController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(function () {
@@ -36,12 +47,12 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         Route::get('/pengaduan', [PelayananController::class, 'pengaduanIndex'])->name('pengaduan');
         Route::get('/pengaduan/rekap', [PelayananController::class, 'pengaduanRekap'])->name('pengaduan.rekap');
         Route::get('/pengaduan/rekap/export-csv', [PelayananController::class, 'pengaduanRekapCsv'])->name('pengaduan.rekap.csv');
-        Route::get('/pengaduan/mitra', [\App\Http\Controllers\Kecamatan\ComplaintPartnerController::class, 'index'])->name('pengaduan.partners.index');
-        Route::post('/pengaduan/mitra', [\App\Http\Controllers\Kecamatan\ComplaintPartnerController::class, 'store'])->name('pengaduan.partners.store');
-        Route::put('/pengaduan/mitra/{id}', [\App\Http\Controllers\Kecamatan\ComplaintPartnerController::class, 'update'])->name('pengaduan.partners.update');
-        Route::post('/pengaduan/mitra/{id}/toggle', [\App\Http\Controllers\Kecamatan\ComplaintPartnerController::class, 'toggle'])->name('pengaduan.partners.toggle');
-        Route::post('/pengaduan/mitra/{id}/test-wa', [\App\Http\Controllers\Kecamatan\ComplaintPartnerController::class, 'testWhatsapp'])->name('pengaduan.partners.test-wa');
-        Route::delete('/pengaduan/mitra/{id}', [\App\Http\Controllers\Kecamatan\ComplaintPartnerController::class, 'destroy'])->name('pengaduan.partners.destroy');
+        Route::get('/pengaduan/mitra', [ComplaintPartnerController::class, 'index'])->name('pengaduan.partners.index');
+        Route::post('/pengaduan/mitra', [ComplaintPartnerController::class, 'store'])->name('pengaduan.partners.store');
+        Route::put('/pengaduan/mitra/{id}', [ComplaintPartnerController::class, 'update'])->name('pengaduan.partners.update');
+        Route::post('/pengaduan/mitra/{id}/toggle', [ComplaintPartnerController::class, 'toggle'])->name('pengaduan.partners.toggle');
+        Route::post('/pengaduan/mitra/{id}/test-wa', [ComplaintPartnerController::class, 'testWhatsapp'])->name('pengaduan.partners.test-wa');
+        Route::delete('/pengaduan/mitra/{id}', [ComplaintPartnerController::class, 'destroy'])->name('pengaduan.partners.destroy');
         Route::get('/pengaduan/{id}', [PelayananController::class, 'pengaduanShow'])->name('pengaduan.show');
         Route::get('/pengaduan/{id}/berita-acara', [PelayananController::class, 'pengaduanBeritaAcara'])->name('pengaduan.berita-acara');
         Route::post('/pengaduan/{id}/disposisi', [PelayananController::class, 'pengaduanDisposisi'])->name('pengaduan.disposisi');
@@ -84,25 +95,28 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
 
         // Operator Layanan Desa (OLD) Management (must sit BEFORE catch-all /{id})
         Route::prefix('operator-desa')->name('operator-desa.')->group(function () {
-            Route::get('/', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'index'])->name('index');
-            Route::post('/', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'store'])->name('store');
-            Route::put('/layanan-rules', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'updateLayananRules'])->name('layanan-rules.update');
-            Route::put('/{id}', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'update'])->name('update');
-            Route::delete('/{id}', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'destroy'])->name('destroy');
-            Route::post('/{id}/send-otp', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'sendOtp'])->middleware('throttle:5,1')->name('send-otp');
-            Route::post('/{id}/verify-otp', [\App\Http\Controllers\Kecamatan\OperatorLayananDesaController::class, 'verifyOtp'])->middleware('throttle:10,1')->name('verify-otp');
+            Route::get('/', [OperatorLayananDesaController::class, 'index'])->name('index');
+            Route::post('/', [OperatorLayananDesaController::class, 'store'])->name('store');
+            Route::put('/layanan-rules', [OperatorLayananDesaController::class, 'updateLayananRules'])->name('layanan-rules.update');
+            Route::put('/{id}', [OperatorLayananDesaController::class, 'update'])->name('update');
+            Route::delete('/{id}', [OperatorLayananDesaController::class, 'destroy'])->name('destroy');
+            Route::post('/{id}/send-otp', [OperatorLayananDesaController::class, 'sendOtp'])->middleware('throttle:5,1')->name('send-otp');
+            Route::post('/{id}/verify-otp', [OperatorLayananDesaController::class, 'verifyOtp'])->middleware('throttle:10,1')->name('verify-otp');
         });
 
         // Standalone Verifikasi & Audit Keaslian Dokumen Kependudukan (MUST sit BEFORE catch-all /{id})
         Route::prefix('audit-dokumen')->name('audit-dokumen.')->group(function () {
-            Route::get('/', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'index'])->name('index');
-            Route::post('/analyze', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'analyze'])->middleware('throttle:10,1')->name('analyze');
-            Route::get('/{id}', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'show'])->whereNumber('id')->name('show');
-            Route::get('/{id}/preview', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'preview'])->whereNumber('id')->name('preview');
-            Route::post('/{id}/decision', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'saveDecision'])->whereNumber('id')->name('decision');
-            Route::post('/{id}/purge', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'purgeNow'])->whereNumber('id')->name('purge');
-            Route::delete('/{id}', [\App\Http\Controllers\Kecamatan\DocumentAuditController::class, 'destroy'])->whereNumber('id')->name('destroy');
+            Route::get('/', [DocumentAuditController::class, 'index'])->name('index');
+            Route::post('/analyze', [DocumentAuditController::class, 'analyze'])->middleware('throttle:10,1')->name('analyze');
+            Route::get('/{id}', [DocumentAuditController::class, 'show'])->whereNumber('id')->name('show');
+            Route::get('/{id}/preview', [DocumentAuditController::class, 'preview'])->whereNumber('id')->name('preview');
+            Route::post('/{id}/decision', [DocumentAuditController::class, 'saveDecision'])->whereNumber('id')->name('decision');
+            Route::post('/{id}/purge', [DocumentAuditController::class, 'purgeNow'])->whereNumber('id')->name('purge');
+            Route::delete('/{id}', [DocumentAuditController::class, 'destroy'])->whereNumber('id')->name('destroy');
         });
+
+        // Fast-track walk-in (tatap muka) submission (MUST sit BEFORE catch-all /{id})
+        Route::post('/loket-cepat', [PelayananController::class, 'loketStore'])->name('loket-store');
 
         // Pelayanan Detail & Status Update: Catch-all ID routes moved to end
         // to avoid hijacking static prefixes like /visitor, /faq, /layanan
@@ -129,33 +143,33 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
     Route::middleware(['permission:view_seksi_ekbang'])->prefix('umkm')->name('umkm.')->group(function () {
         // Media Sosial Product Blasting (MUST sit BEFORE catch-all /{id} routes)
         Route::prefix('blasting')->name('blasting.')->group(function () {
-            Route::get('/', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'index'])->name('index');
-            Route::post('/generate', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'generate'])->middleware('throttle:10,1')->name('generate');
-            Route::post('/compilation', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'generateCompilation'])->middleware('throttle:10,1')->name('compilation');
-            Route::put('/settings/ai', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'updateSettings'])->name('settings.update');
-            Route::put('/accounts', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'updateSocialAccounts'])->name('accounts.update');
-            Route::post('/accounts/{platform}/test', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'testSocialAccount'])->middleware('throttle:30,1')->name('accounts.test');
-            Route::get('/tiktok/connect', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'tiktokConnect'])->name('tiktok.connect');
-            Route::get('/tiktok/callback', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'tiktokCallback'])->name('tiktok.callback');
-            Route::post('/prompt-generator', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'generatePrompt'])->middleware('throttle:30,1')->name('prompt.generate');
-            Route::post('/prompt-five-angle', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'generateFiveAnglePrompt'])->middleware('throttle:30,1')->name('prompt.five-angle');
-            Route::post('/{id}/media', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'attachMedia'])->whereNumber('id')->middleware('throttle:10,1')->name('attach-media');
-            Route::put('/{id}', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'update'])->name('update');
-            Route::post('/{id}/regenerate', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'regenerate'])->middleware('throttle:10,1')->name('regenerate');
-            Route::post('/{id}/send-wa-pack', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'sendWaPack'])->middleware('throttle:10,1')->name('send-wa-pack');
-            Route::post('/{id}/send-tiktok-inbox', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'sendTikTokInbox'])->middleware('throttle:10,1')->name('send-tiktok-inbox');
-            Route::post('/{id}/publish-meta', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'publishMetaNow'])->middleware('throttle:10,1')->name('publish-meta');
-            Route::post('/{id}/mark-published', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'markPublished'])->name('mark-published');
-            Route::post('/{id}/activate-umkm', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'activateUmkm'])->whereNumber('id')->name('activate-umkm');
-            Route::post('/{id}/withdraw', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'withdraw'])->whereNumber('id')->middleware('throttle:15,1')->name('withdraw');
-            Route::post('/{id}/takedown-target/{targetId}/confirm', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'confirmManualTakedown'])->whereNumber('id')->whereNumber('targetId')->name('takedown.confirm');
-            Route::post('/{id}/slides/{index}/primary', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'selectPrimarySlide'])->whereNumber('id')->whereNumber('index')->middleware('throttle:20,1')->name('slides.primary');
-            Route::delete('/{id}/slides/{index}', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'removeSlide'])->whereNumber('id')->whereNumber('index')->middleware('throttle:20,1')->name('slides.remove');
-            Route::post('/{id}/video-studio/vo-preview', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'videoStudioVoPreview'])->whereNumber('id')->middleware('throttle:15,1')->name('video-studio.vo-preview');
-            Route::post('/{id}/video-studio/render', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'videoStudioRender'])->whereNumber('id')->middleware('throttle:10,1')->name('video-studio.render');
-            Route::get('/{id}/video-studio/status', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'videoStudioStatus'])->whereNumber('id')->name('video-studio.status');
-            Route::post('/{id}/video-studio/reset-raw', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'videoStudioResetRaw'])->whereNumber('id')->name('video-studio.reset-raw');
-            Route::delete('/{id}', [\App\Http\Controllers\Kecamatan\UmkmBlastingController::class, 'destroy'])->name('destroy');
+            Route::get('/', [UmkmBlastingController::class, 'index'])->name('index');
+            Route::post('/generate', [UmkmBlastingController::class, 'generate'])->middleware('throttle:10,1')->name('generate');
+            Route::post('/compilation', [UmkmBlastingController::class, 'generateCompilation'])->middleware('throttle:10,1')->name('compilation');
+            Route::put('/settings/ai', [UmkmBlastingController::class, 'updateSettings'])->name('settings.update');
+            Route::put('/accounts', [UmkmBlastingController::class, 'updateSocialAccounts'])->name('accounts.update');
+            Route::post('/accounts/{platform}/test', [UmkmBlastingController::class, 'testSocialAccount'])->middleware('throttle:30,1')->name('accounts.test');
+            Route::get('/tiktok/connect', [UmkmBlastingController::class, 'tiktokConnect'])->name('tiktok.connect');
+            Route::get('/tiktok/callback', [UmkmBlastingController::class, 'tiktokCallback'])->name('tiktok.callback');
+            Route::post('/prompt-generator', [UmkmBlastingController::class, 'generatePrompt'])->middleware('throttle:30,1')->name('prompt.generate');
+            Route::post('/prompt-five-angle', [UmkmBlastingController::class, 'generateFiveAnglePrompt'])->middleware('throttle:30,1')->name('prompt.five-angle');
+            Route::post('/{id}/media', [UmkmBlastingController::class, 'attachMedia'])->whereNumber('id')->middleware('throttle:10,1')->name('attach-media');
+            Route::put('/{id}', [UmkmBlastingController::class, 'update'])->name('update');
+            Route::post('/{id}/regenerate', [UmkmBlastingController::class, 'regenerate'])->middleware('throttle:10,1')->name('regenerate');
+            Route::post('/{id}/send-wa-pack', [UmkmBlastingController::class, 'sendWaPack'])->middleware('throttle:10,1')->name('send-wa-pack');
+            Route::post('/{id}/send-tiktok-inbox', [UmkmBlastingController::class, 'sendTikTokInbox'])->middleware('throttle:10,1')->name('send-tiktok-inbox');
+            Route::post('/{id}/publish-meta', [UmkmBlastingController::class, 'publishMetaNow'])->middleware('throttle:10,1')->name('publish-meta');
+            Route::post('/{id}/mark-published', [UmkmBlastingController::class, 'markPublished'])->name('mark-published');
+            Route::post('/{id}/activate-umkm', [UmkmBlastingController::class, 'activateUmkm'])->whereNumber('id')->name('activate-umkm');
+            Route::post('/{id}/withdraw', [UmkmBlastingController::class, 'withdraw'])->whereNumber('id')->middleware('throttle:15,1')->name('withdraw');
+            Route::post('/{id}/takedown-target/{targetId}/confirm', [UmkmBlastingController::class, 'confirmManualTakedown'])->whereNumber('id')->whereNumber('targetId')->name('takedown.confirm');
+            Route::post('/{id}/slides/{index}/primary', [UmkmBlastingController::class, 'selectPrimarySlide'])->whereNumber('id')->whereNumber('index')->middleware('throttle:20,1')->name('slides.primary');
+            Route::delete('/{id}/slides/{index}', [UmkmBlastingController::class, 'removeSlide'])->whereNumber('id')->whereNumber('index')->middleware('throttle:20,1')->name('slides.remove');
+            Route::post('/{id}/video-studio/vo-preview', [UmkmBlastingController::class, 'videoStudioVoPreview'])->whereNumber('id')->middleware('throttle:15,1')->name('video-studio.vo-preview');
+            Route::post('/{id}/video-studio/render', [UmkmBlastingController::class, 'videoStudioRender'])->whereNumber('id')->middleware('throttle:10,1')->name('video-studio.render');
+            Route::get('/{id}/video-studio/status', [UmkmBlastingController::class, 'videoStudioStatus'])->whereNumber('id')->name('video-studio.status');
+            Route::post('/{id}/video-studio/reset-raw', [UmkmBlastingController::class, 'videoStudioResetRaw'])->whereNumber('id')->name('video-studio.reset-raw');
+            Route::delete('/{id}', [UmkmBlastingController::class, 'destroy'])->name('destroy');
         });
 
         Route::get('/', [LayananPublikController::class, 'umkmIndex'])->name('index');
@@ -194,10 +208,10 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
 
     // Modul Audit Logs (Akses: Auditor & Super Admin)
     Route::middleware(['role:Auditor,Super Admin'])->prefix('audit-logs')->name('audit-logs.')->group(function () {
-        Route::get('/', [\App\Http\Controllers\Kecamatan\AuditLogController::class, 'index'])->name('index');
-        Route::get('/export', [\App\Http\Controllers\Kecamatan\AuditLogController::class, 'export'])->name('export');
-        Route::get('/stats', [\App\Http\Controllers\Kecamatan\AuditLogController::class, 'stats'])->name('stats');
-        Route::get('/{auditLog}', [\App\Http\Controllers\Kecamatan\AuditLogController::class, 'show'])->name('show');
+        Route::get('/', [AuditLogController::class, 'index'])->name('index');
+        Route::get('/export', [AuditLogController::class, 'export'])->name('export');
+        Route::get('/stats', [AuditLogController::class, 'stats'])->name('stats');
+        Route::get('/{auditLog}', [AuditLogController::class, 'show'])->name('show');
     });
 
     // Modul Laporan (Akses: Operator Kecamatan, Verifikator, Auditor, Super Admin)
@@ -219,8 +233,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         Route::put('/settings/profile', [ApplicationProfileController::class, 'update'])->name('settings.profile.update');
         Route::post('/settings/ai/test', [ApplicationProfileController::class, 'testApiKey'])->name('settings.ai.test');
 
-        Route::get('/settings/geospasial', [\App\Http\Controllers\Kecamatan\GeospasialWilayahController::class, 'index'])->name('settings.geospasial');
-        Route::post('/settings/geospasial/upload', [\App\Http\Controllers\Kecamatan\GeospasialWilayahController::class, 'upload'])->name('settings.geospasial.upload');
+        Route::get('/settings/geospasial', [GeospasialWilayahController::class, 'index'])->name('settings.geospasial');
+        Route::post('/settings/geospasial/upload', [GeospasialWilayahController::class, 'upload'])->name('settings.geospasial.upload');
 
         // Pelayanan / Public Service Settings
         Route::get('/settings/pelayanan', [ApplicationProfileController::class, 'pelayananSettings'])->name('settings.pelayanan');
@@ -231,27 +245,27 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
 
         // API Token Management & Data Sharing Center (Super Admin only)
         Route::prefix('settings/api-tokens')->name('settings.api-tokens.')->group(function () {
-            Route::get('/', [\App\Http\Controllers\ApiTokenController::class, 'index'])->name('index');
-            Route::get('/create', [\App\Http\Controllers\ApiTokenController::class, 'create'])->name('create');
-            Route::post('/', [\App\Http\Controllers\ApiTokenController::class, 'store'])->name('store');
-            Route::get('/{apiToken}', [\App\Http\Controllers\ApiTokenController::class, 'show'])->name('show');
-            Route::post('/{apiToken}/rotate', [\App\Http\Controllers\ApiTokenController::class, 'rotate'])->name('rotate');
-            Route::put('/{apiToken}/revoke', [\App\Http\Controllers\ApiTokenController::class, 'revoke'])->name('revoke');
-            Route::delete('/{apiToken}', [\App\Http\Controllers\ApiTokenController::class, 'destroy'])->name('destroy');
+            Route::get('/', [ApiTokenController::class, 'index'])->name('index');
+            Route::get('/create', [ApiTokenController::class, 'create'])->name('create');
+            Route::post('/', [ApiTokenController::class, 'store'])->name('store');
+            Route::get('/{apiToken}', [ApiTokenController::class, 'show'])->name('show');
+            Route::post('/{apiToken}/rotate', [ApiTokenController::class, 'rotate'])->name('rotate');
+            Route::put('/{apiToken}/revoke', [ApiTokenController::class, 'revoke'])->name('revoke');
+            Route::delete('/{apiToken}', [ApiTokenController::class, 'destroy'])->name('destroy');
         });
 
         // Outbound Webhooks Management (Super Admin only)
         Route::prefix('settings/webhooks')->name('settings.webhooks.')->group(function () {
-            Route::post('/', [\App\Http\Controllers\WebhookEndpointController::class, 'store'])->name('store');
-            Route::patch('/{webhook}/toggle', [\App\Http\Controllers\WebhookEndpointController::class, 'toggle'])->name('toggle');
-            Route::post('/{webhook}/test', [\App\Http\Controllers\WebhookEndpointController::class, 'test'])->name('test');
-            Route::delete('/{webhook}', [\App\Http\Controllers\WebhookEndpointController::class, 'destroy'])->name('destroy');
+            Route::post('/', [WebhookEndpointController::class, 'store'])->name('store');
+            Route::patch('/{webhook}/toggle', [WebhookEndpointController::class, 'toggle'])->name('toggle');
+            Route::post('/{webhook}/test', [WebhookEndpointController::class, 'test'])->name('test');
+            Route::delete('/{webhook}', [WebhookEndpointController::class, 'destroy'])->name('destroy');
         });
 
         // Backup & Recovery
         Route::prefix('settings/backup')->name('settings.backup.')->group(function () {
-            Route::get('/', [\App\Http\Controllers\Kecamatan\BackupController::class, 'index'])->name('index');
-            Route::post('/', [\App\Http\Controllers\Kecamatan\BackupController::class, 'update'])->name('update');
+            Route::get('/', [BackupController::class, 'index'])->name('index');
+            Route::post('/', [BackupController::class, 'update'])->name('update');
         });
 
         // Bot WhatsApp & Integrasi Management (GOWA / WAHA / Multi-Provider)
@@ -272,6 +286,9 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
 
             // Trusted Numbers & Dynamic Global AI Memory Management
             Route::get('/trusted-memory', [BotSettingsController::class, 'trustedMemoryIndex'])->name('trusted-memory.index');
+            Route::get('/ai-manager-audit', [AiManagerObservabilityController::class, 'index'])->name('ai-manager-audit.index');
+            Route::get('/ai-manager-audit/export-csv', [AiManagerObservabilityController::class, 'exportCsv'])->name('ai-manager-audit.export-csv');
+            Route::put('/ai-manager-schedule', [BotSettingsController::class, 'updateAiManagerSchedule'])->name('ai-manager-schedule.update');
             Route::post('/trusted-numbers', [BotSettingsController::class, 'storeTrustedNumber'])->name('trusted-numbers.store');
             Route::put('/trusted-numbers/{id}', [BotSettingsController::class, 'updateTrustedNumber'])->name('trusted-numbers.update');
             Route::delete('/trusted-numbers/{id}', [BotSettingsController::class, 'destroyTrustedNumber'])->name('trusted-numbers.destroy');
@@ -294,13 +311,13 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
     Route::middleware(['role:Operator Kecamatan,Super Admin'])->group(function () {
         // Secure File Routes for Kecamatan
         Route::prefix('file')->name('file.')->group(function () {
-            Route::get('/personil/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'personil'])->name('personil');
-            Route::get('/personil-foto/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'personilFoto'])->name('personil-foto');
-            Route::get('/lembaga/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'lembaga'])->name('lembaga');
-            Route::get('/dokumen/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'dokumen'])->name('dokumen');
-            Route::get('/perencanaan/ba/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'perencanaanBa'])->name('perencanaan-ba');
-            Route::get('/perencanaan/absensi/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'perencanaanAbsensi'])->name('perencanaan-absensi');
-            Route::get('/perencanaan/foto/{id}', [\App\Http\Controllers\Kecamatan\FileController::class, 'perencanaanFoto'])->name('perencanaan-foto');
+            Route::get('/personil/{id}', [FileController::class, 'personil'])->name('personil');
+            Route::get('/personil-foto/{id}', [FileController::class, 'personilFoto'])->name('personil-foto');
+            Route::get('/lembaga/{id}', [FileController::class, 'lembaga'])->name('lembaga');
+            Route::get('/dokumen/{id}', [FileController::class, 'dokumen'])->name('dokumen');
+            Route::get('/perencanaan/ba/{id}', [FileController::class, 'perencanaanBa'])->name('perencanaan-ba');
+            Route::get('/perencanaan/absensi/{id}', [FileController::class, 'perencanaanAbsensi'])->name('perencanaan-absensi');
+            Route::get('/perencanaan/foto/{id}', [FileController::class, 'perencanaanFoto'])->name('perencanaan-foto');
         });
 
         // Pemerintahan (Monitoring Side) (Akses: Seksi Pemerintahan)
