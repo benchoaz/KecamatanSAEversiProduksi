@@ -210,6 +210,13 @@ class DocumentAuditPipelineService
                 $crossDocResult = $this->crossDocMatcher->compare($extraction, $siblings);
             }
 
+            // Zero-PII Cross-History Name-Swap Check (flags if the same NIK hash previously appeared under a different name)
+            $historyNameCheck = $this->checkNikHistoryNameSwap(
+                $nikHash,
+                $extraction['nama_lengkap'] ?? $extraction['nama'] ?? null,
+                (string) ($extraction['jenis_dokumen'] ?? '')
+            );
+
             $layer0 = [
                 'metadata' => $prep['metadata'],
                 'nik_validation' => $primaryNikCheck,
@@ -220,6 +227,7 @@ class DocumentAuditPipelineService
                 'nisn_validation' => $nisnCheck,
                 'qr_verification' => $forensicDb['qr'] ?? [],
                 'cross_document_match' => $crossDocResult,
+                'history_name_check' => $historyNameCheck,
             ];
 
             $qrStatusRaw = (string) ($forensicDb['qr']['qr_status'] ?? 'not_detected');
@@ -811,13 +819,14 @@ PROMPT;
             }
         }
 
-        // Cross-check internal consistency: NIK <-> DOB, NIK <-> Gender, KTP age at issue, Domicile
+        // Cross-check internal consistency: NIK <-> DOB, NIK <-> Gender, KTP age at issue, No. KK region & date, Domicile
         $nikOfficer = $layer0['nik_petugas'] ?? [];
         $nikOcr = $layer0['nik_ocr'] ?? [];
         $nikMismatch = (bool) ($layer0['nik_mismatch'] ?? false);
         $activeNikCheck = ($nikOfficer['provided'] ?? false) ? $nikOfficer : $nikOcr;
         $nikSource = (string) ($layer0['nik_validation']['source'] ?? (($nikOfficer['provided'] ?? false) ? 'petugas' : 'ocr'));
-        $consistency = $this->crossCheckDocumentConsistency($extraction, $activeNikCheck, $jenisDokumen, $nikSource);
+        $noKkCheck = $layer0['no_kk_validation'] ?? [];
+        $consistency = $this->crossCheckDocumentConsistency($extraction, $activeNikCheck, $jenisDokumen, $nikSource, $noKkCheck);
 
         // ============================================================
         // COMPONENT 1: Konsistensi Data & NIK (maks 35 poin)
@@ -827,7 +836,6 @@ PROMPT;
         $dataChecksPassed = [];
 
         $isIjazah = str_contains($jenisDokumen, 'ijazah');
-        $noKkCheck = $layer0['no_kk_validation'] ?? [];
         $hasValidNoKk = ($noKkCheck['provided'] ?? false) && ($noKkCheck['valid'] ?? false) === true;
         $nisnCheck = $layer0['nisn_validation'] ?? [];
 
@@ -903,6 +911,33 @@ PROMPT;
             $temuan[] = $consistency['age_issue_note'].'.';
         } elseif ($consistency['age_issue_status'] === 'valid' && ! empty($consistency['age_issue_note'])) {
             $dataChecksPassed[] = $consistency['age_issue_note'];
+        }
+
+        if (($consistency['kk_region_status'] ?? 'skipped') === 'mismatch' && ! empty($consistency['kk_region_note'])) {
+            $scoreData -= 8;
+            $dataReasons[] = $consistency['kk_region_note'].' (-8)';
+            $temuan[] = $consistency['kk_region_note'].'.';
+        } elseif (($consistency['kk_region_status'] ?? 'skipped') === 'match') {
+            $dataChecksPassed[] = 'Kode wilayah No. KK cocok dengan kecamatan tercetak';
+        }
+
+        if (($consistency['kk_date_status'] ?? 'skipped') === 'mismatch' && ! empty($consistency['kk_date_note'])) {
+            $scoreData -= 15;
+            $dataReasons[] = $consistency['kk_date_note'].' (-15)';
+            $temuan[] = $consistency['kk_date_note'].'.';
+        } elseif (($consistency['kk_date_status'] ?? 'skipped') === 'match') {
+            $dataChecksPassed[] = 'Tanggal No. KK konsisten dengan tanggal terbit';
+        }
+
+        $historyNameCheck = is_array($layer0['history_name_check'] ?? null) ? $layer0['history_name_check'] : null;
+        $hasHistoryNameMismatch = (bool) ($historyNameCheck['has_mismatch'] ?? false);
+        if ($hasHistoryNameMismatch) {
+            $scoreData -= 20;
+            $histSummary = (string) ($historyNameCheck['summary'] ?? 'NIK pernah tercatat atas nama berbeda pada riwayat audit sebelumnya');
+            $dataReasons[] = $histSummary.' (-20)';
+            $temuan[] = 'Peringatan ganti nama / duplikasi NIK: '.$histSummary.'. Wajib cek SIAK & fisik asli.';
+        } elseif ($historyNameCheck && ($historyNameCheck['checked'] ?? false) && ($historyNameCheck['matched_count'] ?? 0) > 0) {
+            $dataChecksPassed[] = 'NIK & nama konsisten dengan riwayat audit sebelumnya';
         }
 
         $crossDoc = is_array($layer0['cross_document_match'] ?? null) ? $layer0['cross_document_match'] : null;
@@ -1232,11 +1267,19 @@ PROMPT;
         if ($tteClaimNoSig) {
             $totalScore = min($totalScore, 60);
         }
+        if ($hasHistoryNameMismatch) {
+            $totalScore = min($totalScore, 49);
+        }
         if ($hasNonOfficialMarker) {
             $totalScore = min($totalScore, 25);
         }
 
         $totalScore = max(0, min(100, $totalScore));
+
+        $isCryptographicallyVerified = $isPyhankoEngine
+            && ($effectivePdfSig['has_signature'] ?? false)
+            && ! ($effectivePdfSig['modified_after_signing'] ?? false)
+            && ($effectivePdfSig['trust_chain_verified'] ?? false);
 
         // 100% synced status derived directly from totalScore + hard conditions
         if ($kualitasGambar === 'buram_tidak_terbaca') {
@@ -1252,7 +1295,9 @@ PROMPT;
         // Build concrete, document-specific operational recommendation
         $criticalNote = $hasNonOfficialMarker
             ? 'Dokumen memuat watermark/penanda SIMULASI/BUKAN DOKUMEN RESMI — tolak dan minta dokumen asli.'
-            : null;
+            : ($hasHistoryNameMismatch
+                ? 'NIK pernah tercatat atas nama berbeda pada riwayat audit sebelumnya — indikasi kuat penggantian nama atau penyalahgunaan NIK. Wajib verifikasi SIAK.'
+                : null);
         $rekomendasi = $this->buildSpecificRecommendation(
             $status,
             $totalScore,
@@ -1263,7 +1308,8 @@ PROMPT;
             $qrStatus,
             $handwritingWarning,
             $criticalNote,
-            $qrStatus === 'valid_official' && $tteClaimNoSig
+            $qrStatus === 'valid_official' && $tteClaimNoSig,
+            $isCryptographicallyVerified
         );
 
         // Extract safe official HTTPS QR URL for 1-click officer verification in UI
@@ -1491,9 +1537,34 @@ PROMPT;
             ];
         }
 
+        if ($historyNameCheck && ($historyNameCheck['checked'] ?? false)) {
+            $kelengkapan[] = [
+                'key' => 'history_name_check',
+                'label' => 'Cocok Silang Riwayat NIK & Nama',
+                'status' => $hasHistoryNameMismatch ? 'indikasi' : 'ok',
+                'detail' => (string) ($historyNameCheck['summary'] ?? '-'),
+            ];
+        }
+
+        $kelengkapan[] = [
+            'key' => 'source_verification',
+            'label' => 'Verifikasi Keaslian Sumber',
+            'status' => $isCryptographicallyVerified ? 'ok' : 'dilewati',
+            'detail' => $isCryptographicallyVerified
+                ? 'Terverifikasi kriptografis oleh rantai sertifikat resmi BSrE (pyHanko)'
+                : 'Belum terverifikasi ke sumber penerbit — petugas wajib cek isi QR / SIAK / fisik asli',
+        ];
+
         return [
             'status' => $status,
-            'status_label' => DocumentScreening::advisoryLabel($status),
+            'status_label' => $isCryptographicallyVerified && $status === DocumentScreening::STATUS_NO_INDICATION
+                ? 'Terverifikasi TTE BSrE (Layak Dilanjutkan)'
+                : DocumentScreening::advisoryLabel($status),
+            'verifikasi_sumber' => [
+                'status' => $isCryptographicallyVerified ? 'terverifikasi_tte_bsre' : 'belum_terverifikasi_sumber',
+                'label' => $isCryptographicallyVerified ? 'Terverifikasi TTE BSrE (Kriptografis)' : 'Belum Terverifikasi Sumber',
+                'crypto_trusted' => $isCryptographicallyVerified,
+            ],
             'disclaimer' => self::ADVISORY_DISCLAIMER,
             'skor_kewajaran' => $totalScore,
             'skor_risiko' => 100 - $totalScore,
@@ -1537,16 +1608,25 @@ PROMPT;
     }
 
     /**
-     * Zero-token internal consistency checks: NIK <-> DOB, NIK <-> Gender, KTP age at issue, Domicile.
+     * Zero-token internal consistency checks: NIK <-> DOB, NIK <-> Gender, KTP age at issue, No. KK region/date, Domicile.
      *
      * @return array<string, mixed>
      */
-    protected function crossCheckDocumentConsistency(array $extraction, array $nikCheck, string $jenisDokumen, string $nikSource = 'ocr'): array
-    {
+    protected function crossCheckDocumentConsistency(
+        array $extraction,
+        array $nikCheck,
+        string $jenisDokumen,
+        string $nikSource = 'ocr',
+        array $noKkCheck = []
+    ): array {
         $dobStatus = 'skipped';
         $genderStatus = 'skipped';
         $ageIssueStatus = 'skipped';
         $ageIssueNote = null;
+        $kkRegionStatus = 'skipped';
+        $kkRegionNote = null;
+        $kkDateStatus = 'skipped';
+        $kkDateNote = null;
         $domicileNote = null;
 
         // Avoid false-positive mismatch when officer inputs parent's NIK for a child's SKL or Ijazah
@@ -1598,10 +1678,44 @@ PROMPT;
             }
         }
 
-        // 4. Operational domicile note (Kecamatan Besuk vs outside)
-        $kec = trim((string) ($extraction['kecamatan'] ?? ''));
-        if ($kec !== '' && ! str_contains(strtolower($kec), 'besuk')) {
-            $domicileNote = "Pemohon beralamat di Kec. {$kec} (di luar Kec. Besuk) — pastikan jenis layanan dapat diproses lintas kecamatan atau cek surat pindah/domisili.";
+        // 4. No. KK 6-digit region code vs printed Kecamatan
+        $kecRaw = trim((string) ($extraction['kecamatan'] ?? ''));
+        $kecNormalized = strtolower(trim((string) preg_replace('/^(kec\.?|kecamatan)\s+/i', '', $kecRaw)));
+        $kkKecName = trim((string) ($noKkCheck['kecamatan_name'] ?? ''));
+        if (($noKkCheck['valid'] ?? false) === true && $kkKecName !== '' && $kecNormalized !== '') {
+            $kkKecLower = strtolower($kkKecName);
+            if ($kecNormalized === $kkKecLower || str_contains($kecNormalized, $kkKecLower) || str_contains($kkKecLower, $kecNormalized)) {
+                $kkRegionStatus = 'match';
+            } else {
+                $kkRegionStatus = 'mismatch';
+                $code = (string) ($noKkCheck['region_code'] ?? '');
+                $kkRegionNote = "Kode wilayah No. KK ({$code} / {$kkKecName}) berbeda dengan Kecamatan tercetak ({$kecRaw}) — pastikan bukan KK ubahan atau belum diperbarui";
+            }
+        }
+
+        // 5. No. KK creation date (digits 7-12 DDMMYY) must not be AFTER printed tanggal_terbit
+        if (($noKkCheck['valid'] ?? false) === true && ! empty($noKkCheck['created_date_short']) && $issueParsed !== null) {
+            if (preg_match('/^(\d{2})-(\d{2})-(\d{2})/', (string) $noKkCheck['created_date_short'], $m)) {
+                $kkDay = (int) $m[1];
+                $kkMonth = (int) $m[2];
+                $kkYy = (int) $m[3];
+                $currentYy = (int) now()->format('y');
+                $kkYear = ($kkYy <= $currentYy + 1) ? (2000 + $kkYy) : (1900 + $kkYy);
+                if (checkdate($kkMonth, $kkDay, $kkYear)) {
+                    $kkCreated = Carbon::createFromDate($kkYear, $kkMonth, $kkDay)->startOfDay();
+                    if ($issueParsed->lt($kkCreated)) {
+                        $kkDateStatus = 'mismatch';
+                        $kkDateNote = 'Tanggal terbit dokumen ('.$issueParsed->format('d-m-Y').') lebih awal dari tanggal pembuatan pada Nomor KK ('.$kkCreated->format('d-m-Y').') — indikasi kejanggalan tanggal';
+                    } else {
+                        $kkDateStatus = 'match';
+                    }
+                }
+            }
+        }
+
+        // 6. Operational domicile note (Kecamatan Besuk vs outside)
+        if ($kecRaw !== '' && ! str_contains(strtolower($kecRaw), 'besuk')) {
+            $domicileNote = "Pemohon beralamat di Kec. {$kecRaw} (di luar Kec. Besuk) — pastikan jenis layanan dapat diproses lintas kecamatan atau cek surat pindah/domisili.";
         }
 
         return [
@@ -1609,8 +1723,134 @@ PROMPT;
             'gender_status' => $genderStatus,
             'age_issue_status' => $ageIssueStatus,
             'age_issue_note' => $ageIssueNote,
+            'kk_region_status' => $kkRegionStatus,
+            'kk_region_note' => $kkRegionNote,
+            'kk_date_status' => $kkDateStatus,
+            'kk_date_note' => $kkDateNote,
             'domicile_note' => $domicileNote,
         ];
+    }
+
+    /**
+     * Zero-PII Cross-History Name-Swap Check: compares current NIK hash + extracted name
+     * against previous unpurged screenings to detect if the same NIK was previously used under another name.
+     *
+     * @return array{checked: bool, has_mismatch: bool, matched_count: int, summary: string}|null
+     */
+    protected function checkNikHistoryNameSwap(?string $nikHash, mixed $currentNameRaw, string $jenisDokumen): ?array
+    {
+        if ($nikHash === null) {
+            return null;
+        }
+
+        $docLower = strtolower(trim($jenisDokumen));
+        if (str_contains($docLower, 'keterangan lahir') || str_contains($docLower, 'akta kelahiran')) {
+            return null;
+        }
+
+        $curName = $this->normalizeComparableName($currentNameRaw);
+        if ($curName === '') {
+            return null;
+        }
+
+        try {
+            $previous = DocumentScreening::query()
+                ->whereNull('pii_purged_at')
+                ->whereNotNull('ekstraksi_json')
+                ->where('ekstraksi_json->nik_hash', $nikHash)
+                ->latest()
+                ->limit(5)
+                ->get(['id', 'ekstraksi_json', 'created_at']);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if ($previous->isEmpty()) {
+            return null;
+        }
+
+        $matchedCount = 0;
+        foreach ($previous as $row) {
+            $ext = is_array($row->ekstraksi_json) ? $row->ekstraksi_json : [];
+            $prevDoc = strtolower(trim((string) ($ext['jenis_dokumen'] ?? '')));
+            if (str_contains($prevDoc, 'keterangan lahir') || str_contains($prevDoc, 'akta kelahiran')) {
+                continue;
+            }
+            $prevNameRaw = $ext['nama_lengkap'] ?? $ext['nama'] ?? null;
+            $prevName = $this->normalizeComparableName($prevNameRaw);
+            if ($prevName === '') {
+                continue;
+            }
+
+            $sim = $this->computeNameSimilarity($curName, $prevName);
+            if ($sim < 65.0) {
+                $maskedPrev = $this->maskPersonName($prevName);
+                $prevDate = $row->created_at?->timezone('Asia/Jakarta')->format('d/m/Y') ?? 'sebelumnya';
+
+                return [
+                    'checked' => true,
+                    'has_mismatch' => true,
+                    'matched_count' => $matchedCount,
+                    'summary' => "NIK ini pernah tercatat pada audit {$prevDate} atas nama berbeda ({$maskedPrev}, kemiripan ".round($sim).'%)',
+                ];
+            }
+            $matchedCount++;
+        }
+
+        if ($matchedCount === 0) {
+            return null;
+        }
+
+        return [
+            'checked' => true,
+            'has_mismatch' => false,
+            'matched_count' => $matchedCount,
+            'summary' => "NIK & nama cocok dengan {$matchedCount} riwayat audit sebelumnya.",
+        ];
+    }
+
+    protected function normalizeComparableName(mixed $raw): string
+    {
+        $s = strtoupper(trim((string) $raw));
+        if ($s === '') {
+            return '';
+        }
+        $s = preg_replace('/[^A-Z\s]/', ' ', $s) ?? '';
+        $s = preg_replace('/\s+/', ' ', $s) ?? '';
+
+        return trim($s);
+    }
+
+    protected function computeNameSimilarity(string $a, string $b): float
+    {
+        if ($a === $b) {
+            return 100.0;
+        }
+        $percent = 0.0;
+        similar_text($a, $b, $percent);
+        $tokensA = array_values(array_filter(explode(' ', $a), static fn ($t) => strlen($t) >= 2));
+        $tokensB = array_values(array_filter(explode(' ', $b), static fn ($t) => strlen($t) >= 2));
+        if (! empty($tokensA) && ! empty($tokensB)) {
+            $common = count(array_intersect($tokensA, $tokensB));
+            $tokenScore = ($common / min(count($tokensA), count($tokensB))) * 100.0;
+            $percent = max($percent, $tokenScore * 0.9);
+        }
+
+        return min(100.0, max(0.0, $percent));
+    }
+
+    protected function maskPersonName(string $name): string
+    {
+        $parts = array_values(array_filter(explode(' ', trim($name))));
+
+        return implode(' ', array_map(static function (string $w): string {
+            $len = mb_strlen($w);
+            if ($len <= 2) {
+                return mb_substr($w, 0, 1).'*';
+            }
+
+            return mb_substr($w, 0, 1).str_repeat('*', min(5, $len - 1));
+        }, $parts));
     }
 
     protected function parseIndonesianDate(mixed $raw): ?Carbon
@@ -1683,7 +1923,8 @@ PROMPT;
         string $qrStatus,
         ?string $handwritingWarning = null,
         ?string $criticalNote = null,
-        bool $qrWithoutSignature = false
+        bool $qrWithoutSignature = false,
+        bool $isCryptographicallyVerified = false
     ): string {
         $parts = [];
 
@@ -1697,10 +1938,12 @@ PROMPT;
 
         if ($status === DocumentScreening::STATUS_NO_INDICATION) {
             $summaryPassed = ! empty($passedChecks) ? implode(', ', array_slice($passedChecks, 0, 3)) : 'struktur dan tampilan visual dokumen konsisten';
-            if ($modeFisik === 'digital_tte' || $modeFisik === 'hvs_tte') {
-                $parts[] = "Dokumen cenderung wajar (skor {$score}/100) dengan format resmi TTE SIAK/BSrE (hitam-putih standar Permendagri 109/2019): {$summaryPassed}. Layanan dapat dilanjutkan.";
+            if ($isCryptographicallyVerified) {
+                $parts[] = "Dokumen terverifikasi TTE BSrE secara kriptografis (skor {$score}/100, format resmi Permendagri 109/2019): {$summaryPassed}. Layanan dapat dilanjutkan.";
+            } elseif ($modeFisik === 'digital_tte' || $modeFisik === 'hvs_tte') {
+                $parts[] = "Tampilan & struktur data wajar (skor {$score}/100, format TTE SIAK/BSrE Permendagri 109/2019): {$summaryPassed}, namun keaslian isi & nama BELUM terverifikasi ke sumber penerbit. Wajib buka portal QR/SIAK dan cocokkan Nama/NIK sebelum menyetujui.";
             } else {
-                $parts[] = "Dokumen cenderung wajar (skor {$score}/100): {$summaryPassed}. Layanan dapat dilanjutkan dengan pencocokan sekilas terhadap dokumen fisik asli sesuai SOP.";
+                $parts[] = "Tampilan & struktur data wajar (skor {$score}/100): {$summaryPassed}, namun keaslian isi & nama BELUM terverifikasi ke sumber penerbit. Wajib cocokkan Nama & NIK di SIAK atau dokumen fisik asli lalu centang bukti verifikasi sebelum menyetujui.";
             }
         } elseif ($status === DocumentScreening::STATUS_CANNOT_ASSESS) {
             $parts[] = 'Gambar terlalu buram atau terpotong untuk dinilai. Minta pemohon mengirim ulang foto dokumen yang terang, fokus, dan seluruh tepi terlihat jelas.';

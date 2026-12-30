@@ -26,6 +26,7 @@ class DocumentScreening extends Model
         'forensik_json' => 'array',
         'ekstraksi_json' => 'array',
         'kelengkapan_bukti' => 'array',
+        'verifikasi_sumber_json' => 'array',
         'consensus_used' => 'boolean',
         'skor' => 'integer',
         'keyakinan' => 'integer',
@@ -49,11 +50,30 @@ class DocumentScreening extends Model
     public static function advisoryLabel(?string $status): string
     {
         return match (self::normalizeAdvisoryStatus($status)) {
-            self::STATUS_NO_INDICATION => 'Cenderung Wajar (Layak Dilanjutkan)',
+            self::STATUS_NO_INDICATION => 'Tampilan Wajar (Belum Terverifikasi Sumber)',
             self::STATUS_STRONG_INDICATION => 'Indikasi Kuat Anomali',
             self::STATUS_CANNOT_ASSESS => 'Tidak Dapat Dinilai',
             default => 'Perlu Verifikasi Tambahan',
         };
+    }
+
+    public function isCryptoSourceVerified(): bool
+    {
+        return (bool) data_get($this->result_json, 'verifikasi_sumber.crypto_trusted', false);
+    }
+
+    public function isOfficerSourceVerified(): bool
+    {
+        $v = is_array($this->verifikasi_sumber_json) ? $this->verifikasi_sumber_json : [];
+
+        return (bool) ($v['qr_checked'] ?? false)
+            || (bool) ($v['siak_checked'] ?? false)
+            || (bool) ($v['fisik_checked'] ?? false);
+    }
+
+    public function isSourceVerified(): bool
+    {
+        return $this->isCryptoSourceVerified() || $this->isOfficerSourceVerified();
     }
 
     public function publicService()

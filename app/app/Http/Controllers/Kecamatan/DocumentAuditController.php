@@ -226,7 +226,24 @@ class DocumentAuditController extends Controller
         $validated = $request->validate([
             'keputusan_petugas' => 'required|in:diterima,perlu_verifikasi_fisik,ditolak',
             'keputusan_catatan' => 'nullable|string|max:500',
+            'verifikasi_qr' => 'nullable|boolean',
+            'verifikasi_siak' => 'nullable|boolean',
+            'verifikasi_fisik' => 'nullable|boolean',
         ]);
+
+        $qrChecked = (bool) ($validated['verifikasi_qr'] ?? false);
+        $siakChecked = (bool) ($validated['verifikasi_siak'] ?? false);
+        $fisikChecked = (bool) ($validated['verifikasi_fisik'] ?? false);
+        $hasOfficerSourceCheck = $qrChecked || $siakChecked || $fisikChecked;
+
+        if ($validated['keputusan_petugas'] === 'diterima'
+            && ! $screening->isCryptoSourceVerified()
+            && ! $hasOfficerSourceCheck) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Untuk memilih "Diterima", centang minimal 1 bukti verifikasi sumber (isi portal QR cocok dengan Nama/NIK, sudah cek SIAK/Dukcapil, atau sudah cocokkan dokumen fisik asli).',
+            ], 422);
+        }
 
         // Set privacy auto-purge timer based on officer decision: 24h if accepted, 7d if rejected/needs physical check
         $purgeAfter = $validated['keputusan_petugas'] === 'diterima'
@@ -235,12 +252,24 @@ class DocumentAuditController extends Controller
 
         $old = [
             'keputusan_petugas' => $screening->keputusan_petugas,
+            'verifikasi_sumber_json' => $screening->verifikasi_sumber_json,
             'purge_after_at' => $screening->purge_after_at?->toIso8601String(),
         ];
+
+        $officerName = auth()->user()?->nama_lengkap ?? auth()->user()?->username ?? 'Petugas';
+        $verifikasiSumber = $hasOfficerSourceCheck ? [
+            'qr_checked' => $qrChecked,
+            'siak_checked' => $siakChecked,
+            'fisik_checked' => $fisikChecked,
+            'verified_by' => auth()->id(),
+            'verified_by_name' => $officerName,
+            'verified_at' => now()->toIso8601String(),
+        ] : null;
 
         $screening->update([
             'keputusan_petugas' => $validated['keputusan_petugas'],
             'keputusan_catatan' => $validated['keputusan_catatan'] ?? null,
+            'verifikasi_sumber_json' => $verifikasiSumber,
             'keputusan_oleh' => auth()->id(),
             'keputusan_at' => now(),
             'purge_after_at' => $screening->pii_purged_at ? $screening->purge_after_at : $purgeAfter,
@@ -248,6 +277,7 @@ class DocumentAuditController extends Controller
 
         AuditHelper::log('audit_dokumen_decision', 'document_screenings', $screening->id, $old, [
             'keputusan_petugas' => $validated['keputusan_petugas'],
+            'verifikasi_sumber_json' => $verifikasiSumber,
             'purge_after_at' => $screening->purge_after_at?->toIso8601String(),
         ]);
 
@@ -456,7 +486,14 @@ class DocumentAuditController extends Controller
             'pii_purged_at_formatted' => $s->pii_purged_at?->timezone('Asia/Jakarta')->format('d M Y, H:i').($s->pii_purged_at ? ' WIB' : ''),
             'purge_after_formatted' => $s->purge_after_at?->timezone('Asia/Jakarta')->format('d M Y, H:i').($s->purge_after_at ? ' WIB' : ''),
             'status_final' => $normalizedStatus,
-            'status_label' => DocumentScreening::advisoryLabel($normalizedStatus),
+            'status_label' => ($normalizedStatus === DocumentScreening::STATUS_NO_INDICATION && $s->isCryptoSourceVerified())
+                ? 'Terverifikasi TTE BSrE (Layak Dilanjutkan)'
+                : (($normalizedStatus === DocumentScreening::STATUS_NO_INDICATION && $s->isOfficerSourceVerified())
+                    ? 'Tampilan Wajar & Terverifikasi Petugas'
+                    : DocumentScreening::advisoryLabel($normalizedStatus)),
+            'is_source_verified' => $s->isSourceVerified(),
+            'is_crypto_source_verified' => $s->isCryptoSourceVerified(),
+            'verifikasi_sumber_petugas' => $s->verifikasi_sumber_json,
             'disclaimer' => $res['disclaimer'] ?? DocumentAuditPipelineService::ADVISORY_DISCLAIMER,
             'skor_kewajaran' => $displayScore,
             'skor_risiko' => $res['skor_risiko'] ?? (100 - $displayScore),

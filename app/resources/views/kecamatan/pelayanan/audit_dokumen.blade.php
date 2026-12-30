@@ -201,9 +201,14 @@
                             @forelse($audits as $row)
                                 @php
                                     $norm = \App\Models\DocumentScreening::normalizeAdvisoryStatus($row->status_final);
-                                    $lbl = \App\Models\DocumentScreening::advisoryLabel($norm);
+                                    $rowSourceVerified = $row->isSourceVerified();
+                                    $lbl = ($norm === \App\Models\DocumentScreening::STATUS_NO_INDICATION && $row->isCryptoSourceVerified())
+                                        ? 'Terverifikasi TTE BSrE'
+                                        : (($norm === \App\Models\DocumentScreening::STATUS_NO_INDICATION && $row->isOfficerSourceVerified())
+                                            ? 'Wajar & Terverifikasi Petugas'
+                                            : \App\Models\DocumentScreening::advisoryLabel($norm));
                                     $cls = match($norm) {
-                                        \App\Models\DocumentScreening::STATUS_NO_INDICATION => 'ad-badge-asli',
+                                        \App\Models\DocumentScreening::STATUS_NO_INDICATION => $rowSourceVerified ? 'ad-badge-asli' : 'ad-badge-mencurigakan',
                                         \App\Models\DocumentScreening::STATUS_STRONG_INDICATION => 'ad-badge-palsu',
                                         \App\Models\DocumentScreening::STATUS_CANNOT_ASSESS => 'ad-badge-unknown',
                                         default => 'ad-badge-mencurigakan',
@@ -318,10 +323,16 @@
         });
     }
 
-    function advisoryMeta(rawStatus) {
+    function advisoryMeta(rawStatus, isSourceVerified = false, isCryptoVerified = false) {
         const s = String(rawStatus || 'PERLU_VERIFIKASI').toUpperCase();
         if (s === 'ASLI' || s === 'TIDAK_ADA_INDIKASI') {
-            return { code: 'TIDAK_ADA_INDIKASI', label: 'Cenderung Wajar (Layak Dilanjutkan)', cls: 'ad-badge-asli', barColor: '#16a34a' };
+            if (isCryptoVerified) {
+                return { code: 'TIDAK_ADA_INDIKASI', label: 'Terverifikasi TTE BSrE (Layak Dilanjutkan)', cls: 'ad-badge-asli', barColor: '#16a34a' };
+            }
+            if (isSourceVerified) {
+                return { code: 'TIDAK_ADA_INDIKASI', label: 'Tampilan Wajar & Terverifikasi Petugas', cls: 'ad-badge-asli', barColor: '#16a34a' };
+            }
+            return { code: 'TIDAK_ADA_INDIKASI', label: 'Tampilan Wajar (Belum Terverifikasi Sumber)', cls: 'ad-badge-mencurigakan', barColor: '#d97706' };
         }
         if (s === 'PALSU' || s === 'INDIKASI_KUAT') {
             return { code: 'INDIKASI_KUAT', label: 'Indikasi Kuat Anomali', cls: 'ad-badge-palsu', barColor: '#dc2626' };
@@ -350,7 +361,9 @@
         const emptyRow = historyBody.querySelector('td[colspan="4"]');
         if (emptyRow) emptyRow.parentElement.remove();
 
-        const adv = advisoryMeta(audit.status_final);
+        const isCryptoVerified = Boolean(audit.is_crypto_source_verified ?? audit.result?.verifikasi_sumber?.crypto_trusted ?? false);
+        const isSourceVerified = Boolean(audit.is_source_verified ?? isCryptoVerified);
+        const adv = advisoryMeta(audit.status_final, isSourceVerified, isCryptoVerified);
         const displayScore = Number(audit.skor_kewajaran ?? audit.result?.skor_kewajaran ?? audit.skor_risiko ?? 0);
         const showUrl = '{{ url("kecamatan/pelayanan/audit-dokumen") }}/' + audit.id;
         const tr = document.createElement('tr');
@@ -403,7 +416,11 @@
 
     function renderAudit(audit) {
         const res = audit.result || {};
-        const adv = advisoryMeta(audit.status_final || res.status);
+        const isCryptoVerified = Boolean(audit.is_crypto_source_verified ?? res.verifikasi_sumber?.crypto_trusted ?? false);
+        const officerVer = audit.verifikasi_sumber_petugas || {};
+        const isOfficerVerified = Boolean(officerVer.qr_checked || officerVer.siak_checked || officerVer.fisik_checked);
+        const isSourceVerified = Boolean(audit.is_source_verified ?? (isCryptoVerified || isOfficerVerified));
+        const adv = advisoryMeta(audit.status_final || res.status, isSourceVerified, isCryptoVerified);
         const score = Number(audit.skor_kewajaran ?? res.skor_kewajaran ?? audit.skor_risiko ?? 0);
         const breakdown = Array.isArray(audit.skor_breakdown) && audit.skor_breakdown.length
             ? audit.skor_breakdown
@@ -476,9 +493,24 @@
         }).join('') : '';
 
         const currentDecision = audit.keputusan_petugas || '';
+        const officerVerLabels = [
+            officerVer.qr_checked ? 'Portal QR cocok' : null,
+            officerVer.siak_checked ? 'Cek SIAK/Dukcapil' : null,
+            officerVer.fisik_checked ? 'Fisik asli diperiksa' : null,
+        ].filter(Boolean);
         const decisionInfo = currentDecision
-            ? `<div class="small text-slate-600 mb-2">Tercatat: <strong class="text-capitalize">${esc(currentDecision.replace(/_/g, ' '))}</strong> oleh <strong>${esc(audit.keputusan_oleh_nama || 'Petugas')}</strong> (${esc(audit.keputusan_at_formatted || '')})${audit.keputusan_catatan ? ' — ' + esc(audit.keputusan_catatan) : ''}</div>`
+            ? `<div class="small text-slate-600 mb-2">Tercatat: <strong class="text-capitalize">${esc(currentDecision.replace(/_/g, ' '))}</strong> oleh <strong>${esc(audit.keputusan_oleh_nama || 'Petugas')}</strong> (${esc(audit.keputusan_at_formatted || '')})${officerVerLabels.length ? ' · Bukti: <span class="text-success fw-semibold">' + esc(officerVerLabels.join(', ')) + '</span>' : ''}${audit.keputusan_catatan ? ' — ' + esc(audit.keputusan_catatan) : ''}</div>`
             : '<div class="small text-slate-500 mb-2">Belum ada keputusan petugas yang dicatat.</div>';
+
+        const docCompareSummary = [
+            ekstraksi.nama_lengkap ? `Nama: <strong>${esc(ekstraksi.nama_lengkap)}</strong>` : null,
+            ekstraksi.nik ? `NIK: <strong>${esc(ekstraksi.nik)}</strong>` : null,
+            ekstraksi.no_kk ? `No. KK: <strong>${esc(ekstraksi.no_kk)}</strong>` : null,
+        ].filter(Boolean).join(' · ');
+
+        const recBoxStyle = isSourceVerified
+            ? 'background:#f0fdf4;border:1px solid #bbf7d0;color:#14532d;'
+            : 'background:#fffbeb;border:1px solid #fde68a;color:#78350f;';
 
         const breakdownHtml = breakdown.length ? `
             <div class="row g-2 mt-2 pt-2 border-top" style="border-color:#e2e8f0 !important;">
@@ -552,7 +584,7 @@
 
             <div class="mb-3">
                 <div class="fw-bold small text-slate-800 mb-2">Saran Langkah Verifikasi Petugas</div>
-                <div class="p-3 rounded-3 small" style="background:#f0fdf4;border:1px solid #bbf7d0;color:#14532d;">
+                <div class="p-3 rounded-3 small" style="${recBoxStyle}">
                     <div>${esc(res.rekomendasi_petugas || 'Lakukan verifikasi manual pada dokumen fisik sesuai SOP.')}</div>
                     ${qrActionHtml}
                 </div>
@@ -572,22 +604,39 @@
             ${meta.suspicious_software_detected ? `<div class="alert alert-danger py-2 px-3 small rounded-3 mb-3"><strong>Jejak Software Pengedit:</strong> ${esc((meta.matched_editors || []).join(', '))}</div>` : ''}
 
             <div class="border rounded-3 p-3 mb-3" style="background:#f8fafc;border-color:#e2e8f0;">
-                <div class="fw-bold small text-slate-800 mb-1"><i class="fas fa-user-check me-1" style="color:#0f5c4d;"></i>Keputusan Akhir Petugas</div>
+                <div class="fw-bold small text-slate-800 mb-1"><i class="fas fa-user-check me-1" style="color:#0f5c4d;"></i>Keputusan Akhir &amp; Bukti Verifikasi Sumber</div>
                 ${decisionInfo}
-                <form id="officerDecisionForm" class="row g-2 align-items-end">
-                    <div class="col-md-5">
-                        <select name="keputusan_petugas" class="form-select form-select-sm" required>
-                            <option value="">-- Pilih keputusan petugas --</option>
-                            <option value="diterima" ${currentDecision === 'diterima' ? 'selected' : ''}>Diterima (Sesuai Fisik)</option>
-                            <option value="perlu_verifikasi_fisik" ${currentDecision === 'perlu_verifikasi_fisik' ? 'selected' : ''}>Perlu Verifikasi Fisik / Dukcapil</option>
-                            <option value="ditolak" ${currentDecision === 'ditolak' ? 'selected' : ''}>Ditolak / Dikembalikan</option>
-                        </select>
+                ${docCompareSummary ? `<div class="small px-2 py-1 rounded-2 mb-2 bg-white border text-slate-700" style="font-size:0.78rem;"><i class="fas fa-id-card me-1 text-secondary"></i>Data terbaca di dokumen (cocokkan dengan portal QR / SIAK): ${docCompareSummary}</div>` : ''}
+                <form id="officerDecisionForm">
+                    <div class="d-flex flex-wrap gap-3 mb-2 small text-slate-700">
+                        <label class="form-check-label d-inline-flex align-items-center gap-1" style="cursor:pointer;">
+                            <input type="checkbox" class="form-check-input mt-0" name="verifikasi_qr" value="1" ${officerVer.qr_checked ? 'checked' : ''}>
+                            <span>Isi portal QR cocok dengan Nama &amp; NIK</span>
+                        </label>
+                        <label class="form-check-label d-inline-flex align-items-center gap-1" style="cursor:pointer;">
+                            <input type="checkbox" class="form-check-input mt-0" name="verifikasi_siak" value="1" ${officerVer.siak_checked ? 'checked' : ''}>
+                            <span>Sudah dicek di SIAK / Dukcapil</span>
+                        </label>
+                        <label class="form-check-label d-inline-flex align-items-center gap-1" style="cursor:pointer;">
+                            <input type="checkbox" class="form-check-input mt-0" name="verifikasi_fisik" value="1" ${officerVer.fisik_checked ? 'checked' : ''}>
+                            <span>Fisik asli sudah diperiksa</span>
+                        </label>
                     </div>
-                    <div class="col-md-5">
-                        <input type="text" name="keputusan_catatan" value="${esc(audit.keputusan_catatan || '')}" maxlength="500" class="form-control form-control-sm" placeholder="Catatan singkat petugas (opsional)">
-                    </div>
-                    <div class="col-md-2">
-                        <button type="submit" class="btn btn-sm w-100 text-white fw-semibold" style="background:#0f5c4d;">Simpan</button>
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-5">
+                            <select name="keputusan_petugas" class="form-select form-select-sm" required>
+                                <option value="">-- Pilih keputusan petugas --</option>
+                                <option value="diterima" ${currentDecision === 'diterima' ? 'selected' : ''}>Diterima (Terverifikasi Sumber)</option>
+                                <option value="perlu_verifikasi_fisik" ${currentDecision === 'perlu_verifikasi_fisik' ? 'selected' : ''}>Perlu Verifikasi Fisik / Dukcapil</option>
+                                <option value="ditolak" ${currentDecision === 'ditolak' ? 'selected' : ''}>Ditolak / Dikembalikan</option>
+                            </select>
+                        </div>
+                        <div class="col-md-5">
+                            <input type="text" name="keputusan_catatan" value="${esc(audit.keputusan_catatan || '')}" maxlength="500" class="form-control form-control-sm" placeholder="Catatan singkat petugas (opsional)">
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-sm w-100 text-white fw-semibold" style="background:#0f5c4d;">Simpan</button>
+                        </div>
                     </div>
                 </form>
                 <div id="decisionFeedback" class="small mt-2 d-none"></div>
@@ -622,6 +671,9 @@
                         body: JSON.stringify({
                             keputusan_petugas: decForm.keputusan_petugas.value,
                             keputusan_catatan: decForm.keputusan_catatan.value,
+                            verifikasi_qr: Boolean(decForm.verifikasi_qr?.checked),
+                            verifikasi_siak: Boolean(decForm.verifikasi_siak?.checked),
+                            verifikasi_fisik: Boolean(decForm.verifikasi_fisik?.checked),
                         }),
                     });
                     const d = await r.json();
