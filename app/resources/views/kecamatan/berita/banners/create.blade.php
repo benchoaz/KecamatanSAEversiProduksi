@@ -41,7 +41,7 @@
                                         <p class="text-slate-500 small mb-0">Klik atau seret gambar ke sini</p>
                                         <p class="text-slate-400 text-[10px]">Rekomendasi rasio 4:1 atau 3:1 (Maks. 2MB)</p>
                                     </div>
-                                    <input type="file" name="image" id="banner-image" class="form-control d-none" accept="image/*" required>
+                                    <input type="file" name="image" id="banner-image" class="form-control d-none" accept="image/jpeg,image/png,image/webp">
                                     <button type="button" class="btn btn-outline-primary btn-sm mt-3 px-4 rounded-pill" onclick="document.getElementById('banner-image').click()">
                                         Pilih Gambar
                                     </button>

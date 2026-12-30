@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Kecamatan;
 
 use App\Http\Controllers\Controller;
-use App\Models\AuditLog;
 use App\Models\NewsBanner;
 use App\Traits\ImageOptimizer;
 use Illuminate\Http\Request;
@@ -51,8 +50,6 @@ class NewsBannerController extends Controller
 
         $banner = NewsBanner::create($validated);
 
-        $this->logAudit('create', $banner);
-
         return redirect()->route('kecamatan.berita.index', ['tab' => 'banners'])
             ->with('success', 'Banner iklan berhasil ditambahkan.');
     }
@@ -94,14 +91,11 @@ class NewsBannerController extends Controller
         $validated['priority'] = (int) ($validated['priority'] ?? 0);
         $validated['is_active'] = $request->boolean('is_active');
 
-        $oldValues = $banner->getOriginal();
         $banner->update($validated);
 
         if ($oldImagePath && $oldImagePath !== $banner->image_path) {
             Storage::disk('public')->delete($oldImagePath);
         }
-
-        $this->logAudit('update', $banner, $oldValues);
 
         return redirect()->route('kecamatan.berita.index', ['tab' => 'banners'])
             ->with('success', 'Banner iklan berhasil diperbarui.');
@@ -110,14 +104,13 @@ class NewsBannerController extends Controller
     public function destroy($id)
     {
         $banner = NewsBanner::findOrFail($id);
-
-        if ($banner->image_path) {
-            Storage::disk('public')->delete($banner->image_path);
-        }
+        $imagePath = $banner->image_path;
 
         $banner->delete();
 
-        $this->logAudit('delete', $banner);
+        if ($imagePath) {
+            Storage::disk('public')->delete($imagePath);
+        }
 
         return redirect()->route('kecamatan.berita.index', ['tab' => 'banners'])
             ->with('success', 'Banner iklan berhasil dihapus.');
@@ -128,24 +121,6 @@ class NewsBannerController extends Controller
         $banner = NewsBanner::findOrFail($id);
         $banner->update(['is_active' => ! $banner->is_active]);
 
-        $this->logAudit('toggle_status', $banner);
-
         return back()->with('success', 'Status banner berhasil diubah.');
-    }
-
-    private function logAudit($action, $model, $oldValues = null)
-    {
-        AuditLog::create([
-            'user_id' => auth()->id(),
-            'action' => $action,
-            'model_type' => get_class($model),
-            'model_id' => $model->id,
-            'details' => "Aksi $action pada modul Banner Berita: ".$model->title,
-            'old_values' => $oldValues,
-            'new_values' => $model->getAttributes(),
-            'ip_address' => request()->ip(),
-            'user_agent' => request()->userAgent(),
-            'domain' => 'kecamatan',
-        ]);
     }
 }

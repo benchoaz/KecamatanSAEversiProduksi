@@ -2,9 +2,20 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Kecamatan\NewsBannerController;
+use App\Models\AuditLog;
 use App\Models\NewsBanner;
+use App\Models\Role;
+use App\Models\User;
 use App\Services\News\NewsBannerSlotService;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class PublicBeritaPortalTest extends TestCase
@@ -118,5 +129,174 @@ class PublicBeritaPortalTest extends TestCase
 
         $this->assertSame(NewsBanner::POSITIONS[NewsBanner::POSITION_AUTO], $nullPos->position_label);
         $this->assertSame(NewsBanner::POSITIONS[NewsBanner::POSITION_TOP], $topPos->position_label);
+    }
+
+    public function test_news_banner_controller_crud_works_with_production_audit_log_schema(): void
+    {
+        $originalDefault = Config::get('database.default');
+        $connectionName = 'sqlite_banner_regression';
+
+        Config::set("database.connections.{$connectionName}", [
+            'driver' => 'sqlite',
+            'database' => ':memory:',
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ]);
+        Config::set('database.default', $connectionName);
+        DB::purge($connectionName);
+
+        try {
+            Schema::create('roles', function (Blueprint $table) {
+                $table->id();
+                $table->string('name');
+                $table->string('guard_name')->default('web');
+                $table->timestamps();
+            });
+
+            Schema::create('users', function (Blueprint $table) {
+                $table->id();
+                $table->string('nama_lengkap');
+                $table->string('username')->unique();
+                $table->string('password');
+                $table->unsignedBigInteger('role_id')->nullable();
+                $table->string('status')->default('aktif');
+                $table->timestamps();
+            });
+
+            Schema::create('news_banners', function (Blueprint $table) {
+                $table->id();
+                $table->string('title');
+                $table->string('image_path');
+                $table->string('link_url')->nullable();
+                $table->string('position', 32)->default('auto');
+                $table->integer('priority')->default(0);
+                $table->boolean('is_active')->default(true);
+                $table->unsignedBigInteger('created_by')->nullable();
+                $table->timestamps();
+            });
+
+            // Match production audit_log schema strictly: NOT NULL table_name/record_id, no model_type/model_id/details.
+            Schema::create('audit_log', function (Blueprint $table) {
+                $table->id();
+                $table->unsignedBigInteger('user_id')->nullable();
+                $table->string('domain')->nullable();
+                $table->string('action', 64);
+                $table->string('table_name', 100);
+                $table->unsignedBigInteger('record_id');
+                $table->json('old_values')->nullable();
+                $table->json('new_values')->nullable();
+                $table->string('ip_address', 45)->nullable();
+                $table->text('user_agent')->nullable();
+                $table->timestamps();
+            });
+
+            $role = Role::create(['name' => 'Operator Kecamatan', 'guard_name' => 'web']);
+            $user = User::create([
+                'nama_lengkap' => 'Operator Uji',
+                'username' => 'operator_banner_test',
+                'password' => bcrypt('secret'),
+                'role_id' => $role->id,
+                'status' => 'aktif',
+            ]);
+
+            $this->actingAs($user);
+            Storage::fake('public');
+
+            $controller = app(NewsBannerController::class);
+
+            // 1. Store
+            $createRequest = Request::create('/kecamatan/berita/banners', 'POST', [
+                'title' => 'Iklan Layanan Anti Pungli',
+                'link_url' => 'https://kecamatanbesuk.web.id/pengaduan',
+                'position' => NewsBanner::POSITION_TOP,
+                'priority' => '10',
+                'is_active' => '1',
+            ], [], [
+                'image' => UploadedFile::fake()->image('banner.png', 1200, 300),
+            ]);
+            $this->app->instance('request', $createRequest);
+
+            $storeResponse = $controller->store($createRequest);
+            $this->assertSame(302, $storeResponse->getStatusCode());
+            $this->assertSame(route('kecamatan.berita.index', ['tab' => 'banners']), $storeResponse->getTargetUrl());
+
+            $banner = NewsBanner::firstOrFail();
+            $initialPath = $banner->image_path;
+            $this->assertSame('Iklan Layanan Anti Pungli', $banner->title);
+            $this->assertSame(NewsBanner::POSITION_TOP, $banner->position);
+            $this->assertTrue($banner->is_active);
+            Storage::disk('public')->assertExists($initialPath);
+
+            $createAudit = AuditLog::where('table_name', 'news_banners')
+                ->where('record_id', $banner->id)
+                ->where('action', 'create')
+                ->get();
+            $this->assertCount(1, $createAudit);
+            $this->assertSame('kecamatan', $createAudit->first()->domain);
+
+            // 2. Update with replacement image
+            $updateRequest = Request::create("/kecamatan/berita/banners/{$banner->id}", 'PUT', [
+                'title' => 'Iklan Layanan Diperbarui',
+                'link_url' => 'https://kecamatanbesuk.web.id/pelayanan',
+                'position' => NewsBanner::POSITION_SIDEBAR,
+                'priority' => '20',
+                'is_active' => '1',
+            ], [], [
+                'image' => UploadedFile::fake()->image('banner-new.jpg', 800, 600),
+            ]);
+            $this->app->instance('request', $updateRequest);
+
+            $updateResponse = $controller->update($updateRequest, $banner->id);
+            $this->assertSame(302, $updateResponse->getStatusCode());
+            $this->assertSame(route('kecamatan.berita.index', ['tab' => 'banners']), $updateResponse->getTargetUrl());
+
+            $banner->refresh();
+            $this->assertSame('Iklan Layanan Diperbarui', $banner->title);
+            $this->assertSame(NewsBanner::POSITION_SIDEBAR, $banner->position);
+            $this->assertSame(20, $banner->priority);
+            $this->assertNotSame($initialPath, $banner->image_path);
+            Storage::disk('public')->assertMissing($initialPath);
+            Storage::disk('public')->assertExists($banner->image_path);
+
+            $this->assertSame(
+                1,
+                AuditLog::where('table_name', 'news_banners')
+                    ->where('record_id', $banner->id)
+                    ->where('action', 'update')
+                    ->count()
+            );
+
+            // 3. Toggle status
+            $toggleResponse = $controller->toggleStatus($banner->id);
+            $this->assertSame(302, $toggleResponse->getStatusCode());
+            $banner->refresh();
+            $this->assertFalse($banner->is_active);
+            $this->assertSame(
+                2,
+                AuditLog::where('table_name', 'news_banners')
+                    ->where('record_id', $banner->id)
+                    ->where('action', 'update')
+                    ->count()
+            );
+
+            // 4. Destroy
+            $updatedPath = $banner->image_path;
+            $destroyResponse = $controller->destroy($banner->id);
+            $this->assertSame(302, $destroyResponse->getStatusCode());
+            $this->assertSame(route('kecamatan.berita.index', ['tab' => 'banners']), $destroyResponse->getTargetUrl());
+            $this->assertDatabaseMissing('news_banners', ['id' => $banner->id]);
+            Storage::disk('public')->assertMissing($updatedPath);
+            $this->assertSame(
+                1,
+                AuditLog::where('table_name', 'news_banners')
+                    ->where('record_id', $banner->id)
+                    ->where('action', 'delete')
+                    ->count()
+            );
+        } finally {
+            DB::purge($connectionName);
+            Config::set('database.default', $originalDefault);
+            Config::set("database.connections.{$connectionName}", null);
+        }
     }
 }
