@@ -917,12 +917,28 @@ PROMPT;
     ): DocumentScreening {
         $prompt = $this->buildPrompt($service, $files, $extraContext, $config['profile']);
 
-        $callResult = match ($config['provider']) {
-            'gemini' => $this->callGemini($config['api_key'], $prompt, $files),
-            'openai' => $this->callOpenAi($config['api_key'], $prompt, $files),
-            'anthropic' => $this->callAnthropic($config['api_key'], $prompt, $files),
-            default => throw new RuntimeException('Provider AI khusus Pemeriksa Dokumen tidak didukung.'),
-        };
+        $usedProvider = $config['provider'];
+
+        try {
+            $callResult = match ($config['provider']) {
+                'gemini' => $this->callGemini($config['api_key'], $prompt, $files),
+                'openai' => $this->callOpenAi($config['api_key'], $prompt, $files),
+                'anthropic' => $this->callAnthropic($config['api_key'], $prompt, $files),
+                default => throw new RuntimeException('Provider AI khusus Pemeriksa Dokumen tidak didukung.'),
+            };
+        } catch (RuntimeException $e) {
+            $openaiFallbackKey = trim((string) ($config['profile']->openai_api_key ?? ''));
+            if ($config['provider'] === 'gemini' && $openaiFallbackKey !== '') {
+                Log::warning('[DocumentScreeningService] Primary Gemini failed, falling back to OpenAI Vision', [
+                    'error' => mb_substr($e->getMessage(), 0, 200),
+                ]);
+                $callResult = $this->callOpenAi($openaiFallbackKey, $prompt, $files);
+                $callResult['model'] = ($callResult['model'] ?? 'gpt-4o').' (failover)';
+                $usedProvider = 'openai';
+            } else {
+                throw $e;
+            }
+        }
 
         $normalized = $this->normalizeResultPayload($callResult['text']);
 
@@ -939,7 +955,7 @@ PROMPT;
             'public_service_id' => $service->id,
             'attachment_id' => $attachment?->id,
             'screened_by' => $userId,
-            'provider' => $config['provider'],
+            'provider' => $usedProvider,
             'model_used' => $callResult['model'],
             'attachments_count' => count($files),
             'input_context' => array_filter($sanitizedContext, fn ($v) => $v !== null && $v !== ''),
@@ -964,7 +980,7 @@ PROMPT;
                 'metadata' => [
                     'screening_id' => $screening->id,
                     'attachment_id' => $attachment?->id,
-                    'provider' => $config['provider'],
+                    'provider' => $usedProvider,
                     'model_used' => $callResult['model'],
                     'tingkat_kecurigaan' => $screening->tingkat_kecurigaan,
                     'skor' => $screening->skor,
@@ -1137,6 +1153,7 @@ PROMPT;
                     }
                     $finishReason = $response->json('candidates.0.finishReason') ?? 'EMPTY';
                     $lastError = "Respons Gemini kosong ({$finishReason}).";
+
                     continue;
                 }
 
@@ -1148,6 +1165,7 @@ PROMPT;
                 }
             } catch (\Throwable $e) {
                 $lastError = $e->getMessage();
+
                 continue;
             }
         }
@@ -1178,6 +1196,7 @@ PROMPT;
                         'image_url' => ['url' => 'data:image/jpeg;base64,'.$jpegB64],
                     ];
                 }
+
                 continue;
             }
 
@@ -1276,6 +1295,7 @@ PROMPT;
                         return ['text' => $text, 'model' => $model];
                     }
                     $lastError = 'Respons Anthropic kosong.';
+
                     continue;
                 }
 
@@ -1286,6 +1306,7 @@ PROMPT;
                 }
             } catch (\Throwable $e) {
                 $lastError = $e->getMessage();
+
                 continue;
             }
         }

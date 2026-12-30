@@ -35,12 +35,26 @@ class DocumentAuditPipelineService
     ];
 
     /**
-     * Validated lightweight Gemini models ordered by lowest cost/latency first.
-     * Note: gemini-2.5-flash*, gemini-2.0-flash* returned HTTP 404 on the configured endpoint.
+     * Validated lightweight Gemini models ordered by lowest cost/latency first,
+     * followed by explicit versioned fallbacks when moving aliases spike to 503.
      */
     private const GEMINI_MODELS = [
         'gemini-flash-lite-latest',
         'gemini-flash-latest',
+        'gemini-2.5-flash-lite',
+        'gemini-2.5-flash',
+        'gemini-2.0-flash',
+        'gemini-2.0-flash-lite',
+    ];
+
+    private const OPENAI_VISION_MODELS = [
+        'gpt-4o-mini',
+        'gpt-4o',
+    ];
+
+    private const ZAI_VISION_MODELS = [
+        'glm-4.6v-flash',
+        'glm-4.5v',
     ];
 
     protected CrossDocumentMatchService $crossDocMatcher;
@@ -51,7 +65,7 @@ class DocumentAuditPipelineService
         protected ForensicClientService $forensicClient,
         ?CrossDocumentMatchService $crossDocMatcher = null
     ) {
-        $this->crossDocMatcher = $crossDocMatcher ?? new CrossDocumentMatchService();
+        $this->crossDocMatcher = $crossDocMatcher ?? new CrossDocumentMatchService;
     }
 
     /**
@@ -74,11 +88,12 @@ class DocumentAuditPipelineService
         ?int $attachmentId = null
     ): DocumentScreening {
         $config = $this->screeningService->ensureConfigured();
-        if ($config['provider'] !== 'gemini') {
-            throw new RuntimeException('Pipeline Audit Dokumen saat ini membutuhkan provider utama Google Gemini (atur di Pengaturan Layanan).');
+        if (! in_array($config['provider'], ['gemini', 'openai'], true)) {
+            throw new RuntimeException('Pipeline Audit Dokumen mendukung provider utama Google Gemini atau OpenAI (atur di Pengaturan Layanan).');
         }
 
         $profile = $config['profile'];
+        $primaryProvider = $config['provider'];
         $apiKey = $config['api_key'];
         $baseUrl = $profile->getGeminiBaseUrl();
 
@@ -122,8 +137,9 @@ class DocumentAuditPipelineService
                 'qr_verification' => $forensicDb['qr'] ?? [],
             ];
 
-            // Unified Single-Pass Gemini Vision Call
+            // Unified Single-Pass Vision Call (Primary provider + automatic failover on 503/429/timeout)
             $aiUnified = $this->runUnifiedAiAudit(
+                $primaryProvider,
                 $baseUrl,
                 $apiKey,
                 $aiB64,
@@ -306,7 +322,7 @@ class DocumentAuditPipelineService
                 'file_mime' => $mime,
                 'file_sha256' => $fileSha256,
                 'screened_by' => $userId,
-                'provider' => 'gemini',
+                'provider' => $aiUnified['provider'] ?? $primaryProvider,
                 'model_used' => $aiUnified['model'],
                 'attachments_count' => 1,
                 'input_context' => $this->screeningService->maskSensitiveNumbers(array_filter([
@@ -449,11 +465,14 @@ class DocumentAuditPipelineService
     }
 
     /**
-     * Unified Single-Pass Multimodal Audit (OCR + Visual/Typography score 0-25 in 1 Gemini call).
+     * Unified Single-Pass Multimodal Audit (OCR + Visual/Typography score 0-25 in 1 vision call).
+     * Automatically retries transient 503/429 and fails over to configured OpenAI / Z.AI GLM vision
+     * providers when Google Gemini experiences demand spikes.
      *
-     * @return array{data: array<string, mixed>, model: string, usage: array<string, int>}
+     * @return array{data: array<string, mixed>, provider: string, model: string, usage: array<string, int>}
      */
     protected function runUnifiedAiAudit(
+        string $primaryProvider,
         string $baseUrl,
         string $apiKey,
         string $imageB64,
@@ -538,6 +557,23 @@ Keluarkan HANYA JSON valid:
 }
 PROMPT;
 
+        if ($primaryProvider === 'openai') {
+            $res = $this->callOpenAiCompatibleVisionJson(
+                'https://api.openai.com/v1/chat/completions',
+                $apiKey,
+                self::OPENAI_VISION_MODELS,
+                $prompt,
+                $imageB64,
+                $imageMime,
+                $elaHeatmapB64,
+                1350,
+                0.1,
+                'OpenAI'
+            );
+
+            return ['data' => $res['json'], 'provider' => 'openai', 'model' => $res['model'], 'usage' => $res['usage']];
+        }
+
         $parts = [
             ['text' => $prompt],
             ['inline_data' => ['mime_type' => $imageMime, 'data' => $imageB64]],
@@ -548,16 +584,114 @@ PROMPT;
             $parts[] = ['inline_data' => ['mime_type' => 'image/jpeg', 'data' => $elaHeatmapB64]];
         }
 
-        $res = $this->callGeminiJson(
-            $baseUrl,
-            $apiKey,
-            $parts,
-            self::GEMINI_MODELS,
-            1350,
-            0.1
-        );
+        try {
+            $res = $this->callGeminiJson(
+                $baseUrl,
+                $apiKey,
+                $parts,
+                self::GEMINI_MODELS,
+                1350,
+                0.1
+            );
 
-        return ['data' => $res['json'], 'model' => $res['model'], 'usage' => $res['usage']];
+            return ['data' => $res['json'], 'provider' => 'gemini', 'model' => $res['model'], 'usage' => $res['usage']];
+        } catch (RuntimeException $primaryError) {
+            Log::warning('[DocAudit] Primary Gemini vision failed, checking configured backup vision providers', [
+                'error' => mb_substr($primaryError->getMessage(), 0, 240),
+            ]);
+
+            $fallbackCandidates = $this->resolveVisionFailoverCandidates($profile);
+            $fallbackErrors = [];
+
+            foreach ($fallbackCandidates as $candidate) {
+                try {
+                    $res = $this->callOpenAiCompatibleVisionJson(
+                        $candidate['url'],
+                        $candidate['api_key'],
+                        $candidate['models'],
+                        $prompt,
+                        $imageB64,
+                        $imageMime,
+                        $elaHeatmapB64,
+                        1350,
+                        0.1,
+                        $candidate['label']
+                    );
+
+                    Log::info('[DocAudit] Vision failover succeeded', [
+                        'provider' => $candidate['provider'],
+                        'model' => $res['model'],
+                    ]);
+
+                    return [
+                        'data' => $res['json'],
+                        'provider' => $candidate['provider'],
+                        'model' => $res['model'].' (failover)',
+                        'usage' => $res['usage'],
+                    ];
+                } catch (\Throwable $fbErr) {
+                    $fallbackErrors[] = $candidate['label'].': '.mb_substr($fbErr->getMessage(), 0, 120);
+                    Log::warning('[DocAudit] Vision failover provider failed', [
+                        'provider' => $candidate['provider'],
+                        'error' => mb_substr($fbErr->getMessage(), 0, 200),
+                    ]);
+                }
+            }
+
+            $primaryMsg = $primaryError->getMessage();
+            if (str_contains($primaryMsg, '503') || str_contains(strtolower($primaryMsg), 'high demand')) {
+                $hint = ! empty($fallbackErrors)
+                    ? ' Provider cadangan juga belum berhasil merespons ('.implode('; ', $fallbackErrors).').'
+                    : '';
+
+                throw new RuntimeException(
+                    'Server AI Gemini sedang mengalami lonjakan trafik sementara (HTTP 503).'.$hint.' Mohon tunggu 10–30 detik lalu klik "Jalankan Pemeriksaan Awal" kembali.'
+                );
+            }
+
+            throw $primaryError;
+        }
+    }
+
+    /**
+     * Collect configured emergency vision failover providers (OpenAI Vision, Z.AI GLM Vision)
+     * strictly used when primary Gemini fails with overload/503/429/timeout.
+     *
+     * @return array<int, array{provider: string, label: string, url: string, api_key: string, models: array<int, string>}>
+     */
+    protected function resolveVisionFailoverCandidates(AppProfile $profile): array
+    {
+        $candidates = [];
+
+        $openaiKey = trim((string) ($profile->openai_api_key ?? ''));
+        if ($openaiKey !== '') {
+            $candidates[] = [
+                'provider' => 'openai',
+                'label' => 'OpenAI Vision',
+                'url' => 'https://api.openai.com/v1/chat/completions',
+                'api_key' => $openaiKey,
+                'models' => self::OPENAI_VISION_MODELS,
+            ];
+        }
+
+        $zaiKey = '';
+        if (($profile->document_ai_consensus_provider ?? 'none') === 'zai') {
+            $zaiKey = trim((string) ($profile->document_ai_consensus_key ?? ''));
+        }
+        if ($zaiKey === '') {
+            $zaiKey = trim((string) ($profile->zhipu_api_key ?? ''));
+        }
+        if ($zaiKey !== '') {
+            $candidates[] = [
+                'provider' => 'zai',
+                'label' => 'Z.AI GLM Vision',
+                'url' => 'https://api.z.ai/api/paas/v4/chat/completions',
+                'api_key' => $zaiKey,
+                'models' => self::ZAI_VISION_MODELS,
+            ];
+        }
+
+        return $candidates;
     }
 
     /**
@@ -920,7 +1054,7 @@ PROMPT;
             $msg = 'Indikasi '.implode(' & ', $flags)." pada {$areaLabel} tanpa paraf/stempel koreksi";
             $visualReasons[] = $msg;
             $temuan[] = $msg.'.';
-            $handwritingWarning = "Terdeteksi indikasi ".implode(' & ', $flags)." pada area {$areaLabel}. Periksa kertas asli di bawah cahaya miring (cek bekas kerokan/tinta ganda) dan minta konfirmasi atau penerbitan ulang berstempel dari bidan/faskes/KUA penerbit.";
+            $handwritingWarning = 'Terdeteksi indikasi '.implode(' & ', $flags)." pada area {$areaLabel}. Periksa kertas asli di bawah cahaya miring (cek bekas kerokan/tinta ganda) dan minta konfirmasi atau penerbitan ulang berstempel dari bidan/faskes/KUA penerbit.";
         } elseif (($hasInkOverwrite || $hasTipex) && $hasParafKoreksi) {
             $scoreVisual = max(0, $scoreVisual - 3);
             $visualReasons[] = "Ada koreksi tulisan tangan berparaf pada {$areaLabel}";
@@ -1515,54 +1649,160 @@ PROMPT;
         $startedAt = microtime(true);
 
         foreach ($models as $model) {
-            // Hard wall-clock budget (42s) so total request stays safely below Nginx 60s fastcgi_read_timeout
-            if ((microtime(true) - $startedAt) > 42.0) {
-                $lastError = 'Batas waktu tunggu total AI tercapai (42 detik). Silakan coba ulang.';
+            // Keep Gemini budget <= 26s so backup vision providers still have room within Nginx 60s timeout
+            if ((microtime(true) - $startedAt) > 26.0) {
+                $lastError = 'Batas waktu tunggu Gemini tercapai (26 detik).';
                 break;
             }
 
-            try {
-                $payload = [
-                    'contents' => [['parts' => $parts]],
-                    'generationConfig' => [
-                        'temperature' => $temperature,
-                        'responseMimeType' => 'application/json',
-                        'maxOutputTokens' => $maxTokens,
-                    ],
-                ];
+            $attempts = 0;
+            while ($attempts < 2) {
+                $attempts++;
 
-                $resp = Http::timeout(18)
+                if ((microtime(true) - $startedAt) > 26.0) {
+                    $lastError = 'Batas waktu tunggu Gemini tercapai (26 detik).';
+                    break 2;
+                }
+
+                try {
+                    $payload = [
+                        'contents' => [['parts' => $parts]],
+                        'generationConfig' => [
+                            'temperature' => $temperature,
+                            'responseMimeType' => 'application/json',
+                            'maxOutputTokens' => $maxTokens,
+                        ],
+                    ];
+
+                    $resp = Http::timeout(14)
+                        ->connectTimeout(5)
+                        ->withOptions(['force_ip_resolve' => 'v4'])
+                        ->withHeaders(['x-goog-api-key' => $apiKey])
+                        ->post("{$baseUrl}/v1beta/models/{$model}:generateContent", $payload);
+
+                    if ($resp->successful()) {
+                        $text = (string) ($resp->json('candidates.0.content.parts.0.text') ?? '');
+                        $decoded = $this->decodeJsonStrict($text);
+                        if (is_array($decoded)) {
+                            $usage = [
+                                'prompt_tokens' => (int) ($resp->json('usageMetadata.promptTokenCount') ?? 0),
+                                'output_tokens' => (int) ($resp->json('usageMetadata.candidatesTokenCount') ?? 0),
+                                'total_tokens' => (int) ($resp->json('usageMetadata.totalTokenCount') ?? 0),
+                            ];
+
+                            return ['json' => $decoded, 'model' => $model, 'usage' => $usage];
+                        }
+                        $lastError = 'Respons JSON Gemini tidak valid.';
+
+                        break;
+                    }
+
+                    $status = $resp->status();
+                    $errDetail = (string) ($resp->json('error.message') ?? $resp->body());
+                    Log::warning('[DocAudit Gemini] Model failed', [
+                        'model' => $model,
+                        'attempt' => $attempts,
+                        'status' => $status,
+                        'error' => mb_substr($errDetail, 0, 250),
+                    ]);
+
+                    $lastError = 'HTTP '.$status.': '.mb_substr($errDetail, 0, 200);
+                    if (in_array($status, [401, 403], true)) {
+                        break 2;
+                    }
+
+                    // Transient 503/429: wait briefly once before moving to next model
+                    if (in_array($status, [429, 503], true) && $attempts === 1 && (microtime(true) - $startedAt) < 20.0) {
+                        usleep(600_000);
+
+                        continue;
+                    }
+
+                    break;
+                } catch (\Throwable $e) {
+                    $lastError = $e->getMessage();
+
+                    break;
+                }
+            }
+        }
+
+        throw new RuntimeException('Gemini gagal menganalisis dokumen: '.$lastError);
+    }
+
+    /**
+     * Call an OpenAI-compatible multimodal JSON vision endpoint (OpenAI GPT-4o-mini/4o or Z.AI GLM-4.6V/4.5V).
+     *
+     * @param  array<int, string>  $models
+     * @return array{json: array<string, mixed>, model: string, usage: array<string, int>}
+     */
+    protected function callOpenAiCompatibleVisionJson(
+        string $endpointUrl,
+        string $apiKey,
+        array $models,
+        string $prompt,
+        string $imageB64,
+        string $imageMime,
+        ?string $elaHeatmapB64,
+        int $maxTokens = 1350,
+        float $temperature = 0.1,
+        string $providerLabel = 'Vision AI'
+    ): array {
+        $content = [
+            ['type' => 'text', 'text' => $prompt],
+            [
+                'type' => 'image_url',
+                'image_url' => ['url' => 'data:'.$imageMime.';base64,'.$imageB64],
+            ],
+        ];
+
+        if (! empty($elaHeatmapB64)) {
+            $content[] = ['type' => 'text', 'text' => 'Heatmap ELA (area terang/kontras tajam menunjukkan perbedaan kompresi JPEG):'];
+            $content[] = [
+                'type' => 'image_url',
+                'image_url' => ['url' => 'data:image/jpeg;base64,'.$elaHeatmapB64],
+            ];
+        }
+
+        $lastError = "Tidak ada respons dari {$providerLabel}.";
+        foreach ($models as $model) {
+            try {
+                $resp = Http::timeout(20)
                     ->connectTimeout(5)
                     ->withOptions(['force_ip_resolve' => 'v4'])
-                    ->withHeaders(['x-goog-api-key' => $apiKey])
-                    ->post("{$baseUrl}/v1beta/models/{$model}:generateContent", $payload);
+                    ->withToken($apiKey)
+                    ->post($endpointUrl, [
+                        'model' => $model,
+                        'temperature' => $temperature,
+                        'max_tokens' => $maxTokens,
+                        'response_format' => ['type' => 'json_object'],
+                        'messages' => [
+                            ['role' => 'user', 'content' => $content],
+                        ],
+                    ]);
 
                 if ($resp->successful()) {
-                    $text = (string) ($resp->json('candidates.0.content.parts.0.text') ?? '');
-                    $decoded = $this->decodeJsonStrict($text);
+                    $rawText = (string) ($resp->json('choices.0.message.content') ?? '');
+                    $decoded = $this->decodeJsonStrict($rawText);
                     if (is_array($decoded)) {
                         $usage = [
-                            'prompt_tokens' => (int) ($resp->json('usageMetadata.promptTokenCount') ?? 0),
-                            'output_tokens' => (int) ($resp->json('usageMetadata.candidatesTokenCount') ?? 0),
-                            'total_tokens' => (int) ($resp->json('usageMetadata.totalTokenCount') ?? 0),
+                            'prompt_tokens' => (int) ($resp->json('usage.prompt_tokens') ?? 0),
+                            'output_tokens' => (int) ($resp->json('usage.completion_tokens') ?? 0),
+                            'total_tokens' => (int) ($resp->json('usage.total_tokens') ?? 0),
                         ];
 
                         return ['json' => $decoded, 'model' => $model, 'usage' => $usage];
                     }
-                    $lastError = 'Respons JSON Gemini tidak valid.';
+                    $lastError = "Respons JSON {$providerLabel} tidak valid.";
 
                     continue;
                 }
 
+                $status = $resp->status();
                 $errDetail = (string) ($resp->json('error.message') ?? $resp->body());
-                Log::warning('[DocAudit Gemini] Model failed', [
-                    'model' => $model,
-                    'status' => $resp->status(),
-                    'error' => mb_substr($errDetail, 0, 250),
-                ]);
+                $lastError = 'HTTP '.$status.': '.mb_substr($errDetail, 0, 180);
 
-                $lastError = 'HTTP '.$resp->status().': '.mb_substr($errDetail, 0, 200);
-                if (in_array($resp->status(), [401, 403], true)) {
+                if (in_array($status, [401, 403], true)) {
                     break;
                 }
             } catch (\Throwable $e) {
@@ -1572,7 +1812,7 @@ PROMPT;
             }
         }
 
-        throw new RuntimeException('Gemini gagal menganalisis dokumen: '.$lastError);
+        throw new RuntimeException("{$providerLabel} gagal menganalisis dokumen: {$lastError}");
     }
 
     /**
