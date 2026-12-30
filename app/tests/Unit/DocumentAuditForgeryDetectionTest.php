@@ -342,4 +342,152 @@ class DocumentAuditForgeryDetectionTest extends TestCase
         $this->assertNotNull($histItem);
         $this->assertSame('indikasi', $histItem['status']);
     }
+
+    public function test_buku_nikah_provides_simkah_link_kua_photo_warning_and_physical_checklist(): void
+    {
+        $svc = $this->makeService();
+
+        $res = $svc->applyDeterministicRules(
+            [
+                'metadata' => ['suspicious_software_detected' => false, 'matched_editors' => [], 'utility_tools_detected' => []],
+                'nik_petugas' => ['provided' => false, 'valid' => null],
+                'nik_ocr' => ['provided' => false, 'valid' => null],
+                'nik_validation' => ['provided' => false, 'valid' => null],
+                'nik_mismatch' => false,
+                'no_kk_validation' => ['provided' => false, 'valid' => null],
+                'qr_verification' => ['qr_status' => 'not_detected'],
+            ],
+            ['available' => true, 'anomaly_score' => 0.12],
+            [
+                'jenis_dokumen' => 'Buku Nikah',
+                'tanggal_lahir' => '10-05-2010',
+                'tanggal_peristiwa' => '15-08-2024', // age 14 at marriage
+            ],
+            [
+                'skor_visual' => 22,
+                'kualitas_gambar' => 'jelas',
+                'indikasi_edit_teks' => [
+                    'dokumen_tulisan_tangan' => true,
+                    'pasfoto_tidak_tertimpa_stempel' => true,
+                    'ada_paraf_koreksi' => false,
+                    'area_terindikasi' => ['pasfoto pengantin'],
+                ],
+                'temuan_auditor' => [],
+            ],
+            null,
+            'berwarna'
+        );
+
+        $pusakaLink = collect($res['external_verify_links'])->firstWhere('url', 'https://pusaka-v3.kemenag.go.id/layanan-pengecekan-nikah/cek-akta');
+        $simkahLink = collect($res['external_verify_links'])->firstWhere('url', 'https://simkah.kemenag.go.id/#cek');
+        $this->assertNotNull($pusakaLink);
+        $this->assertNotNull($simkahLink);
+        $this->assertSame('invalid', $res['hasil_cek_teknis']['konsistensi_internal']['chronology_status']);
+        $this->assertStringContainsString('stempel KUA', (string) ($res['indikasi_edit_teks']['peringatan_khusus'] ?? ''));
+        $this->assertLessThanOrEqual(60, $res['skor_kewajaran']);
+        $this->assertNotEmpty($res['panduan_cek_fisik']['langkah'] ?? []);
+        $this->assertStringContainsString('Buku Nikah', (string) ($res['panduan_cek_fisik']['judul'] ?? ''));
+    }
+
+    public function test_surat_kematian_and_skl_chronology_and_checklists(): void
+    {
+        $svc = $this->makeService();
+        $baseLayer0 = [
+            'metadata' => ['suspicious_software_detected' => false, 'matched_editors' => [], 'utility_tools_detected' => []],
+            'nik_petugas' => ['provided' => false, 'valid' => null],
+            'nik_ocr' => ['provided' => false, 'valid' => null],
+            'nik_validation' => ['provided' => false, 'valid' => null],
+            'nik_mismatch' => false,
+            'no_kk_validation' => ['provided' => false, 'valid' => null],
+            'qr_verification' => ['qr_status' => 'not_detected'],
+        ];
+
+        $deathRes = $svc->applyDeterministicRules(
+            $baseLayer0,
+            ['available' => true, 'anomaly_score' => 0.05],
+            [
+                'jenis_dokumen' => 'Surat Keterangan Kematian',
+                'tanggal_lahir' => '10-05-1980',
+                'tanggal_peristiwa' => '10-05-1975', // death before birth
+            ],
+            ['skor_visual' => 23, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
+            null,
+            'berwarna'
+        );
+
+        $this->assertSame('invalid', $deathRes['hasil_cek_teknis']['konsistensi_internal']['chronology_status']);
+        $deathDataBreakdown = collect($deathRes['skor_breakdown'])->firstWhere('key', 'data');
+        $this->assertSame(15, $deathDataBreakdown['score']); // 35 - 20 (no NIK penalty for SKM)
+        $this->assertStringContainsString('Kematian', (string) ($deathRes['panduan_cek_fisik']['judul'] ?? ''));
+
+        $sklRes = $svc->applyDeterministicRules(
+            $baseLayer0,
+            ['available' => true, 'anomaly_score' => 0.05],
+            [
+                'jenis_dokumen' => 'Surat Keterangan Lahir',
+                'tanggal_lahir' => '20-08-2025',
+                'tanggal_terbit' => '10-08-2025', // issued before birth
+            ],
+            ['skor_visual' => 23, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
+            null,
+            'berwarna'
+        );
+
+        $this->assertSame('invalid', $sklRes['hasil_cek_teknis']['konsistensi_internal']['chronology_status']);
+        $sklDataBreakdown = collect($sklRes['skor_breakdown'])->firstWhere('key', 'data');
+        $this->assertSame(20, $sklDataBreakdown['score']); // 35 - 15
+        $this->assertStringContainsString('SKL', (string) ($sklRes['panduan_cek_fisik']['judul'] ?? ''));
+    }
+
+    public function test_pdf_foreign_font_inserted_name_without_watermark_is_pinpointed_and_flagged(): void
+    {
+        $svc = $this->makeService();
+        $screening = new DocumentScreeningService;
+        $noKkCheck = $screening->validateNoKkStructure('3513162604100001');
+
+        $res = $svc->applyDeterministicRules(
+            [
+                'metadata' => [
+                    'suspicious_software_detected' => false,
+                    'matched_editors' => [],
+                    'utility_tools_detected' => [],
+                    'pyhanko_signature' => [
+                        'checked' => true,
+                        'has_signature' => false,
+                        'modified_after_signing' => false,
+                        'trust_chain_verified' => false,
+                    ],
+                    'pdf_structure' => [
+                        'checked' => true,
+                        'has_text_layer' => true,
+                        'font_count' => 5,
+                        'non_embedded_fonts' => ['Helvetica'],
+                        'mixed_embedding' => true,
+                        'foreign_font_snippets' => ['BENDOT WIJAYA'],
+                        'non_official_markers' => [],
+                        'tte_claim_text' => false,
+                        'suspicious_font_detected' => false,
+                        'summary' => 'Terdeteksi teks berfont sisipan/asing (Helvetica): "BENDOT WIJAYA".',
+                    ],
+                ],
+                'nik_petugas' => ['provided' => false, 'valid' => null],
+                'nik_ocr' => ['provided' => false, 'valid' => null],
+                'nik_validation' => ['provided' => false, 'valid' => null],
+                'nik_mismatch' => false,
+                'no_kk_validation' => $noKkCheck,
+                'qr_verification' => ['qr_status' => 'not_detected'],
+            ],
+            ['available' => true, 'anomaly_score' => null],
+            ['jenis_dokumen' => 'Kartu Keluarga', 'kecamatan' => 'PAJARAKAN', 'tanggal_terbit' => '15-10-2025'],
+            ['skor_visual' => 24, 'kualitas_gambar' => 'jelas', 'temuan_auditor' => []],
+            null,
+            'dokumen_pdf'
+        );
+
+        $this->assertLessThanOrEqual(60, $res['skor_kewajaran']);
+        $this->assertSame(DocumentScreening::STATUS_NEEDS_REVIEW, $res['status']);
+        $joined = implode(' ', $res['temuan_auditor']);
+        $this->assertStringContainsString('BENDOT WIJAYA', $joined);
+        $this->assertStringContainsString('Helvetica', $joined);
+    }
 }

@@ -459,6 +459,7 @@
             ['Nomor Ijazah', ekstraksi.no_ijazah],
             ['Nama Lengkap', ekstraksi.nama_lengkap],
             ['Tempat / Tgl Lahir', [ekstraksi.tempat_lahir, ekstraksi.tanggal_lahir].filter(Boolean).join(', ')],
+            ['Tanggal Peristiwa (Nikah/Kematian/Lulus)', ekstraksi.tanggal_peristiwa],
             ['Jenis Kelamin', ekstraksi.jenis_kelamin],
             ['Alamat', ekstraksi.alamat],
             ['RT / RW', ekstraksi.rt_rw],
@@ -527,10 +528,15 @@
 
         const officialQrUrl = (res.official_qr_url && String(res.official_qr_url).startsWith('https://')) ? String(res.official_qr_url) : null;
         const editTeks = res.indikasi_edit_teks || {};
+        const affectedAreas = Array.isArray(editTeks.area_terindikasi) ? editTeks.area_terindikasi.filter(Boolean) : [];
+        const areaChipsHtml = affectedAreas.length
+            ? `<div class="mt-2 pt-2 border-top border-danger-subtle"><span class="fw-semibold">Titik yang perlu disorot cahaya miring di kertas asli:</span> ${affectedAreas.map(a => `<span class="badge bg-white text-danger border border-danger-subtle ms-1">${esc(a)}</span>`).join('')}</div>`
+            : '';
         const handwritingBanner = editTeks.peringatan_khusus ? `
             <div class="alert alert-danger border rounded-3 small mb-3">
-                <div class="fw-bold mb-1"><i class="fas fa-pen-nib me-1"></i>Indikasi Penimpaan / Koreksi Tulisan Tangan</div>
-                ${esc(editTeks.peringatan_khusus)}
+                <div class="fw-bold mb-1"><i class="fas fa-pen-nib me-1"></i>Indikasi Penimpaan / Tip-ex / Koreksi Tulisan Tangan</div>
+                <div>${esc(editTeks.peringatan_khusus)}</div>
+                ${areaChipsHtml}
             </div>` : '';
 
         const externalLinks = Array.isArray(res.external_verify_links) ? res.external_verify_links : [];
@@ -543,6 +549,18 @@
             <div class="mt-2 d-flex flex-wrap gap-2">
                 ${officialQrUrl ? `<a href="${esc(officialQrUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-success rounded-3 fw-semibold"><i class="fas fa-qrcode me-1"></i> Buka Portal Verifikasi QR Resmi</a>` : ''}
                 ${externalBtns}
+            </div>` : '';
+
+        const physicalGuide = res.panduan_cek_fisik || null;
+        const physicalGuideHtml = (physicalGuide && Array.isArray(physicalGuide.langkah) && physicalGuide.langkah.length) ? `
+            <div class="mb-3">
+                <div class="border rounded-3 p-3 small" style="background:#f8fafc;border-color:#cbd5e1;">
+                    <div class="fw-bold text-slate-800 mb-1"><i class="fas fa-magnifying-glass me-1 text-primary"></i>${esc(physicalGuide.judul || 'Panduan Cek Fisik Dokumen')}</div>
+                    ${physicalGuide.catatan_batas_ai ? `<div class="text-slate-600 mb-2" style="font-size:0.78rem;">${esc(physicalGuide.catatan_batas_ai)}</div>` : ''}
+                    <ol class="ps-3 mb-0 text-slate-700" style="font-size:0.8rem;">
+                        ${physicalGuide.langkah.map(step => `<li class="mb-1">${esc(step)}</li>`).join('')}
+                    </ol>
+                </div>
             </div>` : '';
 
         const privacyBanner = audit.pii_purged_at_formatted
@@ -589,6 +607,8 @@
                     ${qrActionHtml}
                 </div>
             </div>
+
+            ${physicalGuideHtml}
 
             ${proofCardsHtml ? `
             <div class="mb-3">

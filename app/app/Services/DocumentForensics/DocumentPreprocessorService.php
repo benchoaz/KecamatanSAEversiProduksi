@@ -473,9 +473,10 @@ class DocumentPreprocessorService
     }
 
     /**
-     * Inspect PDF font inventory (pdffonts) and text layer (pdftotext) to spot inserted fonts or image-only PDFs.
+     * Inspect PDF font inventory (pdffonts), text layer (pdftotext), and foreign-font text spans (pdftohtml -xml)
+     * to spot inserted fonts, swapped names/text in non-embedded fonts, or image-only PDFs.
      *
-     * @return array{checked: bool, has_text_layer: bool, font_count: int, fonts_sample: array<int, string>, anomalous_fonts: array<int, string>, non_embedded_fonts: array<int, string>, mixed_embedding: bool, non_official_markers: array<int, string>, tte_claim_text: bool, suspicious_font_detected: bool, summary: string}
+     * @return array{checked: bool, has_text_layer: bool, font_count: int, fonts_sample: array<int, string>, anomalous_fonts: array<int, string>, non_embedded_fonts: array<int, string>, mixed_embedding: bool, foreign_font_snippets: array<int, string>, non_official_markers: array<int, string>, tte_claim_text: bool, suspicious_font_detected: bool, summary: string}
      */
     public function extractPdfStructure(string $path): array
     {
@@ -487,6 +488,7 @@ class DocumentPreprocessorService
             'anomalous_fonts' => [],
             'non_embedded_fonts' => [],
             'mixed_embedding' => false,
+            'foreign_font_snippets' => [],
             'non_official_markers' => [],
             'tte_claim_text' => false,
             'suspicious_font_detected' => false,
@@ -577,13 +579,27 @@ class DocumentPreprocessorService
         $tteClaimText = (bool) preg_match('/DITANDATANGANI SECARA ELEKTRONIK|SERTIFIKAT ELEKTRONIK|BSRE|BALAI SERTIFIKASI ELEKTRONIK/u', $norm);
 
         $suspiciousFontDetected = ! empty($anomalousFonts) || ($hasText && count($uniqueFonts) >= 8);
+        $foreignFontSnippets = $mixedEmbedding
+            ? $this->extractForeignFontSnippets($path, $nonEmbeddedFonts)
+            : [];
 
+        $summaryParts = [];
         if (! empty($nonOfficialMarkers)) {
-            $summary = 'Teks PDF memuat penanda dokumen tidak resmi: '.implode(', ', $nonOfficialMarkers).'.';
-        } elseif (! empty($anomalousFonts)) {
-            $summary = 'Terdeteksi font tidak lazim pada dokumen resmi: '.implode(', ', array_slice($anomalousFonts, 0, 4)).'.';
+            $summaryParts[] = 'Teks PDF memuat penanda dokumen tidak resmi: '.implode(', ', $nonOfficialMarkers).'.';
+        }
+        if (! empty($foreignFontSnippets)) {
+            $fontList = implode(', ', array_slice($nonEmbeddedFonts, 0, 3));
+            $snippetList = implode('", "', array_slice($foreignFontSnippets, 0, 4));
+            $summaryParts[] = "Terdeteksi teks berfont sisipan/asing ({$fontList}): \"{$snippetList}\".";
+        }
+        if (! empty($anomalousFonts)) {
+            $summaryParts[] = 'Terdeteksi font tidak lazim pada dokumen resmi: '.implode(', ', array_slice($anomalousFonts, 0, 4)).'.';
         } elseif ($hasText && count($uniqueFonts) >= 8) {
-            $summary = 'PDF menggunakan banyak variasi font ('.count($uniqueFonts).' jenis) — perlu cek apakah ada sisipan teks.';
+            $summaryParts[] = 'PDF menggunakan banyak variasi font ('.count($uniqueFonts).' jenis) — perlu cek apakah ada sisipan teks.';
+        }
+
+        if (! empty($summaryParts)) {
+            $summary = implode(' ', $summaryParts);
         } else {
             $summary = $hasText
                 ? 'PDF memiliki lapisan teks vektor ('.count($uniqueFonts).' jenis font).'
@@ -598,11 +614,87 @@ class DocumentPreprocessorService
             'anomalous_fonts' => $anomalousFonts,
             'non_embedded_fonts' => $nonEmbeddedFonts,
             'mixed_embedding' => $mixedEmbedding,
+            'foreign_font_snippets' => $foreignFontSnippets,
             'non_official_markers' => $nonOfficialMarkers,
             'tte_claim_text' => $tteClaimText,
             'suspicious_font_detected' => $suspiciousFontDetected,
             'summary' => $summary,
         ];
+    }
+
+    /**
+     * Pinpoint exact text spans rendered in non-embedded/foreign fonts using pdftohtml -xml (poppler-utils).
+     * Zero AI tokens, deterministic, masks 16-digit NIK/No. KK for Zero-PII safety.
+     *
+     * @param  array<int, string>  $nonEmbeddedFonts
+     * @return array<int, string>
+     */
+    protected function extractForeignFontSnippets(string $path, array $nonEmbeddedFonts): array
+    {
+        if (empty($nonEmbeddedFonts) || ! function_exists('exec')) {
+            return [];
+        }
+
+        $xmlOut = [];
+        $xmlCode = 1;
+        @exec('pdftohtml -xml -i -f 1 -l 1 -stdout '.escapeshellarg($path).' 2>/dev/null', $xmlOut, $xmlCode);
+        if ($xmlCode !== 0 || empty($xmlOut)) {
+            return [];
+        }
+
+        $xmlRaw = implode("\n", $xmlOut);
+        $targetBases = [];
+        foreach ($nonEmbeddedFonts as $f) {
+            $clean = strtolower((string) preg_replace('/^[A-Z]{6}\+/', '', trim($f)));
+            $base = strtolower((string) preg_replace('/-(bold|italic|oblique|regular|mt|psmt).*$/i', '', $clean));
+            if ($clean !== '') {
+                $targetBases[$clean] = true;
+            }
+            if ($base !== '') {
+                $targetBases[$base] = true;
+            }
+        }
+
+        $foreignFontIds = [];
+        if (preg_match_all('/<fontspec\s+[^>]*id="([^"]+)"[^>]*family="([^"]+)"[^>]*\/?>/i', $xmlRaw, $specMatches, PREG_SET_ORDER)) {
+            foreach ($specMatches as $m) {
+                $fid = (string) $m[1];
+                $fam = strtolower((string) preg_replace('/^[A-Z]{6}\+/', '', trim((string) $m[2])));
+                $famBase = strtolower((string) preg_replace('/-(bold|italic|oblique|regular|mt|psmt).*$/i', '', $fam));
+                if (isset($targetBases[$fam]) || isset($targetBases[$famBase])) {
+                    $foreignFontIds[$fid] = true;
+                }
+            }
+        }
+
+        if (empty($foreignFontIds)) {
+            return [];
+        }
+
+        $snippets = [];
+        if (preg_match_all('/<text\s+[^>]*font="([^"]+)"[^>]*>(.*?)<\/text>/is', $xmlRaw, $textMatches, PREG_SET_ORDER)) {
+            foreach ($textMatches as $tm) {
+                if (! isset($foreignFontIds[(string) $tm[1]])) {
+                    continue;
+                }
+                $txt = html_entity_decode(strip_tags((string) $tm[2]), ENT_QUOTES | ENT_XML1, 'UTF-8');
+                $txt = trim((string) preg_replace('/\s+/', ' ', $txt));
+                if (mb_strlen($txt) < 3 || preg_match('/^[\-\.\,\:\;\/]+$/', $txt)) {
+                    continue;
+                }
+                // Mask any 16-digit NIK / No. KK before storing/displaying
+                $txt = (string) preg_replace('/\b(\d{4})\d{8}(\d{4})\b/', '$1********$2', $txt);
+                $txt = mb_substr($txt, 0, 60);
+                if (! in_array($txt, $snippets, true)) {
+                    $snippets[] = $txt;
+                    if (count($snippets) >= 6) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        return $snippets;
     }
 
     /**
