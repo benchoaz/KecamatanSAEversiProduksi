@@ -7,6 +7,7 @@ use App\Helpers\AuditHelper;
 use App\Http\Controllers\Controller;
 use App\Models\AppProfile;
 use App\Models\DocumentScreening;
+use App\Services\DocumentForensics\CrossDocumentMatchService;
 use App\Services\DocumentForensics\DocumentAuditPipelineService;
 use App\Services\DocumentForensics\DocumentPreprocessorService;
 use App\Services\DocumentForensics\ForensicClientService;
@@ -64,6 +65,7 @@ class DocumentAuditController extends Controller
             'catatan_petugas' => 'nullable|string|max:500',
             'pdf_page' => 'nullable|integer|min:1|max:10',
             'force_recheck' => 'nullable|boolean',
+            'bundle_key' => ['nullable', 'string', 'max:48', 'regex:/^[a-zA-Z0-9_\-]+$/'],
         ], [
             'document.required' => 'Pilih atau tarik file dokumen (JPG, PNG, WebP, atau PDF) terlebih dahulu.',
             'document.mimes' => 'Format file harus JPG, PNG, WebP, atau PDF.',
@@ -118,6 +120,7 @@ class DocumentAuditController extends Controller
             }
 
             // Zero-token duplicate SHA-256 check (blocks silent re-submission of previously REJECTED documents)
+            $bundleKey = ! empty($validated['bundle_key']) ? trim((string) $validated['bundle_key']) : null;
             $sha256 = @hash_file('sha256', $file->getRealPath()) ?: null;
             $previousAuditNote = null;
             if ($sha256) {
@@ -139,7 +142,9 @@ class DocumentAuditController extends Controller
                             'message' => "Peringatan: Berkas identik (SHA-256 sama) pernah diperiksa pada {$prevDate} dan DITOLAK oleh {$prevOfficer}. Tinjau riwayat sebelumnya atau klik 'Tetap Periksa Ulang' bila diperlukan.",
                         ], 409);
                     }
-                    if (! $request->boolean('force_recheck')
+                    $canReuseInContext = ($bundleKey === null) || ($prevAudit->bundle_key === $bundleKey);
+                    if ($canReuseInContext
+                        && ! $request->boolean('force_recheck')
                         && $prevAudit->status_final !== DocumentScreening::STATUS_CANNOT_ASSESS
                         && is_array($prevAudit->result_json)
                         && ! empty($prevAudit->result_json)) {
@@ -173,7 +178,10 @@ class DocumentAuditController extends Controller
                     'pdf_page' => (int) ($validated['pdf_page'] ?? 1),
                     'previous_audit_note' => $previousAuditNote,
                 ],
-                auth()->id()
+                auth()->id(),
+                null,
+                null,
+                $bundleKey
             );
 
             return response()->json([
@@ -216,6 +224,30 @@ class DocumentAuditController extends Controller
         return response()->json([
             'success' => true,
             'audit' => $this->formatAuditResponse($screening),
+        ]);
+    }
+
+    public function bundleSummary(string $bundleKey, CrossDocumentMatchService $matcher)
+    {
+        $screenings = DocumentScreening::with(['screener', 'decider'])
+            ->whereNull('public_service_id')
+            ->where('bundle_key', $bundleKey)
+            ->orderBy('id')
+            ->get();
+
+        $bundle = $matcher->analyzeScreenings($screenings);
+        $bundle['bundle_key'] = $bundleKey;
+        $bundle['documents'] = array_map(static function (array $doc): array {
+            $doc['show_url'] = ! empty($doc['id'])
+                ? route('kecamatan.pelayanan.audit-dokumen.show', $doc['id'])
+                : null;
+
+            return $doc;
+        }, $bundle['documents']);
+
+        return response()->json([
+            'success' => true,
+            'bundle' => $bundle,
         ]);
     }
 

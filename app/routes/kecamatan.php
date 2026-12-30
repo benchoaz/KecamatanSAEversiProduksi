@@ -108,6 +108,7 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         Route::prefix('audit-dokumen')->name('audit-dokumen.')->group(function () {
             Route::get('/', [DocumentAuditController::class, 'index'])->name('index');
             Route::post('/analyze', [DocumentAuditController::class, 'analyze'])->middleware('throttle:10,1')->name('analyze');
+            Route::get('/bundle/{bundleKey}', [DocumentAuditController::class, 'bundleSummary'])->where('bundleKey', '[a-zA-Z0-9_\-]+')->name('bundle');
             Route::get('/{id}', [DocumentAuditController::class, 'show'])->whereNumber('id')->name('show');
             Route::get('/{id}/preview', [DocumentAuditController::class, 'preview'])->whereNumber('id')->name('preview');
             Route::post('/{id}/decision', [DocumentAuditController::class, 'saveDecision'])->whereNumber('id')->name('decision');

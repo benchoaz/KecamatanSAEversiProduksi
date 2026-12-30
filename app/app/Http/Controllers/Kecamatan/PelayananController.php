@@ -18,6 +18,7 @@ use App\Models\PublicServiceAttachment;
 use App\Models\PublicServiceHistory;
 use App\Models\Umkm;
 use App\Models\WorkDirectory;
+use App\Services\DocumentForensics\CrossDocumentMatchService;
 use App\Services\DocumentForensics\DocumentAuditPipelineService;
 use App\Services\DocumentScreeningService;
 use App\Services\Pelayanan\PelayananInboxQueryService;
@@ -136,7 +137,9 @@ class PelayananController extends Controller
             $documentAiReason = $e->getMessage();
         }
 
-        return view('kecamatan.pelayanan.show', compact('complaint', 'documentAiReady', 'documentAiReason'));
+        $bundleConsistency = app(CrossDocumentMatchService::class)->analyzeScreenings($complaint->documentScreenings);
+
+        return view('kecamatan.pelayanan.show', compact('complaint', 'documentAiReady', 'documentAiReason', 'bundleConsistency'));
     }
 
     /**

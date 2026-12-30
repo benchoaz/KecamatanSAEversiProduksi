@@ -99,17 +99,25 @@
         {{-- Left Column: Upload Form & Single Preview --}}
         <div class="col-lg-5">
             <div class="card border shadow-sm rounded-4 mb-4" style="border-color:#e2e8f0;">
-                <div class="card-header bg-white border-bottom py-3 px-4">
+                <div class="card-header bg-white border-bottom py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
                     <h6 class="fw-bold text-slate-900 mb-0"><i class="fas fa-upload me-2" style="color:#0f5c4d;"></i>Unggah Dokumen untuk Diaudit</h6>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Mode unggah">
+                        <button type="button" id="btnModeSingle" class="btn btn-dark px-2 py-1" style="font-size:0.74rem;">1 Dokumen</button>
+                        <button type="button" id="btnModeBundle" class="btn btn-outline-secondary px-2 py-1" style="font-size:0.74rem;">Paket Berkas (2–6)</button>
+                    </div>
                 </div>
                 <div class="card-body p-4">
                     <form id="auditUploadForm" enctype="multipart/form-data">
                         @csrf
+                        <div id="bundleModeHint" class="alert alert-light border rounded-3 py-2 px-3 small text-slate-700 mb-3 d-none" style="border-color:#cbd5e1;">
+                            <i class="fas fa-layer-group me-1 text-primary"></i>
+                            <strong>Mode Paket Berkas:</strong> pilih 2–6 syarat sekaligus (mis. KTP + KK + Buku Nikah + SKL / Ijazah / Surat Pindah). Sistem akan memeriksa tiap berkas lalu <strong>membandingkan konsistensi NIK, Nama, Tanggal Lahir, Anggota KK, &amp; Ayah/Ibu</strong> antar-dokumen.
+                        </div>
                         <div class="ad-dropzone mb-3" id="auditDropzone">
                             <input type="file" name="document" id="auditFileInput" accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf" class="d-none" required>
                             <i class="fas fa-file-shield fa-2x mb-2" style="color:#0f5c4d;"></i>
-                            <div class="fw-semibold text-slate-800 small">Tarik &amp; lepas file di sini atau klik untuk memilih</div>
-                            <div class="text-slate-500 mt-1" style="font-size:0.75rem;">JPG, PNG, WebP, atau PDF (maks. 10 MB) — KTP-el, KK, Akta, Buku Nikah, SKL, Ijazah, Surat Pindah</div>
+                            <div class="fw-semibold text-slate-800 small" id="dropzoneTitle">Tarik &amp; lepas file di sini atau klik untuk memilih</div>
+                            <div class="text-slate-500 mt-1" style="font-size:0.75rem;">JPG, PNG, WebP, atau PDF (maks. 10 MB per file) — KTP-el, KK, Akta, Buku Nikah, SKL, Ijazah, Surat Kematian, Surat Pindah</div>
                             <div id="selectedFileName" class="mt-2 small fw-semibold" style="color:#0f5c4d;"></div>
                         </div>
 
@@ -166,8 +174,16 @@
             </div>
         </div>
 
-        {{-- Right Column: Audit Result & History --}}
+        {{-- Right Column: Bundle Consistency, Audit Result & History --}}
         <div class="col-lg-7">
+            <div id="bundleSummaryCard" class="card border shadow-sm rounded-4 mb-4 d-none" style="border-color:#e2e8f0;">
+                <div class="card-header bg-white border-bottom py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h6 class="fw-bold text-slate-900 mb-0"><i class="fas fa-layer-group me-2" style="color:#0f5c4d;"></i>Perbandingan Konsistensi Paket Berkas</h6>
+                    <span id="bundleStatusBadge" class="badge ad-badge-unknown">-</span>
+                </div>
+                <div class="card-body p-4" id="bundleSummaryBody"></div>
+            </div>
+
             <div class="card border shadow-sm rounded-4 mb-4" style="border-color:#e2e8f0;">
                 <div class="card-header bg-white border-bottom py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
                     <h6 class="fw-bold text-slate-900 mb-0"><i class="fas fa-clipboard-check me-2" style="color:#0f5c4d;"></i>Saran Pemeriksaan Awal</h6>
@@ -272,7 +288,91 @@
     const resultBody = document.getElementById('auditResultBody');
     const resultTs = document.getElementById('resultTimestamp');
     const historyBody = document.getElementById('auditHistoryBody');
+    const btnModeSingle = document.getElementById('btnModeSingle');
+    const btnModeBundle = document.getElementById('btnModeBundle');
+    const bundleModeHint = document.getElementById('bundleModeHint');
+    const dropzoneTitle = document.getElementById('dropzoneTitle');
+    const bundleSummaryCard = document.getElementById('bundleSummaryCard');
+    const bundleSummaryBody = document.getElementById('bundleSummaryBody');
+    const bundleStatusBadge = document.getElementById('bundleStatusBadge');
+    let uploadMode = 'single';
     let currentBlobUrl = null;
+
+    function setUploadMode(mode) {
+        uploadMode = mode === 'bundle' ? 'bundle' : 'single';
+        const isBundle = uploadMode === 'bundle';
+        fileInput.multiple = isBundle;
+        fileInput.value = '';
+        selectedName.textContent = '';
+        if (bundleModeHint) bundleModeHint.classList.toggle('d-none', !isBundle);
+        if (dropzoneTitle) {
+            dropzoneTitle.textContent = isBundle
+                ? 'Pilih atau tarik 2–6 file syarat sekaligus (KTP, KK, Buku Nikah, SKL, dll.)'
+                : 'Tarik & lepas file di sini atau klik untuk memilih';
+        }
+        if (btnModeSingle && btnModeBundle) {
+            btnModeSingle.className = isBundle ? 'btn btn-outline-secondary px-2 py-1' : 'btn btn-dark px-2 py-1';
+            btnModeBundle.className = isBundle ? 'btn btn-dark px-2 py-1' : 'btn btn-outline-secondary px-2 py-1';
+        }
+        btnRun.innerHTML = isBundle
+            ? '<i class="fas fa-layer-group me-1"></i> Periksa &amp; Bandingkan Paket Berkas'
+            : '<i class="fas fa-magnifying-glass me-1"></i> Jalankan Pemeriksaan Awal';
+    }
+
+    btnModeSingle?.addEventListener('click', () => setUploadMode('single'));
+    btnModeBundle?.addEventListener('click', () => setUploadMode('bundle'));
+
+    function renderBundleSummary(bundle) {
+        if (!bundleSummaryCard || !bundleSummaryBody || !bundle) return;
+        bundleSummaryCard.classList.remove('d-none');
+        const st = String(bundle.status || 'konsisten');
+        if (bundleStatusBadge) {
+            if (st === 'tidak_konsisten') {
+                bundleStatusBadge.className = 'badge ad-badge-palsu';
+                bundleStatusBadge.textContent = 'Ada Ketidakkonsistenan';
+            } else if (st === 'perlu_cek') {
+                bundleStatusBadge.className = 'badge ad-badge-mencurigakan';
+                bundleStatusBadge.textContent = 'Perlu Pengecekan';
+            } else {
+                bundleStatusBadge.className = 'badge ad-badge-asli';
+                bundleStatusBadge.textContent = 'Konsisten Antar-Dokumen';
+            }
+        }
+        const docs = Array.isArray(bundle.documents) ? bundle.documents : [];
+        const mismatches = Array.isArray(bundle.mismatches) ? bundle.mismatches : [];
+        const notes = Array.isArray(bundle.notes) ? bundle.notes : [];
+        const matches = Array.isArray(bundle.matches) ? bundle.matches : [];
+
+        const docPills = docs.map(d => `
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-3 btn-load-bundle-doc" data-url="${esc(d.show_url || '')}" style="font-size:0.75rem;">
+                <i class="fas fa-file-lines me-1"></i>${esc(d.jenis_dokumen || d.filename || 'Dokumen')} (${Number(d.skor ?? 0)}/100)
+            </button>
+        `).join('');
+
+        bundleSummaryBody.innerHTML = `
+            <div class="small text-slate-700 mb-3">${esc(bundle.summary || '')}</div>
+            ${mismatches.length ? `
+                <div class="alert alert-danger border rounded-3 small mb-3">
+                    <div class="fw-bold mb-1"><i class="fas fa-triangle-exclamation me-1"></i>Ketidakkonsistenan Antar-Dokumen (Wajib Cek Petugas)</div>
+                    <ul class="ps-3 mb-0">${mismatches.map(m => `<li class="mb-1">${esc(m)}</li>`).join('')}</ul>
+                </div>` : ''}
+            ${notes.length ? `
+                <div class="alert alert-warning border rounded-3 small mb-3">
+                    <div class="fw-bold mb-1"><i class="fas fa-circle-exclamation me-1"></i>Catatan Perbandingan</div>
+                    <ul class="ps-3 mb-0">${notes.map(n => `<li class="mb-1">${esc(n)}</li>`).join('')}</ul>
+                </div>` : ''}
+            ${matches.length ? `
+                <div class="alert alert-success border rounded-3 small mb-3">
+                    <div class="fw-bold mb-1"><i class="fas fa-check-double me-1"></i>Atribut yang Cocok Lintas Berkas</div>
+                    <ul class="ps-3 mb-0">${matches.slice(0, 6).map(m => `<li class="mb-1">${esc(m)}</li>`).join('')}</ul>
+                </div>` : ''}
+            ${docPills ? `<div class="small text-slate-500 mb-1">Klik dokumen di paket ini untuk melihat detail masing-masing:</div><div class="d-flex flex-wrap gap-2">${docPills}</div>` : ''}
+        `;
+
+        bundleSummaryBody.querySelectorAll('.btn-load-bundle-doc').forEach(btn => {
+            if (btn.dataset.url) bindLoadAuditButton(btn);
+        });
+    }
 
     function esc(str) {
         const d = document.createElement('div');
@@ -765,14 +865,97 @@
     dropzone.addEventListener('drop', e => {
         e.preventDefault();
         dropzone.classList.remove('is-dragover');
-        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        if (e.dataTransfer.files && e.dataTransfer.files.length) {
             fileInput.files = e.dataTransfer.files;
-            showLocalPreview(e.dataTransfer.files[0]);
+            if (uploadMode === 'bundle') {
+                const names = Array.from(e.dataTransfer.files).slice(0, 6).map(f => f.name);
+                selectedName.textContent = `${names.length} berkas dipilih: ${names.join(', ')}`;
+                showLocalPreview(e.dataTransfer.files[0]);
+            } else {
+                showLocalPreview(e.dataTransfer.files[0]);
+            }
         }
     });
     fileInput.addEventListener('change', () => {
-        if (fileInput.files && fileInput.files[0]) showLocalPreview(fileInput.files[0]);
+        if (!fileInput.files || !fileInput.files.length) return;
+        if (uploadMode === 'bundle') {
+            const names = Array.from(fileInput.files).slice(0, 6).map(f => f.name);
+            selectedName.textContent = `${names.length} berkas dipilih: ${names.join(', ')}`;
+            showLocalPreview(fileInput.files[0]);
+        } else {
+            showLocalPreview(fileInput.files[0]);
+        }
     });
+
+    async function submitBundleAudit() {
+        errAlert.classList.add('d-none');
+        const files = Array.from(fileInput.files || []);
+        if (files.length < 2) {
+            errAlert.textContent = 'Pada mode Paket Berkas, pilih minimal 2 file dokumen (maks. 6 file).';
+            errAlert.classList.remove('d-none');
+            return;
+        }
+        const batch = files.slice(0, 6);
+        const bundleKey = 'pkt_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '{{ csrf_token() }}';
+        const jenisLayanan = form.querySelector('[name="jenis_layanan"]')?.value || '';
+        const nikVal = form.querySelector('[name="nik"]')?.value || '';
+        const catatanVal = form.querySelector('[name="catatan_petugas"]')?.value || '';
+
+        btnRun.disabled = true;
+        let lastAudit = null;
+        const errors = [];
+
+        try {
+            for (let i = 0; i < batch.length; i++) {
+                const file = batch[i];
+                btnRun.innerHTML = `<i class="fas fa-spinner fa-spin me-1"></i> Memeriksa ${i + 1}/${batch.length}: ${esc(file.name.slice(0, 22))}...`;
+                const fd = new FormData();
+                fd.append('document', file);
+                fd.append('bundle_key', bundleKey);
+                if (jenisLayanan) fd.append('jenis_layanan', jenisLayanan);
+                if (nikVal) fd.append('nik', nikVal);
+                if (catatanVal) fd.append('catatan_petugas', catatanVal);
+
+                const resp = await fetch('{{ route("kecamatan.pelayanan.audit-dokumen.analyze") }}', {
+                    method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+                    body: fd,
+                });
+                const data = await resp.json();
+                if (resp.ok && data.success && data.audit) {
+                    lastAudit = data.audit;
+                    prependHistoryRow(data.audit);
+                } else {
+                    errors.push(`${file.name}: ${data.message || 'Gagal diproses'}`);
+                }
+            }
+
+            if (lastAudit) {
+                showServerPreview(lastAudit);
+                renderAudit(lastAudit);
+            }
+
+            const bResp = await fetch('{{ url("kecamatan/pelayanan/audit-dokumen/bundle") }}/' + encodeURIComponent(bundleKey), {
+                headers: { 'Accept': 'application/json' },
+            });
+            const bData = await bResp.json();
+            if (bResp.ok && bData.success && bData.bundle) {
+                renderBundleSummary(bData.bundle);
+            }
+
+            if (errors.length) {
+                errAlert.textContent = 'Sebagian berkas gagal diproses: ' + errors.join(' | ');
+                errAlert.classList.remove('d-none');
+            }
+        } catch (err) {
+            errAlert.textContent = 'Gagal memproses paket berkas. Silakan coba kembali.';
+            errAlert.classList.remove('d-none');
+        } finally {
+            btnRun.disabled = false;
+            btnRun.innerHTML = '<i class="fas fa-layer-group me-1"></i> Periksa &amp; Bandingkan Paket Berkas';
+        }
+    }
 
     async function submitAuditForm(forceRecheck = false) {
         errAlert.classList.add('d-none');
@@ -834,7 +1017,11 @@
 
     form.addEventListener('submit', e => {
         e.preventDefault();
-        submitAuditForm(false);
+        if (uploadMode === 'bundle') {
+            submitBundleAudit();
+        } else {
+            submitAuditForm(false);
+        }
     });
 
     document.querySelectorAll('.btn-load-audit').forEach(bindLoadAuditButton);

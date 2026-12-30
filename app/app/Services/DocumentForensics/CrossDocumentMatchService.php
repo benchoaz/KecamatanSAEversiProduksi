@@ -2,6 +2,7 @@
 
 namespace App\Services\DocumentForensics;
 
+use App\Models\DocumentScreening;
 use Carbon\Carbon;
 
 /**
@@ -90,6 +91,23 @@ class CrossDocumentMatchService
             $sibDob = $this->parseDate($sibExt['tanggal_lahir'] ?? null);
             $sibGender = $this->normalizeGender($sibExt['jenis_kelamin'] ?? null);
             $sibKec = $this->normalizeText($sibExt['kecamatan'] ?? null);
+
+            // 1b. KK Anggota Keluarga vs Individual Document (KTP-el, Ijazah, Akta, Surat Pindah, Surat Kematian, dll.)
+            $curIsKk = str_contains($curType, 'keluarga');
+            $sibIsKk = str_contains($sibType, 'keluarga');
+            if ($curIsKk !== $sibIsKk) {
+                $kkExt = $curIsKk ? $currentExtraction : $sibExt;
+                $indExt = $curIsKk ? $sibExt : $currentExtraction;
+                $kkLabel = $curIsKk ? $this->shortLabel($curType, null) : $sibLabel;
+                $indLabel = $curIsKk ? $sibLabel : $this->shortLabel($curType, null);
+                $this->compareKkMembersWithIndividual($kkExt, $indExt, $kkLabel, $indLabel, $matches, $mismatches, $notes);
+            }
+
+            // 1c. Parent-Child relation (Nama Ayah/Ibu pada SKL/Akta/Ijazah vs KK / Buku Nikah)
+            $this->compareParentChildNames($curType, $currentExtraction, $sibType, $sibExt, $sibLabel, $matches, $mismatches, $notes);
+
+            // 1d. Cross-Document Chronology (Tgl Lahir Anak vs Tgl Nikah; Tgl Kematian vs Tgl Lahir)
+            $this->compareCrossDocumentChronology($curType, $currentExtraction, $sibType, $sibExt, $sibLabel, $matches, $mismatches, $notes);
 
             // 2. NIK exact match (when same subject; Zero-PII hash preferred, unmasked digits fallback)
             if (! $isDifferentSubjectPair) {
@@ -347,6 +365,377 @@ class CrossDocumentMatchService
         }
 
         return false;
+    }
+
+    /**
+     * General-purpose multi-document bundle consistency analysis for any service application
+     * (KK Baru, Tambah Anak, Rekom Nikah, Akta Kelahiran/Kematian, Pindah Domisili, Perubahan Data, dll.).
+     *
+     * @param  array<int, array{id?: int|null, filename?: string|null, jenis_dokumen?: string|null, status_final?: string|null, skor?: int|null, extraction: array<string, mixed>}>  $documents
+     * @return array{
+     *   checked: bool,
+     *   status: string,
+     *   documents_count: int,
+     *   mismatches: array<int, string>,
+     *   matches: array<int, string>,
+     *   notes: array<int, string>,
+     *   documents: array<int, array<string, mixed>>,
+     *   summary: string
+     * }
+     */
+    public function analyzeBundle(array $documents): array
+    {
+        $validDocs = array_values(array_filter($documents, static fn ($d) => is_array($d['extraction'] ?? null) && ! empty($d['extraction'])));
+        $count = count($validDocs);
+
+        if ($count < 2) {
+            return [
+                'checked' => false,
+                'status' => 'konsisten',
+                'documents_count' => $count,
+                'mismatches' => [],
+                'matches' => [],
+                'notes' => [],
+                'documents' => $this->summarizeBundleDocuments($validDocs),
+                'summary' => 'Minimal 2 dokumen yang sudah diaudit diperlukan untuk perbandingan lintas dokumen.',
+            ];
+        }
+
+        $allMatches = [];
+        $allMismatches = [];
+        $allNotes = [];
+
+        for ($i = 0; $i < $count; $i++) {
+            $docA = $validDocs[$i];
+            $labelA = $this->shortLabel((string) ($docA['jenis_dokumen'] ?? ($docA['extraction']['jenis_dokumen'] ?? '')), $docA['filename'] ?? null);
+            $rest = array_slice($validDocs, $i + 1);
+            if (empty($rest)) {
+                continue;
+            }
+            $pairRes = $this->compare($docA['extraction'], $rest);
+            foreach ($pairRes['mismatches'] as $mm) {
+                $allMismatches[] = "[{$labelA}] {$mm}";
+            }
+            foreach ($pairRes['matches'] as $m) {
+                $allMatches[] = "[{$labelA}] {$m}";
+            }
+            foreach ($pairRes['notes'] as $n) {
+                $allNotes[] = "[{$labelA}] {$n}";
+            }
+        }
+
+        $allMismatches = array_values(array_unique($allMismatches));
+        $allMatches = array_values(array_unique($allMatches));
+        $allNotes = array_values(array_unique($allNotes));
+
+        $status = ! empty($allMismatches)
+            ? 'tidak_konsisten'
+            : (! empty($allNotes) ? 'perlu_cek' : 'konsisten');
+
+        if (! empty($allMismatches)) {
+            $summary = 'Terdeteksi '.count($allMismatches).' ketidakkonsistenan antar-dokumen dari '.$count.' berkas syarat — wajib diperiksa petugas sebelum memproses layanan.';
+        } elseif (! empty($allMatches)) {
+            $summary = 'Data antar-dokumen konsisten ('.count($allMatches).' kecocokan ditemukan dari '.$count.' berkas syarat).';
+        } else {
+            $summary = $count.' berkas telah dibandingkan; tidak ditemukan bentrok data otomatis (tetap cocokkan fisik & sumber).';
+        }
+
+        return [
+            'checked' => true,
+            'status' => $status,
+            'documents_count' => $count,
+            'mismatches' => $allMismatches,
+            'matches' => $allMatches,
+            'notes' => $allNotes,
+            'documents' => $this->summarizeBundleDocuments($validDocs),
+            'summary' => $summary,
+        ];
+    }
+
+    /**
+     * Convenience helper for Eloquent Collection / iterable of DocumentScreening models.
+     * Deduplicates by attachment_id (keeps latest screening per attachment) when present.
+     *
+     * @param  iterable<int, DocumentScreening>  $screenings
+     * @return array<string, mixed>
+     */
+    public function analyzeScreenings(iterable $screenings): array
+    {
+        $byKey = [];
+        foreach ($screenings as $scr) {
+            if (! is_array($scr->ekstraksi_json) || empty($scr->ekstraksi_json)) {
+                continue;
+            }
+            $dedupeKey = $scr->attachment_id ? 'att_'.$scr->attachment_id : 'scr_'.$scr->id;
+            $existing = $byKey[$dedupeKey] ?? null;
+            if ($existing === null || (int) $scr->id > (int) ($existing['id'] ?? 0)) {
+                $byKey[$dedupeKey] = [
+                    'id' => $scr->id,
+                    'filename' => $scr->original_filename,
+                    'jenis_dokumen' => $scr->jenis_dokumen ?: ($scr->ekstraksi_json['jenis_dokumen'] ?? null),
+                    'status_final' => $scr->status_final,
+                    'skor' => $scr->skor,
+                    'extraction' => $scr->ekstraksi_json,
+                ];
+            }
+        }
+
+        return $this->analyzeBundle(array_values($byKey));
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $docs
+     * @return array<int, array<string, mixed>>
+     */
+    protected function summarizeBundleDocuments(array $docs): array
+    {
+        return array_map(static function (array $d): array {
+            $ext = is_array($d['extraction'] ?? null) ? $d['extraction'] : [];
+
+            return [
+                'id' => $d['id'] ?? null,
+                'filename' => $d['filename'] ?? null,
+                'jenis_dokumen' => $d['jenis_dokumen'] ?? ($ext['jenis_dokumen'] ?? 'Dokumen'),
+                'status_final' => $d['status_final'] ?? null,
+                'skor' => $d['skor'] ?? null,
+                'nama_lengkap' => $ext['nama_lengkap'] ?? null,
+                'tanggal_lahir' => $ext['tanggal_lahir'] ?? null,
+                'tanggal_peristiwa' => $ext['tanggal_peristiwa'] ?? null,
+                'nama_ayah' => $ext['nama_ayah'] ?? null,
+                'nama_ibu' => $ext['nama_ibu'] ?? null,
+                'anggota_count' => is_array($ext['anggota_keluarga'] ?? null) ? count($ext['anggota_keluarga']) : 0,
+            ];
+        }, $docs);
+    }
+
+    /**
+     * Compare KK family member list (anggota_keluarga) against an individual document (KTP-el, Ijazah, Akta, Surat Kematian, dll.).
+     */
+    protected function compareKkMembersWithIndividual(
+        array $kkExt,
+        array $indExt,
+        string $kkLabel,
+        string $indLabel,
+        array &$matches,
+        array &$mismatches,
+        array &$notes
+    ): void {
+        $members = is_array($kkExt['anggota_keluarga'] ?? null) ? $kkExt['anggota_keluarga'] : [];
+        if (empty($members)) {
+            return;
+        }
+
+        $indType = strtolower(trim((string) ($indExt['jenis_dokumen'] ?? '')));
+        if ($this->containsAny($indType, ['keterangan lahir', 'skl'])) {
+            return; // Newborn on SKL is not yet in KK
+        }
+
+        $indNikHash = $this->cleanHash($indExt['nik_hash'] ?? null);
+        $indName = $this->normalizeName($indExt['nama_lengkap'] ?? $indExt['nama'] ?? null);
+        $indDob = $this->parseDate($indExt['tanggal_lahir'] ?? null);
+        $indGender = $this->normalizeGender($indExt['jenis_kelamin'] ?? null);
+
+        if ($indNikHash === null && $indName === '') {
+            return;
+        }
+
+        $matchedMember = null;
+        $matchedBy = null;
+        $bestSim = 0.0;
+
+        foreach ($members as $m) {
+            if (! is_array($m)) {
+                continue;
+            }
+            $mNikHash = $this->cleanHash($m['nik_hash'] ?? null);
+            $mName = $this->normalizeName($m['nama'] ?? null);
+
+            if ($indNikHash !== null && $mNikHash !== null && hash_equals($indNikHash, $mNikHash)) {
+                $matchedMember = $m;
+                $matchedBy = 'nik';
+                break;
+            }
+
+            if ($indName !== '' && $mName !== '') {
+                $sim = $this->nameSimilarity($indName, $mName);
+                if ($sim >= 75.0 && $sim > $bestSim) {
+                    $bestSim = $sim;
+                    $matchedMember = $m;
+                    $matchedBy = 'name';
+                }
+            }
+        }
+
+        if ($matchedMember === null) {
+            if ($indName !== '') {
+                $notes[] = "Nama pada {$indLabel} tidak ditemukan dalam daftar anggota {$kkLabel} (wajar bila sedang mengurus pindah masuk / KK baru, namun wajib dicek petugas).";
+            }
+
+            return;
+        }
+
+        $mName = $this->normalizeName($matchedMember['nama'] ?? null);
+        $mNikHash = $this->cleanHash($matchedMember['nik_hash'] ?? null);
+        $mDob = $this->parseDate($matchedMember['tanggal_lahir'] ?? null);
+        $mGender = $this->normalizeGender($matchedMember['jenis_kelamin'] ?? null);
+
+        if ($matchedBy === 'nik') {
+            $matches[] = "NIK pada {$indLabel} cocok dengan anggota di {$kkLabel}.";
+            if ($indName !== '' && $mName !== '') {
+                $sim = $this->nameSimilarity($indName, $mName);
+                if ($sim < 65.0) {
+                    $mismatches[] = "NIK pada {$indLabel} cocok dengan anggota {$kkLabel}, tetapi NAMA BERBEDA ({$indName} vs {$mName}) — indikasi kuat penggantian nama / berkas tidak sinkron.";
+                } elseif ($sim >= 85.0) {
+                    $matches[] = "Nama pada {$indLabel} cocok dengan daftar anggota {$kkLabel}.";
+                }
+            }
+        } else {
+            $matches[] = "Nama pada {$indLabel} ditemukan di daftar anggota {$kkLabel} (kemiripan ".round($bestSim).'%).';
+            if ($indNikHash !== null && $mNikHash !== null && ! hash_equals($indNikHash, $mNikHash)) {
+                $mismatches[] = "Nama pada {$indLabel} cocok dengan anggota {$kkLabel}, tetapi NIK BERBEDA — wajib cocokkan di SIAK.";
+            }
+        }
+
+        if ($indDob !== null && $mDob !== null) {
+            if ($indDob === $mDob) {
+                $matches[] = "Tanggal lahir pada {$indLabel} cocok dengan daftar anggota {$kkLabel}.";
+            } else {
+                $mismatches[] = "Tanggal lahir pada {$indLabel} ({$indDob}) BERBEDA dengan daftar anggota {$kkLabel} ({$mDob}).";
+            }
+        }
+
+        if ($indGender !== null && $mGender !== null && $indGender !== $mGender) {
+            $mismatches[] = "Jenis kelamin pada {$indLabel} BERBEDA dengan daftar anggota {$kkLabel}.";
+        }
+    }
+
+    /**
+     * Compare parent names (nama_ayah / nama_ibu) on child/student docs (SKL, Akta Kelahiran, Ijazah)
+     * against parent names on KK (anggota_keluarga / nama_lengkap) or Buku Nikah (nama_lengkap & nama_pasangan).
+     */
+    protected function compareParentChildNames(
+        string $typeA,
+        array $extA,
+        string $typeB,
+        array $extB,
+        string $labelB,
+        array &$matches,
+        array &$mismatches,
+        array &$notes
+    ): void {
+        $childDocTypes = ['keterangan lahir', 'skl', 'akta kelahiran', 'ijazah'];
+        $parentDocTypes = ['keluarga', 'buku nikah', 'surat nikah', 'akta nikah', 'akta perkawinan'];
+
+        $aIsChild = $this->containsAny($typeA, $childDocTypes);
+        $bIsParent = $this->containsAny($typeB, $parentDocTypes);
+        $bIsChild = $this->containsAny($typeB, $childDocTypes);
+        $aIsParent = $this->containsAny($typeA, $parentDocTypes);
+
+        if ($aIsChild && $bIsParent) {
+            $childExt = $extA;
+            $parentExt = $extB;
+            $childLbl = $this->shortLabel($typeA, null);
+            $parentLbl = $labelB;
+        } elseif ($bIsChild && $aIsParent) {
+            $childExt = $extB;
+            $parentExt = $extA;
+            $childLbl = $labelB;
+            $parentLbl = $this->shortLabel($typeA, null);
+        } else {
+            return;
+        }
+
+        $father = $this->normalizeName($childExt['nama_ayah'] ?? null);
+        $mother = $this->normalizeName($childExt['nama_ibu'] ?? null);
+        if ($father === '' && $mother === '') {
+            return;
+        }
+
+        $parentPool = [];
+        foreach (['nama_lengkap', 'nama', 'nama_pasangan', 'nama_ayah', 'nama_ibu'] as $k) {
+            $n = $this->normalizeName($parentExt[$k] ?? null);
+            if ($n !== '') {
+                $parentPool[] = $n;
+            }
+        }
+        if (is_array($parentExt['anggota_keluarga'] ?? null)) {
+            foreach ($parentExt['anggota_keluarga'] as $m) {
+                $n = $this->normalizeName(is_array($m) ? ($m['nama'] ?? null) : null);
+                if ($n !== '') {
+                    $parentPool[] = $n;
+                }
+            }
+        }
+        $parentPool = array_values(array_unique($parentPool));
+        if (empty($parentPool)) {
+            return;
+        }
+
+        foreach (['Ayah' => $father, 'Ibu' => $mother] as $role => $pName) {
+            if ($pName === '') {
+                continue;
+            }
+            $best = 0.0;
+            foreach ($parentPool as $cand) {
+                $best = max($best, $this->nameSimilarity($pName, $cand));
+            }
+            if ($best >= 80.0) {
+                $matches[] = "Nama {$role} pada {$childLbl} cocok dengan {$parentLbl} (kemiripan ".round($best).'%).';
+            } elseif ($best < 60.0) {
+                $mismatches[] = "Nama {$role} pada {$childLbl} ({$pName}) TIDAK cocok dengan nama orang tua/pasangan di {$parentLbl} — wajib periksa kesesuaian berkas.";
+            } else {
+                $notes[] = "Ejaan Nama {$role} pada {$childLbl} sedikit berbeda dengan {$parentLbl} (kemiripan ".round($best).'%).';
+            }
+        }
+    }
+
+    /**
+     * Cross-document event chronology:
+     * - Child DOB (SKL / Akta Kelahiran) vs Marriage Date (Buku Nikah)
+     * - Death Date (Surat/Akta Kematian) vs DOB (KTP-el / KK)
+     */
+    protected function compareCrossDocumentChronology(
+        string $typeA,
+        array $extA,
+        string $typeB,
+        array $extB,
+        string $labelB,
+        array &$matches,
+        array &$mismatches,
+        array &$notes
+    ): void {
+        $childTypes = ['keterangan lahir', 'skl', 'akta kelahiran'];
+        $marriageTypes = ['buku nikah', 'surat nikah', 'akta nikah', 'akta perkawinan'];
+
+        $aIsChild = $this->containsAny($typeA, $childTypes);
+        $bIsMarriage = $this->containsAny($typeB, $marriageTypes);
+        $bIsChild = $this->containsAny($typeB, $childTypes);
+        $aIsMarriage = $this->containsAny($typeA, $marriageTypes);
+
+        if (($aIsChild && $bIsMarriage) || ($bIsChild && $aIsMarriage)) {
+            $childDob = $this->parseDate(($aIsChild ? $extA : $extB)['tanggal_lahir'] ?? null);
+            $marExt = $aIsMarriage ? $extA : $extB;
+            $marDate = $this->parseDate($marExt['tanggal_peristiwa'] ?? ($marExt['tanggal_terbit'] ?? null));
+            if ($childDob !== null && $marDate !== null) {
+                if ($childDob < $marDate) {
+                    $notes[] = "Tanggal lahir anak ({$childDob}) lebih awal dari tanggal akad nikah pada {$labelB} ({$marDate}) — pastikan keaslian tanggal nikah / status pencatatan anak.";
+                } else {
+                    $matches[] = "Kronologi tanggal lahir anak ({$childDob}) konsisten sesudah tanggal nikah ({$marDate}).";
+                }
+            }
+        }
+
+        $aIsDeath = str_contains($typeA, 'kematian');
+        $bIsDeath = str_contains($typeB, 'kematian');
+        if ($aIsDeath !== $bIsDeath) {
+            $deathExt = $aIsDeath ? $extA : $extB;
+            $otherExt = $aIsDeath ? $extB : $extA;
+            $deathDate = $this->parseDate($deathExt['tanggal_peristiwa'] ?? ($deathExt['tanggal_terbit'] ?? null));
+            $otherDob = $this->parseDate($otherExt['tanggal_lahir'] ?? null);
+            if ($deathDate !== null && $otherDob !== null && $deathDate < $otherDob) {
+                $mismatches[] = "Tanggal kematian ({$deathDate}) lebih awal dari tanggal lahir pada {$labelB} ({$otherDob}) — indikasi kuat kejanggalan tanggal.";
+            }
+        }
     }
 
     protected function shortLabel(string $type, ?string $filename): string

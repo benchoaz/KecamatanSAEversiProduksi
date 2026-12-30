@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Models\DocumentScreening;
+use App\Services\DocumentForensics\CrossDocumentMatchService;
 use App\Services\DocumentForensics\DocumentAuditPipelineService;
 use App\Services\DocumentForensics\DocumentPreprocessorService;
 use App\Services\DocumentForensics\ForensicClientService;
@@ -489,5 +490,107 @@ class DocumentAuditForgeryDetectionTest extends TestCase
         $joined = implode(' ', $res['temuan_auditor']);
         $this->assertStringContainsString('BENDOT WIJAYA', $joined);
         $this->assertStringContainsString('Helvetica', $joined);
+    }
+
+    public function test_bundle_consistency_detects_kk_member_name_swap_parent_mismatch_and_chronology(): void
+    {
+        $matcher = new CrossDocumentMatchService;
+        $wifeNikHash = DocumentAuditPipelineService::hashSensitiveIdentifier('3513165805900002', 16);
+
+        $bundle = $matcher->analyzeBundle([
+            [
+                'id' => 1,
+                'jenis_dokumen' => 'Kartu Keluarga',
+                'skor' => 85,
+                'extraction' => [
+                    'jenis_dokumen' => 'Kartu Keluarga',
+                    'nama_lengkap' => 'BUDI SANTOSO',
+                    'anggota_keluarga' => [
+                        ['nama' => 'BUDI SANTOSO', 'tanggal_lahir' => '19-05-1982', 'jenis_kelamin' => 'LAKI-LAKI', 'hubungan' => 'KEPALA KELUARGA'],
+                        ['nama' => 'SULISKA NINGSIH', 'nik_hash' => $wifeNikHash, 'tanggal_lahir' => '18-05-1990', 'jenis_kelamin' => 'PEREMPUAN', 'hubungan' => 'ISTRI'],
+                    ],
+                ],
+            ],
+            [
+                'id' => 2,
+                'jenis_dokumen' => 'KTP-el',
+                'skor' => 88,
+                'extraction' => [
+                    'jenis_dokumen' => 'KTP-el',
+                    'nama_lengkap' => 'SITI AMINAH', // same NIK hash as wife in KK, different name!
+                    'nik_hash' => $wifeNikHash,
+                    'tanggal_lahir' => '18-05-1990',
+                    'jenis_kelamin' => 'PEREMPUAN',
+                ],
+            ],
+            [
+                'id' => 3,
+                'jenis_dokumen' => 'Surat Keterangan Lahir',
+                'skor' => 82,
+                'extraction' => [
+                    'jenis_dokumen' => 'Surat Keterangan Lahir',
+                    'nama_lengkap' => 'BAYI BARU',
+                    'tanggal_lahir' => '01-01-2020',
+                    'nama_ayah' => 'JOKO WIDODO', // does not match BUDI SANTOSO in KK
+                    'nama_ibu' => 'SULISKA NINGSIH',
+                ],
+            ],
+            [
+                'id' => 4,
+                'jenis_dokumen' => 'Buku Nikah',
+                'skor' => 80,
+                'extraction' => [
+                    'jenis_dokumen' => 'Buku Nikah',
+                    'nama_lengkap' => 'BUDI SANTOSO',
+                    'nama_pasangan' => 'SULISKA NINGSIH',
+                    'tanggal_peristiwa' => '10-05-2022', // marriage date after child birth date 01-01-2020
+                ],
+            ],
+        ]);
+
+        $this->assertTrue($bundle['checked']);
+        $this->assertSame('tidak_konsisten', $bundle['status']);
+        $this->assertSame(4, $bundle['documents_count']);
+        $mismatchJoined = implode(' | ', $bundle['mismatches']);
+        $this->assertStringContainsString('NAMA BERBEDA', $mismatchJoined);
+        $this->assertStringContainsString('Nama Ayah', $mismatchJoined);
+        $notesJoined = implode(' | ', $bundle['notes']);
+        $this->assertStringContainsString('lebih awal dari tanggal akad nikah', $notesJoined);
+    }
+
+    public function test_bundle_consistency_passes_cleanly_for_consistent_documents(): void
+    {
+        $matcher = new CrossDocumentMatchService;
+        $nikHash = DocumentAuditPipelineService::hashSensitiveIdentifier('3513131504950001', 16);
+
+        $bundle = $matcher->analyzeBundle([
+            [
+                'id' => 10,
+                'jenis_dokumen' => 'KTP-el',
+                'skor' => 92,
+                'extraction' => [
+                    'jenis_dokumen' => 'KTP-el',
+                    'nama_lengkap' => 'AHMAD FAUZI',
+                    'nik_hash' => $nikHash,
+                    'tanggal_lahir' => '15-04-1995',
+                    'jenis_kelamin' => 'LAKI-LAKI',
+                ],
+            ],
+            [
+                'id' => 11,
+                'jenis_dokumen' => 'Ijazah',
+                'skor' => 90,
+                'extraction' => [
+                    'jenis_dokumen' => 'Ijazah',
+                    'nama_lengkap' => 'AHMAD FAUZI',
+                    'tanggal_lahir' => '15-04-1995',
+                ],
+            ],
+        ]);
+
+        $this->assertTrue($bundle['checked']);
+        $this->assertSame('konsisten', $bundle['status']);
+        $this->assertEmpty($bundle['mismatches']);
+        $this->assertNotEmpty($bundle['matches']);
     }
 }

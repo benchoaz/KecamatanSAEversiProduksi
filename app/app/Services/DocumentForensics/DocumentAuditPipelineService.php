@@ -85,7 +85,8 @@ class DocumentAuditPipelineService
         array $context = [],
         ?int $userId = null,
         ?int $publicServiceId = null,
-        ?int $attachmentId = null
+        ?int $attachmentId = null,
+        ?string $bundleKey = null
     ): DocumentScreening {
         $config = $this->screeningService->ensureConfigured();
         if (! in_array($config['provider'], ['gemini', 'openai'], true)) {
@@ -185,11 +186,35 @@ class DocumentAuditPipelineService
             if ($noKkHash !== null) {
                 $extraction['no_kk_hash'] = $noKkHash;
             }
+            if (! empty($extraction['anggota_keluarga']) && is_array($extraction['anggota_keluarga'])) {
+                $normalizedMembers = [];
+                foreach (array_slice($extraction['anggota_keluarga'], 0, 12) as $member) {
+                    if (! is_array($member)) {
+                        continue;
+                    }
+                    $mNikHash = self::hashSensitiveIdentifier($member['nik'] ?? null, 16);
+                    $memberRow = [
+                        'nama' => isset($member['nama']) ? mb_substr(trim((string) $member['nama']), 0, 120) : null,
+                        'nik' => isset($member['nik']) ? $this->screeningService->maskSensitiveNumbers((string) $member['nik']) : null,
+                        'tanggal_lahir' => isset($member['tanggal_lahir']) ? mb_substr(trim((string) $member['tanggal_lahir']), 0, 30) : null,
+                        'jenis_kelamin' => isset($member['jenis_kelamin']) ? mb_substr(trim((string) $member['jenis_kelamin']), 0, 20) : null,
+                        'hubungan' => isset($member['hubungan']) ? mb_substr(trim((string) $member['hubungan']), 0, 40) : null,
+                    ];
+                    if ($mNikHash !== null) {
+                        $memberRow['nik_hash'] = $mNikHash;
+                    }
+                    $normalizedMembers[] = $memberRow;
+                }
+                $extraction['anggota_keluarga'] = $normalizedMembers;
+            }
 
-            // Zero-RAM Cross-Document Matching against sibling documents in the same ticket
+            // Zero-RAM Cross-Document Matching against sibling documents in the same ticket or standalone bundle
             $crossDocResult = null;
-            if ($publicServiceId !== null) {
-                $siblings = DocumentScreening::where('public_service_id', $publicServiceId)
+            $cleanBundleKey = is_string($bundleKey) && trim($bundleKey) !== '' ? mb_substr(trim($bundleKey), 0, 48) : null;
+            if ($publicServiceId !== null || $cleanBundleKey !== null) {
+                $siblings = DocumentScreening::query()
+                    ->when($publicServiceId !== null, static fn ($q) => $q->where('public_service_id', $publicServiceId))
+                    ->when($publicServiceId === null && $cleanBundleKey !== null, static fn ($q) => $q->where('bundle_key', $cleanBundleKey))
                     ->when($attachmentId !== null, static fn ($q) => $q->where('attachment_id', '!=', $attachmentId))
                     ->whereNotNull('ekstraksi_json')
                     ->latest()
@@ -333,6 +358,7 @@ class DocumentAuditPipelineService
             $screening = DocumentScreening::create([
                 'public_service_id' => $publicServiceId,
                 'attachment_id' => $attachmentId,
+                'bundle_key' => $cleanBundleKey,
                 'uploaded_file_path' => $storedRelativePath,
                 'original_filename' => mb_substr($originalFilename, 0, 255),
                 'file_mime' => $mime,
@@ -528,6 +554,8 @@ Pemeriksaan khusus edit teks & tulisan tangan:
   4) Cek ada/tidaknya paraf & stempel koreksi (ada_paraf_koreksi). Jika menemukan salah satu indikasi di atas, WAJIB isi area_terindikasi secara spesifik (contoh: ["tanggal nikah", "tahun lahir", "nama pengantin", "nilai matematika"]) agar petugas langsung tahu titik mana yang harus diperiksa di kertas asli.
 - Pada Buku Nikah & Ijazah (SD/SMP/SMA/SMK/MA/Perguruan Tinggi): ekstrak nisn (10 digit) dan no_ijazah jika Ijazah; periksa apakah pasfoto tertimpa sebagian oleh stempel KUA (Buku Nikah) atau cap tiga jari/stempel instansi (Ijazah). Bila pasfoto tampak bersih menempel di atas stempel yang terpotong/terputus di tepi foto, WAJIB set pasfoto_tidak_tertimpa_stempel = true.
 - Untuk Buku Nikah, Surat/Akta Kematian, atau Ijazah: isi data_ekstraksi.tanggal_peristiwa dengan tanggal akad nikah (Buku Nikah), tanggal kematian (Surat/Akta Kematian), atau tanggal kelulusan (Ijazah) bila tertulis.
+- Untuk Kartu Keluarga (KK): selain mengisi nama_lengkap & nik dengan Kepala Keluarga (baris 1), isi juga array anggota_keluarga untuk seluruh baris anggota yang terisi (maks 10 baris: nama, nik, tanggal_lahir, jenis_kelamin, hubungan).
+- Untuk SKL, Akta Kelahiran, Ijazah, atau Buku Nikah: isi nama_ayah, nama_ibu, dan/atau nama_pasangan bila tertulis di dokumen.
 - Periksa watermark/teks penanda tidak resmi (SIMULASI, SPECIMEN, CONTOH, SAMPLE, BUKAN DOKUMEN RESMI, TEST, DRAFT) di mana pun termasuk teks miring/transparan/merah. Bila ada, WAJIB skor_visual 0-5.
 - Periksa ciri template/generator AI: font angka tidak standar, campuran font, tata letak tabel tidak sesuai blanko resmi, teks 'ditandatangani elektronik' tanpa unsur resmi.
 
@@ -566,6 +594,10 @@ Keluarkan HANYA JSON valid:
     "nisn": null,
     "no_ijazah": null,
     "nama_lengkap": null,
+    "nama_ayah": null,
+    "nama_ibu": null,
+    "nama_pasangan": null,
+    "anggota_keluarga": [],
     "tempat_lahir": null,
     "tanggal_lahir": null,
     "tanggal_peristiwa": null,

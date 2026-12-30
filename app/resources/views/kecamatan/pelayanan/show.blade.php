@@ -759,6 +759,56 @@
                     </div>
 
                     <div class="da-panel-body">
+                        @if(!empty($bundleConsistency['checked']))
+                            @php
+                                $bcStatus = $bundleConsistency['status'] ?? 'konsisten';
+                                $bcBg = $bcStatus === 'tidak_konsisten'
+                                    ? 'background:#fef2f2;border:1px solid #fecaca;color:#991b1b;'
+                                    : ($bcStatus === 'perlu_cek'
+                                        ? 'background:#fffbeb;border:1px solid #fde68a;color:#92400e;'
+                                        : 'background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;');
+                                $bcIcon = $bcStatus === 'tidak_konsisten'
+                                    ? 'fa-triangle-exclamation'
+                                    : ($bcStatus === 'perlu_cek' ? 'fa-circle-exclamation' : 'fa-check-double');
+                                $bcTitle = $bcStatus === 'tidak_konsisten'
+                                    ? 'Peringatan Ketidakkonsistenan Antar-Dokumen Syarat'
+                                    : ($bcStatus === 'perlu_cek'
+                                        ? 'Catatan Perbandingan Antar-Dokumen Syarat'
+                                        : 'Dokumen Syarat Konsisten Lintas Berkas');
+                            @endphp
+                            <div class="rounded-3 p-3 mb-3 small" style="{{ $bcBg }}">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                                    <div class="fw-bold"><i class="fas {{ $bcIcon }} me-1"></i>{{ $bcTitle }}</div>
+                                    <span class="badge bg-white text-dark border">{{ (int) ($bundleConsistency['documents_count'] ?? 0) }} berkas dibandingkan</span>
+                                </div>
+                                <div class="mb-2">{{ $bundleConsistency['summary'] ?? '' }}</div>
+                                @if(!empty($bundleConsistency['mismatches']))
+                                    <div class="fw-semibold mb-1">Ketidakkonsistenan (Wajib Cek Petugas):</div>
+                                    <ul class="ps-3 mb-2">
+                                        @foreach($bundleConsistency['mismatches'] as $mm)
+                                            <li>{{ $mm }}</li>
+                                        @endforeach
+                                    </ul>
+                                @endif
+                                @if(!empty($bundleConsistency['notes']))
+                                    <div class="fw-semibold mb-1">Catatan Tambahan:</div>
+                                    <ul class="ps-3 mb-2">
+                                        @foreach($bundleConsistency['notes'] as $nt)
+                                            <li>{{ $nt }}</li>
+                                        @endforeach
+                                    </ul>
+                                @endif
+                                @if(!empty($bundleConsistency['matches']))
+                                    <div class="fw-semibold mb-1">Atribut yang Cocok:</div>
+                                    <ul class="ps-3 mb-0">
+                                        @foreach(array_slice($bundleConsistency['matches'], 0, 5) as $mt)
+                                            <li>{{ $mt }}</li>
+                                        @endforeach
+                                    </ul>
+                                @endif
+                            </div>
+                        @endif
+
                         {{-- Inline Add Attachment Form --}}
                         @php $uploadHasErrors = $errors->has('label') || $errors->has('file'); @endphp
                         <div class="collapse mb-3 {{ $uploadHasErrors ? 'show' : '' }}" id="daUploadCollapse">
