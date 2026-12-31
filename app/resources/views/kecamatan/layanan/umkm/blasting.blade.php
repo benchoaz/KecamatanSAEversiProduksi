@@ -13,10 +13,18 @@
             return ['state' => 'missing', 'label' => 'Belum Konek', 'bg' => '#f1f5f9', 'color' => '#475569', 'warn' => null];
         }
         $exp = $acc->token_expires_at ?? null;
+        $isTikTok = ($acc->platform ?? '') === 'tiktok';
+        $hasRefresh = $isTikTok && ! empty($acc->refresh_token);
         if ($exp && $exp->isPast()) {
-            return ['state' => 'expired', 'label' => 'Token Kedaluwarsa', 'bg' => '#fef2f2', 'color' => '#991b1b', 'warn' => 'Kedaluwarsa '.$exp->diffForHumans()];
+            return [
+                'state' => 'expired',
+                'label' => 'Token Kedaluwarsa',
+                'bg' => '#fef2f2',
+                'color' => '#991b1b',
+                'warn' => $hasRefresh ? 'Sesi perlu disegarkan — klik Uji Koneksi' : 'Kedaluwarsa '.$exp->diffForHumans(),
+            ];
         }
-        if ($exp && $exp->diffInDays(now(), false) >= -7) {
+        if (! $hasRefresh && $exp && (int) now()->diffInDays($exp, false) <= 7) {
             return ['state' => 'expiring', 'label' => 'Segera Habis', 'bg' => '#fffbeb', 'color' => '#92400e', 'warn' => 'Berakhir '.$exp->format('d M Y')];
         }
         if ($acc->is_active) {
@@ -146,21 +154,24 @@
                 <span class="fw-semibold text-slate-600 me-1" style="font-size:0.76rem;"><i class="fas fa-plug me-1 text-slate-400"></i>Status Koneksi:</span>
 
                 <span class="badge rounded-pill fw-semibold d-inline-flex align-items-center gap-1 py-1 px-2"
+                      data-top-badge="facebook"
                       style="background:{{ $fbHealth['bg'] }};color:{{ $fbHealth['color'] }};font-size:0.72rem;"
                       title="{{ $fbHealth['warn'] ?? ($fbAcc?->updated_at ? 'Diperbarui '.$fbAcc->updated_at->diffForHumans() : 'Facebook Page') }}">
-                    <i class="fab fa-facebook"></i> FB: {{ $fbHealth['label'] }}
+                    <i class="fab fa-facebook"></i> <span data-top-badge-text="facebook">FB: {{ $fbHealth['label'] }}</span>
                 </span>
 
                 <span class="badge rounded-pill fw-semibold d-inline-flex align-items-center gap-1 py-1 px-2"
+                      data-top-badge="instagram"
                       style="background:{{ $igHealth['bg'] }};color:{{ $igHealth['color'] }};font-size:0.72rem;"
                       title="{{ $igHealth['warn'] ?? ($igAcc?->updated_at ? 'Diperbarui '.$igAcc->updated_at->diffForHumans() : 'Instagram Profesional') }}">
-                    <i class="fab fa-instagram"></i> IG: {{ $igHealth['label'] }}
+                    <i class="fab fa-instagram"></i> <span data-top-badge-text="instagram">IG: {{ $igHealth['label'] }}</span>
                 </span>
 
                 <span class="badge rounded-pill fw-semibold d-inline-flex align-items-center gap-1 py-1 px-2"
+                      data-top-badge="tiktok"
                       style="background:{{ $ttHealth['bg'] }};color:{{ $ttHealth['color'] }};font-size:0.72rem;"
                       title="{{ $ttHealth['warn'] ?? 'TikTok '.$ttModeLabel }}">
-                    <i class="fab fa-tiktok"></i> TikTok: {{ $ttModeLabel }}
+                    <i class="fab fa-tiktok"></i> <span data-top-badge-text="tiktok">TikTok: {{ $ttModeLabel }}</span>
                 </span>
 
                 <span class="badge rounded-pill fw-semibold d-inline-flex align-items-center gap-1 py-1 px-2"
@@ -168,11 +179,11 @@
                     <i class="fas fa-key"></i> AI: {{ $aiActive ? strtoupper((string) ($profile?->umkm_ai_provider ?: 'gemini')).' Aktif' : 'Template Lokal' }}
                 </span>
 
-                @if($hasTokenWarning)
-                    <span class="badge rounded-pill fw-semibold py-1 px-2" style="background:#fef2f2;color:#991b1b;font-size:0.71rem;">
-                        <i class="fas fa-exclamation-triangle me-1"></i>Periksa masa berlaku token
-                    </span>
-                @endif
+                <span id="topTokenWarningBadge"
+                      class="badge rounded-pill fw-semibold py-1 px-2 {{ $hasTokenWarning ? '' : 'd-none' }}"
+                      style="background:#fef2f2;color:#991b1b;font-size:0.71rem;">
+                    <i class="fas fa-exclamation-triangle me-1"></i>Periksa masa berlaku token
+                </span>
             </div>
 
             <button class="btn btn-outline-secondary btn-sm rounded-3 py-1 px-3 fw-semibold"
@@ -246,7 +257,10 @@
                                                         {{ $row['handle'] }} <i class="fas fa-external-link-alt ms-1" style="font-size:0.65rem;"></i>
                                                     </a>
                                                 </div>
-                                                <span class="badge" style="background:{{ $h['bg'] }};color:{{ $h['color'] }};font-size:0.7rem;">
+                                                <span class="badge"
+                                                      data-card-badge="{{ $row['key'] }}"
+                                                      data-has-warn="{{ !empty($h['warn']) ? '1' : '0' }}"
+                                                      style="background:{{ $h['bg'] }};color:{{ $h['color'] }};font-size:0.7rem;">
                                                     {{ $h['label'] }}
                                                 </span>
                                             </div>
@@ -273,9 +287,17 @@
                                                 @php
                                                     $ttMeta = is_array($acc?->meta) ? $acc->meta : [];
                                                     $hasTtSecret = ! empty($ttMeta['client_secret_enc']);
+                                                    $ttEnv = $tiktokClientEnv ?? 'unconfigured';
                                                 @endphp
                                                 <div class="mb-2">
-                                                    <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.72rem;">Mode Posting TikTok</label>
+                                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                                        <label class="form-label mb-0 fw-semibold text-slate-600" style="font-size:0.72rem;">Mode Posting TikTok</label>
+                                                        @if($ttEnv === 'sandbox')
+                                                            <span class="badge" style="background:#fef3c7;color:#92400e;font-size:0.65rem;" title="Menggunakan Sandbox Client Key (sb...)">Key: Sandbox</span>
+                                                        @elseif($ttEnv === 'production')
+                                                            <span class="badge" style="background:#dcfce7;color:#166534;font-size:0.65rem;" title="Menggunakan Production Client Key">Key: Production</span>
+                                                        @endif
+                                                    </div>
                                                     <select name="accounts[tiktok][audit_status]" class="form-select form-select-sm">
                                                         <option value="manual_pack" {{ ($acc?->audit_status ?? 'manual_pack') === 'manual_pack' ? 'selected' : '' }}>Paket 1-Klik WA Admin</option>
                                                         <option value="inbox_draft" {{ ($acc?->audit_status ?? '') === 'inbox_draft' ? 'selected' : '' }}>Upload ke Draf TikTok (Inbox)</option>
@@ -321,15 +343,15 @@
                                                 <input type="hidden" name="accounts[{{ $row['key'] }}][audit_status]" value="{{ $acc?->audit_status ?? 'ready' }}">
                                             @endif
 
-                                            @if($acc?->updated_at || $h['warn'])
-                                                <div class="text-slate-500 mt-auto pb-1" style="font-size:0.7rem;">
-                                                    @if($h['warn'])
-                                                        <span class="text-danger fw-semibold"><i class="fas fa-exclamation-circle me-1"></i>{{ $h['warn'] }}</span>
-                                                    @elseif($acc?->updated_at)
-                                                        Diperbarui: {{ $acc->updated_at->format('d M Y H:i') }}
-                                                    @endif
-                                                </div>
-                                            @endif
+                                            <div class="text-slate-500 mt-auto pb-1" data-card-meta="{{ $row['key'] }}" style="font-size:0.7rem;">
+                                                @if($h['warn'])
+                                                    <span class="text-danger fw-semibold"><i class="fas fa-exclamation-circle me-1"></i>{{ $h['warn'] }}</span>
+                                                @elseif($row['key'] === 'tiktok' && !empty($acc?->refresh_token) && !empty($acc?->access_token))
+                                                    OAuth aktif (Auto-refresh){{ $acc?->updated_at ? ' · '.$acc->updated_at->format('d M H:i') : '' }}
+                                                @elseif($acc?->updated_at)
+                                                    Diperbarui: {{ $acc->updated_at->format('d M Y H:i') }}
+                                                @endif
+                                            </div>
 
                                             <div class="d-flex justify-content-between align-items-center pt-2 mt-auto border-top">
                                                 <div class="form-check form-switch mb-0">
@@ -1188,6 +1210,41 @@ document.querySelectorAll('.btn-test-social').forEach(btn => {
             const data = await resp.json();
             alertBox.className = 'alert small rounded-3 py-2 px-3 mb-3 ' + (data.success ? 'alert-success' : 'alert-warning');
             alertBox.textContent = '[' + platform.toUpperCase() + '] ' + (data.message || (data.success ? 'Koneksi OK.' : 'Koneksi gagal.'));
+            if (data.health) {
+                const cardBadge = document.querySelector(`[data-card-badge="${platform}"]`);
+                if (cardBadge) {
+                    cardBadge.textContent = data.health.label;
+                    cardBadge.style.background = data.health.bg;
+                    cardBadge.style.color = data.health.color;
+                    cardBadge.dataset.hasWarn = data.health.warn ? '1' : '0';
+                }
+                const cardMeta = document.querySelector(`[data-card-meta="${platform}"]`);
+                if (cardMeta) {
+                    cardMeta.innerHTML = '';
+                    if (data.health.warn) {
+                        const span = document.createElement('span');
+                        span.className = 'text-danger fw-semibold';
+                        span.innerHTML = '<i class="fas fa-exclamation-circle me-1"></i>';
+                        span.appendChild(document.createTextNode(data.health.warn));
+                        cardMeta.appendChild(span);
+                    } else if (data.health.meta_note) {
+                        cardMeta.textContent = data.health.meta_note;
+                    }
+                }
+                const topBadge = document.querySelector(`[data-top-badge="${platform}"]`);
+                const topBadgeText = document.querySelector(`[data-top-badge-text="${platform}"]`);
+                if (topBadge && topBadgeText) {
+                    topBadge.style.background = data.health.bg;
+                    topBadge.style.color = data.health.color;
+                    const prefix = platform === 'facebook' ? 'FB' : (platform === 'instagram' ? 'IG' : 'TikTok');
+                    topBadgeText.textContent = prefix + ': ' + (data.health.top_label || data.health.label);
+                }
+                const warnBanner = document.getElementById('topTokenWarningBadge');
+                if (warnBanner) {
+                    const anyWarn = Array.from(document.querySelectorAll('[data-card-badge]')).some(el => el.dataset.hasWarn === '1');
+                    warnBanner.classList.toggle('d-none', !anyWarn);
+                }
+            }
             alertBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         } catch (err) {
             alertBox.className = 'alert alert-danger small rounded-3 py-2 px-3 mb-3';

@@ -108,6 +108,18 @@
                             </a>
                         </li>
                     @endif
+                    <li>
+                        <a href="{{ route('legal.privacy') }}" class="text-slate-200 hover:text-white transition-colors inline-flex items-center gap-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                            <span>Kebijakan Privasi</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{{ route('legal.terms') }}" class="text-slate-200 hover:text-white transition-colors inline-flex items-center gap-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                            <span>Ketentuan Layanan</span>
+                        </a>
+                    </li>
                 </ul>
             </div>
 
@@ -156,8 +168,19 @@
         </div>
 
         {{-- Bottom Bar Bersih (Tanpa Badge AI Slop) --}}
-        <div class="pt-6 pl-0 sm:pl-16 lg:pl-16 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-slate-300">
-            <p>&copy; {{ date('Y') }} Pemerintah {{ $regionFull }}, Kabupaten Probolinggo.</p>
+        <div class="pt-6 pl-0 sm:pl-16 lg:pl-16 flex flex-col lg:flex-row justify-between items-center gap-3 text-xs text-slate-300">
+            <div class="flex flex-col sm:flex-row items-center gap-2 sm:gap-4 text-center sm:text-left">
+                <p>&copy; {{ date('Y') }} Pemerintah {{ $regionFull }}, Kabupaten Probolinggo.</p>
+                <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                    <a href="{{ route('legal.privacy') }}" class="text-slate-200 hover:text-white underline underline-offset-4 transition-colors">
+                        Kebijakan Privasi (Privacy Policy)
+                    </a>
+                    <span class="text-slate-600" aria-hidden="true">&middot;</span>
+                    <a href="{{ route('legal.terms') }}" class="text-slate-200 hover:text-white underline underline-offset-4 transition-colors">
+                        Ketentuan Layanan (Terms of Service)
+                    </a>
+                </div>
+            </div>
             <p>Aksesibilitas: tekan <kbd class="px-1.5 py-0.5 bg-slate-800 border border-slate-600 rounded text-white">Alt</kbd> + <kbd class="px-1.5 py-0.5 bg-slate-800 border border-slate-600 rounded text-white">A</kbd> untuk membuka menu disabilitas.</p>
         </div>
     </div>

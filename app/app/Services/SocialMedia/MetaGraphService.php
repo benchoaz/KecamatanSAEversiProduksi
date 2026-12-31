@@ -101,6 +101,8 @@ class MetaGraphService
      */
     public function publishFacebookPhoto(string $pageId, string $token, string $imageUrl, string $caption): array
     {
+        $imageUrl = app(SocialMediaUrlNormalizer::class)->ensureCompatibleImagePublicUrl($imageUrl, false) ?? $imageUrl;
+
         try {
             $pageToken = $this->resolvePageAccessToken($pageId, $token);
             $resp = $this->client(30)->post("https://graph.facebook.com/{$this->graphVersion}/{$pageId}/photos", [
@@ -169,6 +171,8 @@ class MetaGraphService
      */
     public function publishInstagramPhoto(string $igId, string $token, string $imageUrl, string $caption, bool $isAiGenerated = false): array
     {
+        $imageUrl = app(SocialMediaUrlNormalizer::class)->ensureCompatibleImagePublicUrl($imageUrl, true) ?? $imageUrl;
+
         try {
             $payload = [
                 'image_url' => $imageUrl,
@@ -225,7 +229,11 @@ class MetaGraphService
      */
     public function publishInstagramCarousel(string $igId, string $token, array $imageUrls, string $caption): array
     {
-        $urls = array_values(array_slice(array_filter($imageUrls), 0, 10));
+        $normalizer = app(SocialMediaUrlNormalizer::class);
+        $urls = array_values(array_slice(array_filter(array_map(
+            fn ($u) => $normalizer->ensureCompatibleImagePublicUrl((string) $u, true),
+            $imageUrls
+        )), 0, 10));
         if (count($urls) < 2) {
             return ['success' => false, 'message' => 'IG Carousel memerlukan minimal 2 gambar.'];
         }
@@ -299,6 +307,8 @@ class MetaGraphService
      */
     public function publishFacebookVideo(string $pageId, string $token, string $videoUrl, string $description): array
     {
+        $videoUrl = app(SocialMediaUrlNormalizer::class)->toPublicUrl($videoUrl) ?? $videoUrl;
+
         try {
             $pageToken = $this->resolvePageAccessToken($pageId, $token);
             $resp = $this->client(60)->post("https://graph.facebook.com/{$this->graphVersion}/{$pageId}/videos", [
@@ -333,6 +343,8 @@ class MetaGraphService
      */
     public function publishInstagramReel(string $igId, string $token, string $videoUrl, string $caption): array
     {
+        $videoUrl = app(SocialMediaUrlNormalizer::class)->toPublicUrl($videoUrl) ?? $videoUrl;
+
         try {
             $createResp = $this->client(45)->post("https://graph.facebook.com/{$this->graphVersion}/{$igId}/media", [
                 'media_type' => 'REELS',

@@ -3,6 +3,7 @@
 namespace App\Services\SocialMedia;
 
 use App\Models\SocialMediaAccount;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -152,11 +153,60 @@ class TikTokPostingService
     }
 
     /**
+     * Detect whether the configured TikTok Client Key belongs to Sandbox (sb...) or Production.
+     */
+    public function detectClientEnvironment(?SocialMediaAccount $account = null): string
+    {
+        $creds = $this->getClientCredentials($account);
+        $key = strtolower($creds['client_key']);
+        if ($key === '') {
+            return 'unconfigured';
+        }
+
+        return str_starts_with($key, 'sb') ? 'sandbox' : 'production';
+    }
+
+    /**
+     * Proactively refresh an expired/expiring TikTok OAuth token when refresh_token is available.
+     * Protected by a 5-minute failure cooldown so dashboard page loads stay fast if TikTok API is unreachable.
+     */
+    public function proactiveRefreshIfNeeded(?SocialMediaAccount $account): bool
+    {
+        if (! $account || ($account->audit_status ?? 'manual_pack') === 'manual_pack') {
+            return false;
+        }
+
+        if (empty($account->refresh_token) || ! $account->token_expires_at) {
+            return false;
+        }
+
+        if (! $account->token_expires_at->copy()->subMinutes(10)->isPast()) {
+            return true;
+        }
+
+        $cooldownKey = 'tiktok_proactive_refresh_fail:'.($account->id ?: 'default');
+        if (Cache::has($cooldownKey)) {
+            return false;
+        }
+
+        $res = $this->refreshAccessToken($account);
+        if ($res['success'] ?? false) {
+            $account->refresh();
+
+            return true;
+        }
+
+        Cache::put($cooldownKey, true, now()->addMinutes(5));
+
+        return false;
+    }
+
+    /**
      * Ensure access_token is fresh before calling TikTok API.
      */
     protected function ensureFreshToken(SocialMediaAccount $account): string
     {
-        if ($account->token_expires_at && $account->token_expires_at->subMinutes(5)->isPast() && ! empty($account->refresh_token)) {
+        if ($account->token_expires_at && $account->token_expires_at->copy()->subMinutes(5)->isPast() && ! empty($account->refresh_token)) {
             $this->refreshAccessToken($account);
             $account->refresh();
         }
@@ -224,6 +274,16 @@ class TikTokPostingService
             return ['success' => false, 'message' => 'URL poster vertikal publik tidak tersedia.'];
         }
 
+        $normalizer = app(SocialMediaUrlNormalizer::class);
+        $normalizedUrls = array_values(array_filter(array_map(
+            fn ($u) => $normalizer->ensureCompatibleImagePublicUrl((string) $u, true),
+            $publicImageUrls
+        )));
+
+        if (empty($normalizedUrls)) {
+            return ['success' => false, 'message' => 'URL gambar publik HTTPS untuk TikTok tidak valid.'];
+        }
+
         try {
             $resp = Http::timeout(25)
                 ->withOptions(['force_ip_resolve' => 'v4'])
@@ -236,7 +296,7 @@ class TikTokPostingService
                     'source_info' => [
                         'source' => 'PULL_FROM_URL',
                         'photo_cover_index' => 0,
-                        'photo_images' => array_values($publicImageUrls),
+                        'photo_images' => $normalizedUrls,
                     ],
                     'post_mode' => 'MEDIA_UPLOAD',
                     'media_type' => 'PHOTO',
@@ -271,6 +331,8 @@ class TikTokPostingService
         if ($token === '') {
             return ['success' => false, 'message' => 'Token OAuth TikTok belum terhubung.'];
         }
+
+        $publicVideoUrl = app(SocialMediaUrlNormalizer::class)->toPublicUrl($publicVideoUrl) ?? $publicVideoUrl;
 
         // 1. Prefer direct FILE_UPLOAD if the video resides in our local public storage disk
         $localPath = $this->resolveLocalPublicVideoPath($publicVideoUrl);

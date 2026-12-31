@@ -35,7 +35,7 @@ use Illuminate\Support\Str;
 
 class UmkmBlastingController extends Controller
 {
-    public function index(Request $request, UmkmBlastingService $blastingService)
+    public function index(Request $request, UmkmBlastingService $blastingService, TikTokPostingService $tiktokService)
     {
         $profile = AppProfile::first();
         $candidates = $blastingService->getFairRotationCandidates(10);
@@ -120,6 +120,11 @@ class UmkmBlastingController extends Controller
         }
 
         $socialAccounts = SocialMediaAccount::orderBy('platform')->get()->keyBy('platform');
+        $ttAccount = $socialAccounts->get('tiktok');
+        if ($ttAccount instanceof SocialMediaAccount) {
+            $tiktokService->proactiveRefreshIfNeeded($ttAccount);
+        }
+        $tiktokClientEnv = $tiktokService->detectClientEnvironment($ttAccount instanceof SocialMediaAccount ? $ttAccount : null);
         $posterPresets = UmkmPhotoStudioService::presetOptions();
         $campaignUmkmIds = UmkmBlastCampaign::whereNotNull('umkm_id')->distinct()->pluck('umkm_id');
         $promptUmkms = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->select('id', 'umkm_id', 'nama_produk', 'foto_produk')])
@@ -172,6 +177,7 @@ class UmkmBlastingController extends Controller
             'platformClicks',
             'platformBreakdown',
             'socialAccounts',
+            'tiktokClientEnv',
             'posterPresets',
             'promptStudio',
             'seasonalHashtags',
@@ -753,9 +759,14 @@ class UmkmBlastingController extends Controller
         ]);
 
         $account = SocialMediaAccount::where('platform', $platform)->first();
+        $hasOverrides = $request->filled('external_account_id')
+            || $request->filled('access_token')
+            || $request->filled('audit_status');
 
-        // Probe current form inputs in-memory even if account row hasn't been saved yet
-        $probe = $account ? clone $account : new SocialMediaAccount(['platform' => $platform]);
+        // Use real Eloquent model when no unsaved form overrides are supplied so auto-refreshed OAuth tokens persist cleanly
+        $probe = (! $hasOverrides && $account)
+            ? $account
+            : ($account ? clone $account : new SocialMediaAccount(['platform' => $platform]));
         if ($request->filled('external_account_id')) {
             $probe->external_account_id = trim((string) $validated['external_account_id']);
         }
@@ -776,25 +787,32 @@ class UmkmBlastingController extends Controller
                 return response()->json([
                     'success' => true,
                     'message' => 'Mode aktif: Paket 1-Klik WA Admin. Siap dipakai tanpa menunggu audit TikTok.',
+                    'health' => $this->computeAccountTokenHealth($probe),
                 ]);
             }
             if (empty($probe->access_token)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Token OAuth TikTok belum terhubung. Isi Client Key & Client Secret lalu klik "Hubungkan TikTok (OAuth)".',
+                    'health' => $this->computeAccountTokenHealth($probe),
                 ], 422);
             }
 
             $userRes = $tiktok->fetchUserInfo($probe);
+            $freshProbe = (! $hasOverrides && $account) ? ($account->fresh() ?? $probe) : $probe;
             if (! ($userRes['success'] ?? false)) {
+                $userRes['health'] = $this->computeAccountTokenHealth($freshProbe);
+
                 return response()->json($userRes, 422);
             }
 
-            $direct = $tiktok->canDirectPost($probe) ? 'Direct Post Aktif (Approved)' : 'Upload ke Draf Inbox (video.upload)';
+            $direct = $tiktok->canDirectPost($freshProbe) ? 'Direct Post Aktif (Approved)' : 'Upload ke Draf Inbox (video.upload)';
 
             return response()->json([
                 'success' => true,
                 'message' => ($userRes['message'] ?? 'TikTok terhubung.')." — {$direct}.{$saveReminder}",
+                'health' => $this->computeAccountTokenHealth($freshProbe),
+                'client_env' => $tiktok->detectClientEnvironment($freshProbe),
             ]);
         }
 
@@ -802,8 +820,102 @@ class UmkmBlastingController extends Controller
         if (($result['success'] ?? false) && $saveReminder !== '') {
             $result['message'] = ($result['message'] ?? 'Terhubung.').$saveReminder;
         }
+        $result['health'] = $this->computeAccountTokenHealth((! $hasOverrides && $account) ? ($account->fresh() ?? $probe) : $probe);
 
         return response()->json($result, ($result['success'] ?? false) ? 200 : 422);
+    }
+
+    /**
+     * Compute consistent UI token health badge & metadata (Carbon 3 safe, TikTok refresh_token aware).
+     *
+     * @return array{state: string, label: string, top_label: string, bg: string, color: string, warn: ?string, meta_note: string}
+     */
+    protected function computeAccountTokenHealth(?SocialMediaAccount $acc): array
+    {
+        $isTikTok = ($acc?->platform ?? '') === 'tiktok';
+        $ttModeLabel = match ($acc?->audit_status ?? 'manual_pack') {
+            'approved' => 'Direct Post',
+            'inbox_draft' => 'Draf Inbox',
+            default => 'Mode WA',
+        };
+
+        if ($isTikTok && ($acc?->audit_status ?? 'manual_pack') === 'manual_pack') {
+            return [
+                'state' => 'manual',
+                'label' => 'Mode WA',
+                'top_label' => 'Mode WA',
+                'bg' => '#f1f5f9',
+                'color' => '#334155',
+                'warn' => null,
+                'meta_note' => $acc?->updated_at ? 'Diperbarui: '.$acc->updated_at->format('d M Y H:i') : 'Mode Paket WA Admin',
+            ];
+        }
+
+        if (! $acc || empty($acc->access_token)) {
+            return [
+                'state' => 'missing',
+                'label' => 'Belum Konek',
+                'top_label' => 'Belum Konek',
+                'bg' => '#f1f5f9',
+                'color' => '#475569',
+                'warn' => null,
+                'meta_note' => 'Token belum dihubungkan',
+            ];
+        }
+
+        $exp = $acc->token_expires_at ?? null;
+        $hasRefresh = $isTikTok && ! empty($acc->refresh_token);
+
+        if ($exp && $exp->isPast()) {
+            return [
+                'state' => 'expired',
+                'label' => 'Token Kedaluwarsa',
+                'top_label' => $isTikTok ? $ttModeLabel.' (Perlu Refresh)' : 'Token Kedaluwarsa',
+                'bg' => '#fef2f2',
+                'color' => '#991b1b',
+                'warn' => $hasRefresh ? 'Sesi perlu disegarkan — klik Uji Koneksi' : 'Kedaluwarsa '.$exp->diffForHumans(),
+                'meta_note' => 'Kedaluwarsa '.$exp->diffForHumans(),
+            ];
+        }
+
+        // TikTok access_token lives 2-24h by design and auto-renews via 365-day refresh_token
+        if (! $hasRefresh && $exp && (int) now()->diffInDays($exp, false) <= 7) {
+            return [
+                'state' => 'expiring',
+                'label' => 'Segera Habis',
+                'top_label' => 'Segera Habis',
+                'bg' => '#fffbeb',
+                'color' => '#92400e',
+                'warn' => 'Berakhir '.$exp->format('d M Y'),
+                'meta_note' => 'Berakhir '.$exp->format('d M Y'),
+            ];
+        }
+
+        if ($acc->is_active) {
+            $note = $hasRefresh
+                ? 'OAuth aktif (Auto-refresh)'.($acc->updated_at ? ' · '.$acc->updated_at->format('d M H:i') : '')
+                : ($acc->updated_at ? 'Diperbarui: '.$acc->updated_at->format('d M Y H:i') : 'Aktif');
+
+            return [
+                'state' => 'active',
+                'label' => 'Aktif',
+                'top_label' => $isTikTok ? $ttModeLabel : 'Aktif',
+                'bg' => '#dcfce7',
+                'color' => '#166534',
+                'warn' => null,
+                'meta_note' => $note,
+            ];
+        }
+
+        return [
+            'state' => 'ready',
+            'label' => 'Token Siap',
+            'top_label' => $isTikTok ? $ttModeLabel : 'Token Siap',
+            'bg' => '#e0f2fe',
+            'color' => '#075985',
+            'warn' => null,
+            'meta_note' => $acc->updated_at ? 'Diperbarui: '.$acc->updated_at->format('d M Y H:i') : 'Token tersimpan',
+        ];
     }
 
     public function tiktokConnect(Request $request, TikTokPostingService $tiktok)

@@ -12,7 +12,9 @@ use App\Services\News\Publishers\LaravelCmsSessionPublisher;
 use App\Services\News\Publishers\WebhookPublisher;
 use App\Services\News\Publishers\WordPressRestPublisher;
 use App\Services\SocialMedia\MetaGraphService;
+use App\Services\SocialMedia\SocialMediaUrlNormalizer;
 use App\Services\SocialMedia\TikTokPostingService;
+use Illuminate\Support\Facades\Storage;
 
 class NewsDistributionOrchestrator
 {
@@ -53,6 +55,7 @@ class NewsDistributionOrchestrator
 
                 if ($existing && $existing->status === NewsDistributionLog::STATUS_PUBLISHED) {
                     $logs[] = $existing;
+
                     continue;
                 }
 
@@ -95,6 +98,7 @@ class NewsDistributionOrchestrator
 
                 if ($existing && $existing->status === NewsDistributionLog::STATUS_PUBLISHED) {
                     $logs[] = $existing;
+
                     continue;
                 }
 
@@ -230,7 +234,8 @@ class NewsDistributionOrchestrator
             }
         }
         $captions = is_array($berita->social_captions) ? $berita->social_captions : [];
-        $publicUrl = route('public.berita.show', $berita->slug);
+        $normalizer = app(SocialMediaUrlNormalizer::class);
+        $publicUrl = rtrim($normalizer->resolveBaseUrl(), '/').'/berita/'.$berita->slug;
         $fallbackCaption = $berita->judul."\n\n".($berita->ringkasan ?: strip_tags(mb_substr((string) $berita->konten, 0, 200)))."\n\nSelengkapnya: {$publicUrl}";
         $caption = trim((string) ($captions[$platform] ?? $fallbackCaption));
 
@@ -238,10 +243,10 @@ class NewsDistributionOrchestrator
             $caption .= "\n\nBaca selengkapnya: {$publicUrl}";
         }
 
-        $imageUrl = $berita->thumbnail_url;
-        $baseUrl = rtrim((string) (\App\Models\AppProfile::first()?->public_url ?: config('app.url')), '/');
-        $videoUrl = (! empty($berita->social_video_path) && \Illuminate\Support\Facades\Storage::disk('public')->exists($berita->social_video_path))
-            ? "{$baseUrl}/storage/{$berita->social_video_path}"
+        $imageUrls = $normalizer->resolveBeritaImageUrls($berita, $platform, true);
+        $imageUrl = $imageUrls[0] ?? '';
+        $videoUrl = (! empty($berita->social_video_path) && Storage::disk('public')->exists($berita->social_video_path))
+            ? $normalizer->toPublicUrl($berita->social_video_path)
             : null;
 
         try {
@@ -258,10 +263,20 @@ class NewsDistributionOrchestrator
                     ];
                 }
 
+                if (! $videoUrl && $imageUrl === '') {
+                    return [
+                        'success' => false,
+                        'status' => NewsDistributionLog::STATUS_FAILED,
+                        'error_message' => "Gambar publik berita tidak tersedia untuk dikirim ke {$platform}.",
+                    ];
+                }
+
                 if ($videoUrl) {
                     $res = $platform === 'facebook'
                         ? $meta->publishFacebookVideo($extId, $token, $videoUrl, $caption)
                         : $meta->publishInstagramReel($extId, $token, $videoUrl, $caption);
+                } elseif ($platform === 'instagram' && count($imageUrls) >= 2) {
+                    $res = $meta->publishInstagramCarousel($extId, $token, $imageUrls, $caption);
                 } else {
                     $res = $platform === 'facebook'
                         ? $meta->publishFacebookPhoto($extId, $token, $imageUrl, $caption)
@@ -284,7 +299,7 @@ class NewsDistributionOrchestrator
                 $tiktok = app(TikTokPostingService::class);
                 $res = $videoUrl
                     ? $tiktok->uploadVideoToInbox($account, $videoUrl, $berita->judul)
-                    : $tiktok->uploadPhotoToInbox($account, [$imageUrl], $berita->judul);
+                    : $tiktok->uploadPhotoToInbox($account, $imageUrls, $berita->judul);
                 $ok = (bool) ($res['success'] ?? false);
 
                 return [

@@ -5,13 +5,13 @@ namespace App\Jobs;
 use App\Models\NewsDistributionLog;
 use App\Services\News\NewsDistributionOrchestrator;
 use App\Services\WhatsApp\WhatsAppManager;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 class PublishNewsToTargetJob implements ShouldQueue
 {
@@ -80,7 +80,13 @@ class PublishNewsToTargetJob implements ShouldQueue
 
             $target = $log->target_name_snapshot;
             if ($log->status === NewsDistributionLog::STATUS_PUBLISHED) {
-                $msg = "✅ Berita *{$berita->judul}* berhasil terkirim ke *{$target}*.".($log->remote_url ? "\nLink: {$log->remote_url}" : '');
+                $extraInfo = '';
+                if (! empty($log->remote_url)) {
+                    $extraInfo = "\nLink: {$log->remote_url}";
+                } elseif (str_starts_with(strtoupper((string) $target), 'TIKTOK')) {
+                    $extraInfo = "\nCatatan: Draf telah dikirim ke Kotak Masuk aplikasi TikTok untuk ditinjau dan dipublikasikan.";
+                }
+                $msg = "✅ Berita *{$berita->judul}* berhasil terkirim ke *{$target}*.{$extraInfo}";
             } elseif ($log->status === NewsDistributionLog::STATUS_MANUAL_REQUIRED) {
                 $msg = "✋ Berita *{$berita->judul}* untuk *{$target}* perlu diunggah manual oleh admin.";
             } else {
