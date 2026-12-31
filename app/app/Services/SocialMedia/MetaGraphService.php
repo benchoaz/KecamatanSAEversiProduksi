@@ -96,6 +96,75 @@ class MetaGraphService
     }
 
     /**
+     * Ambil permalink asli postingan/reel Instagram dari Meta Graph API tanpa hardcode akun.
+     */
+    protected function fetchInstagramPermalink(string $mediaId, string $token): ?string
+    {
+        $mediaId = trim($mediaId);
+        if ($mediaId === '') {
+            return null;
+        }
+
+        try {
+            $resp = $this->client(10)->get("https://graph.facebook.com/{$this->graphVersion}/{$mediaId}", [
+                'fields' => 'permalink',
+                'access_token' => $token,
+            ]);
+
+            if ($resp->successful()) {
+                $permalink = trim((string) ($resp->json('permalink') ?? ''));
+                if ($permalink !== '' && (str_starts_with($permalink, 'https://') || str_starts_with($permalink, 'http://'))) {
+                    return $permalink;
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[MetaGraph] fetchInstagramPermalink fallback', [
+                'media_id' => $mediaId,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return null;
+    }
+
+    /**
+     * Ambil permalink asli postingan/video Facebook dari Meta Graph API dengan fallback aman.
+     */
+    protected function fetchFacebookPermalink(string $objectId, string $pageToken, ?string $fallbackUrl = null): ?string
+    {
+        $objectId = trim($objectId);
+        if ($objectId === '') {
+            return $fallbackUrl;
+        }
+
+        try {
+            $resp = $this->client(10)->get("https://graph.facebook.com/{$this->graphVersion}/{$objectId}", [
+                'fields' => 'permalink_url',
+                'access_token' => $pageToken,
+            ]);
+
+            if ($resp->successful()) {
+                $raw = trim((string) ($resp->json('permalink_url') ?? ''));
+                if ($raw !== '') {
+                    if (str_starts_with($raw, 'https://') || str_starts_with($raw, 'http://')) {
+                        return $raw;
+                    }
+                    if (str_starts_with($raw, '/')) {
+                        return 'https://www.facebook.com'.$raw;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[MetaGraph] fetchFacebookPermalink fallback', [
+                'object_id' => $objectId,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return $fallbackUrl;
+    }
+
+    /**
      * Publish a single photo post to a Facebook Page.
      * Note: $imageUrl MUST be a publicly reachable HTTPS URL.
      */
@@ -119,11 +188,12 @@ class MetaGraphService
             }
 
             $postId = (string) ($resp->json('post_id') ?? $resp->json('id') ?? '');
+            $fallbackUrl = $postId !== '' ? "https://www.facebook.com/{$postId}" : null;
 
             return [
                 'success' => true,
                 'external_post_id' => $postId,
-                'permalink_url' => $postId !== '' ? "https://www.facebook.com/{$postId}" : null,
+                'permalink_url' => $this->fetchFacebookPermalink($postId, $pageToken, $fallbackUrl),
             ];
         } catch (\Throwable $e) {
             Log::error('[MetaGraph] FB publish exception', ['error' => $e->getMessage()]);
@@ -143,10 +213,19 @@ class MetaGraphService
 
         try {
             $pageToken = $this->resolvePageAccessToken($pageId, $token);
-            $resp = $this->client(20)->post("https://graph.facebook.com/{$this->graphVersion}/{$postId}/comments", [
+            $endpoint = "https://graph.facebook.com/{$this->graphVersion}/{$postId}/comments";
+            $payload = [
                 'message' => $message,
                 'access_token' => $pageToken,
-            ]);
+            ];
+
+            $resp = $this->client(20)->post($endpoint, $payload);
+
+            // Retry ringan 1x bila video/post baru terbit belum siap menerima komentar di detik pertama
+            if (! $resp->successful()) {
+                usleep(1_500_000);
+                $resp = $this->client(20)->post($endpoint, $payload);
+            }
 
             if (! $resp->successful()) {
                 $errMsg = $resp->json('error.message') ?? ('HTTP '.$resp->status());
@@ -213,7 +292,7 @@ class MetaGraphService
             return [
                 'success' => true,
                 'external_post_id' => $mediaId,
-                'permalink_url' => $mediaId !== '' ? 'https://www.instagram.com/kecamatanbesukofficial/' : null,
+                'permalink_url' => $this->fetchInstagramPermalink($mediaId, $token),
             ];
         } catch (\Throwable $e) {
             Log::error('[MetaGraph] IG publish exception', ['error' => $e->getMessage()]);
@@ -293,7 +372,7 @@ class MetaGraphService
             return [
                 'success' => true,
                 'external_post_id' => $mediaId,
-                'permalink_url' => $mediaId !== '' ? 'https://www.instagram.com/kecamatanbesukofficial/' : null,
+                'permalink_url' => $this->fetchInstagramPermalink($mediaId, $token),
             ];
         } catch (\Throwable $e) {
             Log::error('[MetaGraph] IG Carousel exception', ['error' => $e->getMessage()]);
@@ -325,11 +404,12 @@ class MetaGraphService
             }
 
             $videoId = (string) ($resp->json('id') ?? '');
+            $fallbackUrl = $videoId !== '' ? "https://www.facebook.com/{$pageId}/videos/{$videoId}" : null;
 
             return [
                 'success' => true,
                 'external_post_id' => $videoId,
-                'permalink_url' => $videoId !== '' ? "https://www.facebook.com/{$pageId}/videos/{$videoId}" : null,
+                'permalink_url' => $this->fetchFacebookPermalink($videoId, $pageToken, $fallbackUrl),
             ];
         } catch (\Throwable $e) {
             Log::error('[MetaGraph] FB video publish exception', ['error' => $e->getMessage()]);
@@ -403,7 +483,7 @@ class MetaGraphService
             return [
                 'success' => true,
                 'external_post_id' => $mediaId,
-                'permalink_url' => null,
+                'permalink_url' => $this->fetchInstagramPermalink($mediaId, $token),
             ];
         } catch (\Throwable $e) {
             Log::error('[MetaGraph] IG Reel publish exception', ['error' => $e->getMessage()]);

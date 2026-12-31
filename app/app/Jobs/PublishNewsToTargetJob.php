@@ -2,7 +2,9 @@
 
 namespace App\Jobs;
 
+use App\Models\Berita;
 use App\Models\NewsDistributionLog;
+use App\Models\SocialMediaAccount;
 use App\Services\News\NewsDistributionOrchestrator;
 use App\Services\WhatsApp\WhatsAppManager;
 use Illuminate\Bus\Queueable;
@@ -78,31 +80,58 @@ class PublishNewsToTargetJob implements ShouldQueue
                 return;
             }
 
-            $target = $log->target_name_snapshot;
-            if ($log->status === NewsDistributionLog::STATUS_PUBLISHED) {
-                $extraInfo = '';
-                if (! empty($log->remote_url)) {
-                    $extraInfo = "\nLink: {$log->remote_url}";
-                } elseif (str_starts_with(strtoupper((string) $target), 'TIKTOK')) {
-                    $extraInfo = "\nCatatan: Draf telah dikirim ke Kotak Masuk aplikasi TikTok untuk ditinjau dan dipublikasikan.";
-                    $captions = is_array($berita->social_captions) ? $berita->social_captions : [];
-                    $ttCaption = trim((string) ($captions['tiktok'] ?? ''));
-                    if ($ttCaption !== '') {
-                        $extraInfo .= "\n\n*Caption & Tagar TikTok (siap salin):*\n{$ttCaption}";
-                    }
-                }
-                $msg = "✅ Berita *{$berita->judul}* berhasil terkirim ke *{$target}*.{$extraInfo}";
-            } elseif ($log->status === NewsDistributionLog::STATUS_MANUAL_REQUIRED) {
-                $msg = "✋ Berita *{$berita->judul}* untuk *{$target}* perlu diunggah manual oleh admin.";
-            } else {
-                $reason = mb_substr((string) $log->error_message, 0, 400);
-                $msg = "⚠️ Berita *{$berita->judul}* GAGAL terkirim ke *{$target}*.\nAlasan: {$reason}\nAdmin dapat mengirim ulang dari menu Status Distribusi.";
+            $fallbackUrl = null;
+            if ($log->status === NewsDistributionLog::STATUS_PUBLISHED
+                && empty($log->remote_url)
+                && $log->channel_type === NewsDistributionLog::CHANNEL_SOCIAL
+                && $log->target_id) {
+                $fallbackUrl = SocialMediaAccount::find($log->target_id)?->profileUrl();
             }
+
+            $msg = $this->formatStatusMessage($log, $berita, $fallbackUrl);
 
             WhatsAppManager::send($phone, $msg);
         } catch (\Throwable $e) {
             Log::warning('[PublishNewsToTargetJob] Gagal kirim notifikasi WA', ['error' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * Susun pesan status distribusi berita dengan format asli WhatsApp (*tebal*, URL mentah).
+     */
+    public function formatStatusMessage(NewsDistributionLog $log, Berita $berita, ?string $fallbackUrl = null): string
+    {
+        $target = $log->target_name_snapshot;
+        if ($log->status === NewsDistributionLog::STATUS_PUBLISHED) {
+            $resolvedUrl = trim((string) ($log->remote_url ?? ''));
+            if ($resolvedUrl === '' && $fallbackUrl !== null) {
+                $resolvedUrl = trim($fallbackUrl);
+            }
+
+            $isTikTok = str_starts_with(strtoupper((string) $target), 'TIKTOK');
+            $extraInfo = '';
+            if ($resolvedUrl !== '') {
+                $extraInfo .= "\nLink: {$resolvedUrl}";
+            }
+            if ($isTikTok) {
+                $extraInfo .= "\nCatatan: Draf telah dikirim ke Kotak Masuk aplikasi TikTok untuk ditinjau dan dipublikasikan.";
+                $captions = is_array($berita->social_captions) ? $berita->social_captions : [];
+                $ttCaption = trim((string) ($captions['tiktok'] ?? ''));
+                if ($ttCaption !== '') {
+                    $extraInfo .= "\n\n*Caption & Tagar TikTok (siap salin):*\n{$ttCaption}";
+                }
+            }
+
+            return "✅ Berita *{$berita->judul}* berhasil terkirim ke *{$target}*.{$extraInfo}";
+        }
+
+        if ($log->status === NewsDistributionLog::STATUS_MANUAL_REQUIRED) {
+            return "✋ Berita *{$berita->judul}* untuk *{$target}* perlu diunggah manual oleh admin.";
+        }
+
+        $reason = mb_substr((string) $log->error_message, 0, 400);
+
+        return "⚠️ Berita *{$berita->judul}* GAGAL terkirim ke *{$target}*.\nAlasan: {$reason}\nAdmin dapat mengirim ulang dari menu Status Distribusi.";
     }
 
     protected function isTransientError(string $errorMessage): bool

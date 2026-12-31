@@ -14,6 +14,7 @@ use App\Services\News\Publishers\WordPressRestPublisher;
 use App\Services\SocialMedia\MetaGraphService;
 use App\Services\SocialMedia\SocialMediaUrlNormalizer;
 use App\Services\SocialMedia\TikTokPostingService;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 class NewsDistributionOrchestrator
@@ -326,7 +327,7 @@ class NewsDistributionOrchestrator
                     'success' => $ok,
                     'status' => $ok ? NewsDistributionLog::STATUS_PUBLISHED : NewsDistributionLog::STATUS_FAILED,
                     'remote_post_id' => $res['external_post_id'] ?? null,
-                    'remote_url' => $res['permalink_url'] ?? null,
+                    'remote_url' => $ok ? (! empty($res['permalink_url']) ? (string) $res['permalink_url'] : $account->profileUrl()) : null,
                     'response_excerpt' => mb_substr(json_encode($res) ?: '', 0, 350),
                     'error_message' => $ok ? null : ($res['message'] ?? 'Gagal publikasi ke Meta Graph API.'),
                 ];
@@ -345,6 +346,7 @@ class NewsDistributionOrchestrator
                     'success' => $ok,
                     'status' => $ok ? NewsDistributionLog::STATUS_PUBLISHED : NewsDistributionLog::STATUS_FAILED,
                     'remote_post_id' => $res['external_post_id'] ?? null,
+                    'remote_url' => $ok ? (! empty($res['permalink_url']) ? (string) $res['permalink_url'] : $account->profileUrl()) : null,
                     'response_excerpt' => $res['message'] ?? mb_substr(json_encode($res) ?: '', 0, 350),
                     'error_message' => $ok ? null : ($res['message'] ?? 'Gagal publikasi ke TikTok API.'),
                 ];

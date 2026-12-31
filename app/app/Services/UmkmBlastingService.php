@@ -582,7 +582,7 @@ class UmkmBlastingService
                             'mode' => 'auto_api',
                             'status' => 'published',
                             'external_post_id' => $res['external_post_id'] ?? null,
-                            'permalink_url' => $res['permalink_url'] ?? null,
+                            'permalink_url' => $res['permalink_url'] ?? $acc->profileUrl(),
                             'published_at' => now(),
                             'error_message' => null,
                         ]
@@ -620,7 +620,7 @@ class UmkmBlastingService
                             'mode' => 'auto_api',
                             'status' => 'published',
                             'external_post_id' => $res['external_post_id'] ?? null,
-                            'permalink_url' => $res['permalink_url'] ?? null,
+                            'permalink_url' => $res['permalink_url'] ?? $acc->profileUrl(),
                             'published_at' => now(),
                             'error_message' => null,
                         ]
@@ -651,6 +651,7 @@ class UmkmBlastingService
                             'mode' => 'inbox_draft',
                             'status' => 'ready_manual',
                             'external_post_id' => $res['external_post_id'] ?? null,
+                            'permalink_url' => $res['permalink_url'] ?? $acc->profileUrl(),
                             'error_message' => null,
                         ]
                     );

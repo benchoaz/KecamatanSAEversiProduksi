@@ -313,15 +313,25 @@ class SocialHashtagEngine
         }
 
         $selected = [];
-        foreach ([$userTags, $anchorTags, $aiTags, $fallbackTags] as $pool) {
-            foreach ($pool as $raw) {
+        $poolOrder = [
+            ['tags' => $userTags, 'skip_redundant' => false],
+            ['tags' => $anchorTags, 'skip_redundant' => false],
+            ['tags' => $aiTags, 'skip_redundant' => true],
+            ['tags' => $fallbackTags, 'skip_redundant' => true],
+        ];
+        foreach ($poolOrder as $group) {
+            foreach ($group['tags'] as $raw) {
                 if (count($selected) >= $limit) {
                     break 2;
                 }
                 $clean = $this->sanitizeTag((string) $raw, $sourceText);
-                if ($clean !== null) {
-                    $this->appendUnique($selected, $clean);
+                if ($clean === null) {
+                    continue;
                 }
+                if ($group['skip_redundant'] && $this->isRedundantLocationTag($selected, $clean)) {
+                    continue;
+                }
+                $this->appendUnique($selected, $clean);
             }
         }
 
@@ -489,10 +499,10 @@ class SocialHashtagEngine
         $combined = $body.$separator.$tail;
 
         if ($maxLength !== null && mb_strlen($combined) > $maxLength) {
-            // Utamakan blok tagar utuh, potong badan kalimat dengan elipsis bila perlu
+            // Utamakan blok tagar utuh, potong badan kalimat pada batas kata (anti potong tengah kata)
             $available = $maxLength - mb_strlen($separator.$tail);
             if ($available >= 20) {
-                $trimmedBody = rtrim(mb_substr($body, 0, $available - 1)).'…';
+                $trimmedBody = $this->truncateAtWordBoundary($body, $available - 1).'…';
                 $combined = $trimmedBody.$separator.$tail;
             } else {
                 // Jika tagar sendiri terlalu panjang, kurangi tagar dari belakang (jangan potong di tengah kata)
@@ -503,7 +513,7 @@ class SocialHashtagEngine
                 if (! empty($fittingTags)) {
                     $combined = $body.$separator.implode(' ', $fittingTags);
                 } else {
-                    $combined = mb_substr($body, 0, $maxLength);
+                    $combined = $this->truncateAtWordBoundary($body, $maxLength);
                 }
             }
         }
@@ -545,6 +555,56 @@ class SocialHashtagEngine
         }
 
         return (string) preg_replace('/[^a-zA-Z0-9]/', '', $joined);
+    }
+
+    /**
+     * Potong teks pada batas kata terakhir agar tidak pernah terpotong di tengah kata.
+     */
+    protected function truncateAtWordBoundary(string $text, int $maxChars): string
+    {
+        if ($maxChars <= 0) {
+            return '';
+        }
+
+        if (mb_strlen($text) <= $maxChars) {
+            return rtrim($text, " \t\n\r\0\x0B,.;:-—");
+        }
+
+        $slice = mb_substr($text, 0, $maxChars);
+        $nextChar = mb_substr($text, mb_strlen($slice), 1);
+
+        if (! preg_match('/\s$/u', $slice) && $nextChar !== '' && ! preg_match('/^\s/u', $nextChar)) {
+            $wordSafe = preg_replace('/\s+\S+$/u', '', $slice);
+            if (is_string($wordSafe) && mb_strlen(trim($wordSafe)) >= 15) {
+                $slice = $wordSafe;
+            }
+        }
+
+        return rtrim($slice, " \t\n\r\0\x0B,.;:-—");
+    }
+
+    /**
+     * Tolak tagar lokasi tunggal yang sudah diwakili tagar berprefiks (mis. #Probolinggo saat #KabupatenProbolinggo sudah ada).
+     *
+     * @param  array<int, string>  $existing
+     */
+    protected function isRedundantLocationTag(array $existing, string $candidate): bool
+    {
+        $candLower = strtolower(ltrim($candidate, '#'));
+        if ($candLower === '') {
+            return false;
+        }
+
+        foreach ($existing as $tag) {
+            $existLower = strtolower(ltrim($tag, '#'));
+            foreach (['kabupaten', 'kecamatan', 'kota', 'desa'] as $prefix) {
+                if (str_starts_with($existLower, $prefix) && substr($existLower, strlen($prefix)) === $candLower) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     protected function violatesEvidenceGuardrail(string $lowerTag, string $sourceText): bool

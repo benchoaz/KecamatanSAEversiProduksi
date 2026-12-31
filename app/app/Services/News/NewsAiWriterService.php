@@ -123,12 +123,13 @@ ATURAN KERAS ANTI-HALUSINASI & ANTI-SLOP:
    - DILARANG menggunakan frasa klise birokrasi/AI: "Dalam rangka mewujudkan", "sinergi yang luar biasa", "antusiasme warga yang membludak", "tidak dapat dipungkiri", "sebagai wujud nyata", "berjalan dengan sangat lancar dan meriah" (kecuali pelapor menyebutkannya secara faktual), atau tanda seru berlebihan.
    - Selalu tulis "Besuk" dengan huruf B kapital.
 5. KATEGORI: Pilih satu yang paling tepat dari daftar: {$categories}.
-6. CAPTION MEDIA SOSIAL (adaptasi per platform, tetap faktual, tanpa tanda bintang * dan tanpa URL mentah):
-   - facebook: 2 paragraf ringkas informatif; akhiri dengan ajakan membaca tautan di kolom komentar pertama (jangan tulis URL atau daftar tagar di badan caption).
-   - instagram: Baris pertama hook tajam <= 120 karakter + poin ringkas + CTA "Simpan informasi ini dan baca selengkapnya di website resmi {$regionName}" (jangan tulis daftar tagar di badan caption).
+6. CAPTION MEDIA SOSIAL (adaptasi per platform, tetap faktual, taat EYD V, bebas typo, tanpa tanda bintang * dan tanpa URL mentah):
+   - facebook: 2 paragraf ringkas informatif; akhiri dengan kalimat baku "Baca selengkapnya pada tautan di kolom komentar pertama." (JANGAN gunakan kata "Simak" atau "Simpan", jangan tulis URL atau daftar tagar di badan caption).
+   - instagram: Baris pertama hook tajam <= 120 karakter + poin ringkas + akhiri dengan kalimat baku "Baca selengkapnya di website resmi {$regionName}." (JANGAN gunakan kata "Simpan informasi ini" atau "Simak", wajib akhiri dengan tanda titik, jangan tulis daftar tagar di badan caption).
    - tiktok_title: Judul singkat <= 90 karakter untuk kolom judul TikTok.
-   - tiktok: Maksimal 160 karakter bermuatan kata kunci pencarian lokal (jangan tulis daftar tagar di badan caption).
-   - contextual_hashtags: Array berisi 5 sampai 8 tagar spesifik konten (contoh: kegiatan, sektor, komoditas, desa yang disebut) TANPA #fyp, #viral, #trending, #instagood, #berita, atau klaim tak terbukti.
+   - tiktok: 1-2 kalimat utuh maksimal 145 karakter bermuatan kata kunci pencarian lokal, wajib diakhiri tanda titik (jangan terpotong di tengah kata dan jangan tulis daftar tagar di badan caption).
+   - contextual_hashtags: Array berisi 5 sampai 8 tagar spesifik konten dalam Bahasa Indonesia baku EYD V berformat PascalCase (contoh: #TahunBaru2027, bukan ejaan campur/typo seperti #Happynewyears2027) TANPA menduplikasi nama kabupaten/kecamatan secara terpisah, dan TANPA #fyp, #viral, #trending, #instagood, #berita, atau klaim tak terbukti.
+7. EJAAN & TANDA BACA: Periksa kembali agar tidak ada salah ketik (typo) dan setiap kalimat atau paragraf non-tagar berakhir dengan tanda baca yang tepat (titik, tanda tanya, atau tanda seru).
 
 KELUARAN WAJIB JSON MURNI sesuai skema tanpa markdown code fence.
 PROMPT;
@@ -373,8 +374,8 @@ PROMPT;
         $igBundle = $engine->buildForNews('instagram', $judul, $sourceText, $kategori, $aiContextualTags, $userTags, $profile);
         $ttBundle = $engine->buildForNews('tiktok', $judul, $sourceText, $kategori, $aiContextualTags, $userTags, $profile);
 
-        $rawFb = str_replace('*', '', trim(strip_tags((string) ($captions['facebook'] ?? ''))));
-        $rawIg = str_replace('*', '', trim(strip_tags((string) ($captions['instagram'] ?? ''))));
+        $rawFb = $this->ensureTerminalPunctuation(str_replace('*', '', trim(strip_tags((string) ($captions['facebook'] ?? '')))));
+        $rawIg = $this->ensureTerminalPunctuation(str_replace('*', '', trim(strip_tags((string) ($captions['instagram'] ?? '')))));
         $rawTt = str_replace('*', '', trim(strip_tags((string) ($captions['tiktok'] ?? ''))));
         $ttTitle = mb_substr(trim(strip_tags((string) ($captions['tiktok_title'] ?? ''))) ?: $judul, 0, 90);
 
@@ -416,5 +417,22 @@ PROMPT;
         $clean = preg_replace('/javascript\s*:/i', '', $clean) ?? $clean;
 
         return trim($clean);
+    }
+
+    /**
+     * Pastikan kalimat penutup badan caption non-tagar berakhir dengan tanda baca yang tepat (EYD V).
+     */
+    protected function ensureTerminalPunctuation(string $text): string
+    {
+        $clean = trim($text);
+        if ($clean === '') {
+            return '';
+        }
+
+        if (! preg_match('/[.!?]$/u', $clean)) {
+            $clean .= '.';
+        }
+
+        return $clean;
     }
 }

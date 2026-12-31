@@ -100,4 +100,40 @@ class SocialHashtagEngineTest extends TestCase
         $this->assertContains('#Musrenbang', $bundle['hashtags']);
         $this->assertContains('@pemkabprobolinggo', $bundle['mentions']);
     }
+
+    public function test_apply_platform_hashtags_truncates_on_word_boundary(): void
+    {
+        $engine = new SocialHashtagEngine;
+        $body = 'Patroli gabungan Pemerintah Kecamatan Paiton, TNI, dan Polri untuk menjaga keamanan malam tahun baru 2027 di wilayah Paiton, Probolinggo.';
+        $tags = ['#ProbolinggoSAE', '#TahunBaru2027', '#KecamatanPaiton', '#KabupatenProbolinggo', '#KeamananWilayah'];
+
+        $applied = $engine->applyPlatformHashtags($body, $tags, [], 220);
+
+        $this->assertLessThanOrEqual(220, mb_strlen($applied));
+        $this->assertStringNotContainsString('Proboling…', $applied);
+        $this->assertStringNotContainsString('wilaya…', $applied);
+        $this->assertStringContainsString('#KeamananWilayah', $applied);
+    }
+
+    public function test_skips_redundant_location_tags_from_ai_and_fallback(): void
+    {
+        $engine = new SocialHashtagEngine;
+
+        $merged = $engine->mergeWithAiTags(
+            'instagram',
+            [],
+            ['#KecamatanPaiton', '#KabupatenProbolinggo'],
+            ['#Probolinggo', '#Paiton', '#TahunBaru2027', '#PatroliGabungan', '#KeamananWilayah'],
+            ['#Trantibum']
+        );
+
+        $this->assertContains('#KecamatanPaiton', $merged);
+        $this->assertContains('#KabupatenProbolinggo', $merged);
+        $this->assertNotContains('#Probolinggo', $merged);
+        $this->assertNotContains('#Paiton', $merged);
+        $this->assertContains('#TahunBaru2027', $merged);
+        $this->assertContains('#PatroliGabungan', $merged);
+        $this->assertContains('#KeamananWilayah', $merged);
+        $this->assertContains('#Trantibum', $merged);
+    }
 }

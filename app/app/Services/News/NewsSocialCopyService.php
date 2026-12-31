@@ -85,7 +85,7 @@ class NewsSocialCopyService
         }
 
         $secondPara = $fbFirstComment
-            ? 'Baca informasi lengkapnya pada tautan di kolom komentar pertama.'
+            ? 'Baca selengkapnya pada tautan di kolom komentar pertama.'
             : (! empty($input['public_url']) ? 'Baca selengkapnya: '.$input['public_url'] : 'Informasi resmi Pemerintah Kecamatan '.$regionLabel.'.');
 
         if ($rawFb === '') {
@@ -99,12 +99,15 @@ class NewsSocialCopyService
             $igHook = mb_substr($judul, 0, 118);
             $rawIg = $igHook."\n\n"
                 .'• '.$excerpt."\n\n"
-                ."Simpan informasi ini dan baca berita lengkapnya di portal resmi Kecamatan {$regionLabel}.";
+                ."Baca selengkapnya di website resmi Kecamatan {$regionLabel}.";
         }
+
+        $rawFb = $this->ensureTerminalPunctuation($rawFb);
+        $rawIg = $this->ensureTerminalPunctuation($rawIg);
 
         $tiktokTitle = mb_substr($rawTtTitle !== '' ? $rawTtTitle : $judul, 0, 90);
         if ($rawTt === '') {
-            $rawTt = mb_substr($judul.' — '.$excerpt, 0, 155);
+            $rawTt = mb_substr($judul.' — '.$excerpt, 0, 145);
         }
 
         $fbBundle = $this->hashtagEngine->buildForNews('facebook', $judul, $sourceText, $kategori, $aiTags, $userTags, $profile);
@@ -195,21 +198,21 @@ class NewsSocialCopyService
         }
 
         $fbLinkRule = $fbFirstComment
-            ? 'Jangan masukkan URL di badan; akhiri dengan ajakan cek tautan di kolom komentar pertama.'
+            ? 'Jangan masukkan URL di badan; akhiri dengan kalimat baku "Baca selengkapnya pada tautan di kolom komentar pertama." (JANGAN gunakan kata "Simak" atau "Simpan").'
             : 'Sertakan ajakan membaca di website resmi Kecamatan.';
         $userTagHint = ! empty($userTags) ? "\nTagar prioritas redaktur: ".implode(' ', $userTags) : '';
         $excerpt = mb_substr($kontenPlain, 0, 1200);
 
         $prompt = "Anda adalah editor media sosial resmi Pemerintah Kecamatan {$regionLabel}, Kabupaten Probolinggo.\n"
-            ."Susun caption singkat, faktual, anti-klise, tanpa tanda bintang (*) dan tanpa URL.\n"
+            ."Susun caption singkat, faktual, taat EYD V, bebas typo, anti-klise, tanpa tanda bintang (*) dan tanpa URL.\n"
             ."JANGAN menambah tagar di dalam teks facebook/instagram/tiktok; letakkan 5-8 tagar spesifik konten di array contextual_hashtags.\n"
             ."DILARANG memakai #fyp, #viral, #trending, #instagood, #berita, atau klaim tak ada di teks.\n"
             ."Aturan platform:\n"
             ."- facebook: 2 paragraf informatif ringkas. {$fbLinkRule}\n"
-            ."- instagram: baris pertama hook <= 120 karakter + poin ringkas + CTA simpan/bagikan/baca di portal resmi.\n"
+            ."- instagram: baris pertama hook <= 120 karakter + poin ringkas + akhiri dengan kalimat baku \"Baca selengkapnya di website resmi Kecamatan {$regionLabel}.\" (JANGAN gunakan kata \"Simpan\" atau \"Simak\", wajib akhiri dengan tanda titik).\n"
             ."- tiktok_title: judul super singkat <= 90 karakter.\n"
-            ."- tiktok: caption ringkas <= 160 karakter bermuatan kata kunci lokal.\n"
-            ."- contextual_hashtags: array 5-8 tagar relevan spesifik sesuai isi berita.\n"
+            ."- tiktok: 1-2 kalimat utuh <= 145 karakter bermuatan kata kunci lokal, wajib diakhiri tanda titik.\n"
+            ."- contextual_hashtags: array 5-8 tagar relevan spesifik dalam Bahasa Indonesia baku PascalCase (tanpa typo/bahasa campur dan tanpa menduplikasi nama kabupaten/kecamatan secara terpisah).\n"
             ."Keluarkan HANYA JSON valid: {\"facebook\":\"\",\"instagram\":\"\",\"tiktok\":\"\",\"tiktok_title\":\"\",\"contextual_hashtags\":[]}\n\n"
             ."Kategori: {$kategori}\nJudul: {$judul}\nRingkasan: {$ringkasan}\nIsi: {$excerpt}{$userTagHint}";
 
@@ -277,5 +280,22 @@ class NewsSocialCopyService
         $plain = strip_tags(str_ireplace(['</p>', '<br>', '<br/>', '<br />', '</li>'], ' ', $html));
 
         return trim((string) preg_replace('/\s+/', ' ', html_entity_decode($plain)));
+    }
+
+    /**
+     * Pastikan badan caption non-tagar berakhir dengan tanda baca yang tepat (EYD V).
+     */
+    protected function ensureTerminalPunctuation(string $text): string
+    {
+        $clean = trim($text);
+        if ($clean === '') {
+            return '';
+        }
+
+        if (! preg_match('/[.!?]$/u', $clean)) {
+            $clean .= '.';
+        }
+
+        return $clean;
     }
 }
