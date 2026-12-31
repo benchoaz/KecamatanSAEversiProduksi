@@ -4,7 +4,7 @@
 @section('stat_badge', 'Rincian Kesehatan')
 @section('stat_header', 'Kesehatan & Penanganan Stunting')
 @section('stat_description')
-    Laporan rincian indikator kesehatan balita dan prevalensi Stunting yang dihimpun dari data sinkronisasi 17 desa di wilayah {{ appProfile()->full_region_name }}.
+    Laporan rincian indikator kesehatan balita dan prevalensi Stunting yang dihimpun dari data sinkronisasi {{ isset($desas) && count($desas) > 0 ? count($desas) . ' desa' : 'seluruh desa' }} di wilayah {{ appProfile()->full_region_name }}.
 @endsection
 
 @section('stat_content')

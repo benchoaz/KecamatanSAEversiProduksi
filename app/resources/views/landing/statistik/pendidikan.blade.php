@@ -4,7 +4,7 @@
 @section('stat_badge', 'Rincian Pendidikan')
 @section('stat_header', 'Tingkat Pendidikan Warga')
 @section('stat_description')
-    Laporan rincian tingkat pendidikan penduduk yang dihimpun dari data sinkronisasi 17 desa di wilayah {{ appProfile()->full_region_name }}.
+    Laporan rincian tingkat pendidikan penduduk yang dihimpun dari data sinkronisasi {{ isset($desas) && count($desas) > 0 ? count($desas) . ' desa' : 'seluruh desa' }} di wilayah {{ appProfile()->full_region_name }}.
 @endsection
 
 @section('stat_content')

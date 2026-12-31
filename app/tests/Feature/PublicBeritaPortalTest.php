@@ -85,15 +85,19 @@ class PublicBeritaPortalTest extends TestCase
         $emptyHtml = view('public.berita.partials.banner-slot', [
             'slotKey' => 'top',
             'slotBanners' => collect(),
-            'label' => 'Ruang Publikasi Utama',
-            'placeholderTitle' => 'Slot Banner Utama',
-            'placeholderDesc' => 'Tersedia untuk informasi publik.',
-            'placeholderSpec' => '1200×300 px · Rasio 4:1',
+            'label' => 'Ruang Informasi & Promosi',
         ])->render();
 
         $this->assertStringContainsString('data-banner-slot="top"', $emptyHtml);
-        $this->assertStringContainsString('Slot Banner Utama', $emptyHtml);
-        $this->assertStringContainsString('1200×300 px · Rasio 4:1', $emptyHtml);
+        $this->assertStringContainsString('warta-ad-placeholder', $emptyHtml);
+        $this->assertStringContainsString('Ruang Informasi &amp; Promosi', $emptyHtml);
+        $this->assertStringNotContainsString('warta-ad-meta', $emptyHtml);
+        $this->assertStringNotContainsString('Kelola di Redaksi', $emptyHtml);
+        $this->assertStringNotContainsString('Slot Iklan', $emptyHtml);
+        $this->assertStringNotContainsString('Promosi · Info', $emptyHtml);
+        $this->assertStringNotContainsString('1200×300 px', $emptyHtml);
+        $this->assertStringNotContainsString('1200×320 px', $emptyHtml);
+        $this->assertStringNotContainsString('600×450 px', $emptyHtml);
 
         $safeBanner = new NewsBanner([
             'title' => 'Promo Kopi Besuk',
@@ -111,7 +115,7 @@ class PublicBeritaPortalTest extends TestCase
         $populatedHtml = view('public.berita.partials.banner-slot', [
             'slotKey' => 'sidebar',
             'slotBanners' => collect([$safeBanner, $unsafeBanner]),
-            'label' => 'Slot Iklan Sidebar',
+            'label' => 'Ruang Informasi & Promosi',
         ])->render();
 
         $this->assertStringContainsString('https://kecamatanbesuk.web.id/umkm', $populatedHtml);
@@ -120,6 +124,11 @@ class PublicBeritaPortalTest extends TestCase
         $this->assertStringContainsString('alt="Banner Tanpa Link Aman"', $populatedHtml);
         $this->assertStringNotContainsString('javascript:alert(1)', $populatedHtml);
         $this->assertStringNotContainsString('href="#"', $populatedHtml);
+        $this->assertStringNotContainsString('warta-ad-meta', $populatedHtml);
+        $this->assertStringNotContainsString('warta-ad-placeholder', $populatedHtml);
+        $this->assertStringNotContainsString('Promosi · Info', $populatedHtml);
+        $this->assertStringNotContainsString('Slot Iklan Sidebar', $populatedHtml);
+        $this->assertStringNotContainsString('Ruang Informasi &amp; Promosi</p>', $populatedHtml);
     }
 
     public function test_news_banner_position_label_falls_back_gracefully(): void

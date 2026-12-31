@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="{{ asset('css/public-berita.css') }}?v=20261230">
+    <link rel="stylesheet" href="{{ asset('css/public-berita.css') }}?v=20261231">
     @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
 </head>
 
@@ -88,10 +88,7 @@
         @include('public.berita.partials.banner-slot', [
             'slotKey' => 'top',
             'slotBanners' => $topBanners,
-            'label' => 'Ruang Publikasi Utama',
-            'placeholderTitle' => 'Slot Banner Utama (Leaderboard Atas)',
-            'placeholderDesc' => 'Ruang strategis untuk kampanye layanan publik, pengumuman resmi, atau promosi UMKM.',
-            'placeholderSpec' => '1200×300 px · Rasio 4:1',
+            'label' => 'Ruang Informasi & Promosi',
         ])
     </div>
 
@@ -211,10 +208,7 @@
                             @include('public.berita.partials.banner-slot', [
                                 'slotKey' => 'in_feed',
                                 'slotBanners' => $inFeedBanners,
-                                'label' => 'Slot Publikasi Tengah Berita',
-                                'placeholderTitle' => 'Ruang Banner Tengah Daftar Berita',
-                                'placeholderDesc' => 'Cocok untuk infografis program, sosialisasi pajak/layanan, atau mitra UMKM.',
-                                'placeholderSpec' => '1200×320 px · Rasio 3:1 – 4:1',
+                                'label' => 'Ruang Informasi & Promosi',
                             ])
                         </div>
 
@@ -373,10 +367,7 @@
                                 @include('public.berita.partials.banner-slot', [
                                     'slotKey' => 'in_feed',
                                     'slotBanners' => $inFeedBanners,
-                                    'label' => 'Slot Publikasi Tengah Berita',
-                                    'placeholderTitle' => 'Ruang Banner Tengah Daftar Berita',
-                                    'placeholderDesc' => 'Cocok untuk infografis program, sosialisasi pajak/layanan, atau mitra UMKM.',
-                                    'placeholderSpec' => '1200×320 px · Rasio 3:1 – 4:1',
+                                    'label' => 'Ruang Informasi & Promosi',
                                 ])
                             </div>
 
@@ -493,10 +484,7 @@
                     @include('public.berita.partials.banner-slot', [
                         'slotKey' => 'sidebar',
                         'slotBanners' => $sidebarBanners,
-                        'label' => 'Slot Iklan Sidebar',
-                        'placeholderTitle' => 'Ruang Banner Sidebar',
-                        'placeholderDesc' => 'Tampil persisten di samping daftar berita dan artikel.',
-                        'placeholderSpec' => '600×450 px · Rasio 4:3',
+                        'label' => 'Ruang Informasi & Promosi',
                     ])
 
                     <section class="warta-track-card p-6">
@@ -521,10 +509,7 @@
                 @include('public.berita.partials.banner-slot', [
                     'slotKey' => 'bottom',
                     'slotBanners' => $bottomBanners,
-                    'label' => 'Ruang Publikasi Bawah',
-                    'placeholderTitle' => 'Slot Banner Bawah',
-                    'placeholderDesc' => 'Tampil di atas footer portal berita.',
-                    'placeholderSpec' => '1200×300 px · Rasio 4:1',
+                    'label' => 'Ruang Informasi & Promosi',
                 ])
             </div>
         @endif

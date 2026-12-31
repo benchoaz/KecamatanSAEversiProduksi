@@ -4,7 +4,7 @@
 @section('stat_badge', 'Data DTSEN')
 @section('stat_header', 'Kesejahteraan Keluarga (DTSEN)')
 @section('stat_description')
-    Laporan rincian tingkat kesejahteraan keluarga berdasarkan data DTSEN yang dihimpun dari 17 desa di wilayah {{ appProfile()->full_region_name }}.
+    Laporan rincian tingkat kesejahteraan keluarga berdasarkan data DTSEN yang dihimpun dari {{ isset($desas) && count($desas) > 0 ? count($desas) . ' desa' : 'seluruh desa' }} di wilayah {{ appProfile()->full_region_name }}.
 @endsection
 
 @section('stat_content')

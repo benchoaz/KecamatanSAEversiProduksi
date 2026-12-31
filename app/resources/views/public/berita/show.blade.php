@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Merriweather:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="{{ asset('css/public-berita.css') }}?v=20261230">
+    <link rel="stylesheet" href="{{ asset('css/public-berita.css') }}?v=20261231">
     @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
 </head>
 
@@ -63,7 +63,7 @@
             @include('public.berita.partials.banner-slot', [
                 'slotKey' => 'top',
                 'slotBanners' => $topBanners,
-                'label' => 'Ruang Publikasi Utama',
+                'label' => 'Ruang Informasi & Promosi',
             ])
         </div>
     @endif
@@ -176,10 +176,7 @@
                     @include('public.berita.partials.banner-slot', [
                         'slotKey' => 'bottom',
                         'slotBanners' => $belowArticleBanners,
-                        'label' => 'Ruang Publikasi Bawah Artikel',
-                        'placeholderTitle' => 'Slot Banner Bawah Artikel',
-                        'placeholderDesc' => 'Tampil setelah artikel selesai dibaca untuk pengumuman atau promosi lokal.',
-                        'placeholderSpec' => '1200×300 px · Rasio 4:1',
+                        'label' => 'Ruang Informasi & Promosi',
                     ])
                 </div>
             </div>
@@ -212,7 +209,7 @@
                                             <h3 class="text-sm font-semibold leading-snug">
                                                 <a href="{{ route('public.berita.show', $pop->slug) }}" class="warta-card-title hover:underline">{{ $pop->judul }}</a>
                                             </h3>
-                                            <p class="text-xs warta-muted mt-1 tabular">{{ number_format($pop->view_count, 0, ',', '.') }} penayangan</p>
+                                            <p class="text-xs warta-muted mt-1 tabular">{{ number_format($pop->view_count, 0, ',', '.') }} pembaca</p>
                                         </div>
                                     </li>
                                 @endforeach
@@ -223,10 +220,7 @@
                     @include('public.berita.partials.banner-slot', [
                         'slotKey' => 'sidebar',
                         'slotBanners' => $sidebarBanners,
-                        'label' => 'Slot Iklan Sidebar',
-                        'placeholderTitle' => 'Ruang Banner Sidebar',
-                        'placeholderDesc' => 'Tampil persisten di samping daftar berita dan artikel.',
-                        'placeholderSpec' => '600×450 px · Rasio 4:3',
+                        'label' => 'Ruang Informasi & Promosi',
                     ])
 
                     <section class="warta-track-card p-6">

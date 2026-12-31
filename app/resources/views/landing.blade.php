@@ -489,8 +489,8 @@
                             <p class="text-[11px] text-slate-600 font-semibold line-clamp-1">{{ $svc->estimasi_waktu ?? 'Akses Cepat' }}</p>
                         </div>
                     @empty
-                        <div class="col-span-full text-center py-12 bg-white/40 backdrop-blur-md rounded-[3rem] border border-white/50 border-dashed">
-                            <p class="text-slate-400 text-sm font-black">Belum ada layanan populer yang diatur.</p>
+                        <div class="col-span-full text-center py-12 bg-white rounded-2xl border border-slate-200">
+                            <p class="text-slate-600 text-sm font-semibold">Layanan publik sedang diperbarui.</p>
                         </div>
                     @endforelse
                 </div>
@@ -535,7 +535,7 @@
 
                         <div>
                             <h4 class="text-white font-black text-sm md:text-base leading-tight">Butuh Bantuan Cepat?</h4>
-                            <p class="text-white/80 text-[10px] font-bold uppercase tracking-wider">Konsultasi Layanan via Chatbot 24/7</p>
+                            <p class="text-white/80 text-[10px] font-bold uppercase tracking-wider">Layanan Informasi &amp; Konsultasi WhatsApp</p>
                         </div>
                     </div>
                     
@@ -684,7 +684,7 @@
             <div class="text-center mb-20">
                 <div
                     class="inline-flex items-center gap-2 bg-teal-50 text-teal-700 px-4 py-2 rounded-full mb-4 text-[10px] font-black uppercase tracking-widest">
-                    <i class="fas fa-magic"></i>
+                    <i class="fas fa-landmark"></i>
                     <span>Layanan Lintas Desa</span>
                 </div>
                 <h2 class="text-3xl md:text-5xl font-black text-slate-800 mb-4">Layanan Kecamatan Terpadu</h2>
@@ -1068,7 +1068,7 @@
                         {{-- Content --}}
                         <div class="p-8 flex-grow flex flex-col">
                             <div class="flex items-center text-[10px] font-black text-slate-400 uppercase tracking-widest gap-2 mb-4">
-                                <span class="text-rose-600">{{ $item->author->nama_lengkap ?? 'Admin' }}</span>
+                                <span class="text-rose-600">{{ $item->author->nama_lengkap ?? 'Redaksi Kecamatan' }}</span>
                                 <span class="w-1 h-1 bg-slate-300 rounded-full"></span>
                                 <span>{{ $item->published_at ? $item->published_at->diffForHumans() : '-' }}</span>
                             </div>
@@ -1382,7 +1382,7 @@
             class="hidden items-center gap-1.5 sm:gap-2 bg-white/95 backdrop-blur-sm border border-teal-200 text-teal-900 text-xs font-semibold pl-3 pr-1.5 py-1.5 sm:pl-3.5 sm:pr-2 sm:py-2 rounded-2xl rounded-br-sm shadow-lg max-w-[195px] sm:max-w-none transition-all duration-300">
             <button type="button" onclick="openWebChatModal()" class="text-left leading-tight hover:text-teal-700">
                 <span class="block text-[11px] font-bold text-teal-800 whitespace-nowrap">Halo! Ada yang bisa dibantu?</span>
-                <span class="block text-[10px] font-medium text-slate-500">Tanya AI {{ $botDisplayName }}</span>
+                <span class="block text-[10px] font-medium text-slate-500">Layanan Informasi {{ $botDisplayName }}</span>
             </button>
             <button type="button" onclick="dismissSapaGreeting(event)" aria-label="Tutup sapaan"
                 class="w-5 h-5 shrink-0 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 flex items-center justify-center text-[10px]">
@@ -1393,8 +1393,8 @@
         <!-- Tombol Maskot Peek-a-Boo Civic AI -->
         <button type="button"
             id="sapaFabButton"
-            aria-label="Buka Asisten Digital AI {{ $botDisplayName }}"
-            title="Tanya AI {{ $botDisplayName }}"
+            aria-label="Buka Layanan Informasi {{ $botDisplayName }}"
+            title="Layanan Informasi {{ $botDisplayName }}"
             onclick="openWebChatModal()"
             class="sapa-bot-btn relative w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-teal-600 via-teal-700 to-emerald-900 hover:from-teal-500 hover:to-teal-800 border-2 border-white/90 shadow-xl flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 focus:outline-none focus:ring-4 focus:ring-teal-300">
             <!-- Status Online Dot -->
@@ -1699,10 +1699,10 @@
                         </svg>
                     </div>
                     <div>
-                        <h3 class="font-bold text-base leading-tight">{{ $botDisplayName ?? (trim((string) (appProfile()->ai_bot_name ?? ''), " \t\n\r\0\x0B*") ?: 'Asisten Digital') }} — Asisten AI</h3>
+                        <h3 class="font-bold text-base leading-tight">{{ $botDisplayName ?? (trim((string) (appProfile()->ai_bot_name ?? ''), " \t\n\r\0\x0B*") ?: 'Asisten Digital') }}</h3>
                         <div class="flex items-center gap-1.5 mt-0.5">
                             <span class="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></span>
-                            <p class="text-[10px] text-teal-100 font-medium">AI Aktif • Portal Website Resmi</p>
+                            <p class="text-[10px] text-teal-100 font-medium">Aktif • Layanan Informasi Resmi</p>
                         </div>
                     </div>
                 </div>
@@ -1718,7 +1718,7 @@
                 <div class="flex items-start gap-2.5">
                     <div
                         class="w-8 h-8 rounded-full bg-teal-100 flex items-center justify-center shrink-0 shadow-sm border border-teal-200">
-                        <i class="fas fa-robot text-teal-600 text-xs"></i>
+                        <i class="fas fa-comments text-teal-600 text-xs"></i>
                     </div>
                     <div class="space-y-3 max-w-[85%]">
                         <div
@@ -1763,7 +1763,7 @@
                     </button>
                 </form>
                 <div class="flex justify-between items-center mt-3 px-1">
-                    <p class="text-[9px] text-slate-400 italic">Didukung AI {{ $botDisplayName ?? (trim((string) (appProfile()->ai_bot_name ?? ''), " \t\n\r\0\x0B*") ?: 'Asisten Digital') }} & Database Resmi.</p>
+                    <p class="text-[9px] text-slate-400 italic">Layanan Informasi {{ appProfile()->full_region_name }}</p>
                     <button type="button" id="btnToggleClarification" onclick="toggleClarificationMode()"
                         class="text-[9px] font-bold text-teal-600 hover:underline">Butuh Tindak Lanjut
                         Petugas?</button>
@@ -2333,7 +2333,7 @@
 
                     messageHtml = `
                         <div class="w-8 h-8 rounded-full bg-teal-100 flex items-center justify-center shrink-0 shadow-sm border border-teal-200">
-                            <i class="fas fa-robot text-teal-600 text-xs"></i>
+                            <i class="fas fa-comments text-teal-600 text-xs"></i>
                         </div>
                         <div class="bg-white border border-teal-100 rounded-2xl shadow-md overflow-hidden max-w-[90%]">
                             <div class="bg-teal-600 px-4 py-2 text-white flex justify-between items-center">
@@ -2352,7 +2352,7 @@
                     // SOP-style Card UI for confirmed answers
                     messageHtml = `
                         <div class="w-8 h-8 rounded-full bg-teal-100 flex items-center justify-center shrink-0 shadow-sm border border-teal-200">
-                            <i class="fas fa-robot text-teal-600 text-xs"></i>
+                            <i class="fas fa-comments text-teal-600 text-xs"></i>
                         </div>
                         <div class="bg-white border border-teal-100 rounded-2xl shadow-md overflow-hidden max-w-[90%]">
                             <div class="bg-teal-600 px-4 py-2 text-white flex justify-between items-center">

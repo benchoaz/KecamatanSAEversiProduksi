@@ -65,7 +65,7 @@
             class="glass-effect rounded-[2.5rem] shadow-[0_20px_60px_-15px_rgba(0,0,0,0.1)] border border-white/60 relative overflow-hidden">
 
             <!-- Top Decoration -->
-            <div class="h-2 w-full bg-gradient-to-r from-teal-400 via-blue-500 to-purple-500"></div>
+            <div class="h-2 w-full bg-gradient-to-r from-teal-600 to-emerald-600"></div>
 
             <div class="p-8 md:p-10">
                 <div class="text-center mb-8">

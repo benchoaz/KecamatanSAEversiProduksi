@@ -36,11 +36,15 @@
                                     <div id="image-preview-container" class="mb-3 d-none">
                                         <img id="image-preview" src="#" alt="Preview" class="img-fluid rounded-3 shadow-sm mx-auto" style="max-height: 200px;">
                                     </div>
+                                    @php
+                                        $selectedPosition = old('position', \App\Models\NewsBanner::POSITION_AUTO);
+                                        $initialSpec = \App\Models\NewsBanner::POSITION_SPECS[$selectedPosition] ?? \App\Models\NewsBanner::POSITION_SPECS[\App\Models\NewsBanner::POSITION_AUTO];
+                                    @endphp
                                     <div id="upload-placeholder">
                                         <i class="fas fa-cloud-upload-alt fa-3x text-slate-300 mb-3"></i>
                                         <p class="text-slate-500 small mb-0">Klik atau seret gambar ke sini</p>
-                                        <p class="text-slate-400 text-[10px]">Rekomendasi rasio 4:1 atau 3:1 (Maks. 2MB)</p>
                                     </div>
+                                    <p id="banner-spec-hint" class="text-slate-500 small mb-0 mt-2">{{ $initialSpec }}</p>
                                     <input type="file" name="image" id="banner-image" class="form-control d-none" accept="image/jpeg,image/png,image/webp">
                                     <button type="button" class="btn btn-outline-primary btn-sm mt-3 px-4 rounded-pill" onclick="document.getElementById('banner-image').click()">
                                         Pilih Gambar
@@ -68,12 +72,15 @@
                                 <label class="form-label fw-bold text-slate-700" for="banner-position">Posisi Slot Tampilan</label>
                                 <select name="position" id="banner-position" class="form-select rounded-3 @error('position') is-invalid @enderror">
                                     @foreach(\App\Models\NewsBanner::POSITIONS as $posKey => $posLabel)
-                                        <option value="{{ $posKey }}" {{ old('position', \App\Models\NewsBanner::POSITION_AUTO) === $posKey ? 'selected' : '' }}>
+                                        <option value="{{ $posKey }}" {{ $selectedPosition === $posKey ? 'selected' : '' }}>
                                             {{ $posLabel }}
                                         </option>
                                     @endforeach
                                 </select>
-                                <div class="form-text small">Pilih slot spesifik di portal /berita, atau biarkan Otomatis untuk mengisi slot kosong.</div>
+                                <div class="form-text small" id="banner-position-spec">{{ $initialSpec }}</div>
+                                <div class="form-text small text-slate-500 mt-1">
+                                    Panduan ukuran slot: Leaderboard Atas / Bawah: 1200×300 px (4:1) · Tengah Berita: 1200×320 px (3:1 – 4:1) · Sidebar: 600×450 px (4:3).
+                                </div>
                                 @error('position')
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror
@@ -107,6 +114,19 @@
     </div>
 
     <script>
+        const bannerPositionSpecs = @json(\App\Models\NewsBanner::POSITION_SPECS);
+        const bannerPositionSelect = document.getElementById('banner-position');
+        const bannerSpecHint = document.getElementById('banner-spec-hint');
+        const bannerPositionSpec = document.getElementById('banner-position-spec');
+
+        if (bannerPositionSelect) {
+            bannerPositionSelect.addEventListener('change', function () {
+                const spec = bannerPositionSpecs[this.value] || bannerPositionSpecs['auto'] || '';
+                if (bannerSpecHint) bannerSpecHint.textContent = spec;
+                if (bannerPositionSpec) bannerPositionSpec.textContent = spec;
+            });
+        }
+
         document.getElementById('banner-image').onchange = function (evt) {
             const [file] = this.files
             if (file) {

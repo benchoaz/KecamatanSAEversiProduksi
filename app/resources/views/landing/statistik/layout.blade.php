@@ -35,7 +35,7 @@
             </h1>
 
             <p class="text-slate-300 max-w-2xl mx-auto text-lg font-medium leading-relaxed">
-                Data kependudukan, rincian statistik, dan profil pembangunan seluruh desa se-kecamatan Besuk.
+                Data kependudukan, rincian statistik, dan profil pembangunan seluruh desa di wilayah {{ appProfile()->full_region_name }}.
             </p>
         </div>
     </section>

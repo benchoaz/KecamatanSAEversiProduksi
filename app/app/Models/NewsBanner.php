@@ -22,10 +22,18 @@ class NewsBanner extends Model
 
     public const POSITIONS = [
         self::POSITION_AUTO => 'Otomatis (Menyesuaikan Slot Kosong)',
-        self::POSITION_TOP => 'Leaderboard Atas (Rasio 4:1)',
-        self::POSITION_IN_FEED => 'Tengah Daftar Berita (Rasio 3:1 – 4:1)',
-        self::POSITION_SIDEBAR => 'Sidebar Kanan (Rasio 4:3 / 1:1)',
-        self::POSITION_BOTTOM => 'Bawah Artikel / Sebelum Footer (Rasio 4:1)',
+        self::POSITION_TOP => 'Leaderboard Atas (1200×300 px · Rasio 4:1)',
+        self::POSITION_IN_FEED => 'Tengah Daftar Berita (1200×320 px · Rasio 3:1 – 4:1)',
+        self::POSITION_SIDEBAR => 'Sidebar Kanan (600×450 px · Rasio 4:3)',
+        self::POSITION_BOTTOM => 'Bawah Artikel / Sebelum Footer (1200×300 px · Rasio 4:1)',
+    ];
+
+    public const POSITION_SPECS = [
+        self::POSITION_AUTO => 'Rekomendasi 1200×300 px · Rasio 4:1 (atau menyesuaikan slot kosong, Maks. 2MB)',
+        self::POSITION_TOP => 'Rekomendasi 1200×300 px · Rasio 4:1 (Maks. 2MB)',
+        self::POSITION_IN_FEED => 'Rekomendasi 1200×320 px · Rasio 3:1 – 4:1 (Maks. 2MB)',
+        self::POSITION_SIDEBAR => 'Rekomendasi 600×450 px · Rasio 4:3 (Maks. 2MB)',
+        self::POSITION_BOTTOM => 'Rekomendasi 1200×300 px · Rasio 4:1 (Maks. 2MB)',
     ];
 
     protected $fillable = [

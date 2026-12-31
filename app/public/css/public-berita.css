@@ -224,19 +224,6 @@
     width: 100%;
 }
 
-.warta-ad-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    margin-bottom: 0.4rem;
-    font-size: 0.6875rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--warta-ink-muted);
-}
-
 .warta-ad-frame {
     display: block;
     background-color: var(--warta-surface);
@@ -259,71 +246,35 @@ a.warta-ad-frame:hover {
 
 .warta-ad-placeholder {
     display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
     text-align: center;
-    gap: 0.35rem;
     padding: 1.25rem 1.5rem;
     background-color: var(--warta-surface-subtle);
-    border: 1px dashed var(--warta-border-strong);
+    border: 1px dashed var(--warta-border);
     border-radius: var(--warta-radius-md);
     color: var(--warta-ink-muted);
 }
 
 .warta-ad-placeholder--leaderboard {
-    min-height: 112px;
+    min-height: 96px;
 }
 
 .warta-ad-placeholder--infeed {
-    min-height: 120px;
+    min-height: 104px;
 }
 
 .warta-ad-placeholder--sidebar {
-    min-height: 180px;
+    min-height: 160px;
     padding: 1.5rem 1.25rem;
 }
 
-@media (min-width: 768px) {
-    .warta-ad-placeholder--leaderboard {
-        flex-direction: row;
-        justify-content: space-between;
-        text-align: left;
-        padding: 1.15rem 1.75rem;
-    }
-
-    .warta-ad-placeholder--infeed {
-        flex-direction: row;
-        justify-content: space-between;
-        text-align: left;
-        padding: 1.25rem 1.75rem;
-    }
-}
-
 .warta-ad-placeholder-title {
-    font-size: 0.9rem;
-    font-weight: 700;
-    color: var(--warta-ink);
-}
-
-.warta-ad-placeholder-desc {
     font-size: 0.78rem;
-    color: var(--warta-ink-muted);
-    line-height: 1.45;
-}
-
-.warta-ad-spec {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.35rem 0.65rem;
-    border-radius: var(--warta-radius-sm);
-    background-color: var(--warta-surface);
-    border: 1px solid var(--warta-border);
-    font-size: 0.72rem;
     font-weight: 600;
+    letter-spacing: 0.04em;
     color: var(--warta-ink-muted);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+    margin: 0;
 }
 
 /* Dedicated Warta Pagination (zero dependency on Bootstrap/Tailwind pagination) */

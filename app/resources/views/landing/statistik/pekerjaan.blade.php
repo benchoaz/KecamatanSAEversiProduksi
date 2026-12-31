@@ -4,7 +4,7 @@
 @section('stat_badge', 'Rincian Profesi')
 @section('stat_header', 'Profesi & Mata Pencaharian')
 @section('stat_description')
-    Laporan rincian profesi dan mata pencaharian penduduk yang dihimpun dari data sinkronisasi 17 desa di wilayah {{ appProfile()->full_region_name }}.
+    Laporan rincian profesi dan mata pencaharian penduduk yang dihimpun dari data sinkronisasi {{ isset($desas) && count($desas) > 0 ? count($desas) . ' desa' : 'seluruh desa' }} di wilayah {{ appProfile()->full_region_name }}.
 @endsection
 
 @section('stat_content')

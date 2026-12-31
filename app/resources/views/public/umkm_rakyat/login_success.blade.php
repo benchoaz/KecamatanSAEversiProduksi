@@ -4,12 +4,12 @@
 <div class="min-h-screen bg-slate-50 flex items-center justify-center p-6 font-sans relative overflow-hidden">
     <!-- Background Decorations -->
     <div class="fixed top-0 left-0 w-[500px] h-[500px] bg-teal-200/20 rounded-full blur-[100px] -translate-x-1/2 -translate-y-1/2 pointer-events-none"></div>
-    <div class="fixed bottom-0 right-0 w-[500px] h-[500px] bg-indigo-200/20 rounded-full blur-[100px] translate-x-1/2 translate-y-1/2 pointer-events-none"></div>
+    <div class="fixed bottom-0 right-0 w-[500px] h-[500px] bg-emerald-200/20 rounded-full blur-[100px] translate-x-1/2 translate-y-1/2 pointer-events-none"></div>
 
     <div class="w-full max-w-lg relative z-10">
         <div class="bg-white rounded-[3rem] shadow-2xl shadow-slate-200/60 border border-slate-100 overflow-hidden transform animate-fade-in">
             <!-- Header Accent -->
-            <div class="h-3 w-full bg-gradient-to-r from-teal-400 via-emerald-500 to-indigo-500"></div>
+            <div class="h-3 w-full bg-gradient-to-r from-teal-600 to-emerald-600"></div>
             
             <div class="p-10 md:p-14 text-center">
                 <!-- Success icon -->
@@ -21,7 +21,7 @@
                 <h1 class="text-3xl font-black text-slate-800 mb-4 tracking-tight">Link Akses Terkirim!</h1>
                 <p class="text-slate-500 font-medium mb-10 leading-relaxed">
                     Halo, <strong>{{ $umkm->nama_pemilik }}</strong>. <br>
-                    Demi keamanan toko <strong>{{ $umkm->nama_usaha }}</strong>, kami telah mengirimkan link masuk eksklusif <i>(Magic Link)</i> ke nomor WhatsApp Anda.
+                    Demi keamanan toko <strong>{{ $umkm->nama_usaha }}</strong>, kami telah mengirimkan tautan masuk pribadi ke nomor WhatsApp Anda.
                 </p>
 
                 <!-- Actions Container -->
@@ -43,14 +43,14 @@
                         <i class="fas fa-info-circle text-teal-500"></i> Keamanan Login
                     </h4>
                     <p class="text-[11px] text-slate-500 leading-relaxed font-medium">
-                        Bot Kecamatan telah mengirimkan link rahasia ke WhatsApp Anda. Silakan klik link tersebut untuk masuk secara aman. <b>Jangan membagikan</b> link rahasia tersebut kepada siapa pun untuk melindungi data Anda.
+                        Layanan WhatsApp resmi {{ appProfile()->full_region_name }} telah mengirimkan tautan masuk ke WhatsApp Anda. Silakan klik tautan tersebut untuk masuk secara aman. <b>Jangan membagikan</b> tautan tersebut kepada siapa pun untuk melindungi data Anda.
                     </p>
                 </div>
             </div>
         </div>
 
         <p class="text-center mt-10 text-[10px] font-black text-slate-400 uppercase tracking-widest opacity-60">
-            &copy; {{ date('Y') }} Kecamatan Digital • Akses Aman Terverifikasi
+            &copy; {{ date('Y') }} Pemerintah {{ appProfile()->full_region_name }} • Akses Aman Terverifikasi
         </p>
     </div>
 </div>

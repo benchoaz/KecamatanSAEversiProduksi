@@ -2,7 +2,7 @@
 
 @section('stat_title', 'Dashboard Statistik Wilayah')
 @section('stat_badge', 'Infografis Terpadu')
-@section('stat_header', 'Dashboard Statistik 17 Desa')
+@section('stat_header', 'Dashboard Statistik Wilayah')
 @section('stat_description')
     Ringkasan integrasi data kependudukan, sosial, kesehatan, dan kesejahteraan seluruh desa di {{ appProfile()->full_region_name }}.
 @endsection
@@ -86,7 +86,7 @@
 <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-10">
     @php
     $kpis = [
-        ['icon'=>'fa-users',           'val'=>number_format($totalPenduduk), 'label'=>'Total Penduduk',    'from'=>'from-indigo-600', 'to'=>'to-violet-700',  'shadow'=>'shadow-indigo-400/30'],
+        ['icon'=>'fa-users',           'val'=>number_format($totalPenduduk), 'label'=>'Total Penduduk',    'from'=>'from-emerald-700', 'to'=>'to-teal-800',  'shadow'=>'shadow-emerald-500/20'],
         ['icon'=>'fa-mars',            'val'=>number_format($totalLaki),     'label'=>'Laki-Laki',         'from'=>'from-blue-500',   'to'=>'to-blue-700',    'shadow'=>'shadow-blue-400/30'],
         ['icon'=>'fa-venus',           'val'=>number_format($totalPerempuan),'label'=>'Perempuan',          'from'=>'from-pink-500',   'to'=>'to-rose-600',    'shadow'=>'shadow-pink-400/30'],
         ['icon'=>'fa-house-chimney',   'val'=>number_format($totalKk),      'label'=>'Kepala Keluarga',    'from'=>'from-amber-500',  'to'=>'to-orange-600',  'shadow'=>'shadow-amber-400/30'],
@@ -113,7 +113,7 @@
     {{-- Gender Donut --}}
     <div class="md:col-span-2 bg-white rounded-[2rem] border border-slate-100 shadow-lg p-6 flex flex-col">
         <div class="flex items-center gap-2 mb-1">
-            <span class="w-2 h-5 bg-indigo-500 rounded-full"></span>
+            <span class="w-2 h-5 bg-emerald-600 rounded-full"></span>
             <h4 class="font-black text-slate-800 text-sm">Komposisi Gender</h4>
         </div>
         <p class="text-[10px] text-slate-400 mb-4 ml-4">Rasio penduduk berdasarkan jenis kelamin</p>
@@ -133,7 +133,7 @@
     {{-- Agama Horizontal Bar --}}
     <div class="md:col-span-3 bg-white rounded-[2rem] border border-slate-100 shadow-lg p-6 flex flex-col">
         <div class="flex items-center gap-2 mb-1">
-            <span class="w-2 h-5 bg-violet-500 rounded-full"></span>
+            <span class="w-2 h-5 bg-teal-600 rounded-full"></span>
             <h4 class="font-black text-slate-800 text-sm">Komposisi Agama</h4>
         </div>
         <p class="text-[10px] text-slate-400 mb-5 ml-4">Distribusi kepercayaan penduduk seluruh desa</p>
@@ -146,7 +146,7 @@
                     <span class="text-xs font-black text-slate-500">{{ number_format($jumlah) }} <span class="text-[10px] font-normal text-slate-400">({{ number_format($pct,1) }}%)</span></span>
                 </div>
                 <div class="w-full bg-slate-100 rounded-full h-3 overflow-hidden">
-                    <div class="h-3 rounded-full bg-gradient-to-r from-violet-500 to-purple-600 transition-all duration-700" style="width: {{ $pct }}%"></div>
+                    <div class="h-3 rounded-full bg-gradient-to-r from-teal-600 to-emerald-600 transition-all duration-700" style="width: {{ $pct }}%"></div>
                 </div>
             </div>
             @endforeach
@@ -290,7 +290,7 @@
 <div class="bg-white rounded-[2rem] border border-slate-100 shadow-lg p-6 overflow-hidden">
     <div class="flex items-center gap-2 mb-4">
         <span class="w-2 h-5 bg-slate-700 rounded-full"></span>
-        <h4 class="font-black text-slate-800 text-sm">Matriks Lengkap 17 Desa</h4>
+        <h4 class="font-black text-slate-800 text-sm">Matriks Lengkap {{ count($desas) }} Desa</h4>
         <span class="ml-auto text-[10px] text-slate-400">Klik kolom untuk navigasi ke topik tersebut</span>
     </div>
     <div class="relative overflow-x-auto rounded-2xl border border-slate-100">
@@ -299,7 +299,7 @@
                 <tr class="bg-slate-800 text-white">
                     <th class="px-4 py-3 text-left font-bold sticky left-0 z-10 bg-slate-800">#</th>
                     <th class="px-4 py-3 text-left font-bold sticky left-6 z-10 bg-slate-800 min-w-[130px]">Desa</th>
-                    <th class="px-4 py-3 text-center font-bold bg-indigo-700">Penduduk</th>
+                    <th class="px-4 py-3 text-center font-bold bg-emerald-800">Penduduk</th>
                     <th class="px-4 py-3 text-center font-bold">KK</th>
                     <th class="px-4 py-3 text-center font-bold text-blue-300" title="Laki-laki"><i class="fas fa-mars" aria-hidden="true"></i><span class="sr-only">Laki-laki</span></th>
                     <th class="px-4 py-3 text-center font-bold text-pink-300" title="Perempuan"><i class="fas fa-venus" aria-hidden="true"></i><span class="sr-only">Perempuan</span></th>
