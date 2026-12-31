@@ -263,7 +263,7 @@ class TikTokPostingService
     /**
      * Send photo draft into the TikTok App Inbox (scope: video.upload).
      */
-    public function uploadPhotoToInbox(SocialMediaAccount $account, array $publicImageUrls, string $title = ''): array
+    public function uploadPhotoToInbox(SocialMediaAccount $account, array $publicImageUrls, string $title = '', string $description = ''): array
     {
         $token = $this->ensureFreshToken($account);
         if ($token === '') {
@@ -285,14 +285,20 @@ class TikTokPostingService
         }
 
         try {
+            $postInfo = [
+                'title' => mb_substr(trim($title), 0, 90),
+            ];
+            $cleanDesc = trim($description);
+            if ($cleanDesc !== '') {
+                $postInfo['description'] = mb_substr($cleanDesc, 0, 4000);
+            }
+
             $resp = Http::timeout(25)
                 ->withOptions(['force_ip_resolve' => 'v4'])
                 ->withToken($token)
                 ->acceptJson()
                 ->post("{$this->apiBase}/post/publish/content/init/", [
-                    'post_info' => [
-                        'title' => mb_substr($title, 0, 90),
-                    ],
+                    'post_info' => $postInfo,
                     'source_info' => [
                         'source' => 'PULL_FROM_URL',
                         'photo_cover_index' => 0,

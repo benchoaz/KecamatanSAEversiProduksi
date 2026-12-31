@@ -150,85 +150,8 @@
                         </div>
                     </div>
 
-                    <!-- Social Captions Card -->
-                    @php
-                        $pSocial = appProfile();
-                        $regTag = preg_replace('/[^a-zA-Z0-9]/', '', $pSocial?->region_name ?? 'Kecamatan') ?: 'Kecamatan';
-                        $presetTags = preg_split('/\s+/', trim((string) ($pSocial?->social_default_hashtags ?? "#Kecamatan{$regTag} #ProbolinggoSAE #Berita{$regTag}"))) ?: [];
-                        $presetMentions = preg_split('/\s+/', trim((string) ($pSocial?->social_default_mentions ?? ''))) ?: [];
-                    @endphp
-                    <div class="card border-0 shadow-premium rounded-4 overflow-hidden mb-4">
-                        <div class="card-header bg-white py-3 px-4 border-bottom border-light">
-                            <h5 class="mb-0 fw-bold fs-6"><i class="fas fa-share-alt me-2 text-primary"></i>Caption Media Sosial (Otomatis / Edit Manual)</h5>
-                        </div>
-                        <div class="card-body p-4">
-                            <!-- 1-Click Hashtag & Mention Helper -->
-                            <div class="p-3 rounded-3 bg-slate-50 border border-slate-200 mb-3">
-                                <label class="form-label small fw-bold text-slate-700 mb-1">
-                                    <i class="fas fa-hashtag text-teal-600 me-1"></i>Sisipkan Tagar (<code>#</code>) &amp; Mention (<code>@</code>) Cepat
-                                </label>
-                                <div class="d-flex flex-wrap gap-1 mb-2">
-                                    @foreach(array_filter($presetTags) as $t)
-                                        <button type="button" onclick="appendSocialToken(@js($t))" class="btn btn-xs btn-outline-secondary rounded-pill py-0 px-2" style="font-size:11px;">+ {{ $t }}</button>
-                                    @endforeach
-                                    @foreach(array_filter($presetMentions) as $m)
-                                        <button type="button" onclick="appendSocialToken(@js($m))" class="btn btn-xs btn-outline-primary rounded-pill py-0 px-2" style="font-size:11px;">+ {{ $m }}</button>
-                                    @endforeach
-                                </div>
-                                <div class="input-group input-group-sm">
-                                    <input type="text" id="customSocialTokens" class="form-control bg-white" placeholder="Ketik #tagar atau @akun_mitra (pisah spasi)...">
-                                    <button type="button" onclick="applyCustomSocialTokens()" class="btn btn-primary fw-semibold">Tempel ke Caption</button>
-                                </div>
-                                <div class="form-text text-muted" style="font-size:11px;"><code>#tagar</code> otomatis masuk ke FB, IG &amp; TikTok; <code>@mention</code> otomatis masuk ke IG &amp; TikTok.</div>
-                            </div>
-                            <script>
-                                function appendSocialToken(token) {
-                                    token = (token || '').trim();
-                                    if (!token) return;
-                                    const targets = token.startsWith('@')
-                                        ? ['caption-instagram', 'caption-tiktok']
-                                        : ['caption-facebook', 'caption-instagram', 'caption-tiktok'];
-                                    targets.forEach(id => {
-                                        const el = document.getElementById(id);
-                                        if (!el) return;
-                                        if (el.value.toLowerCase().includes(token.toLowerCase())) return;
-                                        const sep = el.value.trim() === '' ? '' : (el.value.endsWith(' ') || el.value.endsWith('\n') ? '' : ' ');
-                                        const nextVal = el.value + sep + token;
-                                        if (!el.maxLength || el.maxLength < 0 || nextVal.length <= el.maxLength) {
-                                            el.value = nextVal;
-                                        }
-                                    });
-                                }
-                                function applyCustomSocialTokens() {
-                                    const input = document.getElementById('customSocialTokens');
-                                    if (!input || !input.value.trim()) return;
-                                    input.value.trim().split(/\s+/).forEach(tok => {
-                                        if (tok.startsWith('#') || tok.startsWith('@')) {
-                                            appendSocialToken(tok);
-                                        } else {
-                                            appendSocialToken('#' + tok.replace(/[^a-zA-Z0-9_]/g, ''));
-                                        }
-                                    });
-                                    input.value = '';
-                                }
-                            </script>
-                            <div class="mb-3">
-                                <label class="form-label small fw-bold text-slate-700">Facebook</label>
-                                <textarea name="social_captions[facebook]" id="caption-facebook" class="form-control form-control-sm bg-slate-50" rows="3"
-                                    placeholder="Caption untuk halaman Facebook...">{{ old('social_captions.facebook') }}</textarea>
-                            </div>
-                            <div class="mb-3">
-                                <label class="form-label small fw-bold text-slate-700">Instagram</label>
-                                <textarea name="social_captions[instagram]" id="caption-instagram" class="form-control form-control-sm bg-slate-50" rows="3"
-                                    placeholder="Caption untuk Instagram...">{{ old('social_captions.instagram') }}</textarea>
-                            </div>
-                            <div class="mb-0">
-                                <label class="form-label small fw-bold text-slate-700">TikTok (Maks 220 Karakter)</label>
-                                <textarea name="social_captions[tiktok]" id="caption-tiktok" class="form-control form-control-sm bg-slate-50" rows="2" maxlength="220"
-                                    placeholder="Caption singkat untuk TikTok...">{{ old('social_captions.tiktok') }}</textarea>
-                            </div>
-                        </div>
-                    </div>
+                    <!-- Social Captions Card (Reusable Partial) -->
+                    @include('kecamatan.berita.partials.social_captions_card', ['existingCaptions' => []])
                 </div>
 
                 <div class="col-lg-4">
@@ -411,6 +334,7 @@
                     how: document.getElementById('ai-how')?.value || '',
                     direct_quotes: document.getElementById('ai-quotes')?.value || '',
                     kategori: document.getElementById('input-kategori')?.value || '',
+                    custom_hashtags: document.getElementById('custom-social-hashtags')?.value || '',
                 };
 
                 btn.disabled = true;
@@ -451,9 +375,13 @@
                     }
 
                     if (d.social_captions) {
-                        document.getElementById('caption-facebook').value = d.social_captions.facebook || '';
-                        document.getElementById('caption-instagram').value = d.social_captions.instagram || '';
-                        document.getElementById('caption-tiktok').value = d.social_captions.tiktok || '';
+                        if (typeof window.fillSocialCaptionsCard === 'function') {
+                            window.fillSocialCaptionsCard(d.social_captions);
+                        } else {
+                            document.getElementById('caption-facebook').value = d.social_captions.facebook || '';
+                            document.getElementById('caption-instagram').value = d.social_captions.instagram || '';
+                            document.getElementById('caption-tiktok').value = d.social_captions.tiktok || '';
+                        }
                     }
 
                     badge.textContent = 'Model: ' + (d.model_used || 'Gemini');

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AppProfile;
 use App\Models\Umkm;
 use App\Models\UmkmProduct;
+use App\Services\SocialMedia\SocialHashtagEngine;
 
 /**
  * Smart Hashtag Engine 4-Lapis + Local SEO + Facebook First-Comment Builder.
@@ -62,8 +63,11 @@ class UmkmHashtagService
     ];
 
     /**
-     * Bangun paket tagar 4-lapis, mention, frasa SEO lokal, dan CTA organik untuk satu platform.
+     * Bangun paket tagar 4-lapis (hybrid dengan AI kontekstual & tagar user opsional),
+     * mention, frasa SEO lokal, dan CTA organik untuk satu platform.
      *
+     * @param  array<int, string>  $aiContextualTags
+     * @param  array<int, string>  $userTags
      * @return array{
      *   category: string,
      *   hashtags: array<int, string>,
@@ -79,15 +83,17 @@ class UmkmHashtagService
         ?UmkmProduct $product = null,
         ?AppProfile $profile = null,
         string $platform = 'instagram',
-        ?string $seasonalHashtags = null
+        ?string $seasonalHashtags = null,
+        array $aiContextualTags = [],
+        array $userTags = []
     ): array {
         $platform = strtolower(trim($platform));
         $limit = self::PLATFORM_LIMITS[$platform] ?? 5;
 
-        $profile = $profile ?? AppProfile::first();
-        $rawRegion = trim((string) ($profile?->region_name ?: 'Besuk'));
-        $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
-        $regionTag = $this->toPascalToken($region) ?: 'Besuk';
+        $profile = $profile ?? appProfile();
+        $rawRegion = trim((string) ($profile?->region_name ?: ''));
+        $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Kecamatan';
+        $regionTag = $this->toPascalToken($region) ?: 'Kecamatan';
         $desaName = trim((string) ($umkm->desa ?: $region));
         $desaTag = $this->toPascalToken($desaName);
 
@@ -140,41 +146,69 @@ class UmkmHashtagService
             ['#BeliProdukLokal']
         );
 
-        // Ambil seimbang dari tiap lapis agar tidak didominasi 1 lapis saja
-        $selected = [];
-        $take = function (array $pool, int $maxCount) use (&$selected, $limit): void {
-            $added = 0;
-            foreach ($pool as $tag) {
-                if (count($selected) >= $limit || $added >= $maxCount) {
-                    break;
-                }
-                if ($this->appendUniqueTag($selected, $tag)) {
-                    $added++;
-                }
+        // Bila ada tagar user atau tagar kontekstual AI, gunakan SocialHashtagEngine (prioritas + evidence guardrail)
+        if (! empty($userTags) || ! empty($aiContextualTags)) {
+            $sourceText = implode(' ', array_filter([
+                (string) ($umkm->nama_usaha ?? ''),
+                (string) ($umkm->jenis_usaha ?? ''),
+                (string) ($umkm->deskripsi ?? ''),
+                (string) ($umkm->desa ?? ''),
+                (string) ($product?->nama_produk ?? ''),
+                (string) ($product?->deskripsi ?? ''),
+                (string) ($product?->harga ?? ''),
+            ]));
+
+            $anchors = array_slice($layer1, 0, $platform === 'instagram' ? 2 : 1);
+            foreach (array_slice($layer2, 0, $platform === 'instagram' ? 2 : 1) as $geoTag) {
+                $this->appendUniqueTag($anchors, $geoTag);
             }
-        };
+            $fallbackPool = array_merge($layer3, $layer4, $layer2, $layer1);
 
-        if ($platform === 'facebook') {
-            $take($layer1, 1);
-            $take($layer2, 1);
-            $take($layer3, 1);
-            $take($layer4, 1);
-        } elseif ($platform === 'tiktok') {
-            $take($layer1, 1);
-            $take($layer2, 1);
-            $take($layer3, 2);
-            $take($layer4, 1);
+            $selected = app(SocialHashtagEngine::class)->mergeWithAiTags(
+                $platform,
+                $userTags,
+                $anchors,
+                $aiContextualTags,
+                $fallbackPool,
+                $sourceText
+            );
         } else {
-            // Instagram (5–7 tagar)
-            $take($layer1, 2);
-            $take($layer2, 2);
-            $take($layer3, 2);
-            $take($layer4, 1);
-        }
+            // Ambil seimbang dari tiap lapis agar tidak didominasi 1 lapis saja
+            $selected = [];
+            $take = function (array $pool, int $maxCount) use (&$selected, $limit): void {
+                $added = 0;
+                foreach ($pool as $tag) {
+                    if (count($selected) >= $limit || $added >= $maxCount) {
+                        break;
+                    }
+                    if ($this->appendUniqueTag($selected, $tag)) {
+                        $added++;
+                    }
+                }
+            };
 
-        // Isi sisa kuota bila ada slot kosong
-        foreach ([$layer3, $layer2, $layer1, $layer4] as $pool) {
-            $take($pool, $limit);
+            if ($platform === 'facebook') {
+                $take($layer1, 1);
+                $take($layer2, 1);
+                $take($layer3, 1);
+                $take($layer4, 1);
+            } elseif ($platform === 'tiktok') {
+                $take($layer1, 1);
+                $take($layer2, 1);
+                $take($layer3, 2);
+                $take($layer4, 1);
+            } else {
+                // Instagram (5–7 tagar)
+                $take($layer1, 2);
+                $take($layer2, 2);
+                $take($layer3, 2);
+                $take($layer4, 1);
+            }
+
+            // Isi sisa kuota bila ada slot kosong
+            foreach ([$layer3, $layer2, $layer1, $layer4] as $pool) {
+                $take($pool, $limit);
+            }
         }
 
         // Mentions (hanya IG & TikTok — bukan Facebook agar tidak spam)
@@ -220,6 +254,7 @@ class UmkmHashtagService
                     continue;
                 }
                 $cleanLines[] = rtrim($stripped, ': ');
+
                 continue;
             }
             $cleanLines[] = $line;

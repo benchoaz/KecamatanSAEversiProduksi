@@ -442,6 +442,7 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::get('/', [BeritaController::class, 'index'])->name('index');
             Route::post('/sync-desa', [BeritaController::class, 'syncDesaNews'])->name('sync-desa');
             Route::post('/ai-compose', [BeritaController::class, 'aiCompose'])->name('ai-compose');
+            Route::post('/generate-social-copy', [BeritaController::class, 'generateSocialCopy'])->name('generate-social-copy');
             Route::post('/distribution-logs/{logId}/retry', [BeritaController::class, 'retryDistribution'])->name('distribution.retry');
 
             // Pengaturan Target Website Distribusi Multi-Website

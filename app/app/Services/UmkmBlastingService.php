@@ -635,12 +635,13 @@ class UmkmBlastingService
                     $errors[] = "Instagram: {$errMsg}";
                 }
             } elseif ($platform === 'tiktok' && ($videoUrl || count($carouselUrls) >= 2 || $vtUrl)) {
+                $ttDesc = (string) ($caps['tiktok'] ?? '');
                 if ($videoUrl) {
                     $res = $tiktok->uploadVideoToInbox($acc, $videoUrl, $campaign->title);
                 } elseif (count($carouselUrls) >= 2) {
-                    $res = $tiktok->uploadPhotoToInbox($acc, $carouselUrls, $campaign->title);
+                    $res = $tiktok->uploadPhotoToInbox($acc, $carouselUrls, $campaign->title, $ttDesc);
                 } else {
-                    $res = $tiktok->uploadPhotoToInbox($acc, [(string) $vtUrl], $campaign->title);
+                    $res = $tiktok->uploadPhotoToInbox($acc, [(string) $vtUrl], $campaign->title, $ttDesc);
                 }
 
                 if ($res['success'] ?? false) {

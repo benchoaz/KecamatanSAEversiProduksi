@@ -94,7 +94,7 @@
                         <div class="card-body p-4">
                             <div class="mb-4">
                                 <label class="form-label small fw-bold text-slate-700">Judul Berita</label>
-                                <input type="text" name="judul"
+                                <input type="text" name="judul" id="input-judul"
                                     class="form-control form-control-lg bg-slate-50 border-slate-200 fw-bold @error('judul') is-invalid @enderror"
                                     placeholder="Masukkan judul berita yang menarik..."
                                     value="{{ old('judul', $berita->judul) }}" required>
@@ -103,7 +103,7 @@
 
                             <div class="mb-4">
                                 <label class="form-label small fw-bold text-slate-700">Ringkasan (Snippet)</label>
-                                <textarea name="ringkasan" class="form-control bg-slate-50 border-slate-200" rows="3"
+                                <textarea name="ringkasan" id="input-ringkasan" class="form-control bg-slate-50 border-slate-200" rows="3"
                                     placeholder="Tulis ringkasan singkat untuk tampilan kartu berita...">{{ old('ringkasan', $berita->ringkasan) }}</textarea>
                                 <div class="text-[10px] text-slate-400 mt-1 italic">Tampil pada daftar berita di halaman
                                     depan.</div>
@@ -118,6 +118,9 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Social Captions Card (Reusable Partial) -->
+                    @include('kecamatan.berita.partials.social_captions_card', ['existingCaptions' => is_array($berita->social_captions) ? $berita->social_captions : []])
                 </div>
 
                 <div class="col-lg-4">
@@ -138,7 +141,7 @@
 
                             <div class="mb-4">
                                 <label class="form-label small fw-bold text-slate-700">Kategori</label>
-                                <select name="kategori" class="form-select bg-slate-50 border-slate-200" required>
+                                <select name="kategori" id="input-kategori" class="form-select bg-slate-50 border-slate-200" required>
                                     <option value="">Pilih Kategori</option>
                                     @foreach(['Pemerintahan', 'Pembangunan', 'Ekonomi', 'Sosial', 'Kesehatan', 'Pendidikan', 'Umum'] as $cat)
                                         <option value="{{ $cat }}" {{ old('kategori', $berita->kategori) == $cat ? 'selected' : '' }}>{{ $cat }}</option>

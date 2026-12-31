@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AppProfile;
 use App\Models\Umkm;
 use App\Models\UmkmProduct;
+use App\Services\SocialMedia\SocialHashtagEngine;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -74,11 +75,11 @@ class UmkmMarketingAiService
      *
      * @return array{facebook: string, instagram: string, tiktok: string, whatsapp: string, tiktok_video_script: string, ai_source: string}
      */
-    public function generateCampaignCopy(Umkm $umkm, ?UmkmProduct $product, string $smartUrl): array
+    public function generateCampaignCopy(Umkm $umkm, ?UmkmProduct $product, string $smartUrl, array $userTags = []): array
     {
-        $profile = AppProfile::first();
-        $rawRegion = trim((string) ($profile?->region_name ?: 'Besuk'));
-        $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
+        $profile = appProfile();
+        $rawRegion = trim((string) ($profile?->region_name ?: ''));
+        $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Kecamatan';
         $namaUsaha = $umkm->nama_usaha;
         $namaProduk = $product?->nama_produk ?: $umkm->jenis_usaha;
         $hargaNum = $product?->discount_price ?: $product?->harga;
@@ -89,9 +90,9 @@ class UmkmMarketingAiService
 
         $hashtagSvc = app(UmkmHashtagService::class);
         $tagBundles = [
-            'facebook' => $hashtagSvc->build($umkm, $product, $profile, 'facebook'),
-            'instagram' => $hashtagSvc->build($umkm, $product, $profile, 'instagram'),
-            'tiktok' => $hashtagSvc->build($umkm, $product, $profile, 'tiktok'),
+            'facebook' => $hashtagSvc->build($umkm, $product, $profile, 'facebook', null, [], $userTags),
+            'instagram' => $hashtagSvc->build($umkm, $product, $profile, 'instagram', null, [], $userTags),
+            'tiktok' => $hashtagSvc->build($umkm, $product, $profile, 'tiktok', null, [], $userTags),
             'whatsapp' => $hashtagSvc->build($umkm, $product, $profile, 'whatsapp'),
         ];
 
@@ -108,6 +109,9 @@ class UmkmMarketingAiService
                     'deskripsi' => $desc,
                     'link' => $smartUrl,
                     'tag_bundles' => $tagBundles,
+                    'umkm_model' => $umkm,
+                    'product_model' => $product,
+                    'user_tags' => $userTags,
                 ]);
                 if ($aiResult !== null) {
                     return $aiResult;
@@ -128,8 +132,8 @@ class UmkmMarketingAiService
         $prompt = "Anda adalah editor promosi UMKM lokal resmi Pemerintah Kecamatan {$ctx['kecamatan']}, Kabupaten Probolinggo.\n"
             ."ATURAN WAJIB:\n"
             ."- Gunakan bahasa Indonesia hangat, ringkas, jujur, tidak lebay/klise.\n"
-            ."- DILARANG mengarang diskon, sertifikasi Halal/BPOM/PIRT, alamat, atau testimoni yang tidak ada pada data.\n"
-            ."- Keluarkan HANYA JSON valid tanpa backtick dengan kunci: facebook, instagram, tiktok, whatsapp, tiktok_video_script.\n\n"
+            ."- DILARANG mengarang diskon, sertifikasi Halal/BPOM/PIRT/organik, alamat, atau testimoni yang tidak ada pada data.\n"
+            ."- Keluarkan HANYA JSON valid tanpa backtick dengan kunci: facebook, instagram, tiktok, whatsapp, tiktok_video_script, contextual_hashtags (array 4-6 tagar spesifik produk/rasa/bahan/momen yang faktual).\n\n"
             ."DATA RESMI UMKM:\n"
             ."- Nama Usaha: {$ctx['nama_usaha']}\n"
             ."- Produk/Jasa: {$ctx['nama_produk']} ({$ctx['jenis_usaha']})\n"
@@ -138,24 +142,22 @@ class UmkmMarketingAiService
             ."- WA Penjual: {$ctx['wa']}\n"
             ."- Deskripsi: {$ctx['deskripsi']}\n"
             ."- Tautan Pesan: {$ctx['link']}\n\n";
-            $regionClean = preg_replace('/[^a-zA-Z0-9]/', '', $profile?->region_name ?? 'Besuk') ?: 'Besuk';
-            $fbTagsStr = $ctx['tag_bundles']['facebook']['hashtag_string'] ?? "#UMKM{$regionClean} #ProbolinggoSAE";
-            $igTagsStr = $ctx['tag_bundles']['instagram']['hashtag_string'] ?? "#UMKM{$regionClean} #ProbolinggoSAE";
-            $ttTagsStr = $ctx['tag_bundles']['tiktok']['hashtag_string'] ?? "#UMKM{$regionClean} #ProbolinggoSAE";
-            $igMentions = $ctx['tag_bundles']['instagram']['mention_string'] ?? '';
-            $ttMentions = $ctx['tag_bundles']['tiktok']['mention_string'] ?? '';
-            $seoPhrase = $ctx['tag_bundles']['instagram']['seo_phrase'] ?? '';
-            $igMentionRule = $igMentions !== '' ? " + sertakan mention {$igMentions}" : '';
-            $ttMentionRule = $ttMentions !== '' ? " + sertakan mention {$ttMentions}" : '';
+        $regionClean = preg_replace('/[^a-zA-Z0-9]/', '', $profile?->region_name ?? '') ?: 'Kecamatan';
+        $igMentions = $ctx['tag_bundles']['instagram']['mention_string'] ?? '';
+        $ttMentions = $ctx['tag_bundles']['tiktok']['mention_string'] ?? '';
+        $seoPhrase = $ctx['tag_bundles']['instagram']['seo_phrase'] ?? '';
+        $igMentionRule = $igMentions !== '' ? " + sertakan mention {$igMentions}" : '';
+        $ttMentionRule = $ttMentions !== '' ? " + sertakan mention {$ttMentions}" : '';
 
-            $prompt .= "SEO LOKAL & ATURAN TAGAR (WAJIB):\n"
+        $prompt .= "SEO LOKAL & ATURAN TAGAR (WAJIB):\n"
             ."- Sisipkan secara alami frasa pencarian lokal: \"{$seoPhrase}\".\n"
-            ."- DILARANG memakai tagar sampah seperti #fyp, #viral, #instagood, #explorepage.\n"
+            ."- Jangan menulis daftar tagar panjang di dalam teks facebook/instagram/tiktok; letakkan 4-6 tagar spesifik produk/usaha di array contextual_hashtags.\n"
+            ."- DILARANG memakai tagar sampah seperti #fyp, #viral, #trending, #instagood, #explorepage, atau klaim tak ada di data.\n"
             ."- Sertakan ajakan organik untuk menyimpan (Save) atau membagikan ke keluarga/tetangga (bukan engagement bait).\n\n"
             ."FORMAT TIAP PLATFORM:\n"
-            ."- facebook: 2-3 paragraf informatif + cerita lokal + harga + lokasi desa + WA + link + HANYA tagar ini: {$fbTagsStr}. Jangan spam @mention dan jangan gunakan tanda bintang (*tebal*) di Facebook.\n"
-            ."- instagram: 1 hook baris pertama + poin singkat + CTA simpan/bagikan + link di bio/WA + tagar: {$igTagsStr}{$igMentionRule}. Jangan gunakan tanda bintang (*tebal*) di Instagram.\n"
-            ."- tiktok: caption singkat maks 180 karakter bermuatan kata kunci lokal + tagar: {$ttTagsStr}{$ttMentionRule}.\n"
+            ."- facebook: 2-3 paragraf informatif + cerita lokal + harga + lokasi desa + WA + link. Jangan spam @mention dan jangan gunakan tanda bintang (*tebal*) di Facebook.\n"
+            ."- instagram: 1 hook baris pertama <= 120 karakter + poin singkat + CTA simpan/bagikan + link di bio/WA{$igMentionRule}. Jangan gunakan tanda bintang (*tebal*) di Instagram.\n"
+            ."- tiktok: caption singkat maks 160 karakter bermuatan kata kunci lokal{$ttMentionRule}.\n"
             ."- whatsapp: pesan ringkas siap kirim ke grup Pasar {$regionClean} TANPA tagar (boleh memakai *tebal* khas WhatsApp).\n"
             .'- tiktok_video_script: panduan 3 shot video 15 detik sederhana untuk HP penjual.';
 
@@ -163,7 +165,7 @@ class UmkmMarketingAiService
         $client = Http::timeout(15)->withOptions(['force_ip_resolve' => 'v4']);
 
         if ($provider === 'gemini') {
-            $baseUrl = AppProfile::first()?->getGeminiBaseUrl() ?? 'https://generativelanguage.googleapis.com';
+            $baseUrl = appProfile()?->getGeminiBaseUrl() ?? 'https://generativelanguage.googleapis.com';
             foreach (['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash-lite', 'gemini-flash-lite-latest'] as $gModel) {
                 $resp = $client->withHeaders(['x-goog-api-key' => $apiKey])
                     ->post("{$baseUrl}/v1beta/models/{$gModel}:generateContent", [
@@ -212,12 +214,37 @@ class UmkmMarketingAiService
             return null;
         }
 
+        $engine = app(SocialHashtagEngine::class);
+        $hashtagSvc = app(UmkmHashtagService::class);
+        $aiTags = is_array($parsed['contextual_hashtags'] ?? null)
+            ? array_values(array_filter(array_map('strval', $parsed['contextual_hashtags'])))
+            : [];
+        $userTags = is_array($ctx['user_tags'] ?? null) ? $ctx['user_tags'] : [];
+        $umkmModel = $ctx['umkm_model'] ?? null;
+        $productModel = $ctx['product_model'] ?? null;
+
+        if ($umkmModel instanceof Umkm) {
+            $fbBundle = $hashtagSvc->build($umkmModel, $productModel, $profile, 'facebook', null, $aiTags, $userTags);
+            $igBundle = $hashtagSvc->build($umkmModel, $productModel, $profile, 'instagram', null, $aiTags, $userTags);
+            $ttBundle = $hashtagSvc->build($umkmModel, $productModel, $profile, 'tiktok', null, $aiTags, $userTags);
+        } else {
+            $fbBundle = $ctx['tag_bundles']['facebook'] ?? ['hashtags' => [], 'mentions' => []];
+            $igBundle = $ctx['tag_bundles']['instagram'] ?? ['hashtags' => [], 'mentions' => []];
+            $ttBundle = $ctx['tag_bundles']['tiktok'] ?? ['hashtags' => [], 'mentions' => []];
+        }
+
+        $cleanFb = $engine->applyPlatformHashtags(str_replace('*', '', (string) $parsed['facebook']), $fbBundle['hashtags'] ?? []);
+        $cleanIg = $engine->applyPlatformHashtags(str_replace('*', '', (string) ($parsed['instagram'] ?? $parsed['facebook'])), $igBundle['hashtags'] ?? [], $igBundle['mentions'] ?? []);
+        $cleanTt = $engine->applyPlatformHashtags(str_replace('*', '', (string) $parsed['tiktok']), $ttBundle['hashtags'] ?? [], $ttBundle['mentions'] ?? [], 220);
+        $cleanWa = $engine->stripInlineHashtags((string) ($parsed['whatsapp'] ?? $parsed['facebook']));
+
         return [
-            'facebook' => str_replace('*', '', (string) $parsed['facebook']),
-            'instagram' => str_replace('*', '', (string) ($parsed['instagram'] ?? $parsed['facebook'])),
-            'tiktok' => str_replace('*', '', (string) $parsed['tiktok']),
-            'whatsapp' => (string) ($parsed['whatsapp'] ?? $parsed['facebook']),
+            'facebook' => $cleanFb,
+            'instagram' => $cleanIg,
+            'tiktok' => $cleanTt,
+            'whatsapp' => $cleanWa,
             'tiktok_video_script' => (string) ($parsed['tiktok_video_script'] ?? ''),
+            'contextual_hashtags' => $engine->parseTags($aiTags, ($ctx['nama_produk'] ?? '').' '.($ctx['deskripsi'] ?? '')),
             'ai_source' => "umkm_ai:{$provider}",
         ];
     }
@@ -233,10 +260,10 @@ class UmkmMarketingAiService
         string $smartUrl,
         array $tagBundles = []
     ): array {
-        $profile = AppProfile::first();
+        $profile = appProfile();
         $tagKec = preg_replace('/[^a-zA-Z0-9]/', '', $region) ?: 'Kecamatan';
         $tagDesa = preg_replace('/[^a-zA-Z0-9]/', '', $desa);
-        $portalHost = parse_url($profile?->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id'), PHP_URL_HOST) ?: 'kecamatanbesuk.web.id';
+        $portalHost = parse_url($profile?->public_url ?: config('app.url', ''), PHP_URL_HOST) ?: 'portal.kecamatan.id';
         $customTags = trim((string) ($profile?->social_default_hashtags ?? ''));
         $customMentions = trim((string) ($profile?->social_default_mentions ?? ''));
 
@@ -259,7 +286,7 @@ class UmkmMarketingAiService
         $igMentionLine = $igMentions !== '' ? "\n{$igMentions}" : '';
         $ttMentionSuffix = $ttMentions !== '' ? " {$ttMentions}" : '';
         $ctaSaveShare = $tagBundles['instagram']['cta_save_share']
-            ?? "Simpan postingan ini untuk referensi belanja, atau bagikan ke keluarga & tetangga.";
+            ?? 'Simpan postingan ini untuk referensi belanja, atau bagikan ke keluarga & tetangga.';
 
         $fbUrl = preg_replace('/([?&])src=[^&]+/', '$1src=facebook', $smartUrl);
         $igUrl = preg_replace('/([?&])src=[^&]+/', '$1src=instagram', $smartUrl);
@@ -343,10 +370,10 @@ class UmkmMarketingAiService
      */
     public function composeFromAdminInput(array $input, string $mode = 'guided_promo'): array
     {
-        $profile = AppProfile::first();
-        $rawRegion = trim((string) ($profile?->region_name ?: 'Besuk'));
-        $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
-        $baseUrl = rtrim((string) ($profile?->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+        $profile = appProfile();
+        $rawRegion = trim((string) ($profile?->region_name ?: ''));
+        $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Kecamatan';
+        $baseUrl = rtrim((string) ($profile?->public_url ?: config('app.url', '')), '/');
 
         $fallbackExtracted = [
             'nama_usaha' => trim((string) ($input['nama_usaha'] ?? '')),
@@ -358,6 +385,10 @@ class UmkmMarketingAiService
             'no_wa_penjual' => $this->normalizeWaDigits((string) ($input['no_wa_penjual'] ?? '')),
             'keunggulan' => trim((string) ($input['keunggulan'] ?? ($input['raw_notes'] ?? ''))),
         ];
+
+        $engine = app(SocialHashtagEngine::class);
+        $hashtagSvc = app(UmkmHashtagService::class);
+        $userTags = $engine->parseTags($input['custom_hashtags'] ?? '');
 
         if ($profile && $profile->is_umkm_ai_active && ! empty($profile->umkm_ai_key)) {
             try {
@@ -375,13 +406,41 @@ class UmkmMarketingAiService
                         'keunggulan' => trim((string) ($ext['keunggulan'] ?? '')) ?: $fallbackExtracted['keunggulan'],
                     ];
 
+                    $aiTags = is_array($ai['contextual_hashtags'] ?? null)
+                        ? array_values(array_filter(array_map('strval', $ai['contextual_hashtags'])))
+                        : [];
+                    $tempUmkm = new Umkm([
+                        'nama_usaha' => $merged['nama_usaha'],
+                        'jenis_usaha' => $merged['jenis_usaha'],
+                        'desa' => $merged['desa'],
+                        'deskripsi' => $merged['keunggulan'],
+                    ]);
+                    $tempProduct = new UmkmProduct([
+                        'nama_produk' => $merged['nama_produk'] ?: $merged['nama_usaha'],
+                        'deskripsi' => $merged['keunggulan'],
+                        'harga' => $merged['harga'],
+                    ]);
+                    $sourceText = implode(' ', array_filter([
+                        $merged['nama_usaha'],
+                        $merged['nama_produk'],
+                        $merged['jenis_usaha'],
+                        $merged['desa'],
+                        $merged['keunggulan'],
+                        (string) ($input['raw_notes'] ?? ''),
+                    ]));
+
+                    $fbBundle = $hashtagSvc->build($tempUmkm, $tempProduct, $profile, 'facebook', null, $aiTags, $userTags);
+                    $igBundle = $hashtagSvc->build($tempUmkm, $tempProduct, $profile, 'instagram', null, $aiTags, $userTags);
+                    $ttBundle = $hashtagSvc->build($tempUmkm, $tempProduct, $profile, 'tiktok', null, $aiTags, $userTags);
+
                     return [
                         'extracted' => $merged,
-                        'facebook' => str_replace('*', '', (string) ($ai['facebook'] ?? '')),
-                        'instagram' => str_replace('*', '', (string) ($ai['instagram'] ?? ($ai['facebook'] ?? ''))),
-                        'tiktok' => str_replace('*', '', (string) ($ai['tiktok'] ?? '')),
-                        'whatsapp' => (string) ($ai['whatsapp'] ?? ($ai['facebook'] ?? '')),
+                        'facebook' => $engine->applyPlatformHashtags(str_replace('*', '', (string) ($ai['facebook'] ?? '')), $fbBundle['hashtags']),
+                        'instagram' => $engine->applyPlatformHashtags(str_replace('*', '', (string) ($ai['instagram'] ?? ($ai['facebook'] ?? ''))), $igBundle['hashtags'], $igBundle['mentions']),
+                        'tiktok' => $engine->applyPlatformHashtags(str_replace('*', '', (string) ($ai['tiktok'] ?? '')), $ttBundle['hashtags'], $ttBundle['mentions'], 220),
+                        'whatsapp' => $engine->stripInlineHashtags((string) ($ai['whatsapp'] ?? ($ai['facebook'] ?? ''))),
                         'tiktok_video_script' => (string) ($ai['tiktok_video_script'] ?? ''),
+                        'contextual_hashtags' => $engine->parseTags($aiTags, $sourceText),
                         'ai_source' => (string) ($ai['ai_source'] ?? 'umkm_ai'),
                     ];
                 }
@@ -397,7 +456,25 @@ class UmkmMarketingAiService
             : 'Harga langsung via WA penjual';
         $wa = $fallbackExtracted['no_wa_penjual'] ?: '-';
         $desc = $fallbackExtracted['keunggulan'] ?: "{$namaProduk} asli produksi warga Desa {$fallbackExtracted['desa']}, Kecamatan {$region}.";
-        $tpl = $this->buildTemplateCopy($region, $namaUsaha, $namaProduk, $fallbackExtracted['desa'], $hargaStr, $wa, $desc, "{$baseUrl}/ekonomi");
+
+        $tempUmkm = new Umkm([
+            'nama_usaha' => $namaUsaha,
+            'jenis_usaha' => $fallbackExtracted['jenis_usaha'],
+            'desa' => $fallbackExtracted['desa'],
+            'deskripsi' => $desc,
+        ]);
+        $tempProduct = new UmkmProduct([
+            'nama_produk' => $namaProduk,
+            'deskripsi' => $desc,
+            'harga' => $fallbackExtracted['harga'],
+        ]);
+        $tagBundles = [
+            'facebook' => $hashtagSvc->build($tempUmkm, $tempProduct, $profile, 'facebook', null, [], $userTags),
+            'instagram' => $hashtagSvc->build($tempUmkm, $tempProduct, $profile, 'instagram', null, [], $userTags),
+            'tiktok' => $hashtagSvc->build($tempUmkm, $tempProduct, $profile, 'tiktok', null, [], $userTags),
+        ];
+
+        $tpl = $this->buildTemplateCopy($region, $namaUsaha, $namaProduk, $fallbackExtracted['desa'], $hargaStr, $wa, $desc, "{$baseUrl}/ekonomi", $tagBundles);
 
         return array_merge(['extracted' => $fallbackExtracted], $tpl);
     }
@@ -406,14 +483,13 @@ class UmkmMarketingAiService
     {
         $provider = strtolower((string) ($profile->umkm_ai_provider ?: 'gemini'));
         $apiKey = trim((string) $profile->umkm_ai_key);
-        $regionClean = preg_replace('/[^a-zA-Z0-9]/', '', $region) ?: 'Besuk';
-        $defaultTags = trim((string) ($profile->social_default_hashtags ?? '')) ?: "#UMKM{$regionClean} #Kecamatan{$regionClean} #ProbolinggoSAE #BeliProdukLokal";
+        $regionClean = preg_replace('/[^a-zA-Z0-9]/', '', $region) ?: 'Kecamatan';
         $defaultMentions = trim((string) ($profile->social_default_mentions ?? ''));
         $mentionRule = $defaultMentions !== '' ? " + sertakan mention {$defaultMentions}" : '';
 
         $modeNote = $mode === 'story_expand_promo'
-            ? "MODE CERITA BEBAS (AUTO-EXPAND): Admin bercerita santai tentang produk UMKM. Ekstrak data usaha/produk/harga/desa/WA penjual dari cerita tersebut, lalu KEMBANGKAN menjadi copywriting promosi yang hangat, menggugah minat beli, dan profesional."
-            : "MODE TERPANDU: Susun copywriting promosi rapi dari data terstruktur UMKM yang diberikan admin.";
+            ? 'MODE CERITA BEBAS (AUTO-EXPAND): Admin bercerita santai tentang produk UMKM. Ekstrak data usaha/produk/harga/desa/WA penjual dari cerita tersebut, lalu KEMBANGKAN menjadi copywriting promosi yang hangat, menggugah minat beli, dan profesional.'
+            : 'MODE TERPANDU: Susun copywriting promosi rapi dari data terstruktur UMKM yang diberikan admin.';
 
         $lines = [];
         if (! empty($input['raw_notes'])) {
@@ -435,12 +511,15 @@ class UmkmMarketingAiService
             ."- Jika suatu field tidak disebut di input, isi string kosong (atau null untuk harga).\n"
             ."- Bahasa Indonesia hangat, lokal, jujur, tidak klise.\n"
             ."- Keluarkan HANYA JSON valid tanpa markdown backtick dengan struktur:\n"
-            .'{"extracted":{"nama_usaha":"","nama_pemilik":"","desa":"","jenis_usaha":"","nama_produk":"","harga":null,"no_wa_penjual":"","keunggulan":""},"facebook":"","instagram":"","tiktok":"","whatsapp":"","tiktok_video_script":""}'."\n\n"
+            .'{"extracted":{"nama_usaha":"","nama_pemilik":"","desa":"","jenis_usaha":"","nama_produk":"","harga":null,"no_wa_penjual":"","keunggulan":""},"facebook":"","instagram":"","tiktok":"","whatsapp":"","tiktok_video_script":"","contextual_hashtags":[]}'."\n\n"
+            ."ATURAN TAGAR:\n"
+            ."- Jangan menulis daftar tagar di badan caption facebook/instagram/tiktok; letakkan 4-6 tagar spesifik produk/rasa/bahan/momen di array contextual_hashtags.\n"
+            ."- DILARANG memakai #fyp, #viral, #trending, #instagood, #explorepage, atau klaim tak terbukti (Halal/BPOM/PIRT/organik/diskon).\n\n"
             ."FORMAT CAPTION:\n"
-            ."- facebook: 2-3 paragraf menarik + info harga (jika ada) + desa + WA penjual (jika ada) + 3-5 tagar ({$defaultTags}).\n"
-            ."- instagram: 1 hook tajam + poin keunggulan + CTA WA/link bio + tagar ({$defaultTags}){$mentionRule}.\n"
-            ."- tiktok: singkat maks 160 karakter + 3-5 tagar ({$defaultTags}){$mentionRule}.\n"
-            ."- whatsapp: pesan promosi ringkas siap sebar di grup warga.\n"
+            ."- facebook: 2-3 paragraf menarik + info harga (jika ada) + desa + WA penjual (jika ada).\n"
+            ."- instagram: 1 hook tajam <= 120 karakter + poin keunggulan + CTA WA/link bio{$mentionRule}.\n"
+            ."- tiktok: singkat maks 160 karakter{$mentionRule}.\n"
+            ."- whatsapp: pesan promosi ringkas siap sebar di grup warga TANPA tagar.\n"
             ."- tiktok_video_script: 3 shot video 15 detik sederhana.\n\n"
             ."INPUT ADMIN:\n".implode("\n", $lines);
 
@@ -549,7 +628,7 @@ class UmkmMarketingAiService
             ."- Max {$payload['max_chars']} characters per prompt. Prompts in English.\n"
             ."- explanation_id: 2-3 short sentences in plain Bahasa Indonesia explaining what the prompt will produce, for a non-technical government operator.\n"
             ."- {$negRule}\n"
-            ."Return ONLY valid JSON: {\"variants\":[{\"label\":\"short Indonesian label\",\"prompt\":\"\",\"negative_prompt\":\"\",\"audio_cue\":\"\",\"explanation_id\":\"\"}],"
+            .'Return ONLY valid JSON: {"variants":[{"label":"short Indonesian label","prompt":"","negative_prompt":"","audio_cue":"","explanation_id":""}],'
             ."\"vision\":{\"container\":\"\",\"dominant_colors\":\"\",\"material\":\"\",\"has_label_text\":false}} with exactly {$count} variants in the same order as the drafts.\n\n"
             .'<product_data>'.json_encode($payload['product_data'] ?? [], JSON_UNESCAPED_UNICODE)."</product_data>\n"
             .'<drafts>'.json_encode($payload['drafts'] ?? [], JSON_UNESCAPED_UNICODE).'</drafts>';

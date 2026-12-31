@@ -236,11 +236,34 @@ class NewsDistributionOrchestrator
         $captions = is_array($berita->social_captions) ? $berita->social_captions : [];
         $normalizer = app(SocialMediaUrlNormalizer::class);
         $publicUrl = rtrim($normalizer->resolveBaseUrl(), '/').'/berita/'.$berita->slug;
-        $fallbackCaption = $berita->judul."\n\n".($berita->ringkasan ?: strip_tags(mb_substr((string) $berita->konten, 0, 200)))."\n\nSelengkapnya: {$publicUrl}";
-        $caption = trim((string) ($captions[$platform] ?? $fallbackCaption));
+        $copyService = app(NewsSocialCopyService::class);
 
-        if (! str_contains($caption, $publicUrl) && $platform === 'facebook') {
-            $caption .= "\n\nBaca selengkapnya: {$publicUrl}";
+        if (empty(trim((string) ($captions[$platform] ?? '')))) {
+            $generated = $copyService->generate([
+                'judul' => (string) $berita->judul,
+                'ringkasan' => (string) ($berita->ringkasan ?? ''),
+                'konten' => (string) ($berita->konten ?? ''),
+                'kategori' => (string) ($berita->kategori ?? 'Pemerintahan'),
+                'public_url' => $publicUrl,
+                'fb_first_comment' => ! array_key_exists('fb_first_comment', $captions) || filter_var($captions['fb_first_comment'], FILTER_VALIDATE_BOOLEAN),
+            ], allowAi: false);
+            $captions = array_merge($generated, $captions);
+            $captions[$platform] = $generated[$platform];
+        }
+
+        $caption = trim((string) ($captions[$platform] ?? ''));
+        $useFirstComment = $platform === 'facebook'
+            && (! array_key_exists('fb_first_comment', $captions) || filter_var($captions['fb_first_comment'], FILTER_VALIDATE_BOOLEAN));
+        $fbFirstCommentText = '';
+
+        if ($platform === 'facebook') {
+            if ($useFirstComment) {
+                $prepared = $copyService->prepareFacebookFirstComment($caption, $publicUrl);
+                $caption = $prepared['caption'];
+                $fbFirstCommentText = $prepared['first_comment'];
+            } elseif (! str_contains($caption, $publicUrl)) {
+                $caption .= "\n\nBaca selengkapnya: {$publicUrl}";
+            }
         }
 
         $imageUrls = $normalizer->resolveBeritaImageUrls($berita, $platform, true);
@@ -285,6 +308,20 @@ class NewsDistributionOrchestrator
 
                 $ok = (bool) ($res['success'] ?? false);
 
+                if ($ok && $platform === 'facebook' && $fbFirstCommentText !== '' && ! empty($res['external_post_id'])) {
+                    try {
+                        $commentRes = $meta->postFacebookComment($extId, $token, (string) $res['external_post_id'], $fbFirstCommentText);
+                        if (! ($commentRes['success'] ?? false)) {
+                            Log::warning('[NewsDistribution] Komentar pertama FB gagal', [
+                                'berita_id' => $berita->id,
+                                'message' => $commentRes['message'] ?? 'unknown',
+                            ]);
+                        }
+                    } catch (\Throwable $ce) {
+                        Log::warning('[NewsDistribution] Exception komentar pertama FB', ['error' => $ce->getMessage()]);
+                    }
+                }
+
                 return [
                     'success' => $ok,
                     'status' => $ok ? NewsDistributionLog::STATUS_PUBLISHED : NewsDistributionLog::STATUS_FAILED,
@@ -297,9 +334,11 @@ class NewsDistributionOrchestrator
 
             if ($platform === 'tiktok') {
                 $tiktok = app(TikTokPostingService::class);
+                $ttTitle = trim((string) ($captions['tiktok_title'] ?? '')) ?: (string) $berita->judul;
+                $ttDescription = trim((string) ($captions['tiktok'] ?? $caption));
                 $res = $videoUrl
-                    ? $tiktok->uploadVideoToInbox($account, $videoUrl, $berita->judul)
-                    : $tiktok->uploadPhotoToInbox($account, $imageUrls, $berita->judul);
+                    ? $tiktok->uploadVideoToInbox($account, $videoUrl, $ttTitle)
+                    : $tiktok->uploadPhotoToInbox($account, $imageUrls, $ttTitle, $ttDescription);
                 $ok = (bool) ($res['success'] ?? false);
 
                 return [

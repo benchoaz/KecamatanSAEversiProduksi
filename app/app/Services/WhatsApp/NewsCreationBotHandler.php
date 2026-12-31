@@ -714,6 +714,42 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             }
         }
 
+        // Lihat caption lengkap FB, IG, & TikTok
+        if (preg_match('/^LIHAT\s+CAPTION[\s.!]*$/i', $text)) {
+            $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
+            $caps = is_array($draft['social_captions'] ?? null) ? $draft['social_captions'] : [];
+
+            return $this->reply('news_captions_view', app(WaSocialCaptionHelper::class)->formatFullCaptionsView($caps));
+        }
+
+        // Ubah/tambah tagar kustom medsos
+        if (preg_match('/^TAGAR\s+(.+)$/is', $text, $m)) {
+            $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
+            $caps = is_array($draft['social_captions'] ?? null) ? $draft['social_captions'] : [];
+            $judul = (string) ($draft['judul'] ?? '');
+            $sourceText = $judul.' '.strip_tags((string) ($draft['konten_html'] ?? ''));
+
+            $res = app(WaSocialCaptionHelper::class)->applyUserCustomTags(
+                $caps,
+                trim($m[1]),
+                $sourceText,
+                'news',
+                ['judul' => $judul, 'kategori' => (string) ($draft['kategori_saran'] ?? 'Pemerintahan')]
+            );
+
+            if (empty($res['applied_tags'])) {
+                return $this->reply('news_tags_invalid', 'Tagar tidak valid atau termasuk daftar terlarang (mis. #fyp, #viral). Contoh: *TAGAR #Bansos #KetahananPangan*');
+            }
+
+            $draft['social_captions'] = $res['captions'];
+            $session->update(['ai_draft' => $draft]);
+
+            $summary = app(WaSocialCaptionHelper::class)->formatHashtagSummaryBlock($res['captions']);
+            $note = $res['rejected_count'] > 0 ? "\n({$res['rejected_count']} tagar disaring otomatis karena blacklist/klaim tanpa bukti.)" : '';
+
+            return $this->reply('news_preview', "Tagar medsos diperbarui.\n\n{$summary}{$note}\n\nBalas *YA* untuk menerbitkan atau *LIHAT CAPTION* untuk cek teks lengkap.");
+        }
+
         // Ubah judul instan tanpa memanggil ulang AI
         if (preg_match('/^UBAH\s+JUDUL\s+(.+)$/is', $text, $m)) {
             $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
@@ -750,6 +786,8 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             "Pilihan konfirmasi draf berita:\n"
             ."• *YA* / *OK* — Terbitkan ke Website & Medsos\n"
             ."• *TERBIT WEB SAJA* — Hanya ke Website (tanpa medsos)\n"
+            ."• *LIHAT CAPTION* — Lihat teks FB, IG & TikTok\n"
+            ."• *TAGAR #kata1 #kata2* — Ubah/tambah tagar medsos\n"
             ."• *REVISI <catatan>* — Minta AI perbaiki draf\n"
             ."• Kirim foto untuk menambah lampiran gambar\n"
             .'• *BATAL* — Batalkan draf'
@@ -980,15 +1018,22 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             $plain = mb_substr($plain, 0, 3000)."\n…(dipotong untuk pratinjau)";
         }
 
+        $tagBlock = app(WaSocialCaptionHelper::class)->formatHashtagSummaryBlock(
+            is_array($draft['social_captions'] ?? null) ? $draft['social_captions'] : []
+        );
+        $tagSection = $tagBlock !== '' ? "\n\n{$tagBlock}" : '';
+
         return "📋 *DRAF BERITA — MOHON DIPERIKSA*\n\n"
             .'*Judul:* '.($draft['judul'] ?? '-')."\n"
             .'*Kategori:* '.($draft['kategori_saran'] ?? 'Pemerintahan')."\n"
             ."*Foto terlampir:* {$photoCount} gambar{$vidLine}{$ytLine}\n"
             .'*Target:* '.implode(', ', $targetNames)."\n\n"
-            ."*Isi Berita:*\n{$plain}\n\n"
+            ."*Isi Berita:*\n{$plain}{$tagSection}\n\n"
             ."*Konfirmasi:*\n"
             ."• *YA{$pinHint}* atau *OK{$pinHint}* — {$publishActionLabel}\n"
             ."• *TERBIT WEB SAJA{$pinHint}* — Khusus website (tanpa medsos)\n"
+            ."• *LIHAT CAPTION* — Lihat teks FB, IG & TikTok\n"
+            ."• *TAGAR #kata1 #kata2* — Ubah/tambah tagar medsos\n"
             ."• *REVISI <catatan>* — Perbaiki isi berita\n"
             ."• Kirim foto lagi untuk menambah gambar\n"
             .'• *BATAL* — Batalkan draf';

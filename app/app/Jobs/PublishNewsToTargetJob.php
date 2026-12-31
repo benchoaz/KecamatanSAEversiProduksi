@@ -85,6 +85,11 @@ class PublishNewsToTargetJob implements ShouldQueue
                     $extraInfo = "\nLink: {$log->remote_url}";
                 } elseif (str_starts_with(strtoupper((string) $target), 'TIKTOK')) {
                     $extraInfo = "\nCatatan: Draf telah dikirim ke Kotak Masuk aplikasi TikTok untuk ditinjau dan dipublikasikan.";
+                    $captions = is_array($berita->social_captions) ? $berita->social_captions : [];
+                    $ttCaption = trim((string) ($captions['tiktok'] ?? ''));
+                    if ($ttCaption !== '') {
+                        $extraInfo .= "\n\n*Caption & Tagar TikTok (siap salin):*\n{$ttCaption}";
+                    }
                 }
                 $msg = "✅ Berita *{$berita->judul}* berhasil terkirim ke *{$target}*.{$extraInfo}";
             } elseif ($log->status === NewsDistributionLog::STATUS_MANUAL_REQUIRED) {

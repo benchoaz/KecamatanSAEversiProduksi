@@ -404,18 +404,19 @@ class UmkmBlastingController extends Controller
             fn ($rel) => is_string($rel) && ! str_contains($rel, '..') && Storage::disk('public')->exists($rel)
         ));
 
+        $ttDesc = (string) ($caps['tiktok'] ?? '');
         if ($videoUrl) {
             $res = $tiktok->uploadVideoToInbox($account, $videoUrl, $campaign->title);
         } elseif (count($carouselRels) >= 2) {
             $imageUrls = array_map(fn ($rel) => "{$baseUrl}/storage/{$rel}", $carouselRels);
-            $res = $tiktok->uploadPhotoToInbox($account, $imageUrls, $campaign->title);
+            $res = $tiktok->uploadPhotoToInbox($account, $imageUrls, $campaign->title, $ttDesc);
         } else {
             $posterRel = $campaign->poster_vertical_path ?: $campaign->poster_square_path;
             if (! $posterRel) {
                 return redirect()->back()->with('error', 'Poster kampanye belum tersedia. Klik tombol Regenerasi terlebih dahulu.');
             }
             $imageUrl = "{$baseUrl}/storage/{$posterRel}";
-            $res = $tiktok->uploadPhotoToInbox($account, [$imageUrl], $campaign->title);
+            $res = $tiktok->uploadPhotoToInbox($account, [$imageUrl], $campaign->title, $ttDesc);
         }
 
         if ($res['success'] ?? false) {

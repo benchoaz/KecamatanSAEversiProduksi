@@ -2,8 +2,8 @@
 
 namespace App\Services\News;
 
-use App\Models\AppProfile;
 use App\Services\ProbolinggoOfficialsService;
+use App\Services\SocialMedia\SocialHashtagEngine;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -42,7 +42,7 @@ class NewsAiWriterService
      */
     public function compose(array $input): array
     {
-        $profile = AppProfile::first();
+        $profile = appProfile();
         $apiKey = trim((string) ($profile->google_api_key ?? config('services.gemini.api_key', '')));
         $zaiKey = trim((string) ($profile->zhipu_api_key ?? ''));
         $geminiBaseUrl = $profile ? $profile->getGeminiBaseUrl() : 'https://generativelanguage.googleapis.com';
@@ -53,7 +53,7 @@ class NewsAiWriterService
 
         $now = Carbon::now('Asia/Jakarta');
         $dateNow = $now->translatedFormat('l, d F Y');
-        $regionName = $profile->full_region_name ?? 'Kecamatan Besuk, Kabupaten Probolinggo';
+        $regionName = $profile?->full_region_name ?? 'Kecamatan, Kabupaten Probolinggo';
 
         $mode = (string) ($input['mode'] ?? 'structured_5w1h');
         $officialsContext = $this->buildOfficialsContext();
@@ -123,10 +123,12 @@ ATURAN KERAS ANTI-HALUSINASI & ANTI-SLOP:
    - DILARANG menggunakan frasa klise birokrasi/AI: "Dalam rangka mewujudkan", "sinergi yang luar biasa", "antusiasme warga yang membludak", "tidak dapat dipungkiri", "sebagai wujud nyata", "berjalan dengan sangat lancar dan meriah" (kecuali pelapor menyebutkannya secara faktual), atau tanda seru berlebihan.
    - Selalu tulis "Besuk" dengan huruf B kapital.
 5. KATEGORI: Pilih satu yang paling tepat dari daftar: {$categories}.
-6. CAPTION MEDIA SOSIAL (adaptasi per platform, tetap faktual):
-   - facebook: 2 paragraf ringkas + 3-5 tagar relevan (#KecamatanBesuk #KabupatenProbolinggo dsb).
-   - instagram: Lead tajam + poin ringkas + CTA "Baca selengkapnya di website resmi Kecamatan Besuk" + maksimal 8 tagar.
-   - tiktok: Maksimal 220 karakter + maksimal 5 tagar.
+6. CAPTION MEDIA SOSIAL (adaptasi per platform, tetap faktual, tanpa tanda bintang * dan tanpa URL mentah):
+   - facebook: 2 paragraf ringkas informatif; akhiri dengan ajakan membaca tautan di kolom komentar pertama (jangan tulis URL atau daftar tagar di badan caption).
+   - instagram: Baris pertama hook tajam <= 120 karakter + poin ringkas + CTA "Simpan informasi ini dan baca selengkapnya di website resmi {$regionName}" (jangan tulis daftar tagar di badan caption).
+   - tiktok_title: Judul singkat <= 90 karakter untuk kolom judul TikTok.
+   - tiktok: Maksimal 160 karakter bermuatan kata kunci pencarian lokal (jangan tulis daftar tagar di badan caption).
+   - contextual_hashtags: Array berisi 5 sampai 8 tagar spesifik konten (contoh: kegiatan, sektor, komoditas, desa yang disebut) TANPA #fyp, #viral, #trending, #instagood, #berita, atau klaim tak terbukti.
 
 KELUARAN WAJIB JSON MURNI sesuai skema tanpa markdown code fence.
 PROMPT;
@@ -158,6 +160,15 @@ PROMPT;
 
         if (! empty($input['kategori'])) {
             $lines[] = 'Preferensi Kategori Pelapor: '.trim((string) $input['kategori']);
+        }
+
+        if (! empty($input['custom_hashtags'])) {
+            $rawTags = is_array($input['custom_hashtags'])
+                ? implode(' ', $input['custom_hashtags'])
+                : trim((string) $input['custom_hashtags']);
+            if ($rawTags !== '') {
+                $lines[] = 'Tagar Pilihan Redaktur (prioritaskan bila sesuai isi): '.$rawTags;
+            }
         }
 
         if (! empty($input['revision_note'])) {
@@ -204,8 +215,13 @@ PROMPT;
                         'facebook' => ['type' => 'STRING'],
                         'instagram' => ['type' => 'STRING'],
                         'tiktok' => ['type' => 'STRING'],
+                        'tiktok_title' => ['type' => 'STRING'],
                     ],
-                    'required' => ['facebook', 'instagram', 'tiktok'],
+                    'required' => ['facebook', 'instagram', 'tiktok', 'tiktok_title'],
+                ],
+                'contextual_hashtags' => [
+                    'type' => 'ARRAY',
+                    'items' => ['type' => 'STRING'],
                 ],
             ],
             'required' => [
@@ -216,6 +232,7 @@ PROMPT;
                 'missing_fields',
                 'five_w_one_h',
                 'social_captions',
+                'contextual_hashtags',
             ],
         ];
 
@@ -246,6 +263,7 @@ PROMPT;
                 if (! $response->successful()) {
                     $lastError = "HTTP {$response->status()} ({$model}): ".mb_substr($response->body(), 0, 220);
                     Log::warning('NewsAiWriterService Gemini HTTP error', ['model' => $model, 'status' => $response->status()]);
+
                     continue;
                 }
 
@@ -255,6 +273,7 @@ PROMPT;
 
                 if (! is_array($decoded) || empty($decoded['judul'])) {
                     $lastError = "Format JSON tidak valid dari model {$model}.";
+
                     continue;
                 }
 
@@ -274,7 +293,7 @@ PROMPT;
     protected function callZaiJson(string $apiKey, string $systemPrompt, string $userPrompt, float $temperature = 0.25): array
     {
         $models = ['glm-4.5-flash', 'glm-4.7', 'glm-4.6', 'glm-4.5'];
-        $schemaHint = "\n\nKEMBALIKAN HANYA JSON VALID dengan struktur persis: {\"judul\":string,\"ringkasan\":string,\"konten_html\":string,\"kategori_saran\":string,\"missing_fields\":string[],\"five_w_one_h\":{\"what\":string,\"who\":string,\"when\":string,\"where\":string,\"why\":string,\"how\":string},\"social_captions\":{\"facebook\":string,\"instagram\":string,\"tiktok\":string}}.";
+        $schemaHint = "\n\nKEMBALIKAN HANYA JSON VALID dengan struktur persis: {\"judul\":string,\"ringkasan\":string,\"konten_html\":string,\"kategori_saran\":string,\"missing_fields\":string[],\"five_w_one_h\":{\"what\":string,\"who\":string,\"when\":string,\"where\":string,\"why\":string,\"how\":string},\"social_captions\":{\"facebook\":string,\"instagram\":string,\"tiktok\":string,\"tiktok_title\":string},\"contextual_hashtags\":string[]}.";
         $lastError = 'Tidak ada respons dari Z.AI API.';
 
         foreach ($models as $model) {
@@ -303,6 +322,7 @@ PROMPT;
                     if (in_array($response->status(), [401, 403], true)) {
                         break;
                     }
+
                     continue;
                 }
 
@@ -312,6 +332,7 @@ PROMPT;
 
                 if (! is_array($decoded) || empty($decoded['judul'])) {
                     $lastError = "Format JSON tidak valid dari Z.AI ({$model}).";
+
                     continue;
                 }
 
@@ -338,11 +359,29 @@ PROMPT;
 
         $fiveW = $data['five_w_one_h'] ?? [];
         $captions = $data['social_captions'] ?? [];
+        $judul = trim(strip_tags((string) ($data['judul'] ?? '')));
+        $ringkasan = trim(strip_tags((string) ($data['ringkasan'] ?? '')));
+        $kontenHtml = $this->sanitizeHtml((string) ($data['konten_html'] ?? ''));
+
+        $engine = app(SocialHashtagEngine::class);
+        $profile = appProfile();
+        $sourceText = trim($judul.' '.$ringkasan.' '.strip_tags($kontenHtml));
+        $aiContextualTags = array_values(array_filter(array_map('strval', (array) ($data['contextual_hashtags'] ?? []))));
+        $userTags = $engine->parseTags($input['custom_hashtags'] ?? '', $sourceText);
+
+        $fbBundle = $engine->buildForNews('facebook', $judul, $sourceText, $kategori, $aiContextualTags, $userTags, $profile);
+        $igBundle = $engine->buildForNews('instagram', $judul, $sourceText, $kategori, $aiContextualTags, $userTags, $profile);
+        $ttBundle = $engine->buildForNews('tiktok', $judul, $sourceText, $kategori, $aiContextualTags, $userTags, $profile);
+
+        $rawFb = str_replace('*', '', trim(strip_tags((string) ($captions['facebook'] ?? ''))));
+        $rawIg = str_replace('*', '', trim(strip_tags((string) ($captions['instagram'] ?? ''))));
+        $rawTt = str_replace('*', '', trim(strip_tags((string) ($captions['tiktok'] ?? ''))));
+        $ttTitle = mb_substr(trim(strip_tags((string) ($captions['tiktok_title'] ?? ''))) ?: $judul, 0, 90);
 
         return [
-            'judul' => trim(strip_tags((string) ($data['judul'] ?? ''))),
-            'ringkasan' => trim(strip_tags((string) ($data['ringkasan'] ?? ''))),
-            'konten_html' => $this->sanitizeHtml((string) ($data['konten_html'] ?? '')),
+            'judul' => $judul,
+            'ringkasan' => $ringkasan,
+            'konten_html' => $kontenHtml,
             'kategori_saran' => $kategori,
             'missing_fields' => array_values(array_filter((array) ($data['missing_fields'] ?? []))),
             'five_w_one_h' => [
@@ -355,10 +394,13 @@ PROMPT;
                 'direct_quotes' => trim((string) ($input['direct_quotes'] ?? '')),
             ],
             'social_captions' => [
-                'facebook' => trim(strip_tags((string) ($captions['facebook'] ?? ''))),
-                'instagram' => trim(strip_tags((string) ($captions['instagram'] ?? ''))),
-                'tiktok' => mb_substr(trim(strip_tags((string) ($captions['tiktok'] ?? ''))), 0, 220),
+                'facebook' => $engine->applyPlatformHashtags($rawFb, $fbBundle['hashtags']),
+                'instagram' => $engine->applyPlatformHashtags($rawIg, $igBundle['hashtags'], $igBundle['mentions']),
+                'tiktok' => $engine->applyPlatformHashtags($rawTt, $ttBundle['hashtags'], $ttBundle['mentions'], 220),
+                'tiktok_title' => $ttTitle,
+                'fb_first_comment' => true,
             ],
+            'contextual_hashtags' => $engine->parseTags($aiContextualTags, $sourceText),
             'model_used' => $model,
         ];
     }

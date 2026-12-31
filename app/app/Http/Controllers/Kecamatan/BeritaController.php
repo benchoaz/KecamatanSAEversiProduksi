@@ -2,22 +2,27 @@
 
 namespace App\Http\Controllers\Kecamatan;
 
+use App\Helpers\YoutubeHelper;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Berita;
+use App\Models\NewsBanner;
 use App\Models\NewsDistributionLog;
 use App\Models\NewsDistributionTarget;
 use App\Models\SocialMediaAccount;
 use App\Services\News\NewsAiWriterService;
 use App\Services\News\NewsDistributionOrchestrator;
+use App\Services\News\NewsSocialCopyService;
+use App\Traits\ImageOptimizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class BeritaController extends Controller
 {
-    use \App\Traits\ImageOptimizer;
+    use ImageOptimizer;
 
     /**
      * List semua berita untuk dashboard internal.
@@ -42,7 +47,7 @@ class BeritaController extends Controller
 
         $banners = [];
         if ($activeTab === 'banners') {
-            $banners = \App\Models\NewsBanner::with('creator')->latest()->get();
+            $banners = NewsBanner::with('creator')->latest()->get();
         }
 
         return view('kecamatan.berita.index', compact('berita', 'banners', 'activeTab', 'sourceFilter'));
@@ -81,6 +86,7 @@ class BeritaController extends Controller
             'how' => 'nullable|string|max:2000',
             'direct_quotes' => 'nullable|string|max:1500',
             'kategori' => 'nullable|string|max:100',
+            'custom_hashtags' => 'nullable|string|max:300',
             'revision_note' => 'nullable|string|max:1000',
         ]);
 
@@ -110,6 +116,41 @@ class BeritaController extends Controller
     }
 
     /**
+     * Susun caption & tagar multi-platform (FB, IG, TikTok) untuk berita manual maupun edit.
+     */
+    public function generateSocialCopy(Request $request, NewsSocialCopyService $copyService)
+    {
+        abort_unless(
+            $request->user()?->can('create', Berita::class)
+            || $request->user()?->can('update', new Berita),
+            403
+        );
+
+        $validated = $request->validate([
+            'judul' => 'required|string|max:255',
+            'ringkasan' => 'nullable|string|max:500',
+            'konten' => 'nullable|string|max:20000',
+            'kategori' => 'nullable|string|max:100',
+            'custom_hashtags' => 'nullable|string|max:300',
+            'fb_first_comment' => 'nullable|boolean',
+        ]);
+
+        try {
+            $result = $copyService->generate($validated, allowAi: true);
+
+            return response()->json([
+                'success' => true,
+                'data' => $result,
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal menyusun caption otomatis: '.$e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
      * Simpan berita baru.
      */
     public function store(Request $request, NewsDistributionOrchestrator $orchestrator)
@@ -134,7 +175,7 @@ class BeritaController extends Controller
             'target_categories' => 'nullable|array',
         ]);
 
-        if (! empty($validated['youtube_url']) && ! \App\Helpers\YoutubeHelper::extractId($validated['youtube_url'])) {
+        if (! empty($validated['youtube_url']) && ! YoutubeHelper::extractId($validated['youtube_url'])) {
             return back()->withInput()->withErrors(['youtube_url' => 'Tautan YouTube tidak valid. Gunakan link youtube.com/watch?v=..., youtu.be/..., atau youtube.com/shorts/...']);
         }
 
@@ -161,6 +202,11 @@ class BeritaController extends Controller
         }
 
         $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories', 'social_video']);
+
+        if ($beritaData['status'] === 'published' && $request->filled('social_account_ids')) {
+            $beritaData['social_captions'] = $this->ensureSocialCaptions($beritaData, allowAi: false);
+        }
+
         $berita = Berita::create($beritaData);
 
         $this->logAudit('create', $berita);
@@ -233,7 +279,7 @@ class BeritaController extends Controller
             'target_categories' => 'nullable|array',
         ]);
 
-        if (! empty($validated['youtube_url']) && ! \App\Helpers\YoutubeHelper::extractId($validated['youtube_url'])) {
+        if (! empty($validated['youtube_url']) && ! YoutubeHelper::extractId($validated['youtube_url'])) {
             return back()->withInput()->withErrors(['youtube_url' => 'Tautan YouTube tidak valid. Gunakan link youtube.com/watch?v=..., youtu.be/..., atau youtube.com/shorts/...']);
         }
 
@@ -265,6 +311,18 @@ class BeritaController extends Controller
 
         $oldValues = $berita->getOriginal();
         $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories', 'social_video']);
+
+        if ($beritaData['status'] === 'published' && $request->filled('social_account_ids')) {
+            $mergedForCheck = array_merge([
+                'judul' => $berita->judul,
+                'ringkasan' => $berita->ringkasan,
+                'konten' => $berita->konten,
+                'kategori' => $berita->kategori,
+                'social_captions' => $berita->social_captions,
+            ], $beritaData);
+            $beritaData['social_captions'] = $this->ensureSocialCaptions($mergedForCheck, allowAi: false);
+        }
+
         $berita->update($beritaData);
 
         $this->logAudit('update', $berita, $oldValues);
@@ -307,6 +365,44 @@ class BeritaController extends Controller
         }
 
         return back()->with('error', "Gagal kirim ulang ke {$updated->target_name_snapshot}: ".($updated->error_message ?: 'Kesalahan tidak diketahui.'));
+    }
+
+    /**
+     * Isi otomatis social_captions secara deterministik bila operator langsung terbit ke medsos tanpa menyusun caption.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function ensureSocialCaptions(array $data, bool $allowAi = false): array
+    {
+        $existing = is_array($data['social_captions'] ?? null) ? $data['social_captions'] : [];
+        $hasAny = trim((string) ($existing['facebook'] ?? '')) !== ''
+            || trim((string) ($existing['instagram'] ?? '')) !== ''
+            || trim((string) ($existing['tiktok'] ?? '')) !== '';
+
+        if ($hasAny) {
+            if (array_key_exists('fb_first_comment', $existing)) {
+                $existing['fb_first_comment'] = filter_var($existing['fb_first_comment'], FILTER_VALIDATE_BOOLEAN);
+            }
+
+            return $existing;
+        }
+
+        $generated = app(NewsSocialCopyService::class)->generate([
+            'judul' => (string) ($data['judul'] ?? ''),
+            'ringkasan' => (string) ($data['ringkasan'] ?? ''),
+            'konten' => (string) ($data['konten'] ?? ''),
+            'kategori' => (string) ($data['kategori'] ?? 'Pemerintahan'),
+            'fb_first_comment' => ! array_key_exists('fb_first_comment', $existing) || filter_var($existing['fb_first_comment'], FILTER_VALIDATE_BOOLEAN),
+        ], $allowAi);
+
+        return array_merge($existing, [
+            'facebook' => $generated['facebook'],
+            'instagram' => $generated['instagram'],
+            'tiktok' => $generated['tiktok'],
+            'tiktok_title' => $generated['tiktok_title'],
+            'fb_first_comment' => $generated['fb_first_comment'],
+        ]);
     }
 
     /**
@@ -374,7 +470,7 @@ class BeritaController extends Controller
         set_time_limit(180);
 
         try {
-            \Illuminate\Support\Facades\Artisan::call('scrape:desa-news');
+            Artisan::call('scrape:desa-news');
 
             return redirect()->route('kecamatan.berita.index')
                 ->with('success', 'Sinkronisasi berita dari 17 desa berhasil dijalankan.');

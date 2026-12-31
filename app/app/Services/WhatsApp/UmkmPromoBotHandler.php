@@ -527,7 +527,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
 
         $namaUsaha = $ext['nama_usaha'] ?: 'UMKM Warga';
         $namaProduk = $ext['nama_produk'] ?: $namaUsaha;
-        $desa = $ext['desa'] ?: 'Besuk';
+        $desa = $ext['desa'] ?: (appProfile()?->region_name ?: 'Kecamatan');
         $harga = ! empty($ext['harga']) ? 'Rp '.number_format((float) $ext['harga'], 0, ',', '.') : 'Tanya WA';
         $wa = ! empty($ext['no_wa_penjual']) ? $ext['no_wa_penjual'] : '⚠️ Belum diisi';
 
@@ -542,6 +542,9 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             ? 'Terbitkan ke Katalog Web + Paket Siap Posting FB/IG/TikTok'
             : 'Ajukan ke Editor Kecamatan untuk persetujuan tayang';
 
+        $tagBlock = app(WaSocialCaptionHelper::class)->formatHashtagSummaryBlock($draft);
+        $tagSection = $tagBlock !== '' ? "\n\n{$tagBlock}" : '';
+
         return "✨ *PREVIEW PROMOSI UMKM*\n\n"
             ."🏪 *Usaha:* {$namaUsaha} (Desa {$desa})\n"
             ."📦 *Produk:* {$namaProduk}\n"
@@ -549,9 +552,11 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             ."📞 *WA Penjual:* {$wa}\n"
             ."📷 *Foto:* {$photoCount} gambar{$waWarning}\n\n"
             ."━━━ *CUPLIKAN CAPTION IG/FB* ━━━\n{$igPreview}\n\n"
-            ."━━━ *CAPTION TIKTOK* ━━━\n{$ttPreview}\n\n"
+            ."━━━ *CAPTION TIKTOK* ━━━\n{$ttPreview}{$tagSection}\n\n"
             ."*Aksi Selanjutnya:*\n"
             ."• Balas *YA* / *TERBIT* — {$publishLabel}\n"
+            ."• Balas *LIHAT CAPTION* — Lihat teks lengkap FB, IG & TikTok\n"
+            ."• Balas *TAGAR #kata1 #kata2* — Ubah/tambah tagar medsos\n"
             ."• Balas *REVISI <catatan>* — Minta AI perbaiki copywriting\n"
             ."• Balas *UBAH HARGA <nominal>* atau *UBAH WA <nomor>*\n"
             ."• Kirim foto untuk menambah gambar produk\n"
@@ -567,6 +572,42 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             if ($text === '') {
                 return $this->reply('umkm_promo_media', '📷 Foto produk tambahan tersimpan (total '.count($mediaPaths)." foto).\nKetik *YA* untuk menerbitkan atau *REVISI <catatan>*.");
             }
+        }
+
+        if (preg_match('/^LIHAT\s+CAPTION[\s.!]*$/i', $text)) {
+            $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
+
+            return $this->reply('umkm_promo_captions_view', app(WaSocialCaptionHelper::class)->formatFullCaptionsView($draft));
+        }
+
+        if (preg_match('/^TAGAR\s+(.+)$/is', $text, $m)) {
+            $ext = is_array($session->extracted_data) ? $session->extracted_data : [];
+            $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
+            $sourceText = implode(' ', array_filter([
+                (string) ($ext['nama_usaha'] ?? ''),
+                (string) ($ext['nama_produk'] ?? ''),
+                (string) ($ext['jenis_usaha'] ?? ''),
+                (string) ($ext['desa'] ?? ''),
+                (string) ($ext['keunggulan'] ?? ''),
+            ]));
+
+            $res = app(WaSocialCaptionHelper::class)->applyUserCustomTags(
+                $draft,
+                trim($m[1]),
+                $sourceText,
+                'umkm',
+                ['desa' => (string) ($ext['desa'] ?? '')]
+            );
+
+            if (empty($res['applied_tags'])) {
+                return $this->reply('umkm_promo_tags_invalid', 'Tagar tidak valid atau termasuk daftar terlarang/klaim tanpa bukti. Contoh: *TAGAR #KeripikSingkong #OlehOlehLokal*');
+            }
+
+            $session->update(['ai_draft' => $res['captions']]);
+            $summary = app(WaSocialCaptionHelper::class)->formatHashtagSummaryBlock($res['captions']);
+            $note = $res['rejected_count'] > 0 ? "\n({$res['rejected_count']} tagar disaring otomatis karena blacklist/klaim tanpa bukti.)" : '';
+
+            return $this->reply('umkm_promo_preview', "Tagar promosi diperbarui.\n\n{$summary}{$note}\n\nBalas *YA* untuk menerbitkan atau *LIHAT CAPTION* untuk cek teks lengkap.");
         }
 
         if (preg_match('/^UBAH\s+HARGA\s+(.+)$/is', $text, $m)) {
@@ -607,6 +648,8 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             'umkm_promo_preview_help',
             "Pilihan konfirmasi promosi UMKM:\n"
             ."• *YA* / *TERBIT* — Terbitkan ke Katalog & Buat Kampanye Medsos\n"
+            ."• *LIHAT CAPTION* — Lihat teks lengkap FB, IG & TikTok\n"
+            ."• *TAGAR #kata1 #kata2* — Ubah/tambah tagar medsos\n"
             ."• *REVISI <catatan>* — Minta AI perbaiki teks promosi\n"
             ."• *UBAH HARGA <nominal>* / *UBAH WA <nomor>*\n"
             ."• Kirim foto untuk menambah gambar\n"
