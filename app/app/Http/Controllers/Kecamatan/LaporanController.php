@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Kecamatan;
 
 use App\Http\Controllers\Controller;
 use App\Models\Desa;
+use App\Models\PublicService;
 use App\Models\Submission;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class LaporanController extends Controller
 {
@@ -128,31 +130,31 @@ class LaporanController extends Controller
 
         // Total Stats
         $stats = [
-            'total' => \App\Models\PublicService::whereYear('created_at', $year)
+            'total' => PublicService::whereYear('created_at', $year)
                 ->when($desaId, fn ($q) => $q->where('desa_id', $desaId))
                 ->count(),
-            'by_status' => \App\Models\PublicService::whereYear('created_at', $year)
+            'by_status' => PublicService::whereYear('created_at', $year)
                 ->when($desaId, fn ($q) => $q->where('desa_id', $desaId))
-                ->select(\Illuminate\Support\Facades\DB::raw('status, count(*) as count'))
+                ->select(DB::raw('status, count(*) as count'))
                 ->groupBy('status')
                 ->pluck('count', 'status'),
-            'by_category' => \App\Models\PublicService::whereYear('created_at', $year)
+            'by_category' => PublicService::whereYear('created_at', $year)
                 ->when($desaId, fn ($q) => $q->where('desa_id', $desaId))
-                ->select(\Illuminate\Support\Facades\DB::raw('category, count(*) as count'))
+                ->select(DB::raw('category, count(*) as count'))
                 ->groupBy('category')
                 ->pluck('count', 'category'),
-            'by_village' => \App\Models\PublicService::whereYear('created_at', $year)
+            'by_village' => PublicService::whereYear('created_at', $year)
                 ->when($desaId, fn ($q) => $q->where('desa_id', $desaId))
-                ->select(\Illuminate\Support\Facades\DB::raw('desa_id, count(*) as count'))
+                ->select(DB::raw('desa_id, count(*) as count'))
                 ->with('desa')
                 ->groupBy('desa_id')
                 ->get(),
         ];
 
         // Monthly Trend
-        $trend = \App\Models\PublicService::whereYear('created_at', $year)
+        $trend = PublicService::whereYear('created_at', $year)
             ->when($desaId, fn ($q) => $q->where('desa_id', $desaId))
-            ->select(\Illuminate\Support\Facades\DB::raw('MONTH(created_at) as month, count(*) as count'))
+            ->select(DB::raw('MONTH(created_at) as month, count(*) as count'))
             ->groupBy('month')
             ->pluck('count', 'month');
 
@@ -161,7 +163,36 @@ class LaporanController extends Controller
 
     public function export(Request $request)
     {
-        // Handle PDF/Excel export logic
-        return view('kecamatan.laporan.export');
+        $year = (int) $request->get('year', date('Y'));
+        $desaId = $request->get('desa_id');
+
+        $submissions = Submission::with(['desa', 'menu', 'aspek'])
+            ->whereYear('created_at', $year)
+            ->when($desaId, fn ($q) => $q->where('desa_id', $desaId))
+            ->latest()
+            ->limit(2000)
+            ->get();
+
+        $filename = "rekap-laporan-{$year}.csv";
+
+        return response()->streamDownload(function () use ($submissions) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['ID', 'Desa', 'Menu', 'Aspek', 'Tahun', 'Periode', 'Status', 'Tanggal Submit']);
+
+            foreach ($submissions as $sub) {
+                fputcsv($out, [
+                    $sub->id,
+                    $sub->desa?->nama_desa ?? '-',
+                    $sub->menu?->nama_menu ?? '-',
+                    $sub->aspek?->nama_aspek ?? '-',
+                    $sub->tahun,
+                    $sub->periode,
+                    $sub->status,
+                    $sub->submitted_at?->format('Y-m-d H:i:s') ?? '-',
+                ]);
+            }
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 }

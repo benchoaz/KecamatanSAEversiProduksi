@@ -14,6 +14,7 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
+use Illuminate\Support\Str;
 
 class BeritaResource extends Resource
 {
@@ -23,7 +24,9 @@ class BeritaResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return auth()->user()->isSuperAdmin() || auth()->user()->isOperatorKecamatan();
+        $user = auth()->user();
+
+        return (bool) ($user && ($user->isSuperAdmin() || $user->isOperatorKecamatan()));
     }
 
     public static function form(Schema $schema): Schema
@@ -36,7 +39,7 @@ class BeritaResource extends Resource
                             ->required()
                             ->maxLength(255)
                             ->live(onBlur: true)
-                            ->afterStateUpdated(fn (string $operation, $state, Set $set) => $operation === 'create' ? $set('slug', \Illuminate\Support\Str::slug($state)) : null),
+                            ->afterStateUpdated(fn (string $operation, $state, Set $set) => $operation === 'create' ? $set('slug', Str::slug($state)) : null),
                         Forms\Components\TextInput::make('slug')
                             ->disabled()
                             ->dehydrated()
@@ -55,7 +58,6 @@ class BeritaResource extends Resource
                             ->options([
                                 'draft' => 'Draft',
                                 'published' => 'Published',
-                                'archived' => 'Archived',
                             ])
                             ->required()
                             ->native(false),
@@ -70,9 +72,12 @@ class BeritaResource extends Resource
                         Forms\Components\RichEditor::make('konten')
                             ->required()
                             ->columnSpanFull()
+                            ->fileAttachmentsDisk('public')
                             ->fileAttachmentsDirectory('berita/konten'),
                         Forms\Components\FileUpload::make('thumbnail')
                             ->image()
+                            ->disk('public')
+                            ->maxSize(5120)
                             ->directory('berita/thumbnails')
                             ->columnSpanFull(),
                     ])->columns(2),
@@ -111,7 +116,6 @@ class BeritaResource extends Resource
                     ->options([
                         'draft' => 'Draft',
                         'published' => 'Published',
-                        'archived' => 'Archived',
                     ]),
                 Tables\Filters\SelectFilter::make('kategori')
                     ->options([

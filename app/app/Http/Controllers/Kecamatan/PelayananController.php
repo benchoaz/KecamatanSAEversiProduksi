@@ -430,6 +430,8 @@ class PelayananController extends Controller
         ]);
 
         $validated['handler_scope'] = $validated['handler_scope'] ?? AiTrustedNumber::SCOPE_PELAYANAN_CAPIL;
+        $validated['is_popular'] = $request->boolean('is_popular');
+        $validated['link_type'] = $validated['link_type'] ?? 'form';
         $validated['requires_camat_sign'] = $request->boolean('requires_camat_sign');
 
         MasterLayanan::create($validated);
@@ -466,6 +468,8 @@ class PelayananController extends Controller
         ]);
 
         $validated['handler_scope'] = $validated['handler_scope'] ?? $layanan->handler_scope ?? AiTrustedNumber::SCOPE_PELAYANAN_CAPIL;
+        $validated['is_popular'] = $request->boolean('is_popular');
+        $validated['link_type'] = $validated['link_type'] ?? $layanan->link_type ?? 'form';
         $validated['requires_camat_sign'] = $request->boolean('requires_camat_sign');
 
         $layanan->update($validated);

@@ -7,6 +7,7 @@ use App\Http\Middleware\Authenticate;
 use App\Http\Middleware\CheckPermission;
 use App\Http\Middleware\CheckRole;
 use App\Http\Middleware\EncryptCookies;
+use App\Http\Middleware\EnsureHubTablesExist;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\Hub\HubAdminMiddleware;
@@ -104,6 +105,7 @@ class Kernel extends HttpKernel
         'https' => ForceHttps::class,
         'permission' => CheckPermission::class,
         'hub.admin' => HubAdminMiddleware::class,
+        'hub.ready' => EnsureHubTablesExist::class,
         'public.lockdown' => PublicLockdownMiddleware::class,
     ];
 }

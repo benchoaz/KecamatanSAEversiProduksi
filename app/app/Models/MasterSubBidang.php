@@ -45,6 +45,6 @@ class MasterSubBidang extends Model
 
     public function getFullKodeAttribute()
     {
-        return $this->bidang->kode_bidang.'.'.$this->kode_sub_bidang;
+        return ($this->bidang?->kode_bidang ?? '-').'.'.$this->kode_sub_bidang;
     }
 }

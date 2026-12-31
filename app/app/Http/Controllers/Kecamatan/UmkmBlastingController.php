@@ -308,8 +308,8 @@ class UmkmBlastingController extends Controller
         $campaign->update([
             'captions' => $newCaps,
             'tiktok_video_script' => $validated['tiktok_video_script'] ?? '',
-            'scheduled_at' => $validated['scheduled_at'] ?: null,
-            'status' => $validated['scheduled_at'] ? 'scheduled' : $campaign->status,
+            'scheduled_at' => ($validated['scheduled_at'] ?? null) ?: null,
+            'status' => ! empty($validated['scheduled_at']) ? 'scheduled' : $campaign->status,
         ]);
 
         return redirect()->back()->with('success', "Perubahan caption & jadwal untuk \"{$campaign->title}\" disimpan.");
@@ -653,7 +653,7 @@ class UmkmBlastingController extends Controller
             'umkm_ai_provider' => $validated['umkm_ai_provider'],
             'is_umkm_ai_active' => $request->has('is_umkm_ai_active'),
             'umkm_blast_cooldown_days' => $validated['umkm_blast_cooldown_days'],
-            'umkm_blast_admin_wa' => $validated['umkm_blast_admin_wa'] ?: null,
+            'umkm_blast_admin_wa' => ($validated['umkm_blast_admin_wa'] ?? null) ?: null,
             'social_default_hashtags' => trim((string) ($validated['social_default_hashtags'] ?? '')) ?: null,
             'social_default_mentions' => trim((string) ($validated['social_default_mentions'] ?? '')) ?: null,
         ];

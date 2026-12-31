@@ -3,6 +3,7 @@
 namespace App\Filament\Admin\Resources;
 
 use App\Filament\Admin\Resources\RekomendasiPencairanDdResource\Pages;
+use App\Models\DokumenPencairanDesa;
 use App\Models\RekomendasiPencairanDd;
 use App\Services\EvaluasiPencairanService;
 use Filament\Actions;
@@ -38,7 +39,7 @@ class RekomendasiPencairanDdResource extends Resource
         $query = parent::getEloquentQuery();
 
         $user = auth()->user();
-        if ($user->desa_id) {
+        if ($user?->desa_id) {
             $query->where('desa_id', $user->desa_id);
         }
 
@@ -48,7 +49,7 @@ class RekomendasiPencairanDdResource extends Resource
     public static function form(Schema $schema): Schema
     {
         $user = auth()->user();
-        $isDesa = $user->desa_id !== null;
+        $isDesa = $user?->desa_id !== null;
 
         return $schema
             ->components([
@@ -58,7 +59,7 @@ class RekomendasiPencairanDdResource extends Resource
                             ->label('Desa')
                             ->relationship('desa', 'nama_desa')
                             ->required()
-                            ->default($user->desa_id)
+                            ->default($user?->desa_id)
                             ->disabled($isDesa)
                             ->dehydrated(),
 
@@ -79,7 +80,7 @@ class RekomendasiPencairanDdResource extends Resource
                         TextEntry::make('view_documents')
                             ->hiddenLabel()
                             ->state(fn ($record) => $record ? view('filament.forms.components.view-pencairan-docs', [
-                                'docs' => \App\Models\DokumenPencairanDesa::where('desa_id', $record->desa_id)->get(),
+                                'docs' => DokumenPencairanDesa::where('desa_id', $record->desa_id)->get(),
                             ])->render() : 'Belum ada dokumen yang diunggah.')
                             ->html(),
                     ])
@@ -109,6 +110,8 @@ class RekomendasiPencairanDdResource extends Resource
 
                         Forms\Components\FileUpload::make('pdf_rekomendasi_camat')
                             ->label('Surat Rekomendasi Camat (PDF)')
+                            ->disk('public')
+                            ->maxSize(10240)
                             ->directory('rekomendasi-camat')
                             ->acceptedFileTypes(['application/pdf'])
                             ->disabled($isDesa)
@@ -120,7 +123,7 @@ class RekomendasiPencairanDdResource extends Resource
     public static function table(Table $table): Table
     {
         $user = auth()->user();
-        $isDesa = $user->desa_id !== null;
+        $isDesa = $user?->desa_id !== null;
 
         return $table
             ->columns([

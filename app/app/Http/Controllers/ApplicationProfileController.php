@@ -4,12 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Models\AppProfile;
 use App\Services\ApplicationProfileService;
+use App\Services\DocumentScreeningService;
+use App\Traits\ImageOptimizer;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 
 class ApplicationProfileController extends Controller
 {
-    use \App\Traits\ImageOptimizer;
+    use ImageOptimizer;
 
     protected $profileService;
 
@@ -111,6 +114,9 @@ class ApplicationProfileController extends Controller
             'google_drive_folder_id',
             'backup_frequency',
         ]);
+        $data['hero_bg_opacity'] = $data['hero_bg_opacity'] ?? $profile->hero_bg_opacity ?? 30;
+        $data['hero_bg_blur'] = $data['hero_bg_blur'] ?? $profile->hero_bg_blur ?? 0;
+        $data['backup_frequency'] = $data['backup_frequency'] ?? $profile->backup_frequency ?? 'daily';
         $data['hero_image_active'] = $request->has('hero_image_active');
         $data['is_branding_active'] = $request->has('is_branding_active');
         $data['is_menu_pengaduan_active'] = $request->has('is_menu_pengaduan_active');
@@ -190,7 +196,7 @@ class ApplicationProfileController extends Controller
 
         // Reverse isolation guard: Bot AI test must not accept or persist the Document AI key
         try {
-            app(\App\Services\DocumentScreeningService::class)->assertNotDocumentAiKey((string) $apiKey);
+            app(DocumentScreeningService::class)->assertNotDocumentAiKey((string) $apiKey);
         } catch (\RuntimeException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
@@ -198,7 +204,7 @@ class ApplicationProfileController extends Controller
         try {
             if ($provider === 'gemini') {
                 $apiKey = trim($apiKey);
-                $profile = \App\Models\AppProfile::first();
+                $profile = AppProfile::first();
                 $customBaseUrl = trim((string) $request->input('gemini_api_base_url', ''));
                 $baseUrl = $profile ? $profile->getGeminiBaseUrl() : 'https://generativelanguage.googleapis.com';
 
@@ -216,7 +222,7 @@ class ApplicationProfileController extends Controller
                 }
 
                 // Validate API key directly via /v1beta/models (~0.25s, unaffected by per-model 503 GPU spikes)
-                $listResp = \Illuminate\Support\Facades\Http::timeout(10)
+                $listResp = Http::timeout(10)
                     ->connectTimeout(5)
                     ->withOptions(['force_ip_resolve' => 'v4'])
                     ->withHeaders(['x-goog-api-key' => $apiKey])
@@ -238,7 +244,7 @@ class ApplicationProfileController extends Controller
                             $updateData['gemini_api_base_url'] = $customBaseUrl !== '' ? rtrim($customBaseUrl, '/') : null;
                         }
                         $profile->update($updateData);
-                        app(\App\Services\ApplicationProfileService::class)->clearCache();
+                        app(ApplicationProfileService::class)->clearCache();
                     }
 
                     return response()->json([
@@ -258,7 +264,7 @@ class ApplicationProfileController extends Controller
                 $lastMsg = 'Kunci Z.AI tidak valid.';
 
                 foreach ($models as $model) {
-                    $response = \Illuminate\Support\Facades\Http::withHeaders([
+                    $response = Http::withHeaders([
                         'Authorization' => "Bearer {$apiKey}",
                         'Accept-Language' => 'en-US,en',
                     ])->timeout(12)->post('https://api.z.ai/api/paas/v4/chat/completions', [
@@ -269,12 +275,12 @@ class ApplicationProfileController extends Controller
                     ]);
 
                     if ($response->successful()) {
-                        if ($profile = \App\Models\AppProfile::first()) {
+                        if ($profile = AppProfile::first()) {
                             $profile->update([
                                 'zhipu_api_key' => $apiKey,
                                 'is_ai_active' => true,
                             ]);
-                            app(\App\Services\ApplicationProfileService::class)->clearCache();
+                            app(ApplicationProfileService::class)->clearCache();
                         }
 
                         return response()->json([
@@ -299,7 +305,7 @@ class ApplicationProfileController extends Controller
                 $lastMsg = 'Kunci OpenAI tidak valid.';
 
                 foreach ($models as $model) {
-                    $response = \Illuminate\Support\Facades\Http::withHeaders([
+                    $response = Http::withHeaders([
                         'Authorization' => "Bearer {$apiKey}",
                     ])
                         ->connectTimeout(5)
@@ -312,12 +318,12 @@ class ApplicationProfileController extends Controller
                         ]);
 
                     if ($response->successful()) {
-                        if ($profile = \App\Models\AppProfile::first()) {
+                        if ($profile = AppProfile::first()) {
                             $profile->update([
                                 'openai_api_key' => $apiKey,
                                 'is_ai_active' => true,
                             ]);
-                            app(\App\Services\ApplicationProfileService::class)->clearCache();
+                            app(ApplicationProfileService::class)->clearCache();
                         }
 
                         return response()->json([
@@ -363,7 +369,7 @@ class ApplicationProfileController extends Controller
                     'dashscope' => 'qwen-turbo',
                 ];
 
-                $response = \Illuminate\Support\Facades\Http::withHeaders(['Authorization' => "Bearer {$apiKey}"])
+                $response = Http::withHeaders(['Authorization' => "Bearer {$apiKey}"])
                     ->timeout(10)->post($baseUrl, [
                         'model' => $modelMap[$provider] ?? 'gpt-3.5-turbo',
                         'messages' => [['role' => 'user', 'content' => 'Test']],
@@ -412,7 +418,7 @@ class ApplicationProfileController extends Controller
         ));
     }
 
-    public function updatePelayananSettings(Request $request, \App\Services\DocumentScreeningService $screeningService)
+    public function updatePelayananSettings(Request $request, DocumentScreeningService $screeningService)
     {
         $request->validate([
             'document_ai_provider' => 'required|in:none,gemini,openai,anthropic',
@@ -483,7 +489,7 @@ class ApplicationProfileController extends Controller
         return redirect()->back()->with('success', 'Pengaturan layanan publik & Pemeriksa Dokumen berhasil diperbarui.');
     }
 
-    public function testDocumentAiKey(Request $request, \App\Services\DocumentScreeningService $screeningService)
+    public function testDocumentAiKey(Request $request, DocumentScreeningService $screeningService)
     {
         $request->validate([
             'provider' => 'required|in:gemini,openai,anthropic',

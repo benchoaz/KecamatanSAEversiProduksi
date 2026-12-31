@@ -31,6 +31,8 @@ class ProductsRelationManager extends RelationManager
                     ->columnSpanFull(),
                 Forms\Components\FileUpload::make('foto_produk')
                     ->image()
+                    ->disk('public')
+                    ->maxSize(5120)
                     ->directory('umkm/products'),
                 Forms\Components\Toggle::make('is_available')
                     ->default(true),

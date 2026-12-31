@@ -8,6 +8,8 @@ use App\Models\Aspek;
 use App\Models\Menu;
 use App\Models\Submission;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class KesraController extends Controller
 {
@@ -72,6 +74,11 @@ class KesraController extends Controller
 
         $validated = $request->validate([
             'aspek_id' => 'required|exists:aspek,id',
+            'tahun' => 'nullable|integer|min:2020|max:2100',
+            'periode' => 'nullable|in:bulanan,triwulan,semester,tahunan',
+            'bulan' => 'nullable|integer|min:1|max:12',
+            'triwulan' => 'nullable|integer|min:1|max:4',
+            'semester' => 'nullable|integer|min:1|max:2',
             'kategori_kesra' => 'required|string|in:bansos,pendidikan,kesehatan,sosial_budaya',
             'judul' => 'required|string|max:255',
             'deskripsi' => 'required|string',
@@ -80,18 +87,44 @@ class KesraController extends Controller
 
         $menu = Menu::where('kode_menu', 'kesra')->firstOrFail();
 
+        $tahun = (int) ($validated['tahun'] ?? now()->year);
+        $periode = $validated['periode'] ?? 'bulanan';
+        $bulan = $periode === 'bulanan' ? (int) ($validated['bulan'] ?? now()->month) : null;
+        $triwulan = $periode === 'triwulan' ? (int) ($validated['triwulan'] ?? ceil(now()->month / 3)) : null;
+        $semester = $periode === 'semester' ? (int) ($validated['semester'] ?? (now()->month <= 6 ? 1 : 2)) : null;
+
+        $exists = Submission::where([
+            'desa_id' => $user->desa_id,
+            'aspek_id' => $validated['aspek_id'],
+            'tahun' => $tahun,
+            'periode' => $periode,
+            'bulan' => $bulan,
+            'triwulan' => $triwulan,
+            'semester' => $semester,
+        ])->exists();
+
+        if ($exists) {
+            return back()->withInput()->withErrors([
+                'aspek_id' => 'Laporan Kesra untuk aspek dan periode tersebut sudah ada.',
+            ]);
+        }
+
         $submission = Submission::create([
+            'uuid' => (string) Str::uuid(),
             'desa_id' => $user->desa_id,
             'menu_id' => $menu->id,
             'aspek_id' => $validated['aspek_id'],
-            'status' => 'draft',
-            'periode' => now()->format('Y-m'),
+            'tahun' => $tahun,
+            'periode' => $periode,
+            'bulan' => $bulan,
+            'triwulan' => $triwulan,
+            'semester' => $semester,
+            'status' => Submission::STATUS_DRAFT,
+            'submitted_by' => $user->id,
+            'catatan_desa' => '['.strtoupper($validated['kategori_kesra']).'] '.$validated['judul']."\n".$validated['deskripsi'],
         ]);
 
-        AuditHelper::log('create', 'submissions', $submission->id, null, $submission->toArray());
-
-        // Store category and details in submission metadata or custom fields
-        // You may need to add these fields to your submissions table or use a JSON field
+        AuditHelper::log('create', 'submission', $submission->id, null, $submission->toArray());
 
         return redirect()->route('desa.kesra.show', $submission->id)
             ->with('success', 'Data Kesra berhasil disimpan sebagai draft.');
@@ -152,9 +185,10 @@ class KesraController extends Controller
         $oldValues = $submission->toArray();
         $submission->update([
             'aspek_id' => $validated['aspek_id'],
+            'catatan_desa' => '['.strtoupper($validated['kategori_kesra']).'] '.$validated['judul']."\n".$validated['deskripsi'],
         ]);
 
-        AuditHelper::log('update', 'submissions', $submission->id, $oldValues, $submission->fresh()->toArray());
+        AuditHelper::log('update', 'submission', $submission->id, $oldValues, $submission->fresh()->toArray());
 
         return redirect()->route('desa.kesra.show', $submission->id)
             ->with('success', 'Data Kesra berhasil diperbarui.');
@@ -200,7 +234,8 @@ class KesraController extends Controller
         // Delete associated files if any
         foreach ($submission->buktiDukung as $bukti) {
             if ($bukti->file_path) {
-                \Illuminate\Support\Facades\Storage::disk('public')->delete($bukti->file_path);
+                Storage::disk('public')->delete($bukti->file_path);
+                Storage::disk('local')->delete($bukti->file_path);
             }
             $bukti->delete();
         }

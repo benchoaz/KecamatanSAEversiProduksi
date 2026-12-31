@@ -17,7 +17,7 @@
             <div class="bg-white rounded-[2rem] p-4 shadow-xl shadow-slate-200/50 mb-12 flex items-center">
                 <div class="relative flex-1">
                     <i class="fas fa-search absolute left-6 top-1/2 -translate-y-1/2 text-slate-400"></i>
-                    <form action="{{ route('umkm_rakyat.products') }}" method="GET">
+                    <form action="{{ route('umkm_rakyat.all_products') }}" method="GET">
                         <input type="text" name="q" value="{{ request('q') }}" placeholder="Cari nama produk..."
                             class="w-full bg-slate-50 border-none rounded-2xl pl-14 pr-6 py-4 text-sm font-semibold text-slate-700 focus:ring-2 focus:ring-indigo-500/20 transition-all">
                     </form>

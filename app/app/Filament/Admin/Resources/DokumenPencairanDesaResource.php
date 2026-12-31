@@ -35,7 +35,7 @@ class DokumenPencairanDesaResource extends Resource
 
         // Scope for Operator Desa
         $user = auth()->user();
-        if ($user->desa_id) {
+        if ($user?->desa_id) {
             $query->where('desa_id', $user->desa_id);
         }
 
@@ -52,8 +52,8 @@ class DokumenPencairanDesaResource extends Resource
                     ->label('Desa')
                     ->relationship('desa', 'nama_desa')
                     ->required()
-                    ->default($user->desa_id)
-                    ->disabled(fn () => $user->desa_id !== null)
+                    ->default($user?->desa_id)
+                    ->disabled(fn () => $user?->desa_id !== null)
                     ->dehydrated(),
 
                 Forms\Components\TextInput::make('tahun')
@@ -74,6 +74,7 @@ class DokumenPencairanDesaResource extends Resource
 
                 Forms\Components\FileUpload::make('file_path')
                     ->label('Unggah File (PDF)')
+                    ->disk('public')
                     ->directory('dokumen-pencairan')
                     ->acceptedFileTypes(['application/pdf'])
                     ->maxSize(5120) // 5 MB
@@ -93,11 +94,12 @@ class DokumenPencairanDesaResource extends Resource
                 Tables\Columns\TextColumn::make('kategori_dokumen')
                     ->label('Kategori')
                     ->badge()
-                    ->color(fn (string $state): string => match ($state) {
+                    ->color(fn (?string $state): string => match ($state) {
                         'apbdes_2026' => 'primary',
                         'perkades_penjabaran' => 'warning',
                         'lpj_2025' => 'success',
                         'laporan_realisasi_tahap_sebelumnya' => 'info',
+                        default => 'gray',
                     })
                     ->formatStateUsing(fn (string $state): string => strtoupper(str_replace('_', ' ', $state))),
                 Tables\Columns\TextColumn::make('tahun')
@@ -111,7 +113,7 @@ class DokumenPencairanDesaResource extends Resource
                 Tables\Filters\SelectFilter::make('desa_id')
                     ->relationship('desa', 'nama_desa')
                     ->label('Filter Desa')
-                    ->visible(fn () => auth()->user()->desa_id === null),
+                    ->visible(fn () => auth()->user()?->desa_id === null),
                 Tables\Filters\SelectFilter::make('kategori_dokumen')
                     ->options([
                         'apbdes_2026' => 'APBDes 2026',

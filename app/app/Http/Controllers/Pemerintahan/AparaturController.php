@@ -7,6 +7,7 @@ use App\Models\AparaturDesa;
 use App\Models\AparaturDocument;
 use App\Models\Desa;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 
 class AparaturController extends Controller
 {
@@ -71,7 +72,8 @@ class AparaturController extends Controller
             'dokumen_sk' => 'nullable|file|mimes:pdf|max:5120',
         ]);
 
-        $aparatur = AparaturDesa::create(array_merge($validated, [
+        $payload = Arr::except($validated, ['dokumen_sk']);
+        $aparatur = AparaturDesa::create(array_merge($payload, [
             'updated_by' => auth()->id(),
             'status_verifikasi' => AparaturDesa::VERIFIKASI_BELUM,
         ]));
@@ -124,7 +126,8 @@ class AparaturController extends Controller
             'dokumen_sk' => 'nullable|file|mimes:pdf|max:5120',
         ]);
 
-        $aparatur->update(array_merge($validated, [
+        $payload = Arr::except($validated, ['dokumen_sk']);
+        $aparatur->update(array_merge($payload, [
             'updated_by' => auth()->id(),
         ]));
 

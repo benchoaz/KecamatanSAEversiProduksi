@@ -39,8 +39,8 @@ class PartnerStatsController extends Controller
                     $q->where('category', PublicService::CATEGORY_PELAYANAN)
                         ->orWhereNull('category');
                 })
-                ->whereYear('created_at', $tahun)
-                ->when($bulan, fn ($q) => $q->whereMonth('created_at', $bulan));
+                ->whereYear('public_services.created_at', $tahun)
+                ->when($bulan, fn ($q) => $q->whereMonth('public_services.created_at', $bulan));
 
             $total = (clone $baseQuery)->count();
             $selesai = (clone $baseQuery)->where('status', PublicService::STATUS_SELESAI)->count();
@@ -62,7 +62,7 @@ class PartnerStatsController extends Controller
                     DB::raw("COALESCE(desa.nama_desa, public_services.nama_desa_manual, 'Tidak disebutkan') as nama_desa"),
                     DB::raw('COUNT(*) as total')
                 )
-                ->groupBy('nama_desa')
+                ->groupBy(DB::raw("COALESCE(desa.nama_desa, public_services.nama_desa_manual, 'Tidak disebutkan')"))
                 ->orderByDesc('total')
                 ->get()
                 ->toArray();
@@ -119,7 +119,7 @@ class PartnerStatsController extends Controller
         $data = Cache::remember($cacheKey, self::CACHE_TTL_SECONDS, function () use ($tahun) {
             $baseQuery = PublicService::query()
                 ->where('category', PublicService::CATEGORY_PENGADUAN)
-                ->whereYear('created_at', $tahun);
+                ->whereYear('public_services.created_at', $tahun);
 
             $total = (clone $baseQuery)->count();
             $selesai = (clone $baseQuery)->where('status', PublicService::STATUS_SELESAI)->count();
@@ -133,13 +133,13 @@ class PartnerStatsController extends Controller
                     DB::raw("COALESCE(desa.nama_desa, public_services.nama_desa_manual, 'Tidak disebutkan') as nama_desa"),
                     DB::raw('COUNT(*) as total')
                 )
-                ->groupBy('nama_desa')
+                ->groupBy(DB::raw("COALESCE(desa.nama_desa, public_services.nama_desa_manual, 'Tidak disebutkan')"))
                 ->orderByDesc('total')
                 ->get()
                 ->toArray();
 
             $trenBulanan = (clone $baseQuery)
-                ->select(DB::raw('MONTH(created_at) as bulan'), DB::raw('COUNT(*) as total'))
+                ->select(DB::raw('MONTH(public_services.created_at) as bulan'), DB::raw('COUNT(*) as total'))
                 ->groupBy('bulan')
                 ->orderBy('bulan')
                 ->get()

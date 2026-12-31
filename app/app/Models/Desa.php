@@ -8,12 +8,7 @@ class Desa extends Model
 {
     protected $table = 'desa';
 
-    protected $guarded = ['id']; // Allow mass assignment for now, but will protect kode_desa in controller
-
-    protected $fillable = [
-        'tatadesa_domain',
-        'website_url',
-    ];
+    protected $guarded = ['id'];
 
     const STATUS_AKTIF = 'aktif';
 

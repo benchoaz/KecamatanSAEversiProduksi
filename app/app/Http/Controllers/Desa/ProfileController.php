@@ -6,6 +6,7 @@ use App\Helpers\AuditHelper;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rules\Password;
 
 class ProfileController extends Controller
@@ -43,13 +44,13 @@ class ProfileController extends Controller
         $user = $request->user();
         $data = [
             'nama_lengkap' => $validated['nama_lengkap'],
-            'no_hp' => $validated['no_hp'],
+            'no_hp' => $validated['no_hp'] ?? $user->no_hp,
         ];
 
         if ($request->hasFile('foto')) {
             // Delete old photo if exists
             if ($user->foto) {
-                \Illuminate\Support\Facades\Storage::disk('public')->delete($user->foto);
+                Storage::disk('public')->delete($user->foto);
             }
             $data['foto'] = $request->file('foto')->store('users/foto', 'public');
         }

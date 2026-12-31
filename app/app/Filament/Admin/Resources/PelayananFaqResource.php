@@ -20,7 +20,9 @@ class PelayananFaqResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return auth()->user()->isSuperAdmin() || auth()->user()->isOperatorKecamatan();
+        $user = auth()->user();
+
+        return (bool) ($user && ($user->isSuperAdmin() || $user->isOperatorKecamatan()));
     }
 
     public static function form(Schema $schema): Schema
@@ -42,6 +44,8 @@ class PelayananFaqResource extends Resource
                             ->default(true),
                         Forms\Components\TextInput::make('keywords')
                             ->placeholder('e.g. kk, ktp, pindah')
+                            ->default('')
+                            ->dehydrateStateUsing(fn ($state) => (string) ($state ?? ''))
                             ->columnSpanFull(),
                         Forms\Components\TextInput::make('question')
                             ->required()

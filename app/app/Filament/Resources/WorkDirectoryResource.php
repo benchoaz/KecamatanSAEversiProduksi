@@ -192,10 +192,11 @@ class WorkDirectoryResource extends Resource
                         'suspended' => 'warning',
                         default => 'gray',
                     })
-                    ->formatStateUsing(fn (string $state): string => match ($state) {
+                    ->formatStateUsing(fn (?string $state): string => match ($state) {
                         'active' => 'Aktif',
                         'inactive' => 'Tidak Aktif',
                         'suspended' => 'Suspended',
+                        default => ucfirst((string) ($state ?? '-')),
                     }),
 
                 Tables\Columns\TextColumn::make('created_at')

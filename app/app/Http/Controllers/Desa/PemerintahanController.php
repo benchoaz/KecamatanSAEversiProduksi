@@ -13,7 +13,9 @@ use App\Models\Submission;
 use App\Repositories\Interfaces\SubmissionRepositoryInterface;
 use App\Services\MasterDataService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use PhpZip\ZipFile;
 
 class PemerintahanController extends Controller
@@ -93,6 +95,9 @@ class PemerintahanController extends Controller
 
     public function personilStore(Request $request)
     {
+        $desaId = auth()->user()?->desa_id;
+        abort_unless($desaId !== null, 403, 'Akun ini belum terikat ke desa tertentu.');
+
         $validated = $request->validate([
             'nama' => 'required|string',
             'nik' => 'required|digits:16',
@@ -103,7 +108,7 @@ class PemerintahanController extends Controller
             'file_sk' => 'nullable|file|mimes:pdf|max:2048',
         ]);
 
-        $validated['desa_id'] = auth()->user()->desa_id;
+        $validated['desa_id'] = $desaId;
 
         if ($request->hasFile('file_sk')) {
             $path = $request->file('file_sk')->store('perangkat_sk', 'local');
@@ -243,6 +248,9 @@ class PemerintahanController extends Controller
 
     public function dokumenStore(Request $request)
     {
+        $desaId = auth()->user()?->desa_id;
+        abort_unless($desaId !== null, 403, 'Akun ini belum terikat ke desa tertentu.');
+
         $validated = $request->validate([
             'tipe_dokumen' => 'required|string',
             'tahun' => 'required|digits:4',
@@ -250,14 +258,15 @@ class PemerintahanController extends Controller
             'file_dokumen' => 'required|file|mimes:pdf|max:5120',
         ]);
 
-        $validated['desa_id'] = auth()->user()->desa_id;
+        $payload = Arr::except($validated, ['file_dokumen']);
+        $payload['desa_id'] = $desaId;
 
         if ($request->hasFile('file_dokumen')) {
             $path = $request->file('file_dokumen')->store('desa_dokumen', 'local');
-            $validated['file_path'] = $path;
+            $payload['file_path'] = $path;
         }
 
-        $dokumen = DokumenDesa::create($validated);
+        $dokumen = DokumenDesa::create($payload);
         AuditHelper::log('create', 'dokumen_desa', $dokumen->id, null, $dokumen->toArray());
 
         return back()->with('success', 'Dokumen berhasil diarsipkan.');
@@ -305,43 +314,55 @@ class PemerintahanController extends Controller
         $zipFile = new ZipFile;
         $zipName = 'Paket_Audit_'.str_replace(' ', '_', $desa->nama_desa).'_'.date('Ymd').'.zip';
 
+        $zipDir = storage_path('app/temp');
+        File::ensureDirectoryExists($zipDir);
+        $added = 0;
+
+        $addFileToZip = function (?string $relPath, string $targetFolder) use ($zipFile, &$added) {
+            if (! $relPath) {
+                return;
+            }
+            foreach ([storage_path('app/local/'.$relPath), storage_path('app/public/'.$relPath), storage_path('app/'.$relPath)] as $fullPath) {
+                if (file_exists($fullPath)) {
+                    $zipFile->addFile($fullPath, $targetFolder.basename($relPath));
+                    $added++;
+                    break;
+                }
+            }
+        };
+
         $personils = PersonilDesa::where('desa_id', $desa->id)->whereNotNull('file_sk')->get();
         foreach ($personils as $p) {
-            $fullPath = storage_path('app/local/'.$p->file_sk);
-            if (file_exists($fullPath)) {
-                $zipFile->addFile($fullPath, 'A_B_Struktur_Organisasi/'.basename($p->file_sk));
-            }
+            $addFileToZip($p->file_sk, 'A_B_Struktur_Organisasi/');
         }
 
         $lembagas = LembagaDesa::where('desa_id', $desa->id)->whereNotNull('file_sk')->get();
         foreach ($lembagas as $l) {
-            $fullPath = storage_path('app/local/'.$l->file_sk);
-            if (file_exists($fullPath)) {
-                $zipFile->addFile($fullPath, 'C_Lembaga_Desa/'.basename($l->file_sk));
-            }
+            $addFileToZip($l->file_sk, 'C_Lembaga_Desa/');
         }
 
         $dokumens = DokumenDesa::where('desa_id', $desa->id)->get();
         foreach ($dokumens as $d) {
-            $fullPath = storage_path('app/local/'.$d->file_path);
-            if (file_exists($fullPath)) {
-                $folder = in_array($d->tipe_dokumen, ['LKPJ', 'LPPD']) ? 'E_Laporan_Tahunan/' : 'G_Dokumen_Inti/';
-                $zipFile->addFile($fullPath, $folder.basename($d->file_path));
-            }
+            $folder = in_array($d->tipe_dokumen, ['LKPJ', 'LPPD']) ? 'E_Laporan_Tahunan/' : 'G_Dokumen_Inti/';
+            $addFileToZip($d->file_path, $folder);
         }
 
         $perencanaans = PerencanaanDesa::where('desa_id', $desa->id)->whereNotNull('file_ba')->get();
         foreach ($perencanaans as $pr) {
-            $fullPath = storage_path('app/local/'.$pr->file_ba);
-            if (file_exists($fullPath)) {
-                $zipFile->addFile($fullPath, 'D_Perencanaan/'.basename($pr->file_ba));
-            }
+            $addFileToZip($pr->file_ba, 'D_Perencanaan/');
         }
 
-        $zipFile->saveAsFile(storage_path('app/temp/'.$zipName));
+        if ($added === 0) {
+            $zipFile->close();
+
+            return back()->with('error', 'Belum ada berkas audit desa yang tersedia untuk diunduh.');
+        }
+
+        $zipPath = $zipDir.'/'.$zipName;
+        $zipFile->saveAsFile($zipPath);
         $zipFile->close();
 
-        return response()->download(storage_path('app/temp/'.$zipName))->deleteFileAfterSend(true);
+        return response()->download($zipPath)->deleteFileAfterSend(true);
     }
 
     protected function calculateHealth($desa_id)

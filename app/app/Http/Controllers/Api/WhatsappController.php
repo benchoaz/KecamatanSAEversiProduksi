@@ -134,6 +134,13 @@ class WhatsappController extends Controller
 
         // 1. FILTER BROADCAST / STATUS (CRITICAL)
         $originalPhone = $request->input('phone', '');
+        if (! is_string($originalPhone) && ! is_numeric($originalPhone)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Format nomor pengirim tidak valid.',
+            ], 422);
+        }
+        $originalPhone = (string) $originalPhone;
         if (str_contains($originalPhone, 'status@broadcast') || $originalPhone === 'status') {
             return response()->json([
                 'success' => true,

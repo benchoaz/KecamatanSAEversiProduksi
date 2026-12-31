@@ -87,7 +87,7 @@ class User extends Authenticatable implements FilamentUser, HasName
 
     public function isModuleAdmin()
     {
-        return in_array($this->role->nama_role ?? '', [
+        return in_array($this->role_name ?? '', [
             self::ROLE_ADMIN_PELAYANAN,
             self::ROLE_TRANTIBUM_ADMIN,
             self::ROLE_UMKM_ADMIN,
@@ -98,7 +98,7 @@ class User extends Authenticatable implements FilamentUser, HasName
 
     public function isAdminPelayanan()
     {
-        return in_array($this->role->nama_role ?? '', ['pelayanan_admin', 'Admin Pelayanan']);
+        return in_array($this->role_name ?? '', ['pelayanan_admin', 'Admin Pelayanan']);
     }
 
     protected $hidden = [
@@ -107,6 +107,7 @@ class User extends Authenticatable implements FilamentUser, HasName
     ];
 
     protected $casts = [
+        'password' => 'hashed',
         'last_login' => 'datetime',
         'force_logout_at' => 'datetime',
     ];
@@ -129,12 +130,18 @@ class User extends Authenticatable implements FilamentUser, HasName
         return $this->belongsTo(Desa::class);
     }
 
-    // Helper to check role
+    // Helper to check role (accepts string, array, or BackedEnum)
     public function hasRole($roleName, $guard = null)
     {
+        $names = is_array($roleName) ? $roleName : [$roleName];
+        $normalized = array_map(
+            fn ($r) => $r instanceof \BackedEnum ? (string) $r->value : (string) $r,
+            $names
+        );
+
         // 1. Direct check against the loaded 'role' relationship (Legacy support)
         // This is often faster as the role is eager-loaded via $with = ['role']
-        if ($this->role && ($this->role->name === $roleName || ($this->role->nama_role ?? null) === $roleName)) {
+        if ($this->role && (in_array($this->role->name, $normalized, true) || in_array($this->role->nama_role ?? '', $normalized, true))) {
             return true;
         }
 
@@ -142,7 +149,7 @@ class User extends Authenticatable implements FilamentUser, HasName
         if (method_exists($this, 'roles')) {
             try {
                 // We use exists() to avoid loading all roles if not needed
-                if ($this->roles()->where('name', $roleName)->exists()) {
+                if ($this->roles()->whereIn('name', $normalized)->exists()) {
                     return true;
                 }
             } catch (\Exception $e) {

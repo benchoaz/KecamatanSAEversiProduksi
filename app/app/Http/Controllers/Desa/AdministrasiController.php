@@ -74,6 +74,9 @@ class AdministrasiController extends Controller
 
     public function personilStore(Request $request)
     {
+        $desaId = auth()->user()?->desa_id;
+        abort_unless($desaId !== null, 403, 'Akun ini belum terikat ke desa tertentu.');
+
         $request->validate([
             'nama' => 'required|string|max:255',
             'nik' => 'required|digits:16|unique:personil_desa,nik',
@@ -143,7 +146,7 @@ class AdministrasiController extends Controller
             RiwayatJabatanPersonil::create([
                 'personil_desa_id' => $personil->id,
                 'jabatan_baru' => $request->jabatan,
-                'tmt_baru' => $request->masa_jabatan_mulai,
+                'tmt_baru' => $request->masa_jabatan_mulai ?: $request->tanggal_sk,
                 'sk_baru' => $request->nomor_sk,
                 'keterangan' => 'Pengangkatan Awal / Input Data Baru',
                 'created_by' => auth()->id(),
@@ -352,10 +355,15 @@ class AdministrasiController extends Controller
 
     public function lembagaStore(Request $request)
     {
-        $request->validate([
+        $desaId = auth()->user()?->desa_id;
+        abort_unless($desaId !== null, 403, 'Akun ini belum terikat ke desa tertentu.');
+
+        $validated = $request->validate([
             'nama_lembaga' => 'required|string|max:255',
+            'tipe_lembaga' => 'nullable|string|max:100',
             'ketua' => 'required|string|max:255',
             'sk_pendirian' => 'required|string',
+            'tahun_pembentukan' => 'nullable|digits:4',
             'file_sk' => 'required|file|mimes:pdf|max:2048',
         ], [
             'nama_lembaga.required' => 'Nama Lembaga wajib diisi.',
@@ -366,11 +374,17 @@ class AdministrasiController extends Controller
             'file_sk.max' => 'Ukuran file SK maksimal 2MB.',
         ]);
 
-        DB::transaction(function () use ($request) {
+        DB::transaction(function () use ($request, $validated, $desaId) {
             $path = $request->file('file_sk')->store('sk_lembaga', 'local');
 
-            $lembaga = new LembagaDesa($request->except('file_sk'));
-            $lembaga->desa_id = auth()->user()->desa_id;
+            $lembaga = new LembagaDesa([
+                'nama_lembaga' => $validated['nama_lembaga'],
+                'tipe_lembaga' => ($validated['tipe_lembaga'] ?? null) ?: 'Kemasyarakatan',
+                'ketua' => $validated['ketua'],
+                'nomor_sk' => $validated['sk_pendirian'],
+                'tahun_pembentukan' => $validated['tahun_pembentukan'] ?? null,
+            ]);
+            $lembaga->desa_id = $desaId;
             $lembaga->file_sk = $path;
             $lembaga->status = 'draft';
             $lembaga->save();
@@ -410,7 +424,11 @@ class AdministrasiController extends Controller
         ]);
 
         DB::transaction(function () use ($request, $lembaga) {
-            $data = $request->only(['nama_lembaga', 'ketua', 'sk_pendirian']);
+            $data = [
+                'nama_lembaga' => $request->input('nama_lembaga'),
+                'ketua' => $request->input('ketua'),
+                'nomor_sk' => $request->input('sk_pendirian'),
+            ];
 
             if ($request->hasFile('file_sk')) {
                 $data['file_sk'] = $request->file('file_sk')->store('sk_lembaga', 'local');
@@ -494,7 +512,10 @@ class AdministrasiController extends Controller
 
     public function dokumenStore(Request $request)
     {
-        $request->validate([
+        $desaId = auth()->user()?->desa_id;
+        abort_unless($desaId !== null, 403, 'Akun ini belum terikat ke desa tertentu.');
+
+        $validated = $request->validate([
             'tipe_dokumen' => 'required|string',
             'nomor_dokumen' => 'required|string',
             'perihal' => 'required|string',
@@ -502,11 +523,16 @@ class AdministrasiController extends Controller
             'file_dokumen' => 'required|file|mimes:pdf|max:5120',
         ]);
 
-        DB::transaction(function () use ($request) {
+        DB::transaction(function () use ($request, $validated, $desaId) {
             $path = $request->file('file_dokumen')->store('dokumen_desa', 'local');
 
-            $dokumen = new DokumenDesa($request->except('file_dokumen'));
-            $dokumen->desa_id = auth()->user()->desa_id;
+            $dokumen = new DokumenDesa([
+                'tipe_dokumen' => $validated['tipe_dokumen'],
+                'nomor_dokumen' => $validated['nomor_dokumen'],
+                'perihal' => $validated['perihal'],
+                'tahun' => $validated['tahun'],
+            ]);
+            $dokumen->desa_id = $desaId;
             $dokumen->file_path = $path;
             $dokumen->status = 'draft';
             $dokumen->save();

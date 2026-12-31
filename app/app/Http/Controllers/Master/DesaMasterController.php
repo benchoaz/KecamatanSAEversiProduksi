@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Master;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\SyncDesaDemografiJob;
 use App\Models\Desa;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class DesaMasterController extends Controller
 {
@@ -32,7 +34,7 @@ class DesaMasterController extends Controller
             'penduduk' => (int) Desa::sum('jumlah_penduduk'),
         ];
 
-        $syncStatus = \Illuminate\Support\Facades\Cache::get('sync_desa_demografi_status');
+        $syncStatus = Cache::get('sync_desa_demografi_status');
 
         return view('kecamatan.master.desa.index', compact('villages', 'stats', 'syncStatus'));
     }
@@ -54,7 +56,7 @@ class DesaMasterController extends Controller
             'tatadesa_domain' => 'nullable|string|max:255',
         ]);
 
-        if ($validated['website'] && ! filter_var($validated['website'], FILTER_VALIDATE_URL)) {
+        if (! empty($validated['website']) && ! filter_var($validated['website'], FILTER_VALIDATE_URL)) {
             if (! preg_match('~^(?:f|ht)tps?://~i', $validated['website'])) {
                 $validated['website'] = 'https://'.$validated['website'];
             }
@@ -84,7 +86,7 @@ class DesaMasterController extends Controller
             'tatadesa_domain' => 'nullable|string|max:255',
         ]);
 
-        if ($validated['website'] && ! filter_var($validated['website'], FILTER_VALIDATE_URL)) {
+        if (! empty($validated['website']) && ! filter_var($validated['website'], FILTER_VALIDATE_URL)) {
             if (! preg_match('~^(?:f|ht)tps?://~i', $validated['website'])) {
                 $validated['website'] = 'https://'.$validated['website'];
             }
@@ -106,19 +108,19 @@ class DesaMasterController extends Controller
 
     public function syncDemografi()
     {
-        $current = \Illuminate\Support\Facades\Cache::get('sync_desa_demografi_status');
+        $current = Cache::get('sync_desa_demografi_status');
         if (is_array($current) && ($current['state'] ?? '') === 'running') {
             return redirect()->route('kecamatan.master.desa.index')
                 ->with('success', 'Sinkronisasi statistik 17 desa sedang berjalan di latar belakang. Muat ulang halaman dalam 1 menit untuk melihat hasil terbaru.');
         }
 
-        \Illuminate\Support\Facades\Cache::put('sync_desa_demografi_status', [
+        Cache::put('sync_desa_demografi_status', [
             'state' => 'queued',
             'queued_at' => now()->toIso8601String(),
             'message' => 'Sinkronisasi 17 desa masuk antrean latar belakang (diproses otomatis maksimal 1 menit).',
         ], 3600);
 
-        \App\Jobs\SyncDesaDemografiJob::dispatch();
+        SyncDesaDemografiJob::dispatch();
 
         return redirect()->route('kecamatan.master.desa.index')
             ->with('success', 'Sinkronisasi statistik 17 desa dijadwalkan di latar belakang (anti-timeout). Muat ulang halaman 1–2 menit lagi untuk melihat hasil terbaru.');

@@ -29,6 +29,7 @@ class PembangunanLogbookController extends Controller
     public function store(Request $request)
     {
         $user = auth()->user();
+        abort_unless($user?->desa_id !== null, 403, 'Akun ini belum terikat ke desa tertentu.');
 
         $validated = $request->validate([
             'pembangunan_desa_id' => 'required|exists:pembangunan_desa,id',
@@ -67,7 +68,7 @@ class PembangunanLogbookController extends Controller
         $user = auth()->user();
         $logbook = PembangunanLogbook::with('pembangunan')->findOrFail($id);
 
-        if ($logbook->pembangunan->desa_id !== $user->desa_id) {
+        if (! $logbook->pembangunan || $logbook->pembangunan->desa_id !== $user->desa_id) {
             abort(403);
         }
 

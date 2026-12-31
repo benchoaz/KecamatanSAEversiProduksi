@@ -27,6 +27,9 @@ class BltController extends Controller
 
     public function store(Request $request)
     {
+        $desaId = auth()->user()?->desa_id;
+        abort_unless($desaId !== null, 403, 'Akun ini belum terikat ke desa tertentu.');
+
         $validated = $request->validate([
             'tahun_anggaran' => 'required|integer',
             'jumlah_kpm' => 'required|integer|min:0',
@@ -39,7 +42,7 @@ class BltController extends Controller
         ]);
 
         $data = $validated;
-        $data['desa_id'] = auth()->user()->desa_id;
+        $data['desa_id'] = $desaId;
         $data['status_laporan'] = 'Draft';
 
         if ($request->hasFile('dokumen_ba')) {

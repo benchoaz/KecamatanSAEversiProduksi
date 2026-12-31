@@ -110,12 +110,12 @@ class ComplaintPartnerController extends Controller
             'role_label' => $roleLabel,
             'name' => trim($validated['name']),
             'institution_name' => trim($validated['institution_name']),
-            'desa_id' => $validated['desa_id'] ?: null,
+            'desa_id' => ($validated['desa_id'] ?? null) ?: null,
             'whatsapp_number' => $wa,
             'secondary_whatsapp' => $secondaryWa ?: null,
             'is_active' => true,
             'working_hours_only' => $request->boolean('working_hours_only', false),
-            'notes' => $validated['notes'] ? trim($validated['notes']) : null,
+            'notes' => ! empty($validated['notes']) ? trim($validated['notes']) : null,
         ]);
 
         return redirect()->route('kecamatan.pelayanan.pengaduan.partners.index')
@@ -148,11 +148,11 @@ class ComplaintPartnerController extends Controller
         $partner->update([
             'name' => trim($validated['name']),
             'institution_name' => trim($validated['institution_name']),
-            'desa_id' => $validated['desa_id'] ?: null,
+            'desa_id' => ($validated['desa_id'] ?? null) ?: null,
             'whatsapp_number' => $wa,
             'secondary_whatsapp' => $secondaryWa ?: null,
             'working_hours_only' => $request->boolean('working_hours_only', false),
-            'notes' => $validated['notes'] ? trim($validated['notes']) : null,
+            'notes' => ! empty($validated['notes']) ? trim($validated['notes']) : null,
         ]);
 
         return redirect()->back()->with('success', "Data mitra \"{$partner->name}\" berhasil diperbarui.");
@@ -182,7 +182,7 @@ class ComplaintPartnerController extends Controller
         $partner = ComplaintPartner::findOrFail($id);
         $regionName = appProfile()->full_region_name ?? 'Kecamatan Besuk';
 
-        $msg = "*TES KONEKSI MITRA PENGADUAN — ".strtoupper($regionName)."*\n\n".
+        $msg = '*TES KONEKSI MITRA PENGADUAN — '.strtoupper($regionName)."*\n\n".
             "Yth. *{$partner->name}* ({$partner->institution_name}),\n".
             "Nomor WhatsApp Anda telah terdaftar sebagai Mitra Tindak Lanjut Pengaduan Masyarakat {$regionName}.\n\n".
             "Apabila menerima kartu disposisi pengaduan di kemudian hari, Bapak/Ibu cukup klik *Reply* pesan tersebut dengan bahasa biasa (tidak perlu login aplikasi).\n\n".

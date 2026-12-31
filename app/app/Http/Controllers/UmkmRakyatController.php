@@ -310,6 +310,9 @@ class UmkmRakyatController extends Controller
         ]);
 
         unset($validated['foto_produk']);
+        $validated['stock'] = $validated['stock'] ?? 0;
+        $validated['weight'] = $validated['weight'] ?? 0;
+        $validated['is_preorder'] = $request->boolean('is_preorder');
 
         $product = new UmkmProduct($validated);
         $product->umkm_id = $umkm->id;
@@ -346,6 +349,9 @@ class UmkmRakyatController extends Controller
 
         unset($validated['foto_produk']);
         $data = $validated;
+        $data['stock'] = $data['stock'] ?? $product->stock ?? 0;
+        $data['weight'] = $data['weight'] ?? $product->weight ?? 0;
+        $data['is_preorder'] = $request->boolean('is_preorder');
 
         if ($request->hasFile('foto_produk')) {
             // Optional: delete old photo

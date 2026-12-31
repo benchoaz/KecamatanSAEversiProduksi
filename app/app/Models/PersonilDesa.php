@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\DesaScope;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -23,19 +25,19 @@ class PersonilDesa extends Model
 
     protected static function booted()
     {
-        static::addGlobalScope(new \App\Models\Scopes\DesaScope);
+        static::addGlobalScope(new DesaScope);
 
         static::saving(function ($model) {
             if ($model->kategori == 'perangkat') {
-                if (str_contains(strtolower($model->jabatan), 'kepala desa')) {
+                if (str_contains(strtolower((string) ($model->jabatan ?? '')), 'kepala desa')) {
                     // Kades 8 tahun from masa_jabatan_mulai
                     if ($model->masa_jabatan_mulai) {
-                        $model->masa_jabatan_selesai = \Carbon\Carbon::parse($model->masa_jabatan_mulai)->addYears(8)->subDay();
+                        $model->masa_jabatan_selesai = Carbon::parse($model->masa_jabatan_mulai)->addYears(8)->subDay();
                     }
                 } else {
                     // Perangkat lainnya pensiun 60 tahun from tanggal_lahir
                     if ($model->tanggal_lahir) {
-                        $model->masa_jabatan_selesai = \Carbon\Carbon::parse($model->tanggal_lahir)->addYears(60);
+                        $model->masa_jabatan_selesai = Carbon::parse($model->tanggal_lahir)->addYears(60);
                     }
                 }
             }

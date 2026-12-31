@@ -4,7 +4,9 @@ namespace App\Filament\Admin\Resources;
 
 use App\Filament\Admin\Resources\UmkmResource\Pages;
 use App\Filament\Admin\Resources\UmkmResource\RelationManagers;
+use App\Models\Desa;
 use App\Models\Umkm;
+use App\Models\UmkmAdminLog;
 use Filament\Actions;
 use Filament\Forms;
 use Filament\Resources\Resource;
@@ -67,7 +69,7 @@ class UmkmResource extends Resource
                             ->maxLength(255),
                         Forms\Components\Select::make('desa')
                             ->required()
-                            ->options(\App\Models\Desa::pluck('nama_desa', 'nama_desa'))
+                            ->options(fn () => Desa::orderBy('nama_desa')->pluck('nama_desa', 'nama_desa'))
                             ->searchable(),
                         Forms\Components\TextInput::make('jenis_usaha')
                             ->required()
@@ -95,6 +97,8 @@ class UmkmResource extends Resource
                             ->required(),
                         Forms\Components\FileUpload::make('foto_usaha')
                             ->image()
+                            ->disk('public')
+                            ->maxSize(5120)
                             ->directory('umkm/usaha'),
                         Forms\Components\TextInput::make('manage_token')
                             ->disabled()
@@ -131,9 +135,11 @@ class UmkmResource extends Resource
                     ->sortable(),
                 Tables\Columns\TextColumn::make('source')
                     ->badge()
-                    ->color(fn (string $state): string => match ($state) {
+                    ->color(fn (?string $state): string => match ($state) {
                         'admin' => 'info',
                         'self-service' => 'success',
+                        'whatsapp' => 'warning',
+                        default => 'gray',
                     }),
                 Tables\Columns\TextColumn::make('created_at')
                     ->dateTime()
@@ -143,7 +149,7 @@ class UmkmResource extends Resource
             ->filters([
                 Tables\Filters\SelectFilter::make('status'),
                 Tables\Filters\SelectFilter::make('desa')
-                    ->options(\App\Models\Desa::pluck('nama_desa', 'nama_desa')),
+                    ->options(fn () => Desa::orderBy('nama_desa')->pluck('nama_desa', 'nama_desa')),
             ])
             ->recordActions([
                 Actions\Action::make('suspend')
@@ -156,7 +162,7 @@ class UmkmResource extends Resource
                     ->modalDescription('Toko ini akan disembunyikan dari katalog publik.')
                     ->action(function (Umkm $record) {
                         $record->update(['status' => 'suspended']);
-                        \App\Models\UmkmAdminLog::create([
+                        UmkmAdminLog::create([
                             'umkm_id' => $record->id,
                             'action' => 'suspend',
                             'actor' => 'admin',
@@ -170,7 +176,7 @@ class UmkmResource extends Resource
                     ->visible(fn (Umkm $record) => $record->status === 'suspended')
                     ->action(function (Umkm $record) {
                         $record->update(['status' => 'aktif']);
-                        \App\Models\UmkmAdminLog::create([
+                        UmkmAdminLog::create([
                             'umkm_id' => $record->id,
                             'action' => 'reactivate',
                             'actor' => 'admin',
@@ -184,7 +190,7 @@ class UmkmResource extends Resource
                     ->hidden(fn (Umkm $record) => in_array($record->status, ['aktif', 'suspended']))
                     ->action(function (Umkm $record) {
                         $record->update(['status' => 'aktif']);
-                        \App\Models\UmkmAdminLog::create([
+                        UmkmAdminLog::create([
                             'umkm_id' => $record->id,
                             'action' => 'verify',
                             'actor' => 'admin',

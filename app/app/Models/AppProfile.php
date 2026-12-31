@@ -174,14 +174,18 @@ class AppProfile extends Model
      */
     public function getFullRegionNameAttribute()
     {
-        $level = ucfirst($this->region_level);
-        $name = $this->region_name;
+        $level = ucfirst((string) ($this->region_level ?? ''));
+        $name = (string) ($this->region_name ?? '');
+
+        if ($level === '') {
+            return $name;
+        }
 
         // Check if the level is already at the beginning of the name (case-insensitive)
         if (stripos(trim($name), $level) === 0) {
             return $name;
         }
 
-        return $level.' '.$name;
+        return trim($level.' '.$name);
     }
 }

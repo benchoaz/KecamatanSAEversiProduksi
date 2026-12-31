@@ -9,6 +9,8 @@ use App\Models\Submission;
 use App\Models\Verifikasi;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use PhpZip\ZipFile;
 
 class KesraController extends Controller
 {
@@ -186,7 +188,11 @@ class KesraController extends Controller
             Verifikasi::create([
                 'submission_id' => $submission->id,
                 'verifikator_id' => auth()->id(),
-                'status' => $newStatus,
+                'tipe_verifikasi' => 'kasi',
+                'from_status' => Submission::STATUS_SUBMITTED,
+                'to_status' => $newStatus,
+                'role' => auth()->user()?->role_name ?? 'Operator Kecamatan',
+                'status' => $validated['action'] === 'return' ? 'revision' : 'approved',
                 'catatan' => $validated['catatan'],
             ]);
 
@@ -222,7 +228,7 @@ class KesraController extends Controller
 
         abort_unless($desa, 404, 'Desa tidak ditemukan.');
 
-        $zipFile = new \PhpZip\ZipFile;
+        $zipFile = new ZipFile;
         $zipName = 'Paket_Audit_Kesra_'.str_replace(' ', '_', $desa->nama_desa).'_'.date('Ymd').'.zip';
 
         // Get Submissions for Kesra
@@ -233,21 +239,40 @@ class KesraController extends Controller
             ->with(['buktiDukung', 'aspek'])
             ->get();
 
+        $zipDir = storage_path('app/temp');
+        File::ensureDirectoryExists($zipDir);
+        $added = 0;
+
         foreach ($submissions as $sub) {
             $folderName = $sub->aspek->nama_aspek ?? 'Dokumen_Lainnya';
             $folderName = preg_replace('/[^A-Za-z0-9_\-]/', '_', $folderName); // Sanitize
 
             foreach ($sub->buktiDukung as $bukti) {
-                $fullPath = storage_path('app/local/'.$bukti->file_path);
-                if (file_exists($fullPath)) {
-                    $zipFile->addFile($fullPath, $folderName.'/'.basename($bukti->file_path));
+                $candidates = [
+                    storage_path('app/public/'.$bukti->file_path),
+                    storage_path('app/local/'.$bukti->file_path),
+                    storage_path('app/'.$bukti->file_path),
+                ];
+                foreach ($candidates as $fullPath) {
+                    if ($bukti->file_path && file_exists($fullPath)) {
+                        $zipFile->addFile($fullPath, $folderName.'/'.basename($bukti->file_path));
+                        $added++;
+                        break;
+                    }
                 }
             }
         }
 
-        $zipFile->saveAsFile(storage_path('app/temp/'.$zipName));
+        if ($added === 0) {
+            $zipFile->close();
+
+            return back()->with('error', 'Belum ada berkas bukti dukung Kesra untuk diunduh pada desa ini.');
+        }
+
+        $zipPath = $zipDir.'/'.$zipName;
+        $zipFile->saveAsFile($zipPath);
         $zipFile->close();
 
-        return response()->download(storage_path('app/temp/'.$zipName))->deleteFileAfterSend(true);
+        return response()->download($zipPath)->deleteFileAfterSend(true);
     }
 }

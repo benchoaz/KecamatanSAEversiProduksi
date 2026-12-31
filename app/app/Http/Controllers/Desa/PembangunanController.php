@@ -3,8 +3,13 @@
 namespace App\Http\Controllers\Desa;
 
 use App\Helpers\AuditHelper;
+use App\Helpers\SaeHelper;
 use App\Http\Controllers\Controller;
+use App\Models\BltDesa;
+use App\Models\MasterKomponenBelanja;
 use App\Models\PembangunanDesa;
+use App\Services\SpjRuleEngine;
+use App\Services\TaxAssistant;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -47,6 +52,9 @@ class PembangunanController extends Controller
 
     public function fisikStore(Request $request)
     {
+        $desaId = auth()->user()?->desa_id;
+        abort_unless($desaId !== null, 403, 'Akun ini belum terikat ke desa tertentu.');
+
         $validated = $request->validate([
             'nama_kegiatan' => 'required|string|max:255',
             'lokasi' => 'required|string|max:255',
@@ -66,7 +74,7 @@ class PembangunanController extends Controller
         ]);
 
         $data = $validated;
-        $data['desa_id'] = auth()->user()->desa_id;
+        $data['desa_id'] = $desaId;
         $data['status_laporan'] = 'Draft';
 
         if ($request->hasFile('rab_file')) {
@@ -115,6 +123,9 @@ class PembangunanController extends Controller
 
     public function nonFisikStore(Request $request)
     {
+        $desaId = auth()->user()?->desa_id;
+        abort_unless($desaId !== null, 403, 'Akun ini belum terikat ke desa tertentu.');
+
         $validated = $request->validate([
             'nama_kegiatan' => 'required|string|max:255',
             'jenis_kegiatan' => 'nullable|string',
@@ -133,7 +144,7 @@ class PembangunanController extends Controller
         ]);
 
         $data = $validated;
-        $data['desa_id'] = auth()->user()->desa_id;
+        $data['desa_id'] = $desaId;
         $data['status_laporan'] = 'Draft';
         $data['progres_fisik'] = '100%';
 
@@ -168,14 +179,14 @@ class PembangunanController extends Controller
                 // Check blt_desa - this is a bit tricky if IDs overlap,
                 // but for this demo/SAE we'll assume they are distinct or use a better strategy.
                 // Actually, let's just use pembangunan_desa for now as per the user's focus on building the engine.
-                $activity = \App\Models\BltDesa::where('desa_id', $desa_id)->find($id);
+                $activity = BltDesa::where('desa_id', $desa_id)->find($id);
                 if ($activity) {
                     $activity->jenis_kegiatan = 'Penyaluran BLT'; // Dynamic property
                 }
             }
 
             if ($activity) {
-                $checklist = \App\Helpers\SaeHelper::getChecklist($activity->jenis_kegiatan, $activity->komponen_belanja);
+                $checklist = SaeHelper::getChecklist($activity->jenis_kegiatan, $activity->komponen_belanja);
             }
         }
 
@@ -185,7 +196,7 @@ class PembangunanController extends Controller
             ->latest()
             ->get();
 
-        $blt = \App\Models\BltDesa::where('desa_id', $desa_id)
+        $blt = BltDesa::where('desa_id', $desa_id)
             ->where('status_laporan', 'Draft')
             ->latest()
             ->get()
@@ -318,7 +329,7 @@ class PembangunanController extends Controller
         return view('desa.pembangunan.modern_create', compact('desa_id'));
     }
 
-    public function predictDocs(Request $request, \App\Services\SpjRuleEngine $engine)
+    public function predictDocs(Request $request, SpjRuleEngine $engine)
     {
         $kegiatanData = $request->only(['nama_kegiatan', 'jenis_kegiatan', 'pagu_anggaran']);
         $components = $request->input('components', []);
@@ -332,12 +343,12 @@ class PembangunanController extends Controller
         ]);
     }
 
-    public function estimateTax(Request $request, \App\Services\TaxAssistant $assistant)
+    public function estimateTax(Request $request, TaxAssistant $assistant)
     {
         $komponenId = $request->input('komponen_id');
         $nilai = $request->input('nilai', 0);
 
-        $komponen = \App\Models\MasterKomponenBelanja::find($komponenId);
+        $komponen = MasterKomponenBelanja::find($komponenId);
         if (! $komponen) {
             return response()->json(['status' => 'error', 'message' => 'Komponen tidak ditemukan'], 404);
         }

@@ -42,6 +42,11 @@ class MasterLayanan extends Model
             ->orderBy('urutan');
     }
 
+    public function nodes(): HasMany
+    {
+        return $this->hasMany(ServiceNode::class, 'master_layanan_id');
+    }
+
     protected $casts = [
         'is_active' => 'boolean',
         'is_popular' => 'boolean',

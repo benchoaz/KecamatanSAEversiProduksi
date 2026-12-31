@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Desa\DesaSubmission;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class SubmissionController extends Controller
 {
@@ -26,6 +27,9 @@ class SubmissionController extends Controller
 
     public function store(Request $request)
     {
+        $desaId = auth()->user()?->desa_id;
+        abort_unless($desaId !== null, 403, 'Akun ini belum terikat ke desa tertentu.');
+
         $validated = $request->validate([
             'judul' => 'required|string|max:255',
             'modul' => 'required|string|max:50',
@@ -35,10 +39,10 @@ class SubmissionController extends Controller
         DB::beginTransaction();
         try {
             $submission = DesaSubmission::create([
-                'desa_id' => auth()->user()->desa_id,
+                'desa_id' => $desaId,
                 'judul' => $validated['judul'],
                 'modul' => $validated['modul'],
-                'periode' => $validated['periode'],
+                'periode' => $validated['periode'] ?? null,
                 'status' => DesaSubmission::STATUS_DRAFT,
                 'created_by' => auth()->id(),
             ]);
@@ -123,11 +127,12 @@ class SubmissionController extends Controller
         }
 
         // Delete associated files if any
-        foreach ($submission->buktiDukung as $bukti) {
-            if ($bukti->file_path) {
-                \Illuminate\Support\Facades\Storage::disk('public')->delete($bukti->file_path);
+        foreach ($submission->files as $file) {
+            if ($file->file_path) {
+                Storage::disk('public')->delete($file->file_path);
+                Storage::disk('local')->delete($file->file_path);
             }
-            $bukti->delete();
+            $file->delete();
         }
 
         $oldValues = $submission->toArray();

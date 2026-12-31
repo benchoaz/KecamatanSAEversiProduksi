@@ -8,6 +8,7 @@ use App\Models\PublicService;
 use App\Models\Umkm;
 use App\Models\UmkmAdminLog;
 use App\Models\WorkDirectory;
+use App\Services\UmkmHashtagService;
 use App\Traits\HasWhatsAppNotifications;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -179,9 +180,9 @@ class LayananPublikController extends Controller
 
         $validated['is_verified'] = $request->boolean('is_verified');
         $validated['allow_social_promo'] = $request->boolean('allow_social_promo');
-        $validated['status'] = $validated['status'] ?: ($umkm->status ?: Umkm::STATUS_AKTIF);
-        $validated['instagram_handle'] = \App\Services\UmkmHashtagService::normalizeHandle($validated['instagram_handle'] ?? null);
-        $validated['tiktok_handle'] = \App\Services\UmkmHashtagService::normalizeHandle($validated['tiktok_handle'] ?? null);
+        $validated['status'] = ($validated['status'] ?? null) ?: ($umkm->status ?: Umkm::STATUS_AKTIF);
+        $validated['instagram_handle'] = UmkmHashtagService::normalizeHandle($validated['instagram_handle'] ?? null);
+        $validated['tiktok_handle'] = UmkmHashtagService::normalizeHandle($validated['tiktok_handle'] ?? null);
 
         $marketChanged = ($validated['tokopedia_url'] ?? null) !== $umkm->tokopedia_url
             || ($validated['shopee_url'] ?? null) !== $umkm->shopee_url
@@ -261,7 +262,7 @@ class LayananPublikController extends Controller
 
         $jasa = WorkDirectory::create($validated + [
             'status' => 'active',
-            'data_source' => 'admin',
+            'data_source' => 'kecamatan',
             'consent_public' => true,
             'is_verified' => $request->boolean('is_verified'),
         ]);

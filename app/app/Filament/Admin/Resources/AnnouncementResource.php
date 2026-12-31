@@ -4,6 +4,7 @@ namespace App\Filament\Admin\Resources;
 
 use App\Filament\Admin\Resources\AnnouncementResource\Pages;
 use App\Models\Announcement;
+use App\Models\Desa;
 use Filament\Actions;
 use Filament\Forms;
 use Filament\Resources\Resource;
@@ -21,7 +22,9 @@ class AnnouncementResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return auth()->user()->isSuperAdmin() || auth()->user()->isOperatorKecamatan();
+        $user = auth()->user();
+
+        return (bool) ($user && ($user->isSuperAdmin() || $user->isOperatorKecamatan()));
     }
 
     public static function form(Schema $schema): Schema
@@ -58,7 +61,7 @@ class AnnouncementResource extends Resource
                         Forms\Components\Select::make('target_desa_ids')
                             ->label('Pilih Desa')
                             ->multiple()
-                            ->options(fn () => \App\Models\Desa::pluck('nama_desa', 'id')->toArray())
+                            ->options(fn () => Desa::pluck('nama_desa', 'id')->toArray())
                             ->searchable()
                             ->preload()
                             ->visible(fn (Get $get) => $get('target_type') === 'specific_desa'),

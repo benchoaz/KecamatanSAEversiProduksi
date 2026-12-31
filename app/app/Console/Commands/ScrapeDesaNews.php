@@ -131,9 +131,15 @@ class ScrapeDesaNews extends Command
                         continue;
                     }
 
-                    // Extract logic securely
+                    // Extract logic securely and guarantee unique slug
                     $title = $item['title'] ?? 'Berita Desa';
-                    $slug = Str::slug($desa->nama_desa).'-'.($item['slug'] ?? Str::slug($title).'-'.Str::random(5));
+                    $baseSlug = Str::limit(Str::slug($desa->nama_desa).'-'.($item['slug'] ?? Str::slug($title)), 140, '');
+                    $slug = $baseSlug;
+                    $attempt = 1;
+                    while (Berita::where('slug', $slug)->exists()) {
+                        $slug = Str::limit($baseSlug, 140, '').'-'.($attempt === 1 ? Str::lower(Str::random(5)) : $attempt);
+                        $attempt++;
+                    }
 
                     // Save directly as external URL to save filesystem space
                     $ringkasan = $item['summary']
@@ -156,7 +162,7 @@ class ScrapeDesaNews extends Command
                         'external_url' => "https://{$domain}/news/".($item['slug'] ?? ''),
                         'external_source' => 'Website Desa '.$desa->nama_desa,
                         'judul' => $title,
-                        'slug' => Str::limit($slug, 150),
+                        'slug' => $slug,
                         'ringkasan' => $ringkasan,
                         'konten' => $konten,
                         'kategori' => 'Berita Desa',

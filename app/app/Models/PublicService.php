@@ -232,9 +232,9 @@ class PublicService extends Model
     /**
      * Generate WhatsApp suffix (last 10 digits) for faster lookup
      */
-    public static function generateWhatsAppSuffix(string $whatsapp): string
+    public static function generateWhatsAppSuffix(?string $whatsapp): string
     {
-        $clean = preg_replace('/[^0-9]/', '', $whatsapp);
+        $clean = preg_replace('/[^0-9]/', '', (string) ($whatsapp ?? ''));
 
         return substr($clean, -10);
     }

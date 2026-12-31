@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Traits\OperationalStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class Umkm extends Model
 {
-    use \App\Traits\OperationalStatus, HasFactory;
+    use HasFactory, OperationalStatus;
 
     protected $table = 'umkm';
 
@@ -150,7 +151,7 @@ class Umkm extends Model
             self::STATUS_PENDING => 'Menunggu Verifikasi',
             self::STATUS_AKTIF => 'Aktif / Publik',
             self::STATUS_NONAKTIF => 'Nonaktif',
-            default => ucfirst($this->status)
+            default => ucfirst((string) ($this->status ?? 'Unknown'))
         };
     }
 

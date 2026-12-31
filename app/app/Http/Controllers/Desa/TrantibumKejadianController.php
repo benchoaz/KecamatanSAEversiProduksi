@@ -30,6 +30,7 @@ class TrantibumKejadianController extends Controller
     public function store(Request $request)
     {
         $user = auth()->user();
+        abort_unless($user?->desa_id !== null, 403, 'Akun ini belum terikat ke desa tertentu.');
 
         $validated = $request->validate([
             'jenis_kejadian' => 'required|string|max:255',

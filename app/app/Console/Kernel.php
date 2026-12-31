@@ -70,7 +70,7 @@ class Kernel extends ConsoleKernel
                 $schedule->command('backup:run --disable-notifications')->weeklyOn(0, '03:00')->withoutOverlapping();
 
                 // 3. Daily Cleanup (Remove old backups) - 04:00 AM
-                $schedule->command('backup:clean')->dailyAt('04:00')->withoutOverlapping();
+                $schedule->command('backup:clean --disable-notifications')->dailyAt('04:00')->withoutOverlapping();
             }
         } catch (\Exception $e) {
             // Prevent failure if DB is not ready

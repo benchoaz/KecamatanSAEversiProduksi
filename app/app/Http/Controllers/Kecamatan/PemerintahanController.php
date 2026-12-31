@@ -12,12 +12,16 @@ use App\Models\PersonilDesa;
 use App\Models\Submission;
 use App\Repositories\Interfaces\SubmissionRepositoryInterface;
 use App\Services\MasterDataService;
+use App\Traits\ImageOptimizer;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\File;
 use PhpZip\ZipFile;
 
 class PemerintahanController extends Controller
 {
-    use \App\Traits\ImageOptimizer;
+    use ImageOptimizer;
 
     protected $submissionRepo;
 
@@ -91,7 +95,9 @@ class PemerintahanController extends Controller
             return back()->with('error', 'Desa tidak teridentifikasi.');
         }
 
-        $personil = new PersonilDesa($validated);
+        $personil = new PersonilDesa(Arr::except($validated, ['file_sk', 'foto']));
+        $personil->siltap_pokok = $validated['siltap_pokok'] ?? 0;
+        $personil->tunjangan_jabatan = $validated['tunjangan_jabatan'] ?? 0;
         $personil->desa_id = $desa_id;
         $personil->is_active = true;
 
@@ -121,7 +127,7 @@ class PemerintahanController extends Controller
 
         $personil->status = $validated['status'];
         if ($validated['status'] == 'dikembalikan') {
-            $personil->catatan_revisi = $validated['catatan'];
+            $personil->catatan_revisi = $validated['catatan'] ?? null;
         }
         $personil->save();
 
@@ -156,7 +162,7 @@ class PemerintahanController extends Controller
             'is_active' => false,
             'status_keaktifan' => $validated['status_keaktifan'],
             'tanggal_nonaktif' => $validated['tanggal_nonaktif'],
-            'alasan_nonaktif' => $validated['alasan_nonaktif'],
+            'alasan_nonaktif' => $validated['alasan_nonaktif'] ?? null,
         ]);
 
         return back()->with('success', 'Personil '.$personil->nama.' telah dinonaktifkan.');
@@ -342,7 +348,7 @@ class PemerintahanController extends Controller
         $perencanaan->status_administrasi = $validated['status'];
 
         if ($validated['status'] == 'revision') {
-            $perencanaan->catatan_kecamatan = $validated['catatan'];
+            $perencanaan->catatan_kecamatan = $validated['catatan'] ?? null;
         }
 
         $perencanaan->save();
@@ -385,7 +391,7 @@ class PemerintahanController extends Controller
 
         $laporan->status = $validated['status'];
         if ($validated['status'] == 'dikembalikan') {
-            $laporan->catatan = $validated['catatan'];
+            $laporan->catatan = $validated['catatan'] ?? null;
         } else {
             // Jika diterima, pastikan catatan bersih
             $laporan->catatan = null;
@@ -468,12 +474,13 @@ class PemerintahanController extends Controller
             'file_dokumen' => 'required|file|mimes:pdf|max:5120',
         ]);
 
+        $payload = Arr::except($validated, ['file_dokumen']);
         if ($request->hasFile('file_dokumen')) {
             $path = $request->file('file_dokumen')->store('desa_dokumen', 'local');
-            $validated['file_path'] = $path;
+            $payload['file_path'] = $path;
         }
 
-        DokumenDesa::create($validated);
+        DokumenDesa::create($payload);
 
         return back()->with('success', 'Dokumen/Laporan berhasil diarsipkan.');
     }
@@ -517,7 +524,7 @@ class PemerintahanController extends Controller
             return back()->with('error', 'Desa tidak teridentifikasi. Pilih desa terlebih dahulu.');
         }
 
-        $lembaga = new LembagaDesa($validated);
+        $lembaga = new LembagaDesa(Arr::except($validated, ['file_sk']));
         $lembaga->desa_id = $desa_id;
         $lembaga->is_active = true;
 
@@ -542,7 +549,7 @@ class PemerintahanController extends Controller
 
         $lembaga->status = $validated['status'];
         if ($validated['status'] == 'dikembalikan') {
-            $lembaga->catatan_revisi = $validated['catatan'];
+            $lembaga->catatan_revisi = $validated['catatan'] ?? null;
         }
         $lembaga->save();
 
@@ -602,10 +609,13 @@ class PemerintahanController extends Controller
             }
         }
 
-        $zipFile->saveAsFile(storage_path('app/temp/'.$zipName));
+        $zipDir = storage_path('app/temp');
+        File::ensureDirectoryExists($zipDir);
+        $zipPath = $zipDir.'/'.$zipName;
+        $zipFile->saveAsFile($zipPath);
         $zipFile->close();
 
-        return response()->download(storage_path('app/temp/'.$zipName))->deleteFileAfterSend(true);
+        return response()->download($zipPath)->deleteFileAfterSend(true);
     }
 
     protected function calculateHealth($desa_id)
@@ -646,7 +656,7 @@ class PemerintahanController extends Controller
 
     public function rekapSiltapIndex()
     {
-        $desas = \App\Models\Desa::withCount([
+        $desas = Desa::withCount([
             'personil as perangkat_count' => function ($query) {
                 $query->where('kategori', 'perangkat');
             },
@@ -679,7 +689,7 @@ class PemerintahanController extends Controller
 
     public function rekapSiltapDownload()
     {
-        $desas = \App\Models\Desa::withCount([
+        $desas = Desa::withCount([
             'personil as perangkat_count' => function ($query) {
                 $query->where('kategori', 'perangkat');
             },
@@ -707,13 +717,13 @@ class PemerintahanController extends Controller
             return $desa;
         });
 
-        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('kecamatan.pemerintahan.rekap-siltap.pdf', compact('desas'))
+        $pdf = Pdf::loadView('kecamatan.pemerintahan.rekap-siltap.pdf', compact('desas'))
             ->setPaper('a4', 'portrait');
 
         return $pdf->download('Rekapitulasi_Siltap_Kecamatan_'.date('Ymd_His').'.pdf');
     }
 
-    public function updatePagu(\Illuminate\Http\Request $request, $id)
+    public function updatePagu(Request $request, $id)
     {
         $request->validate([
             'rekening_desa' => 'required|string|max:50',
@@ -723,7 +733,7 @@ class PemerintahanController extends Controller
             'siltap_perangkat' => 'required|numeric|min:0',
         ]);
 
-        $desa = \App\Models\Desa::findOrFail($id);
+        $desa = Desa::findOrFail($id);
         $desa->update([
             'rekening_desa' => $request->rekening_desa,
             'pagu_siltap' => $request->pagu_siltap,
@@ -749,13 +759,13 @@ class PemerintahanController extends Controller
                 'perencanaan' => PerencanaanDesa::where('desa_id', $desa->id)->count(),
                 'submission' => Submission::where('desa_id', $desa->id)->count(),
                 'inventaris' => InventarisDesa::where('desa_id', $desa->id)->count(),
-                'dokumen_perencanaan' => DokumenDesa::where('desa_id', $desa->id)->where('kategori', 'perencanaan')->count(),
-                'peraturan' => DokumenDesa::where('desa_id', $desa->id)->where('kategori', 'peraturan')->count(),
+                'dokumen_perencanaan' => DokumenDesa::where('desa_id', $desa->id)->whereIn('tipe_dokumen', ['RPJMDes', 'RKPDes'])->count(),
+                'peraturan' => DokumenDesa::where('desa_id', $desa->id)->where('tipe_dokumen', 'Peraturan Desa')->count(),
                 'pagu_siltap' => $desa->pagu_siltap ?? 0,
             ];
         }
 
-        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('kecamatan.pemerintahan.export.rekap_pdf', [
+        $pdf = Pdf::loadView('kecamatan.pemerintahan.export.rekap_pdf', [
             'data' => $data,
             'title' => 'REKAPITULASI ADMINISTRASI DESA (MODUL A-I)',
             'date' => now()->format('d/m/Y H:i'),
@@ -776,7 +786,7 @@ class PemerintahanController extends Controller
         $inventaris = InventarisDesa::where('desa_id', $desa_id)->get();
         $dokumen = DokumenDesa::where('desa_id', $desa_id)->get();
 
-        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('kecamatan.pemerintahan.export.desa_pdf', [
+        $pdf = Pdf::loadView('kecamatan.pemerintahan.export.desa_pdf', [
             'desa' => $desa,
             'personil' => $personil,
             'bpd' => $bpd,

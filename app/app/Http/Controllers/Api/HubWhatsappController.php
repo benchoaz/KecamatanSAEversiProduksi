@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Hub\GatewayRouterService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class HubWhatsappController extends Controller
 {
@@ -21,6 +22,13 @@ class HubWhatsappController extends Controller
      */
     public function route(Request $request)
     {
+        if (! Schema::hasTable('hub_districts')) {
+            return response()->json([
+                'status' => 'unavailable',
+                'message' => 'Modul Kabupaten Gateway Hub tidak aktif pada deployment Kecamatan ini.',
+            ], 503);
+        }
+
         $payload = $request->all();
         $from = $payload['from'] ?? null;
         $text = $payload['text'] ?? '';

@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use App\Traits\OperationalStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 
 class WorkDirectory extends Model
 {
-    use \App\Traits\OperationalStatus, HasFactory;
+    use HasFactory, OperationalStatus;
 
     protected $table = 'work_directory';
 
@@ -52,10 +54,10 @@ class WorkDirectory extends Model
         parent::boot();
         static::creating(function ($model) {
             if (! $model->manage_token) {
-                $model->manage_token = \Illuminate\Support\Str::random(40);
+                $model->manage_token = Str::random(40);
             }
             if (! $model->slug) {
-                $model->slug = \Illuminate\Support\Str::slug($model->job_title).'-'.\Illuminate\Support\Str::random(5);
+                $model->slug = Str::slug($model->job_title).'-'.Str::random(5);
             }
         });
     }
@@ -143,7 +145,7 @@ class WorkDirectory extends Model
         ];
 
         foreach ($icons as $keyword => $icon) {
-            if (stripos($this->job_title, $keyword) !== false) {
+            if (stripos((string) ($this->job_title ?? ''), $keyword) !== false) {
                 return $icon;
             }
         }
@@ -162,7 +164,11 @@ class WorkDirectory extends Model
      */
     public function getWhatsappLinkAttribute()
     {
-        $phone = preg_replace('/[^0-9]/', '', $this->contact_phone);
+        $phone = preg_replace('/[^0-9]/', '', (string) ($this->contact_phone ?? ''));
+
+        if ($phone === '') {
+            return '#';
+        }
 
         // Normalize to 62 format
         if (substr($phone, 0, 1) === '0') {

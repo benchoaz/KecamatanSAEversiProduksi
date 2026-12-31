@@ -6,11 +6,15 @@ use App\Filament\Admin\Resources\UserResource\Pages;
 use App\Models\User;
 use Filament\Actions;
 use Filament\Forms;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Hash;
 
 class UserResource extends Resource
 {
@@ -20,7 +24,9 @@ class UserResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return auth()->user()->isSuperAdmin() || auth()->user()->isOperatorKecamatan();
+        $user = auth()->user();
+
+        return (bool) ($user && ($user->isSuperAdmin() || $user->isOperatorKecamatan()));
     }
 
     public static function form(Schema $schema): Schema
@@ -38,10 +44,11 @@ class UserResource extends Resource
                             ->maxLength(255),
                         Forms\Components\TextInput::make('password')
                             ->password()
-                            ->dehydrated(fn ($state) => filled($state))
+                            ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? Hash::make($state) : null)
+                            ->dehydrated(fn (?string $state): bool => filled($state))
                             ->required(fn (string $context): bool => $context === 'create'),
                         Forms\Components\Select::make('role_id')
-                            ->relationship('role', 'nama_role')
+                            ->relationship('role', 'name')
                             ->required()
                             ->preload()
                             ->searchable(),
@@ -70,10 +77,10 @@ class UserResource extends Resource
                 Tables\Columns\TextColumn::make('username')
                     ->searchable()
                     ->sortable(),
-                Tables\Columns\TextColumn::make('role.nama_role')
+                Tables\Columns\TextColumn::make('role.name')
                     ->label('Role')
                     ->badge()
-                    ->color(fn (string $state): string => match ($state) {
+                    ->color(fn (?string $state): string => match ($state) {
                         'Super Admin' => 'danger',
                         'Operator Kecamatan' => 'warning',
                         'Operator Desa' => 'success',
@@ -98,7 +105,7 @@ class UserResource extends Resource
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('role')
-                    ->relationship('role', 'nama_role'),
+                    ->relationship('role', 'name'),
                 Tables\Filters\SelectFilter::make('status')
                     ->options([
                         User::STATUS_AKTIF => 'Aktif',
@@ -107,11 +114,39 @@ class UserResource extends Resource
             ])
             ->recordActions([
                 Actions\EditAction::make(),
-                Actions\DeleteAction::make(),
+                Actions\DeleteAction::make()
+                    ->action(function (User $record) {
+                        try {
+                            $record->delete();
+                        } catch (QueryException $e) {
+                            Notification::make()
+                                ->danger()
+                                ->title('Tidak dapat menghapus user')
+                                ->body('Pengguna masih memiliki relasi data aktif. Nonaktifkan statusnya saja.')
+                                ->send();
+                        }
+                    }),
             ])
             ->toolbarActions([
                 Actions\BulkActionGroup::make([
-                    Actions\DeleteBulkAction::make(),
+                    Actions\DeleteBulkAction::make()
+                        ->action(function (Collection $records) {
+                            $blocked = 0;
+                            foreach ($records as $record) {
+                                try {
+                                    $record->delete();
+                                } catch (QueryException) {
+                                    $blocked++;
+                                }
+                            }
+                            if ($blocked > 0) {
+                                Notification::make()
+                                    ->warning()
+                                    ->title('Sebagian user tidak dihapus')
+                                    ->body("{$blocked} pengguna masih memiliki data terkait. Nonaktifkan statusnya saja.")
+                                    ->send();
+                            }
+                        }),
                 ]),
             ]);
     }

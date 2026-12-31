@@ -31,6 +31,9 @@ class PerencanaanController extends Controller
 
     public function store(Request $request)
     {
+        $desaId = auth()->user()?->desa_id;
+        abort_unless($desaId !== null, 403, 'Akun ini belum terikat ke desa tertentu.');
+
         $year = $request->tahun;
         $mode = $this->getModeByYear($year);
 
@@ -89,7 +92,7 @@ class PerencanaanController extends Controller
 
             DB::commit();
 
-            return redirect()->route('desa.perencanaan.index')->with('success', 'Dokumen perencanaan berhasil disimpan sebagai draft.');
+            return redirect()->route('desa.pemerintahan.detail.perencanaan.index')->with('success', 'Dokumen perencanaan berhasil disimpan sebagai draft.');
         } catch (\Exception $e) {
             DB::rollBack();
 

@@ -43,7 +43,7 @@ class AuditLogResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return auth()->user()->isSuperAdmin();
+        return (bool) auth()->user()?->isSuperAdmin();
     }
 
     public static function form(Schema $schema): Schema

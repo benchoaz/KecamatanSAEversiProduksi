@@ -63,7 +63,7 @@ class ServiceNodeController extends Controller
         $validated['is_leaf'] = $request->boolean('is_leaf');
         $validated['is_active'] = $request->boolean('is_active', true);
         $validated['show_identity_form'] = $request->boolean('show_identity_form', true);
-        $validated['parent_id'] = $validated['parent_id'] ?: null;
+        $validated['parent_id'] = ($validated['parent_id'] ?? null) ?: null;
         $validated['handler_scope'] = ! empty($validated['handler_scope']) ? $validated['handler_scope'] : null;
         $reqSign = $request->input('requires_camat_sign', 'inherit');
         $validated['requires_camat_sign'] = $reqSign === '1' ? true : ($reqSign === '0' ? false : null);
@@ -178,6 +178,8 @@ class ServiceNodeController extends Controller
         ]);
 
         $validated['is_required'] = $request->boolean('is_required', true);
+        $validated['max_size_mb'] = $validated['max_size_mb'] ?? 5;
+        $validated['urutan'] = $validated['urutan'] ?? 0;
 
         ServiceRequirement::create($validated);
 

@@ -6,11 +6,14 @@ use App\Filament\Admin\Resources\DesaResource\Pages;
 use App\Models\Desa;
 use Filament\Actions;
 use Filament\Forms;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Collection;
 
 class DesaResource extends Resource
 {
@@ -20,7 +23,9 @@ class DesaResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return auth()->user()->isSuperAdmin() || auth()->user()->isOperatorKecamatan();
+        $user = auth()->user();
+
+        return (bool) ($user && ($user->isSuperAdmin() || $user->isOperatorKecamatan()));
     }
 
     public static function form(Schema $schema): Schema
@@ -107,11 +112,39 @@ class DesaResource extends Resource
             ])
             ->recordActions([
                 Actions\EditAction::make(),
-                Actions\DeleteAction::make(),
+                Actions\DeleteAction::make()
+                    ->action(function (Desa $record) {
+                        try {
+                            $record->delete();
+                        } catch (QueryException) {
+                            Notification::make()
+                                ->danger()
+                                ->title('Tidak dapat menghapus desa')
+                                ->body('Desa masih memiliki data terkait (personil, dokumen, layanan, atau laporan). Ubah status menjadi Tidak Aktif saja.')
+                                ->send();
+                        }
+                    }),
             ])
             ->toolbarActions([
                 Actions\BulkActionGroup::make([
-                    Actions\DeleteBulkAction::make(),
+                    Actions\DeleteBulkAction::make()
+                        ->action(function (Collection $records) {
+                            $blocked = 0;
+                            foreach ($records as $record) {
+                                try {
+                                    $record->delete();
+                                } catch (QueryException) {
+                                    $blocked++;
+                                }
+                            }
+                            if ($blocked > 0) {
+                                Notification::make()
+                                    ->warning()
+                                    ->title('Sebagian desa tidak dihapus')
+                                    ->body("{$blocked} desa masih memiliki data terkait. Ubah status menjadi Tidak Aktif saja.")
+                                    ->send();
+                            }
+                        }),
                 ]),
             ]);
     }

@@ -109,7 +109,17 @@
                             <tbody>
                                 @foreach($submissions as $submission)
                                     <tr>
-                                        <td class="fw-medium">{{ \Carbon\Carbon::parse($submission->periode)->format('F Y') }}</td>
+                                        <td class="fw-medium">
+                                            {{ ucfirst((string) $submission->periode) }}
+                                            @if($submission->periode === 'bulanan' && $submission->bulan)
+                                                (Bln {{ $submission->bulan }})
+                                            @elseif($submission->periode === 'triwulan' && $submission->triwulan)
+                                                (TW {{ $submission->triwulan }})
+                                            @elseif($submission->periode === 'semester' && $submission->semester)
+                                                (Smt {{ $submission->semester }})
+                                            @endif
+                                            {{ $submission->tahun }}
+                                        </td>
                                         <td>
                                             <span
                                                 class="badge bg-primary-subtle text-primary">{{ $submission->aspek->nama_aspek ?? '-' }}</span>

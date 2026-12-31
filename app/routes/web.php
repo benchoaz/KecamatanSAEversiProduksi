@@ -52,7 +52,7 @@ Route::get('/berita/{slug}', [PublicBeritaController::class, 'show'])->name('pub
 // ============================================================
 // KABUPATEN GATEWAY (HUB) ROUTES
 // ============================================================
-Route::prefix('hub')->name('hub.')->group(function () {
+Route::middleware(['hub.ready'])->prefix('hub')->name('hub.')->group(function () {
     Route::get('/login', [DashboardController::class, 'loginForm'])->name('login');
     Route::post('/login', [LoginController::class, 'login'])
         ->middleware('throttle:5,1')

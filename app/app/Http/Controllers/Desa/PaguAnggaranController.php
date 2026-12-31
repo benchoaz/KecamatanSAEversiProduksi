@@ -23,6 +23,9 @@ class PaguAnggaranController extends Controller
 
     public function store(Request $request)
     {
+        $desaId = auth()->user()?->desa_id;
+        abort_unless($desaId !== null, 403, 'Akun ini belum terikat ke desa tertentu.');
+
         $validated = $request->validate([
             'tahun' => 'required|integer',
             'sumber_dana' => 'required|string',
@@ -31,7 +34,7 @@ class PaguAnggaranController extends Controller
         ]);
 
         $data = $validated;
-        $data['desa_id'] = auth()->user()->desa_id;
+        $data['desa_id'] = $desaId;
 
         $pagu = DesaPaguAnggaran::updateOrCreate(
             [
@@ -41,16 +44,17 @@ class PaguAnggaranController extends Controller
             ],
             [
                 'jumlah_pagu' => $data['jumlah_pagu'],
-                'keterangan' => $data['keterangan'],
+                'keterangan' => $data['keterangan'] ?? null,
             ]
         );
 
         AuditLog::create([
             'user_id' => auth()->id(),
-            'event' => 'update_or_create',
+            'action' => 'update_or_create',
             'table_name' => 'desa_pagu_anggaran',
             'record_id' => $pagu->id,
-            'new_values' => $pagu->toArray(),
+            'new_values' => json_encode($pagu->toArray()),
+            'ip_address' => $request->ip(),
             'domain' => 'desa',
         ]);
 

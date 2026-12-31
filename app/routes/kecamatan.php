@@ -228,7 +228,7 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
 
     // Pengaturan Sensitif & Manajemen Pengguna (KHUSUS Super Admin)
     Route::middleware(['role:Super Admin'])->group(function () {
-        Route::resource('users', UserManagementController::class);
+        Route::resource('users', UserManagementController::class)->except(['show']);
 
         Route::get('/settings/profile', [ApplicationProfileController::class, 'index'])->name('settings.profile');
         Route::put('/settings/profile', [ApplicationProfileController::class, 'update'])->name('settings.profile.update');
@@ -369,6 +369,7 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
 
         // System Announcements (operasional)
         Route::resource('announcements', AnnouncementController::class)
+            ->except(['show'])
             ->middleware(['permission:view_announcements']);
 
         // Ekbang (Monitoring Side) (Akses: Seksi Ekbang & Pembangunan)

@@ -8,6 +8,8 @@ use App\Models\Aspek;
 use App\Models\Menu;
 use App\Models\Submission;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class TrantibumController extends Controller
 {
@@ -69,6 +71,11 @@ class TrantibumController extends Controller
 
         $validated = $request->validate([
             'aspek_id' => 'required|exists:aspek,id',
+            'tahun' => 'nullable|integer|min:2020|max:2100',
+            'periode' => 'nullable|in:bulanan,triwulan,semester,tahunan',
+            'bulan' => 'nullable|integer|min:1|max:12',
+            'triwulan' => 'nullable|integer|min:1|max:4',
+            'semester' => 'nullable|integer|min:1|max:2',
             'judul' => 'required|string|max:255',
             'deskripsi' => 'required|string',
             'tanggal_kejadian' => 'nullable|date',
@@ -76,15 +83,50 @@ class TrantibumController extends Controller
 
         $menu = Menu::where('kode_menu', 'trantibum')->firstOrFail();
 
+        $tahun = (int) ($validated['tahun'] ?? now()->year);
+        $periode = $validated['periode'] ?? 'bulanan';
+        $bulan = $periode === 'bulanan' ? (int) ($validated['bulan'] ?? now()->month) : null;
+        $triwulan = $periode === 'triwulan' ? (int) ($validated['triwulan'] ?? ceil(now()->month / 3)) : null;
+        $semester = $periode === 'semester' ? (int) ($validated['semester'] ?? (now()->month <= 6 ? 1 : 2)) : null;
+
+        $exists = Submission::where([
+            'desa_id' => $user->desa_id,
+            'aspek_id' => $validated['aspek_id'],
+            'tahun' => $tahun,
+            'periode' => $periode,
+            'bulan' => $bulan,
+            'triwulan' => $triwulan,
+            'semester' => $semester,
+        ])->exists();
+
+        if ($exists) {
+            return back()->withInput()->withErrors([
+                'aspek_id' => 'Laporan Trantibum untuk aspek dan periode tersebut sudah ada.',
+            ]);
+        }
+
+        $note = $validated['judul'];
+        if (! empty($validated['tanggal_kejadian'])) {
+            $note .= ' (Tanggal: '.$validated['tanggal_kejadian'].')';
+        }
+        $note .= "\n".$validated['deskripsi'];
+
         $submission = Submission::create([
+            'uuid' => (string) Str::uuid(),
             'desa_id' => $user->desa_id,
             'menu_id' => $menu->id,
             'aspek_id' => $validated['aspek_id'],
-            'status' => 'draft',
-            'periode' => now()->format('Y-m'),
+            'tahun' => $tahun,
+            'periode' => $periode,
+            'bulan' => $bulan,
+            'triwulan' => $triwulan,
+            'semester' => $semester,
+            'status' => Submission::STATUS_DRAFT,
+            'submitted_by' => $user->id,
+            'catatan_desa' => $note,
         ]);
 
-        AuditHelper::log('create', 'submissions', $submission->id, null, $submission->toArray());
+        AuditHelper::log('create', 'submission', $submission->id, null, $submission->toArray());
 
         return redirect()->route('desa.trantibum.show', $submission->id)
             ->with('success', 'Data Trantibum berhasil disimpan sebagai draft.');
@@ -142,12 +184,19 @@ class TrantibumController extends Controller
             'tanggal_kejadian' => 'nullable|date',
         ]);
 
+        $note = $validated['judul'];
+        if (! empty($validated['tanggal_kejadian'])) {
+            $note .= ' (Tanggal: '.$validated['tanggal_kejadian'].')';
+        }
+        $note .= "\n".$validated['deskripsi'];
+
         $oldValues = $submission->toArray();
         $submission->update([
             'aspek_id' => $validated['aspek_id'],
+            'catatan_desa' => $note,
         ]);
 
-        AuditHelper::log('update', 'submissions', $submission->id, $oldValues, $submission->fresh()->toArray());
+        AuditHelper::log('update', 'submission', $submission->id, $oldValues, $submission->fresh()->toArray());
 
         return redirect()->route('desa.trantibum.show', $submission->id)
             ->with('success', 'Data Trantibum berhasil diperbarui.');
@@ -176,5 +225,33 @@ class TrantibumController extends Controller
 
         return redirect()->route('desa.trantibum.index')
             ->with('success', 'Data Trantibum berhasil dikirim untuk verifikasi Kecamatan.');
+    }
+
+    /**
+     * Remove the specified Trantibum submission draft from storage
+     */
+    public function destroy($id)
+    {
+        $user = auth()->user();
+        $submission = Submission::findOrFail($id);
+
+        abort_unless($submission->desa_id === $user->desa_id, 403);
+        abort_unless(in_array($submission->status, [Submission::STATUS_DRAFT, Submission::STATUS_RETURNED], true), 403, 'Data yang sudah disubmit tidak dapat dihapus.');
+
+        foreach ($submission->buktiDukung as $bukti) {
+            if ($bukti->file_path) {
+                Storage::disk('public')->delete($bukti->file_path);
+                Storage::disk('local')->delete($bukti->file_path);
+            }
+            $bukti->delete();
+        }
+
+        $oldValues = $submission->toArray();
+        $submission->delete();
+
+        AuditHelper::log('delete', 'submission', $id, $oldValues, null);
+
+        return redirect()->route('desa.trantibum.index')
+            ->with('success', 'Draft data Trantibum berhasil dihapus.');
     }
 }
