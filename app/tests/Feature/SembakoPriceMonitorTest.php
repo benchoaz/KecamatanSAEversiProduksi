@@ -117,7 +117,7 @@ class SembakoPriceMonitorTest extends TestCase
             return Http::response('', 404);
         });
 
-        $result = app(SembakoSyncService::class)->sync('2026-12-31', 3);
+        $result = app(SembakoSyncService::class)->sync('2026-12-31', 3, 'siskaperbapo');
 
         $this->assertTrue($result['success']);
         $this->assertSame('2026-12-30', $result['effective_date']);
@@ -183,7 +183,7 @@ class SembakoPriceMonitorTest extends TestCase
             '*/harga/tabel.nodesign' => Http::response($this->sampleHtml(rawitNow: 55000, rawitYest: 55000), 200),
         ]);
 
-        $result = app(SembakoSyncService::class)->sync('2026-12-30', 1);
+        $result = app(SembakoSyncService::class)->sync('2026-12-30', 1, 'siskaperbapo');
 
         $this->assertSame('83', $result['active_market_code']);
         $this->assertSame('Pasar Dringu', $result['active_market_name']);
@@ -197,7 +197,7 @@ class SembakoPriceMonitorTest extends TestCase
             '*/harga/tabel.nodesign' => Http::response($this->sampleHtml(), 200),
         ]);
 
-        app(SembakoSyncService::class)->sync('2026-12-31', 0);
+        app(SembakoSyncService::class)->sync('2026-12-31', 0, 'siskaperbapo');
 
         $botHandler = app(SembakoPriceBotHandler::class);
 
@@ -228,5 +228,49 @@ class SembakoPriceMonitorTest extends TestCase
         $apiResp->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.effective_date', '2026-12-31');
+    }
+
+    public function test_sync_service_falls_back_to_bapanas_json_when_siskaperbapo_returns_403(): void
+    {
+        $bapanasJson = [
+            'status' => 'success',
+            'message' => 'Berhasil mendapatkan data',
+            'request_data' => [
+                ['nasional' => 'Kab. Probolinggo', 'today' => '31 Desember 2026', 'yesterday' => '30 Desember 2026'],
+            ],
+            'data' => [
+                ['id' => 27, 'name' => 'Beras Premium', 'satuan' => 'Rp./Kg', 'today' => 17000, 'yesterday' => 17000],
+                ['id' => 28, 'name' => 'Beras Medium', 'satuan' => 'Rp./Kg', 'today' => 13817, 'yesterday' => 13817],
+                ['id' => 30, 'name' => 'Bawang Merah', 'satuan' => 'Rp./Kg', 'today' => 41667, 'yesterday' => 35400],
+                ['id' => 33, 'name' => 'Cabai Rawit Merah', 'satuan' => 'Rp./Kg', 'today' => 65000, 'yesterday' => 66000],
+                ['id' => 35, 'name' => 'Daging Ayam Ras', 'satuan' => 'Rp./Kg', 'today' => 40500, 'yesterday' => 38200],
+                ['id' => 36, 'name' => 'Telur Ayam Ras', 'satuan' => 'Rp./Kg', 'today' => 26000, 'yesterday' => 25667],
+                ['id' => 37, 'name' => 'Gula Konsumsi', 'satuan' => 'Rp./Kg', 'today' => 19000, 'yesterday' => 19000],
+            ],
+        ];
+
+        Http::fake([
+            'https://siskaperbapo.jatimprov.go.id/*' => Http::response('Forbidden', 403),
+            'https://api-panelhargav2.badanpangan.go.id/*' => Http::response($bapanasJson, 200),
+        ]);
+
+        $result = app(SembakoSyncService::class)->sync('2026-12-31', 1, 'auto');
+
+        $this->assertTrue($result['success']);
+        $this->assertSame(CommodityPrice::SOURCE_BAPANAS, $result['source']);
+        $this->assertSame('2026-12-31', $result['effective_date']);
+        $this->assertNotNull($result['stale_warning']);
+
+        $monitor = app(SembakoQueryService::class)->getHomepageMonitorData();
+        $this->assertTrue($monitor['has_data']);
+        $this->assertSame(CommodityPrice::SOURCE_BAPANAS, $monitor['active_source']);
+        $this->assertStringContainsString('Bapanas', $monitor['source_label']);
+        $this->assertSame('area', $monitor['default_tab']);
+
+        $items = collect($monitor['tabs']['area']['featured'])->keyBy('slug');
+        $this->assertSame(41667, $items->get('bawang-merah')['price_today']);
+        $this->assertSame(CommodityPrice::TREND_UP, $items->get('bawang-merah')['trend']);
+        $this->assertSame(65000, $items->get('cabe-rawit-merah')['price_today']);
+        $this->assertSame(CommodityPrice::TREND_DOWN, $items->get('cabe-rawit-merah')['trend']);
     }
 }

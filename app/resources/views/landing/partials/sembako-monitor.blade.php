@@ -165,7 +165,7 @@
                         <summary class="px-5 py-3.5 md:px-8 cursor-pointer list-none flex flex-wrap items-center justify-between gap-3 text-xs font-bold text-slate-700 hover:text-teal-800 hover:bg-slate-100/70 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">
                             <span class="inline-flex items-center gap-2">
                                 <i class="fas fa-table-list text-teal-700" aria-hidden="true"></i>
-                                <span>Lihat Daftar Lengkap {{ $tab['total_count'] }} Komoditas (Sayur, Ikan, Elpiji 3 Kg, Pupuk &amp; Lainnya)</span>
+                                <span>Lihat Daftar Lengkap {{ $tab['total_count'] }} Komoditas Pangan</span>
                             </span>
                             <span class="inline-flex items-center gap-1.5 text-teal-800">
                                 <span class="group-open:hidden">Buka Tabel</span>

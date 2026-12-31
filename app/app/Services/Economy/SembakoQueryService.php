@@ -47,9 +47,9 @@ class SembakoQueryService
             }
 
             $areaCode = $cfg['kabkota'];
-            $latestSiskaperbapoDate = CommodityPrice::query()
+            $latestExternalDate = CommodityPrice::query()
                 ->where('area_code', $areaCode)
-                ->where('source', CommodityPrice::SOURCE_SISKAPERBAPO)
+                ->whereIn('source', [CommodityPrice::SOURCE_SISKAPERBAPO, CommodityPrice::SOURCE_BAPANAS])
                 ->max('effective_date');
 
             $latestLocalDate = CommodityPrice::query()
@@ -58,23 +58,24 @@ class SembakoQueryService
                 ->where('effective_date', '>=', Carbon::now('Asia/Jakarta')->subDays(7)->toDateString())
                 ->max('effective_date');
 
-            if (! $latestSiskaperbapoDate && ! $latestLocalDate) {
+            if (! $latestExternalDate && ! $latestLocalDate) {
                 return ['enabled' => true, 'has_data' => false];
             }
 
-            $effDateStr = (string) ($latestSiskaperbapoDate ?: $latestLocalDate);
+            $effDateStr = (string) ($latestExternalDate ?: $latestLocalDate);
             $effCarbon = Carbon::parse($effDateStr, 'Asia/Jakarta');
             $ageDays = (int) abs(Carbon::now('Asia/Jakarta')->startOfDay()->diffInDays($effCarbon->copy()->startOfDay(), true));
 
-            $areaRows = $latestSiskaperbapoDate
+            $areaRows = $latestExternalDate
                 ? CommodityPrice::query()
                     ->where('area_code', $areaCode)
                     ->where('market_code', 'all')
-                    ->where('effective_date', $latestSiskaperbapoDate)
+                    ->where('effective_date', $latestExternalDate)
                     ->orderBy('sort_order')
                     ->get()
                 : collect();
 
+            $activeSource = (string) ($areaRows->first()?->source ?: $this->moduleSettings->get('sembako', 'active_source', CommodityPrice::SOURCE_BAPANAS));
             $areaBySlug = $areaRows->keyBy('commodity_slug');
 
             $recommendedCode = trim((string) $this->moduleSettings->get('sembako', 'recommended_market_code', $cfg['primary_market_code'])) ?: $cfg['primary_market_code'];
@@ -95,11 +96,11 @@ class SembakoQueryService
                 }
             }
 
-            if ($latestSiskaperbapoDate && $recommendedCode !== 'all') {
+            if ($latestExternalDate && $activeSource === CommodityPrice::SOURCE_SISKAPERBAPO && $recommendedCode !== 'all') {
                 $primaryRows = CommodityPrice::query()
                     ->where('area_code', $areaCode)
                     ->where('market_code', $recommendedCode)
-                    ->where('effective_date', $latestSiskaperbapoDate)
+                    ->where('effective_date', $latestExternalDate)
                     ->orderBy('sort_order')
                     ->get();
 
@@ -109,7 +110,27 @@ class SembakoQueryService
             }
 
             if ($areaRows->isNotEmpty()) {
-                $tabs['area'] = $this->buildTabPayload('area', 'Rata-Rata '.$cfg['area_name'], 'Agregat Resmi Kabupaten', $effCarbon, $areaRows, $areaBySlug);
+                $areaTabLabel = $activeSource === CommodityPrice::SOURCE_BAPANAS
+                    ? $cfg['area_name']
+                    : 'Rata-Rata '.$cfg['area_name'];
+                $areaTabSubtitle = $activeSource === CommodityPrice::SOURCE_BAPANAS
+                    ? 'Harga Konsumen Harian Kabupaten'
+                    : 'Agregat Resmi Kabupaten';
+                $tabs['area'] = $this->buildTabPayload('area', $areaTabLabel, $areaTabSubtitle, $effCarbon, $areaRows, $areaBySlug);
+            }
+
+            if ($latestExternalDate && $activeSource === CommodityPrice::SOURCE_BAPANAS) {
+                $provRows = CommodityPrice::query()
+                    ->where('area_code', $areaCode)
+                    ->where('market_code', 'prov')
+                    ->where('effective_date', $latestExternalDate)
+                    ->orderBy('sort_order')
+                    ->get();
+
+                if ($provRows->isNotEmpty()) {
+                    $provName = (string) ($cfg['bapanas_province_name'] ?? 'Provinsi');
+                    $tabs['prov'] = $this->buildTabPayload('prov', 'Rata-Rata '.$provName, 'Pembanding Tingkat Provinsi', $effCarbon, $provRows, collect());
+                }
             }
 
             if (empty($tabs)) {
@@ -121,11 +142,13 @@ class SembakoQueryService
                 : (array_key_exists('closest', $tabs) ? 'closest' : array_key_first($tabs));
 
             $lastFetched = CommodityPrice::query()->where('area_code', $areaCode)->max('fetched_at');
+            $isBapanas = $activeSource === CommodityPrice::SOURCE_BAPANAS;
 
             return [
                 'enabled' => true,
                 'has_data' => true,
                 'area_name' => $cfg['area_name'],
+                'active_source' => $activeSource,
                 'default_tab' => $defaultTabKey,
                 'tabs' => $tabs,
                 'effective_date' => $effCarbon->toDateString(),
@@ -137,8 +160,10 @@ class SembakoQueryService
                     ? 'Update Hari Ini'
                     : ($ageDays <= 2 ? 'Data Hari Kerja Terakhir' : "Data {$ageDays} Hari Lalu"),
                 'is_fresh' => $ageDays <= 3,
-                'source_label' => 'SISKAPERBAPO Disperindag Jatim & DKUPP '.$cfg['area_name'],
-                'source_url' => self::SOURCE_URL,
+                'source_label' => $isBapanas
+                    ? 'Panel Harga Badan Pangan Nasional (Bapanas)'
+                    : 'SISKAPERBAPO Disperindag Jatim & DKUPP '.$cfg['area_name'],
+                'source_url' => $isBapanas ? BapanasFetcherService::SOURCE_URL : self::SOURCE_URL,
             ];
         });
     }

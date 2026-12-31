@@ -66,6 +66,9 @@ class SembakoPriceController extends Controller
     public function updateSettings(Request $request): RedirectResponse
     {
         $validated = $request->validate([
+            'source_mode' => 'nullable|in:bapanas,siskaperbapo,auto',
+            'bapanas_province_id' => 'nullable|integer|min:1|max:99',
+            'bapanas_city_id' => 'nullable|integer|min:0|max:9999',
             'kabkota' => 'required|string|max:50|regex:/^[a-z0-9_-]+$/i',
             'area_name' => 'required|string|max:120',
             'primary_market_code' => 'required|string|max:32|regex:/^[a-z0-9_-]+$/i',
@@ -76,6 +79,15 @@ class SembakoPriceController extends Controller
             'is_homepage_enabled' => 'nullable|boolean',
         ]);
 
+        if (! empty($validated['source_mode'])) {
+            $this->moduleSettings->set('sembako', 'source_mode', $validated['source_mode'], 'string');
+        }
+        if (array_key_exists('bapanas_province_id', $validated) && $validated['bapanas_province_id'] !== null) {
+            $this->moduleSettings->set('sembako', 'bapanas_province_id', (int) $validated['bapanas_province_id'], 'integer');
+        }
+        if (array_key_exists('bapanas_city_id', $validated) && $validated['bapanas_city_id'] !== null) {
+            $this->moduleSettings->set('sembako', 'bapanas_city_id', (int) $validated['bapanas_city_id'], 'integer');
+        }
         $this->moduleSettings->set('sembako', 'kabkota', trim($validated['kabkota']), 'string');
         $this->moduleSettings->set('sembako', 'area_name', trim($validated['area_name']), 'string');
         $this->moduleSettings->set('sembako', 'primary_market_code', trim($validated['primary_market_code']), 'string');

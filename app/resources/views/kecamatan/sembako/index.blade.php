@@ -198,6 +198,29 @@
                     @method('PUT')
 
                     <div class="mb-3">
+                        <label class="form-label small fw-semibold">Mode Sumber Data Resmi</label>
+                        <select name="source_mode" class="form-select form-select-sm">
+                            <option value="bapanas" {{ ($config['source_mode'] ?? 'bapanas') === 'bapanas' ? 'selected' : '' }}>Panel Harga Bapanas JSON (Stabil di VPS Cloud)</option>
+                            <option value="siskaperbapo" {{ ($config['source_mode'] ?? '') === 'siskaperbapo' ? 'selected' : '' }}>SISKAPERBAPO Jatim + Fallback Bapanas</option>
+                            <option value="auto" {{ ($config['source_mode'] ?? '') === 'auto' ? 'selected' : '' }}>Otomatis (SISKAPERBAPO lalu Bapanas)</option>
+                        </select>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">ID Provinsi Bapanas</label>
+                            <input type="number" name="bapanas_province_id" class="form-control form-control-sm" value="{{ $config['bapanas_province_id'] ?? 15 }}">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">ID Kab/Kota Bapanas</label>
+                            <input type="number" name="bapanas_city_id" class="form-control form-control-sm" value="{{ $config['bapanas_city_id'] ?? 238 }}">
+                        </div>
+                        <div class="col-12">
+                            <div class="form-text small">Jawa Timur = <code>15</code> · Kab. Probolinggo = <code>238</code> (bukan Kota Probolinggo <code>258</code>).</div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
                         <label class="form-label small fw-semibold">Kode Kabupaten/Kota SISKAPERBAPO</label>
                         <input type="text" name="kabkota" class="form-control form-control-sm" value="{{ $config['kabkota'] }}" required>
                         <div class="form-text small">Gunakan <code>probolinggokab</code> untuk Kabupaten Probolinggo (bukan <code>probolinggokota</code>).</div>

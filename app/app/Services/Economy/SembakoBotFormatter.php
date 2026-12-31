@@ -53,8 +53,9 @@ class SembakoBotFormatter
             $lines[] = "• *{$item['name']}*: {$priceFmt}/{$item['unit']} ({$deltaText}){$extraKab}";
         }
 
+        $totalCount = (int) ($primaryTab['total_count'] ?? count($primaryTab['all_items']));
         $lines[] = '';
-        $lines[] = 'Tabel lengkap 70+ komoditas harian:';
+        $lines[] = "Tabel lengkap {$totalCount} komoditas harian:";
         $lines[] = "{$publicUrl}/#harga-pangan";
         $lines[] = '';
         $lines[] = 'Sumber: '.$monitor['source_label'].'.';
@@ -116,7 +117,7 @@ class SembakoBotFormatter
             }
         }
 
-        $out .= "ATURAN JAWABAN HARGA SEMBAKO: Gunakan angka resmi di atas (utamakan {$primaryTab['label']} sebagai pasar terdekat, boleh sebutkan pembanding Rata-rata {$monitor['area_name']}), sebutkan tanggal update ({$monitor['effective_date_label']}), sumber SISKAPERBAPO Jatim, dan tautan {$publicUrl}/#harga-pangan.\n";
+        $out .= "ATURAN JAWABAN HARGA SEMBAKO: Gunakan angka resmi di atas (utamakan {$primaryTab['label']}, boleh sebutkan pembanding yang tersedia), sebutkan tanggal update ({$monitor['effective_date_label']}), sumber ({$monitor['source_label']}), dan tautan {$publicUrl}/#harga-pangan.\n";
 
         return $out;
     }

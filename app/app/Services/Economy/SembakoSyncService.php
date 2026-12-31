@@ -13,6 +13,7 @@ class SembakoSyncService
 {
     public function __construct(
         private SiskaperbapoFetcherService $fetcher,
+        private BapanasFetcherService $bapanasFetcher,
         private ModuleSettingsService $moduleSettings,
         private SembakoFreshnessEvaluator $freshnessEvaluator
     ) {}
@@ -63,18 +64,136 @@ class SembakoSyncService
                 'local_market_name',
                 'Pasar '.$regionShort
             )),
+            'source_mode' => trim((string) $this->moduleSettings->get(
+                'sembako',
+                'source_mode',
+                config('services.bapanas.source_mode', 'bapanas')
+            )),
+            'bapanas_province_id' => (int) $this->moduleSettings->get(
+                'sembako',
+                'bapanas_province_id',
+                config('services.bapanas.default_province_id', 15)
+            ),
+            'bapanas_province_name' => trim((string) $this->moduleSettings->get(
+                'sembako',
+                'bapanas_province_name',
+                config('services.bapanas.default_province_name', 'Jawa Timur')
+            )),
+            'bapanas_city_id' => (int) $this->moduleSettings->get(
+                'sembako',
+                'bapanas_city_id',
+                config('services.bapanas.default_city_id', 238)
+            ),
             'is_homepage_enabled' => (bool) $this->moduleSettings->get('sembako', 'is_homepage_enabled', true),
         ];
     }
 
     /**
-     * Sinkronisasi harian harga bahan pokok dari SISKAPERBAPO Jatim dengan guard hari libur & anti-stale.
+     * Sinkronisasi harian harga bahan pokok dengan strategi sumber ganda resmi:
+     * - Mode 'bapanas' (default stabil VPS SG): API JSON resmi Panel Harga Badan Pangan Nasional (Kab. Probolinggo).
+     * - Mode 'siskaperbapo' / 'auto': coba SISKAPERBAPO Jatim; jika diblokir WAF/403 di IP luar negeri, otomatis fallback ke Bapanas.
      *
      * @return array<string, mixed>
      */
-    public function sync(?string $targetDate = null, int $maxLookbackDays = 4): array
+    public function sync(?string $targetDate = null, int $maxLookbackDays = 4, ?string $sourceOverride = null): array
     {
         $cfg = $this->getConfig();
+        $mode = $sourceOverride ?: ($cfg['source_mode'] ?: 'bapanas');
+
+        if ($mode === 'bapanas') {
+            return $this->syncFromBapanas($cfg);
+        }
+
+        try {
+            return $this->syncFromSiskaperbapo($cfg, $targetDate, $maxLookbackDays);
+        } catch (\Throwable $e) {
+            Log::warning('SEMBAKO_SISKAPERBAPO_UNAVAILABLE_FALLBACK_BAPANAS', [
+                'error' => $e->getMessage(),
+            ]);
+
+            $result = $this->syncFromBapanas($cfg);
+            $result['stale_warning'] = 'SISKAPERBAPO Jatim sedang tidak dapat diakses dari server ('.$e->getMessage().'), otomatis memakai Panel Harga Bapanas resmi.';
+
+            return $result;
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $cfg
+     * @return array<string, mixed>
+     */
+    protected function syncFromBapanas(array $cfg): array
+    {
+        $areaCode = (string) $cfg['kabkota'];
+        $areaName = (string) $cfg['area_name'];
+        $provId = max(1, (int) $cfg['bapanas_province_id']);
+        $provName = (string) ($cfg['bapanas_province_name'] ?: 'Provinsi');
+        $cityId = (int) $cfg['bapanas_city_id'];
+
+        $cityPayload = $this->bapanasFetcher->fetchPrices($provId, $cityId > 0 ? $cityId : null, 3);
+        if ($cityPayload['non_zero_count'] < 5) {
+            throw new \RuntimeException("Panel Harga Bapanas belum memiliki data aktif untuk {$areaName}.");
+        }
+
+        $effectiveDate = $cityPayload['effective_date'];
+        $syncedCounts = [
+            'all' => $this->persistScopeRows(
+                $areaCode,
+                $areaName,
+                'all',
+                $areaName,
+                $effectiveDate,
+                $cityPayload['items'],
+                CommodityPrice::SOURCE_BAPANAS
+            ),
+        ];
+
+        try {
+            $provPayload = $this->bapanasFetcher->fetchPrices($provId, null, 3);
+            if ($provPayload['non_zero_count'] >= 5) {
+                $syncedCounts['prov'] = $this->persistScopeRows(
+                    $areaCode,
+                    $areaName,
+                    'prov',
+                    'Rata-Rata '.$provName,
+                    $provPayload['effective_date'],
+                    $provPayload['items'],
+                    CommodityPrice::SOURCE_BAPANAS
+                );
+            }
+        } catch (\Throwable $e) {
+            Log::info('Pembanding provinsi Bapanas dilewati: '.$e->getMessage());
+        }
+
+        $this->moduleSettings->set('sembako', 'recommended_market_code', 'all', 'string');
+        $this->moduleSettings->set('sembako', 'recommended_market_name', $areaName, 'string');
+        $this->moduleSettings->set('sembako', 'active_source', CommodityPrice::SOURCE_BAPANAS, 'string');
+        $this->moduleSettings->set('sembako', 'last_effective_date', $effectiveDate, 'string');
+        $this->moduleSettings->set('sembako', 'last_synced_at', now('Asia/Jakarta')->toIso8601String(), 'string');
+
+        CommodityPrice::query()
+            ->where('effective_date', '<', Carbon::now('Asia/Jakarta')->subDays(90)->toDateString())
+            ->delete();
+
+        app(SembakoQueryService::class)->clearCache();
+
+        return [
+            'success' => true,
+            'source' => CommodityPrice::SOURCE_BAPANAS,
+            'effective_date' => $effectiveDate,
+            'active_market_code' => 'all',
+            'active_market_name' => $areaName,
+            'stale_warning' => null,
+            'synced_counts' => $syncedCounts,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $cfg
+     * @return array<string, mixed>
+     */
+    protected function syncFromSiskaperbapo(array $cfg, ?string $targetDate = null, int $maxLookbackDays = 4): array
+    {
         $kabkota = $cfg['kabkota'];
         $areaName = $cfg['area_name'];
         $baseDate = $targetDate
@@ -135,6 +254,7 @@ class SembakoSyncService
         $freshness = $this->freshnessEvaluator->evaluate($cfg, $effectiveDate);
         $this->moduleSettings->set('sembako', 'recommended_market_code', $freshness['market_code'], 'string');
         $this->moduleSettings->set('sembako', 'recommended_market_name', $freshness['market_name'], 'string');
+        $this->moduleSettings->set('sembako', 'active_source', CommodityPrice::SOURCE_SISKAPERBAPO, 'string');
         $this->moduleSettings->set('sembako', 'last_effective_date', $effectiveDate, 'string');
         $this->moduleSettings->set('sembako', 'last_synced_at', now('Asia/Jakarta')->toIso8601String(), 'string');
 
@@ -154,6 +274,7 @@ class SembakoSyncService
 
         return [
             'success' => true,
+            'source' => CommodityPrice::SOURCE_SISKAPERBAPO,
             'effective_date' => $effectiveDate,
             'active_market_code' => $freshness['market_code'],
             'active_market_name' => $freshness['market_name'],
@@ -242,7 +363,8 @@ class SembakoSyncService
         string $marketCode,
         string $marketName,
         string $effectiveDate,
-        array $items
+        array $items,
+        string $source = CommodityPrice::SOURCE_SISKAPERBAPO
     ): int {
         if (empty($items)) {
             return 0;
@@ -297,7 +419,7 @@ class SembakoSyncService
                 'change_percent' => $changePercent,
                 'trend' => $trend,
                 'effective_date' => $effectiveDate,
-                'source' => CommodityPrice::SOURCE_SISKAPERBAPO,
+                'source' => $source,
                 'notes' => null,
                 'updated_by' => null,
                 'fetched_at' => $now,

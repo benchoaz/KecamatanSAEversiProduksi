@@ -11,6 +11,8 @@ class CommodityPrice extends Model
 
     public const SOURCE_SISKAPERBAPO = 'siskaperbapo';
 
+    public const SOURCE_BAPANAS = 'bapanas';
+
     public const SOURCE_MANUAL = 'manual_kecamatan';
 
     public const TREND_UP = 'up';

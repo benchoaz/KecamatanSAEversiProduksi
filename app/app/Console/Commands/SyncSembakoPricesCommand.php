@@ -9,21 +9,24 @@ class SyncSembakoPricesCommand extends Command
 {
     protected $signature = 'sembako:sync-prices
         {--date= : Tanggal target YYYY-MM-DD (default: hari ini WIB)}
-        {--lookback=4 : Maksimal hari mundur otomatis saat hari libur / data pagi belum masuk}';
+        {--lookback=4 : Maksimal hari mundur otomatis saat hari libur / data pagi belum masuk}
+        {--source= : Paksa sumber data (bapanas | siskaperbapo | auto)}';
 
-    protected $description = 'Sinkronisasi otomatis harga bahan pokok (sembako) harian dari SISKAPERBAPO Jatim untuk pasar terdekat & kabupaten';
+    protected $description = 'Sinkronisasi otomatis harga bahan pokok (sembako) harian dari Panel Harga Bapanas / SISKAPERBAPO Jatim';
 
     public function handle(SembakoSyncService $syncService): int
     {
         $targetDate = $this->option('date') ? trim((string) $this->option('date')) : null;
         $lookback = max(0, min(10, (int) $this->option('lookback')));
+        $sourceOverride = $this->option('source') ? trim((string) $this->option('source')) : null;
 
-        $this->info('Menarik data harga bahan pokok harian dari SISKAPERBAPO Jawa Timur...');
+        $this->info('Menarik data harga bahan pokok harian...');
 
         try {
-            $result = $syncService->sync($targetDate, $lookback);
+            $result = $syncService->sync($targetDate, $lookback, $sourceOverride);
 
-            $this->info("✓ Sinkronisasi berhasil (Tanggal efektif: {$result['effective_date']}).");
+            $usedSource = strtoupper((string) ($result['source'] ?? 'BAPANAS'));
+            $this->info("✓ Sinkronisasi berhasil [{$usedSource}] (Tanggal efektif: {$result['effective_date']}).");
             $this->line("  Pasar acuan aktif : {$result['active_market_name']} (kode: {$result['active_market_code']})");
 
             foreach ($result['synced_counts'] as $scope => $count) {

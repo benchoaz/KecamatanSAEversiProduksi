@@ -110,6 +110,18 @@ return [
         'timeout' => (int) env('SISKAPERBAPO_TIMEOUT', 12),
     ],
 
+    'bapanas' => [
+        'base_url' => env('BAPANAS_API_BASE_URL', 'https://api-panelhargav2.badanpangan.go.id'),
+        'default_province_id' => (int) env('BAPANAS_PROVINCE_ID', 15),
+        'default_province_name' => env('BAPANAS_PROVINCE_NAME', 'Jawa Timur'),
+        'default_city_id' => (int) env('BAPANAS_CITY_ID', 238),
+        'default_city_name' => env('BAPANAS_CITY_NAME', 'Kabupaten Probolinggo'),
+        'level_harga_id' => (int) env('BAPANAS_LEVEL_HARGA_ID', 3),
+        'timeout' => (int) env('BAPANAS_TIMEOUT', 12),
+        // 'bapanas' (default reliable JSON on VPS), 'siskaperbapo' (with Bapanas fallback on 403), or 'auto'
+        'source_mode' => env('SEMBAKO_SOURCE_MODE', 'bapanas'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | API Security Configuration
