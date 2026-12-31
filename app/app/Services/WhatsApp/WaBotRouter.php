@@ -16,6 +16,7 @@ class WaBotRouter
     protected array $priorityFlows = [
         NewsCreationBotHandler::class,
         UmkmPromoBotHandler::class,
+        SembakoPriceBotHandler::class,
     ];
 
     public function dispatchPriorityFlows(string $phone, string $message, ?string $mediaInput = null): ?array

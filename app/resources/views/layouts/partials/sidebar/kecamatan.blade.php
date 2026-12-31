@@ -257,7 +257,7 @@
                 @if($can('view_umkm'))
                 <li class="nav-item">
                     <a href="{{ route('kecamatan.umkm.index') }}"
-                        class="nav-link {{ (request()->is('kecamatan/umkm*') && !request()->is('kecamatan/umkm/blasting*')) || request()->is('kecamatan/jasa*') ? 'active' : '' }}">
+                        class="nav-link {{ (request()->is('kecamatan/umkm*') && !request()->is('kecamatan/umkm/blasting*') && !request()->is('kecamatan/umkm/harga-pangan*')) || request()->is('kecamatan/jasa*') ? 'active' : '' }}">
                         <span class="nav-icon"><i class="fas fa-store"></i></span>
                         <span class="nav-text">Etalase Usaha & Jasa</span>
                     </a>
@@ -267,6 +267,13 @@
                         class="nav-link {{ request()->is('kecamatan/umkm/blasting*') ? 'active' : '' }}">
                         <span class="nav-icon"><i class="fas fa-bullhorn"></i></span>
                         <span class="nav-text">Blasting Medsos UMKM</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.umkm.sembako.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/umkm/harga-pangan*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-scale-balanced"></i></span>
+                        <span class="nav-text">Pantauan Harga Pangan</span>
                     </a>
                 </li>
                 @endif

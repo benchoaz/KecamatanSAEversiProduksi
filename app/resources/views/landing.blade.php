@@ -575,7 +575,16 @@
                         </div>
                     </div>
                     <div class="h-px flex-grow bg-slate-100 mx-6 hidden md:block"></div>
-                    <a href="#pengumuman" class="text-xs font-bold text-teal-600">Lihat Semua Info</a>
+                    <div class="flex flex-wrap items-center gap-3">
+                        @if(($sembakoMonitor['enabled'] ?? false) && ($sembakoMonitor['has_data'] ?? false))
+                            <a href="#harga-pangan" class="inline-flex items-center gap-1.5 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-3 py-1.5 rounded-lg transition-colors">
+                                <i class="fas fa-scale-balanced text-[11px]" aria-hidden="true"></i>
+                                <span>Harga Bahan Pokok Hari Ini</span>
+                                <span aria-hidden="true">&darr;</span>
+                            </a>
+                        @endif
+                        <a href="#pengumuman" class="text-xs font-bold text-teal-700 hover:text-teal-900">Lihat Semua Info</a>
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -917,6 +926,8 @@
         <div class="absolute bottom-0 left-0 w-[500px] h-[500px] bg-teal-100/30 rounded-full blur-[100px] -translate-x-1/2 translate-y-1/2 pointer-events-none"></div>
 
         <div class="container mx-auto px-6 relative z-10">
+            @include('landing.partials.sembako-monitor')
+
             <div class="flex flex-col md:flex-row items-end justify-between mb-12 gap-6">
                 <div class="text-left">
                     <div class="inline-flex items-center gap-2 bg-amber-50 text-amber-700 px-4 py-1.5 rounded-full mb-4 text-[10px] font-black uppercase tracking-widest border border-amber-100">

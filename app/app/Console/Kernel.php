@@ -14,10 +14,13 @@ class Kernel extends ConsoleKernel
     {
         $schedule->command('desa:sync-demografi')->dailyAt('00:00')->withoutOverlapping();
 
-        // Polling APIs & Scraping for news updates & Kabupaten Probolinggo officials
+        // Polling APIs & Scraping for news updates, Kabupaten Probolinggo officials, & daily Sembako prices
         $schedule->command('scrape:desa-news')->everyTwoHours()->withoutOverlapping();
         $schedule->command('scrape:kecamatan-news')->cron('0 */6 * * *')->withoutOverlapping();
         $schedule->command('probolinggo:sync-pejabat')->twiceDaily(1, 13)->withoutOverlapping();
+        $schedule->command('sembako:sync-prices')->dailyAt('08:45')->timezone('Asia/Jakarta')->withoutOverlapping();
+        $schedule->command('sembako:sync-prices')->dailyAt('11:30')->timezone('Asia/Jakarta')->withoutOverlapping();
+        $schedule->command('sembako:sync-prices')->dailyAt('15:15')->timezone('Asia/Jakarta')->withoutOverlapping();
 
         // Check BMKG extreme weather alerts every 15 minutes
         $schedule->command('app:check-weather-alerts')->everyFifteenMinutes()->withoutOverlapping();

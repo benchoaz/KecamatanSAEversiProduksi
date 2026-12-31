@@ -11,7 +11,9 @@ use App\Models\PublicService;
 use App\Models\Umkm;
 use App\Models\UmkmLocal;
 use App\Services\ApplicationProfileService;
+use App\Services\Economy\SembakoQueryService;
 use App\Support\ModelCache;
+use Illuminate\Support\Facades\Cache;
 
 class LandingController extends Controller
 {
@@ -64,6 +66,9 @@ class LandingController extends Controller
             $featuredProducts = UmkmLocal::where('is_active', true)->latest()->take(4)->get();
         }
 
+        // Data Harga Bahan Pokok Harian (di-cache Redis, non-blocking)
+        $sembakoMonitor = app(SembakoQueryService::class)->getHomepageMonitorData();
+
         return view('landing', compact(
             'publicAnnouncements',
             'serviceAnnouncements',
@@ -75,6 +80,7 @@ class LandingController extends Controller
             'desas',
             'officialUmkms',
             'featuredProducts',
+            'sembakoMonitor',
             'heroBg',
             'bgOpacity',
             'bgBlur',
@@ -254,7 +260,7 @@ class LandingController extends Controller
         $heroImageAlt = $profileService->getHeroImageAlt();
 
         // FAQ Keywords & Public Announcements di-cache 5 menit agar halaman statistik minim query DB
-        $faqKeywords = \Illuminate\Support\Facades\Cache::remember('landing_stat_faq_keywords', 300, function () {
+        $faqKeywords = Cache::remember('landing_stat_faq_keywords', 300, function () {
             return PelayananFaq::where('is_active', true)
                 ->pluck('keywords')
                 ->filter()

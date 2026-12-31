@@ -3,13 +3,13 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\AppProfile;
 use App\Models\Berita;
 use App\Models\Desa;
 use App\Models\Loker;
 use App\Models\MasterLayanan;
 use App\Models\PelayananFaq;
 use App\Models\UmkmLocal;
+use App\Services\Economy\SembakoQueryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -23,11 +23,11 @@ class OpenDataController extends Controller
     private function appMeta(): array
     {
         return Cache::remember('open_api:app_profile', 600, function () {
-            $profile = AppProfile::first(['public_url', 'region_name']);
+            $profile = appProfile();
 
             return [
-                'base_url' => rtrim($profile?->public_url ?: config('app.url'), '/'),
-                'region_name' => $profile?->region_name ?: 'Kecamatan Besuk',
+                'base_url' => rtrim((string) ($profile?->public_url ?: config('app.url')), '/'),
+                'region_name' => $profile?->region_name ?: config('services.app_defaults.kecamatan_name', 'Kecamatan'),
             ];
         });
     }
@@ -409,5 +409,27 @@ class OpenDataController extends Controller
         });
 
         return $this->envelope($data, null, ['count' => count($data)]);
+    }
+
+    /**
+     * GET /api/v1/open/harga-pangan
+     */
+    public function hargaPanganIndex(Request $request, SembakoQueryService $sembakoQuery): JsonResponse
+    {
+        $scope = trim((string) $request->query('scope', ''));
+        $category = trim((string) $request->query('kategori', ''));
+        $cacheKey = 'open_api:harga_pangan:'.md5("{$scope}|{$category}");
+
+        $payload = Cache::remember($cacheKey, self::CACHE_TTL_SECONDS, function () use ($sembakoQuery, $scope, $category) {
+            return $sembakoQuery->getOpenDataPayload(
+                $scope !== '' ? $scope : null,
+                $category !== '' ? $category : null
+            );
+        });
+
+        return $this->envelope($payload, null, [
+            'count' => count($payload['items'] ?? []),
+            'effective_date' => $payload['effective_date'] ?? null,
+        ]);
     }
 }

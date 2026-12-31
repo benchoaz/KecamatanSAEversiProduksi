@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Economy\SembakoQueryService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
@@ -70,13 +71,10 @@ class PublicFeedsService
     }
 
     /**
-     * Blok referensi resmi harga pangan/sembako Jatim (Siskaperbapo & Bapanas) untuk melengkapi grounding AI.
+     * Blok referensi resmi harga pangan/sembako harian (tersinkronisasi dari SISKAPERBAPO Jatim) untuk grounding AI.
      */
-    public function getFoodPriceReferenceBlock(): string
+    public function getFoodPriceReferenceBlock(string $userMessage = ''): string
     {
-        return "\n🛒 REFERENSI RESMI HARGA PANGAN / SEMBAKO KAB. PROBOLINGGO & JAWA TIMUR:\n"
-            ."- Siskaperbapo Pemprov Jatim (update harian per pasar kabupaten): https://siskaperbapo.jatimprov.go.id\n"
-            ."- Panel Harga Pangan Nasional (Bapanas): https://panelharga.badanpangan.go.id\n"
-            ."- Catatan: Gunakan hasil Google Search dari Siskaperbapo Jatim / Bapanas untuk kisaran harga terkini di Kab. Probolinggo, dan selalu sertakan link resmi di atas agar warga bisa mengecek harga harian per pasar.\n";
+        return app(SembakoQueryService::class)->getAiKnowledgeBlock($userMessage);
     }
 }

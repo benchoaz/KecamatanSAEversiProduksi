@@ -86,6 +86,7 @@ Route::prefix('v1/open')->middleware(['throttle:60,1'])->group(function () {
     Route::get('/loker', [OpenDataController::class, 'lokerIndex'])->name('api.open.loker');
     Route::get('/desa', [OpenDataController::class, 'desaIndex'])->name('api.open.desa');
     Route::get('/faq', [OpenDataController::class, 'faqIndex'])->name('api.open.faq');
+    Route::get('/harga-pangan', [OpenDataController::class, 'hargaPanganIndex'])->name('api.open.harga-pangan');
 });
 
 // Partner API v1 (Authenticated via Prefixed Scoped API Key)

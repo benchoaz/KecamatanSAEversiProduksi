@@ -25,6 +25,7 @@ use App\Http\Controllers\Kecamatan\PelayananController;
 use App\Http\Controllers\Kecamatan\PembangunanController; // Keep for now or move
 use App\Http\Controllers\Kecamatan\PemerintahanController;
 use App\Http\Controllers\Kecamatan\ReferenceDataController;
+use App\Http\Controllers\Kecamatan\SembakoPriceController;
 use App\Http\Controllers\Kecamatan\ServiceNodeController;
 use App\Http\Controllers\Kecamatan\TrantibumController;
 use App\Http\Controllers\Kecamatan\UmkmBlastingController;
@@ -171,6 +172,15 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::get('/{id}/video-studio/status', [UmkmBlastingController::class, 'videoStudioStatus'])->whereNumber('id')->name('video-studio.status');
             Route::post('/{id}/video-studio/reset-raw', [UmkmBlastingController::class, 'videoStudioResetRaw'])->whereNumber('id')->name('video-studio.reset-raw');
             Route::delete('/{id}', [UmkmBlastingController::class, 'destroy'])->name('destroy');
+        });
+
+        // Monitor & Sinkronisasi Harga Bahan Pokok (Sembako) Harian (MUST sit BEFORE catch-all /{id})
+        Route::prefix('harga-pangan')->name('sembako.')->group(function () {
+            Route::get('/', [SembakoPriceController::class, 'index'])->name('index');
+            Route::post('/sync', [SembakoPriceController::class, 'syncNow'])->middleware('throttle:10,1')->name('sync');
+            Route::put('/settings', [SembakoPriceController::class, 'updateSettings'])->name('settings.update');
+            Route::post('/local-override', [SembakoPriceController::class, 'saveLocalOverride'])->name('local.save');
+            Route::delete('/local-override', [SembakoPriceController::class, 'clearLocalOverride'])->name('local.clear');
         });
 
         Route::get('/', [LayananPublikController::class, 'umkmIndex'])->name('index');

@@ -99,6 +99,17 @@ return [
         'gov_website_url' => env('GOV_WEBSITE_URL', ''),
     ],
 
+    'siskaperbapo' => [
+        'base_url' => env('SISKAPERBAPO_BASE_URL', 'https://siskaperbapo.jatimprov.go.id'),
+        'default_kabkota' => env('SISKAPERBAPO_KABKOTA', 'probolinggokab'),
+        'default_area_name' => env('SISKAPERBAPO_AREA_NAME', 'Kabupaten Probolinggo'),
+        'default_market_code' => env('SISKAPERBAPO_MARKET_CODE', '85'),
+        'default_market_name' => env('SISKAPERBAPO_MARKET_NAME', 'Pasar Semampir (Kraksaan)'),
+        'secondary_market_code' => env('SISKAPERBAPO_SECONDARY_MARKET_CODE', '83'),
+        'secondary_market_name' => env('SISKAPERBAPO_SECONDARY_MARKET_NAME', 'Pasar Dringu'),
+        'timeout' => (int) env('SISKAPERBAPO_TIMEOUT', 12),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | API Security Configuration

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\WebChatLog;
+use App\Services\Economy\SembakoQueryService;
 use App\Services\FaqSearchService;
 use App\Services\WhatsApp\AiHandler;
 use App\Services\WhatsApp\WebChatFormHandler;
@@ -25,7 +26,7 @@ class WebChatController extends Controller
      */
     public function ask(Request $request): JsonResponse
     {
-        $profile = \App\Models\AppProfile::first();
+        $profile = appProfile();
         $regionName = $profile?->full_region_name ?: 'Kecamatan';
         if ($profile && ! ($profile->is_web_chat_active ?? true)) {
             return response()->json([
@@ -134,7 +135,33 @@ class WebChatController extends Controller
             ]);
         }
 
-        $publicUrl = rtrim((string) ($profile?->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+        // 2b. Fallback deterministik Harga Bahan Pokok bila AI sedang tidak aktif / sibuk
+        if (preg_match('/\b(sembako|bahan\s+pokok|harga\s+(?:pangan|pasar|beras|gula|minyak|minyakita|telur|daging|ayam|sapi|cabai|cabe|bawang|elpiji|lpg|pupuk))\b/iu', $message)) {
+            $sembakoReply = app(SembakoQueryService::class)->getWhatsAppDeterministicReply($message);
+            if ($sembakoReply !== null) {
+                $this->safeLog([
+                    'session_id' => $sessionId,
+                    'channel' => $channel,
+                    'ip_hash' => $ipHash,
+                    'message' => $message,
+                    'response' => $sembakoReply,
+                    'source_engine' => 'sembako_local_db',
+                    'intent' => 'sembako_price_lookup',
+                    'latency_ms' => $latencyMs,
+                    'success' => true,
+                ]);
+
+                return response()->json([
+                    'success' => true,
+                    'session_id' => $sessionId,
+                    'channel' => $channel,
+                    'source_engine' => 'sembako_local_db',
+                    'reply' => $sembakoReply,
+                ]);
+            }
+        }
+
+        $publicUrl = rtrim((string) ($profile?->public_url ?: config('app.url')), '/');
         $fallbackMsg = "Mohon maaf Bapak/Ibu, asisten AI sedang sibuk sehingga jawaban otomatis belum tersedia saat ini.\n\n".
             "Bapak/Ibu dapat langsung mengakses layanan resmi {$regionName} berikut:\n".
             "• Layanan & Cek Status: {$publicUrl}/#layanan\n".

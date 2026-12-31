@@ -14,6 +14,7 @@ use App\Models\Umkm;
 use App\Models\WhatsappSession;
 use App\Models\WorkDirectory;
 use App\Services\AI\AiRouterService;
+use App\Services\Economy\SembakoQueryService;
 use App\Services\ProbolinggoOfficialsService;
 use App\Services\PublicFeedsService;
 use App\Services\SpatialPoiService;
@@ -38,7 +39,7 @@ class AiHandler
     public function handle(string $phone, string $message, ?string $currentState = null): ?array
     {
         try {
-            $profile = AppProfile::first();
+            $profile = appProfile();
 
             if (! $profile || ! $profile->is_ai_active) {
                 return null;
@@ -365,7 +366,7 @@ class AiHandler
     public function handleWebChat(string $sessionId, string $message, string $channel = 'website'): ?array
     {
         try {
-            $profile = AppProfile::first();
+            $profile = appProfile();
 
             if (! $profile || ! $profile->is_ai_active) {
                 return null;
@@ -807,10 +808,17 @@ class AiHandler
         }
 
         if (preg_match(
-            '/\b(disdukcapil|capil|samsat|sim\s+keliling|samsat\s+keliling|perpanjang\s+sim|pajak\s+motor|pajak\s+kendaraan|polres|polsek|bpjs|kemenag|kua|pdam|pln|imigrasi|paspor|stnk|sim\b|pbb|bansos|pkh|bpnt|dinsos|dinkes|dispendik|pemkab|berita\s+probolinggo|harga\s+beras|harga\s+cabai|harga\s+cabe|harga\s+telur|harga\s+minyak|harga\s+gula|harga\s+daging|harga\s+bawang|harga\s+pangan|harga\s+sembako|sembako|siskaperbapo|bapanas|alamat\s+dinas|alamat\s+kantor)\b/u',
+            '/\b(disdukcapil|capil|samsat|sim\s+keliling|samsat\s+keliling|perpanjang\s+sim|pajak\s+motor|pajak\s+kendaraan|polres|polsek|bpjs|kemenag|kua|pdam|pln|imigrasi|paspor|stnk|sim\b|pbb|bansos|pkh|bpnt|dinsos|dinkes|dispendik|pemkab|berita\s+probolinggo|alamat\s+dinas|alamat\s+kantor)\b/u',
             $q
         )) {
             return 'official_web';
+        }
+
+        // Hanya gunakan Google Search eksternal untuk harga sembako bila database harian lokal belum terisi
+        if (preg_match('/\b(harga\s+beras|harga\s+cabai|harga\s+cabe|harga\s+telur|harga\s+minyak|harga\s+gula|harga\s+daging|harga\s+bawang|harga\s+pangan|harga\s+sembako|bahan\s+pokok|sembako|siskaperbapo|bapanas)\b/u', $q)) {
+            $hasLocalSembako = (bool) (app(SembakoQueryService::class)->getHomepageMonitorData()['has_data'] ?? false);
+
+            return $hasLocalSembako ? 'none' : 'official_web';
         }
 
         return 'none';
@@ -1044,8 +1052,8 @@ class AiHandler
             }
             $matchedSpecificTopic = true;
         }
-        if (preg_match('/\b(sembako|pangan|siskaperbapo|bapanas|harga\s+beras|harga\s+cabai|harga\s+cabe|harga\s+telur|harga\s+minyak|harga\s+gula|harga\s+daging|harga\s+bawang)\b/u', $q)) {
-            $selected[] = app(PublicFeedsService::class)->getFoodPriceReferenceBlock();
+        if (preg_match('/\b(sembako|bahan\s+pokok|pangan|siskaperbapo|bapanas|harga\s+pasar|harga\s+beras|harga\s+cabai|harga\s+cabe|harga\s+lombok|harga\s+telur|harga\s+minyak|minyakita|harga\s+gula|harga\s+daging|harga\s+ayam|harga\s+sapi|harga\s+bawang|harga\s+elpiji|harga\s+lpg|harga\s+gas|harga\s+pupuk|harga\s+terigu|harga\s+kedelai|harga\s+ikan)\b/u', $q)) {
+            $selected[] = app(PublicFeedsService::class)->getFoodPriceReferenceBlock($message);
             $matchedSpecificTopic = true;
         }
 
@@ -1259,7 +1267,7 @@ class AiHandler
 
     protected function getPublicUrl(): string
     {
-        $profile = AppProfile::first();
+        $profile = appProfile();
         if ($profile && ! empty($profile->public_url)) {
             return rtrim($profile->public_url, '/');
         }

@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\AppProfile;
 use App\Services\ApplicationProfileService;
+use App\Services\ModuleSettingsService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 
@@ -19,7 +20,10 @@ class WilayahInitCommand extends Command
         {--url= : Public URL portal (contoh: https://kecamatanpaiton.web.id)}
         {--bot-name= : Nama asisten AI (contoh: SAPA PAITON)}
         {--leader= : Nama Camat / Pimpinan wilayah}
-        {--bmkg= : Kode ADM4 BMKG}';
+        {--bmkg= : Kode ADM4 BMKG}
+        {--siskaperbapo-kabkota= : Kode kabkota SISKAPERBAPO Jatim (contoh: probolinggokab)}
+        {--siskaperbapo-market= : ID pasar terdekat SISKAPERBAPO (contoh: 85 untuk Pasar Semampir)}
+        {--siskaperbapo-market-name= : Nama pasar terdekat SISKAPERBAPO}';
 
     protected $description = 'Inisialisasi / white-label identitas wilayah baru untuk replikasi ke kecamatan lain';
 
@@ -56,6 +60,22 @@ class WilayahInitCommand extends Command
 
         app(ApplicationProfileService::class)->clearCache();
         Cache::forget('whatsapp_ai_knowledge_blocks_v2');
+
+        $sisKabkota = trim((string) $this->option('siskaperbapo-kabkota'));
+        $sisMarket = trim((string) $this->option('siskaperbapo-market'));
+        $sisMarketName = trim((string) $this->option('siskaperbapo-market-name'));
+        if ($sisKabkota !== '' || $sisMarket !== '' || $sisMarketName !== '') {
+            $moduleSettings = app(ModuleSettingsService::class);
+            if ($sisKabkota !== '') {
+                $moduleSettings->set('sembako', 'kabkota', $sisKabkota, 'string', 'Kode kabkota SISKAPERBAPO Jatim');
+            }
+            if ($sisMarket !== '') {
+                $moduleSettings->set('sembako', 'primary_market_code', $sisMarket, 'string', 'ID pasar terdekat SISKAPERBAPO');
+            }
+            if ($sisMarketName !== '') {
+                $moduleSettings->set('sembako', 'primary_market_name', $sisMarketName, 'string', 'Nama pasar terdekat SISKAPERBAPO');
+            }
+        }
 
         $this->info("✅ Identitas wilayah berhasil diperbarui untuk {$level} {$region} ({$appName}).");
         $this->line("   Portal : {$profile->public_url}");
