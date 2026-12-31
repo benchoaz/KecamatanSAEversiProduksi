@@ -128,9 +128,15 @@ class DocumentAuditPipelineService
             }
             $aiB64 = base64_encode($aiBytes);
 
-            // Attach ELA heatmap ONLY when color JPEG shows meaningful anomaly (>= 0.25) to save image tokens
+            // Attach ELA heatmap when legacy ELA >= 0.25 OR toolkit ELA/JPEG Ghost flags an anomaly
             $elaScore = $forensicDb['metrics']['ela_score'] ?? null;
-            $attachEla = ! empty($elaHeatmapB64) && is_numeric($elaScore) && (float) $elaScore >= 0.25;
+            $toolkitElaFlagged = (bool) ($forensicDb['toolkit']['ela_toolkit']['flagged'] ?? false);
+            $toolkitGhostFlagged = (bool) ($forensicDb['toolkit']['jpeg_ghost']['flagged'] ?? false);
+            $attachEla = ! empty($elaHeatmapB64) && (
+                (is_numeric($elaScore) && (float) $elaScore >= 0.25)
+                || $toolkitElaFlagged
+                || $toolkitGhostFlagged
+            );
 
             $preLayer0 = [
                 'metadata' => $prep['metadata'],
@@ -255,30 +261,7 @@ class DocumentAuditPipelineService
                 'history_name_check' => $historyNameCheck,
             ];
 
-            $qrStatusRaw = (string) ($forensicDb['qr']['qr_status'] ?? 'not_detected');
-            $jenisDocLower = strtolower(trim((string) ($extraction['jenis_dokumen'] ?? '')));
-            $isTteDocType = ! str_contains($jenisDocLower, 'ktp') && ! str_contains($jenisDocLower, 'buku nikah');
-
-            $modeFisik = (string) ($forensicDb['mode']['mode_fisik'] ?? ($aiData['tipe_dokumen_fisik'] ?? 'tidak_diketahui'));
-            $aiIndikasiFisik = strtolower(trim((string) ($aiData['tipe_dokumen_fisik'] ?? '')));
-
-            if ($prep['is_pdf']) {
-                $pyhankoForMode = is_array($prep['metadata']['pyhanko_signature'] ?? null) ? $prep['metadata']['pyhanko_signature'] : null;
-                $pdfSigForMode = is_array($prep['metadata']['pdf_signature'] ?? null) ? $prep['metadata']['pdf_signature'] : null;
-                $effSigForMode = ($pyhankoForMode && ($pyhankoForMode['checked'] ?? false)) ? $pyhankoForMode : $pdfSigForMode;
-                $hasIntactPdfSig = $effSigForMode
-                    && ($effSigForMode['checked'] ?? false)
-                    && ($effSigForMode['has_signature'] ?? false)
-                    && ! ($effSigForMode['modified_after_signing'] ?? false);
-
-                // Official SIAK/BSrE PDFs (Permendagri 109/2019) require BOTH official QR and intact cryptographic signature
-                $modeFisik = ($qrStatusRaw === 'valid_official' && $hasIntactPdfSig) ? 'digital_tte' : 'dokumen_pdf';
-            } elseif ($aiIndikasiFisik === 'foto_layar') {
-                $modeFisik = 'foto_layar';
-            } elseif ($modeFisik === 'fotokopi' || ($modeFisik !== 'berwarna' && $aiIndikasiFisik === 'fotokopi')) {
-                // Monochrome printed KK/Akta/Surat with valid official HTTPS TTE QR is standard HVS TTE print
-                $modeFisik = ($qrStatusRaw === 'valid_official' && $isTteDocType) ? 'hvs_tte' : 'fotokopi';
-            }
+            $modeFisik = $this->resolveDocumentPhysicalMode($prep, $forensicDb, $extraction, $aiData);
 
             // Compute preliminary deterministic score to decide if AI 3 grey-zone consensus is needed
             $preliminary = $this->applyDeterministicRules(
@@ -531,6 +514,7 @@ class DocumentAuditPipelineService
             'qr_status' => $forensicDb['qr']['qr_status'] ?? 'not_checked',
             'high_risk_editors' => $preLayer0['metadata']['matched_editors'] ?? [],
             'utility_tools' => $preLayer0['metadata']['utility_tools_detected'] ?? [],
+            'toolkit_flags' => array_slice((array) ($forensicDb['toolkit']['flags'] ?? []), 0, 8),
         ];
         $compactJson = json_encode($compactMeta, JSON_UNESCAPED_UNICODE);
         $extraModes = trim((string) ($profile->document_ai_extra_modes ?? ''));
@@ -796,7 +780,7 @@ Keluarkan HANYA JSON valid:
 PROMPT;
 
         try {
-            $resp = Http::timeout(15)
+            $resp = Http::timeout(8)
                 ->connectTimeout(4)
                 ->withOptions(['force_ip_resolve' => 'v4'])
                 ->withToken($apiKey)
@@ -826,6 +810,67 @@ PROMPT;
 
             return null;
         }
+    }
+
+    /**
+     * Resolve effective physical document mode (`digital_tte`, `dokumen_pdf`, `hvs_tte`, `fotokopi`, `foto_layar`, `berwarna`, etc.).
+     * Preserves `fotokopi` classification on scanned photocopy PDFs and warm-lit phone photos of B&W photocopies
+     * so they cannot bypass the photocopy hard-cap rule.
+     *
+     * @param  array<string, mixed>  $prep
+     * @param  array<string, mixed>  $forensicDb
+     * @param  array<string, mixed>  $extraction
+     * @param  array<string, mixed>  $aiData
+     */
+    public function resolveDocumentPhysicalMode(
+        array $prep,
+        array $forensicDb,
+        array $extraction,
+        array $aiData
+    ): string {
+        $qrStatusRaw = (string) ($forensicDb['qr']['qr_status'] ?? 'not_detected');
+        $jenisDocLower = strtolower(trim((string) ($extraction['jenis_dokumen'] ?? '')));
+        $isTteDocType = ! str_contains($jenisDocLower, 'ktp') && ! str_contains($jenisDocLower, 'buku nikah');
+
+        $opencvMode = strtolower(trim((string) ($forensicDb['mode']['mode_fisik'] ?? '')));
+        $aiIndikasiFisik = strtolower(trim((string) ($aiData['tipe_dokumen_fisik'] ?? '')));
+        $modeFisik = $opencvMode !== '' ? $opencvMode : ($aiIndikasiFisik !== '' ? $aiIndikasiFisik : 'tidak_diketahui');
+
+        if (! empty($prep['is_pdf'])) {
+            $meta = is_array($prep['metadata'] ?? null) ? $prep['metadata'] : [];
+            $pyhankoForMode = is_array($meta['pyhanko_signature'] ?? null) ? $meta['pyhanko_signature'] : null;
+            $pdfSigForMode = is_array($meta['pdf_signature'] ?? null) ? $meta['pdf_signature'] : null;
+            $effSigForMode = ($pyhankoForMode && ($pyhankoForMode['checked'] ?? false)) ? $pyhankoForMode : $pdfSigForMode;
+            $hasIntactPdfSig = $effSigForMode
+                && ($effSigForMode['checked'] ?? false)
+                && ($effSigForMode['has_signature'] ?? false)
+                && ! ($effSigForMode['modified_after_signing'] ?? false);
+
+            // Official SIAK/BSrE PDFs (Permendagri 109/2019) require BOTH official QR and intact cryptographic signature
+            if ($qrStatusRaw === 'valid_official' && $hasIntactPdfSig) {
+                return 'digital_tte';
+            }
+
+            // Preserve photocopy detection on image-only/scanned PDFs (or when AI explicitly detects a photocopy)
+            $isScannedPdf = ! (bool) ($meta['has_text_layer'] ?? false)
+                || (bool) ($meta['pdf_embedded_image_extracted'] ?? false);
+            if (($isScannedPdf && $opencvMode === 'fotokopi') || $aiIndikasiFisik === 'fotokopi') {
+                return ($qrStatusRaw === 'valid_official' && $isTteDocType) ? 'hvs_tte' : 'fotokopi';
+            }
+
+            return 'dokumen_pdf';
+        }
+
+        if ($aiIndikasiFisik === 'foto_layar') {
+            return 'foto_layar';
+        }
+
+        if ($opencvMode === 'fotokopi' || $aiIndikasiFisik === 'fotokopi') {
+            // Monochrome printed KK/Akta/Surat with valid official HTTPS TTE QR is standard HVS TTE print
+            return ($qrStatusRaw === 'valid_official' && $isTteDocType) ? 'hvs_tte' : 'fotokopi';
+        }
+
+        return $modeFisik;
     }
 
     /**
@@ -1035,6 +1080,13 @@ PROMPT;
             $forensicReasons[] = "Dipindai melalui {$labelTool} (wajar, -2)";
         }
 
+        $toolkit = [];
+        $toolkitAvailable = false;
+        $toolkitTipexSuspected = false;
+        $toolkitInkSuspected = false;
+        $toolkitGhostFlagged = false;
+        $toolkitNoiseFlagged = false;
+
         if (! $forensicAvailable) {
             $scoreForensic -= 10;
             $forensicReasons[] = 'Layanan OpenCV offline (-10)';
@@ -1066,6 +1118,81 @@ PROMPT;
                 $scoreForensic -= 14;
                 $forensicReasons[] = "Indikasi duplikasi area/copy-move (klaster {$copyMoveCluster} titik) (-14)";
                 $temuan[] = "Deteksi OpenCV ORB menemukan klaster titik fitur identik di lokasi berbeda ({$copyMoveCluster} pasangan vektor) — indikasi copy-move/tempelan region. Periksa fisik asli pada area teks/cap/foto.";
+            }
+
+            // Selected Forensic-Image-Analysis-Toolkit CLI + OpenCV CIE Lab/HSV Tip-Ex & Ink signals
+            $toolkit = is_array($forensicDb['toolkit'] ?? null) ? $forensicDb['toolkit'] : [];
+            $toolkitAvailable = (bool) ($toolkit['available'] ?? false);
+
+            if ($toolkitAvailable) {
+                $tkEla = is_array($toolkit['ela_toolkit'] ?? null) ? $toolkit['ela_toolkit'] : [];
+                $tkGhost = is_array($toolkit['jpeg_ghost'] ?? null) ? $toolkit['jpeg_ghost'] : [];
+                $tkNoise = is_array($toolkit['noise_map'] ?? null) ? $toolkit['noise_map'] : [];
+                $tkMeta = is_array($toolkit['metadata_c2pa'] ?? null) ? $toolkit['metadata_c2pa'] : [];
+                $tkInk = is_array($toolkit['ink_tipex'] ?? null) ? $toolkit['ink_tipex'] : [];
+
+                if (($tkEla['flagged'] ?? false) === true && (! is_numeric($anomaly) || (float) $anomaly < 0.65)) {
+                    $maxRatio = round((float) ($tkEla['details']['max_ratio'] ?? 0), 2);
+                    $regPct = round((float) ($tkEla['details']['region_pct'] ?? 0), 2);
+                    $scoreForensic -= 8;
+                    $forensicReasons[] = "ELA ternormalisasi tekstur mendeteksi area anomali ({$regPct}%, maks {$maxRatio}x) (-8)";
+                    $temuan[] = "Analisis ELA ternormalisasi tekstur (Toolkit) menemukan area {$regPct}% dengan selisih kompresi {$maxRatio}x di atas normal — indikasi timpa teks digital/tempelan.";
+                }
+
+                if (($tkGhost['flagged'] ?? false) === true) {
+                    $toolkitGhostFlagged = true;
+                    $ghostQ = $tkGhost['details']['ghost_q'] ?? '?';
+                    $ghostPct = round((float) ($tkGhost['details']['region_pct'] ?? 0), 1);
+                    $scoreForensic -= 12;
+                    $forensicReasons[] = "JPEG Ghost terdeteksi pada q={$ghostQ} ({$ghostPct}% area) (-12)";
+                    $temuan[] = "Analisis JPEG Ghost mendeteksi perbedaan riwayat kompresi (q={$ghostQ}, mencakup {$ghostPct}% area bertekstur) — indikasi kuat area tempelan dari gambar lain.";
+                }
+
+                if (($tkNoise['flagged'] ?? false) === true) {
+                    $toolkitNoiseFlagged = true;
+                    $noisePct = round((float) ($tkNoise['details']['region_pct'] ?? 0), 1);
+                    $noiseLlr = round((float) ($tkNoise['details']['llr'] ?? 0), 1);
+                    $scoreForensic -= 10;
+                    $forensicReasons[] = "Peta noise lokal (Splicebuster) mendeteksi anomali tekstur ({$noisePct}%, LLR {$noiseLlr}) (-10)";
+                    $temuan[] = "Peta anomali tekstur lokal (Noise Map) menemukan area {$noisePct}% dengan pola noise berbeda dari sisa dokumen — bisa disebabkan tempelan digital atau bercak rata (tip-ex).";
+                }
+
+                $tkMetaDetails = is_array($tkMeta['details'] ?? null) ? $tkMeta['details'] : [];
+                if (($tkMetaDetails['thumbnail_mismatch'] ?? false) === true) {
+                    $scoreForensic -= 12;
+                    $forensicReasons[] = 'Thumbnail EXIF berbeda dari gambar utama (-12)';
+                    $temuan[] = 'Thumbnail EXIF yang tertanam di dalam file tidak cocok dengan isi gambar utama — indikasi kuat gambar telah disunting setelah pengambilan foto.';
+                }
+                if (($tkMetaDetails['c2pa']['tampered'] ?? false) === true) {
+                    $scoreForensic -= 18;
+                    $forensicReasons[] = 'C2PA Content Credentials rusak/hash mismatch (-18)';
+                    $temuan[] = 'Metadata C2PA Content Credentials menunjukkan hash tidak cocok — file telah dimodifikasi setelah ditandatangani.';
+                }
+                if (($tkMetaDetails['has_editor_trace'] ?? false) === true && empty($highRiskEditors)) {
+                    $tkEditors = implode(', ', array_slice((array) ($tkMetaDetails['editors_detected'] ?? ['editor']), 0, 3));
+                    $scoreForensic -= 10;
+                    $forensicReasons[] = "Jejak software penyunting (XMP/EXIF): {$tkEditors} (-10)";
+                    $temuan[] = "Metadata XMP/EXIF lanjutan mendeteksi jejak software penyunting ({$tkEditors}).";
+                }
+
+                if (($tkInk['tipex_suspected'] ?? false) === true) {
+                    $toolkitTipexSuspected = true;
+                    $tipexCount = (int) ($tkInk['tipex_patch_count'] ?? 1);
+                    $tipexContrast = round((float) ($tkInk['tipex_max_contrast_l'] ?? 0), 1);
+                    $scoreForensic -= 12;
+                    $forensicReasons[] = "Indikasi bercak tip-ex/selotip koreksi OpenCV Lab/HSV ({$tipexCount} area, kontras L* +{$tipexContrast}) (-12)";
+                    $temuan[] = "Detektor OpenCV CIE Lab/HSV menemukan {$tipexCount} bercak putih rata berkontras tinggi (L* +{$tipexContrast}) di dekat teks — indikasi bekas tip-ex/selotip koreksi. Wajib cek kertas fisik di bawah cahaya miring.";
+                }
+
+                if (($tkInk['ink_color_mismatch'] ?? false) === true || ($tkInk['ink_density_mismatch'] ?? false) === true) {
+                    $toolkitInkSuspected = true;
+                    $scoreForensic -= 8;
+                    $inkDetail = ($tkInk['ink_color_mismatch'] ?? false)
+                        ? 'perbedaan warna tinta antar-klaster kata'
+                        : 'klaster goresan tinta jauh lebih pekat dibanding teks utama';
+                    $forensicReasons[] = "Anomali tinta OpenCV Lab/HSV ({$inkDetail}) (-8)";
+                    $temuan[] = "Detektor tinta OpenCV CIE Lab/HSV menemukan {$inkDetail} — indikasi kemungkinan penimpaan tulisan tangan/bolpoin.";
+                }
             }
         }
 
@@ -1330,12 +1457,12 @@ PROMPT;
         // Hard caps for critical deterministic findings
         if ($modeFisik === 'fotokopi') {
             $totalScore = min($totalScore, 69);
-            $temuan[] = 'Dokumen terdeteksi sebagai salinan fotokopi/hitam-putih sehingga keasliannya tidak dapat dinilai dari file ini.';
+            $temuan[] = 'Dokumen terdeteksi sebagai salinan fotokopi/hitam-putih sehingga status maksimal adalah MENCURIGAKAN (Perlu Verifikasi) dan tidak dapat dinyatakan ASLI.';
         }
         if (! $forensicAvailable) {
             $totalScore = min($totalScore, 74);
         }
-        if (($hasInkOverwrite || $hasTipex || $hasBrokenBg || $hasUnstampedPhoto) && ! $hasParafKoreksi) {
+        if (($hasInkOverwrite || $hasTipex || $hasBrokenBg || $hasUnstampedPhoto || $toolkitTipexSuspected || $toolkitGhostFlagged) && ! $hasParafKoreksi) {
             $totalScore = min($totalScore, $hasUnstampedPhoto ? 60 : 65);
         }
         if ($tteClaimNoSig || ($hasForeignFontInsertion && ! empty($foreignFontSnippets))) {
@@ -1358,7 +1485,7 @@ PROMPT;
         // 100% synced status derived directly from totalScore + hard conditions
         if ($kualitasGambar === 'buram_tidak_terbaca') {
             $status = DocumentScreening::STATUS_CANNOT_ASSESS;
-        } elseif ($totalScore >= 80) {
+        } elseif ($totalScore >= 80 && $modeFisik !== 'fotokopi') {
             $status = DocumentScreening::STATUS_NO_INDICATION;
         } elseif ($totalScore >= 50) {
             $status = DocumentScreening::STATUS_NEEDS_REVIEW;
@@ -1557,6 +1684,52 @@ PROMPT;
             ];
         }
 
+        if ($toolkitAvailable) {
+            $tkGhostStatus = (string) ($toolkit['jpeg_ghost']['status'] ?? 'not_applicable');
+            $kelengkapan[] = [
+                'key' => 'jpeg_ghost',
+                'label' => 'Riwayat Kompresi Ganda (JPEG Ghost)',
+                'status' => $toolkitGhostFlagged ? 'indikasi' : ($tkGhostStatus === 'ok' ? 'ok' : 'dilewati'),
+                'detail' => $toolkitGhostFlagged
+                    ? 'Terdeteksi area tempelan dengan riwayat kompresi berbeda (q='.($toolkit['jpeg_ghost']['details']['ghost_q'] ?? '?').')'
+                    : ($tkGhostStatus === 'ok' ? 'Tidak terdeteksi area JPEG ghost yang mencurigakan' : (string) ($toolkit['jpeg_ghost']['summary'] ?? 'Dilewati untuk non-JPEG')),
+            ];
+
+            $tkNoiseStatus = (string) ($toolkit['noise_map']['status'] ?? 'insufficient_data');
+            $kelengkapan[] = [
+                'key' => 'noise_map',
+                'label' => 'Peta Anomali Tekstur Lokal (Noise Map)',
+                'status' => $toolkitNoiseFlagged ? 'indikasi' : ($tkNoiseStatus === 'ok' ? 'ok' : 'dilewati'),
+                'detail' => $toolkitNoiseFlagged
+                    ? 'Terdeteksi area anomali tekstur lokal ('.round((float) ($toolkit['noise_map']['details']['region_pct'] ?? 0), 1).'% area)'
+                    : ($tkNoiseStatus === 'ok' ? 'Pola noise tekstur dokumen seragam' : (string) ($toolkit['noise_map']['summary'] ?? 'Data tekstur belum memadai')),
+            ];
+
+            $tkInkStatus = (string) ($toolkit['ink_tipex']['status'] ?? 'insufficient_data');
+            $kelengkapan[] = [
+                'key' => 'ink_tipex',
+                'label' => 'Deteksi Tip-Ex & Beda Tinta (Lab/HSV)',
+                'status' => ($toolkitTipexSuspected || $toolkitInkSuspected) ? 'indikasi' : ($tkInkStatus === 'ok' ? 'ok' : 'dilewati'),
+                'detail' => ($toolkitTipexSuspected || $toolkitInkSuspected)
+                    ? implode(' ', array_slice((array) ($toolkit['ink_tipex']['findings'] ?? ['Indikasi anomali bercak putih/tinta']), 0, 2))
+                    : ($tkInkStatus === 'ok' ? 'Tidak terdeteksi bercak tip-ex atau anomali kontras tinta' : 'Area teks belum memadai untuk cek tinta'),
+            ];
+
+            $tkC2pa = $toolkit['metadata_c2pa']['details']['c2pa'] ?? [];
+            $tkThumbMismatch = (bool) ($toolkit['metadata_c2pa']['details']['thumbnail_mismatch'] ?? false);
+            if ($tkThumbMismatch || ! empty($tkC2pa['present'])) {
+                $c2paTampered = (bool) ($tkC2pa['tampered'] ?? false);
+                $kelengkapan[] = [
+                    'key' => 'metadata_c2pa',
+                    'label' => 'Metadata Lanjutan (EXIF Thumbnail / C2PA)',
+                    'status' => ($tkThumbMismatch || $c2paTampered) ? 'indikasi' : 'ok',
+                    'detail' => $c2paTampered
+                        ? 'Hash C2PA tidak cocok (file diubah pasca-tandatangan)'
+                        : ($tkThumbMismatch ? 'Thumbnail EXIF berbeda dari gambar utama' : 'Manifest C2PA ditemukan & utuh'),
+                ];
+            }
+        }
+
         if ($pdfInc && ($pdfInc['checked'] ?? false)) {
             $incSuspicious = ($pdfInc['has_incremental_updates'] ?? false) && ! ($effectivePdfSig['has_signature'] ?? false);
             $kelengkapan[] = [
@@ -1685,6 +1858,17 @@ PROMPT;
                     'anomaly_score' => $anomaly,
                     'ela_skipped_reason' => $elaSkippedReason,
                     'metrics' => $forensicDb['metrics'] ?? [],
+                    'toolkit' => $toolkitAvailable ? [
+                        'available' => true,
+                        'elapsed_ms' => $toolkit['elapsed_ms'] ?? null,
+                        'flags' => $toolkit['flags'] ?? [],
+                        'ela_flagged' => (bool) ($toolkit['ela_toolkit']['flagged'] ?? false),
+                        'jpeg_ghost_flagged' => $toolkitGhostFlagged,
+                        'noise_map_flagged' => $toolkitNoiseFlagged,
+                        'tipex_suspected' => $toolkitTipexSuspected,
+                        'ink_anomaly_suspected' => $toolkitInkSuspected,
+                        'c2pa_present' => (bool) ($toolkit['metadata_c2pa']['details']['c2pa']['present'] ?? false),
+                    ] : ['available' => false],
                     'fallback_reason' => $forensicDb['fallback_reason'] ?? null,
                 ],
                 'consensus_ai3' => $ai3Data,
@@ -2218,9 +2402,9 @@ PROMPT;
         $startedAt = microtime(true);
 
         foreach ($models as $model) {
-            // Keep Gemini budget <= 26s so backup vision providers still have room within Nginx 60s timeout
-            if ((microtime(true) - $startedAt) > 26.0) {
-                $lastError = 'Batas waktu tunggu Gemini tercapai (26 detik).';
+            // Keep Gemini budget <= 22s so backup vision providers still have room within Nginx 60s timeout
+            if ((microtime(true) - $startedAt) > 22.0) {
+                $lastError = 'Batas waktu tunggu Gemini tercapai (22 detik).';
                 break;
             }
 
@@ -2228,8 +2412,8 @@ PROMPT;
             while ($attempts < 2) {
                 $attempts++;
 
-                if ((microtime(true) - $startedAt) > 26.0) {
-                    $lastError = 'Batas waktu tunggu Gemini tercapai (26 detik).';
+                if ((microtime(true) - $startedAt) > 22.0) {
+                    $lastError = 'Batas waktu tunggu Gemini tercapai (22 detik).';
                     break 2;
                 }
 
@@ -2243,8 +2427,8 @@ PROMPT;
                         ],
                     ];
 
-                    $resp = Http::timeout(14)
-                        ->connectTimeout(5)
+                    $resp = Http::timeout(12)
+                        ->connectTimeout(4)
                         ->withOptions(['force_ip_resolve' => 'v4'])
                         ->withHeaders(['x-goog-api-key' => $apiKey])
                         ->post("{$baseUrl}/v1beta/models/{$model}:generateContent", $payload);
@@ -2281,7 +2465,7 @@ PROMPT;
                     }
 
                     // Transient 503/429: wait briefly once before moving to next model
-                    if (in_array($status, [429, 503], true) && $attempts === 1 && (microtime(true) - $startedAt) < 20.0) {
+                    if (in_array($status, [429, 503], true) && $attempts === 1 && (microtime(true) - $startedAt) < 16.0) {
                         usleep(600_000);
 
                         continue;
@@ -2336,8 +2520,8 @@ PROMPT;
         $lastError = "Tidak ada respons dari {$providerLabel}.";
         foreach ($models as $model) {
             try {
-                $resp = Http::timeout(20)
-                    ->connectTimeout(5)
+                $resp = Http::timeout(14)
+                    ->connectTimeout(4)
                     ->withOptions(['force_ip_resolve' => 'v4'])
                     ->withToken($apiKey)
                     ->post($endpointUrl, [

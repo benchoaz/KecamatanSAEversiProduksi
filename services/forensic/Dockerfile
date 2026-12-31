@@ -17,7 +17,8 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY --chown=forensic:forensic forensic_service.py .
+COPY --chown=forensic:forensic forensic_service.py toolkit_cli.py ./
+COPY --chown=forensic:forensic toolkit ./toolkit
 
 USER forensic
 

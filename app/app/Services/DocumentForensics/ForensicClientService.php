@@ -50,7 +50,7 @@ class ForensicClientService
         }
 
         try {
-            $req = Http::timeout(20)
+            $req = Http::timeout(18)
                 ->connectTimeout(3)
                 ->acceptJson();
 
@@ -60,10 +60,10 @@ class ForensicClientService
             }
 
             $resp = $req->post($this->getBaseUrl().'/analyze', [
-                    'image_base64' => base64_encode($bytes),
-                    'return_ela_base64' => $wantElaHeatmap,
-                    'source_mime' => $sourceMime,
-                ]);
+                'image_base64' => base64_encode($bytes),
+                'return_ela_base64' => $wantElaHeatmap,
+                'source_mime' => $sourceMime,
+            ]);
 
             if (! $resp->successful()) {
                 Log::warning('[ForensicClient] Non-200 from forensic service', ['status' => $resp->status()]);
@@ -103,7 +103,7 @@ class ForensicClientService
         }
 
         try {
-            $req = Http::timeout(20)
+            $req = Http::timeout(10)
                 ->connectTimeout(3)
                 ->acceptJson();
 
@@ -179,6 +179,7 @@ class ForensicClientService
             ],
             'anomaly_score' => null,
             'metrics' => [],
+            'toolkit' => ['available' => false],
             'ela_heatmap_base64' => null,
         ];
     }

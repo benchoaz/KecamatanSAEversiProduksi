@@ -13,10 +13,15 @@ from __future__ import annotations
 import base64
 import hmac
 import io
+import json
 import os
 import re
+import subprocess
+import sys
+import tempfile
 import threading
 from collections import Counter
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
@@ -58,6 +63,9 @@ MAX_REQUEST_BODY_BYTES = 18 * 1024 * 1024  # 18 MB raw JSON body cap
 _ANALYZE_SEMAPHORE = threading.BoundedSemaphore(1)
 _FORENSIC_API_TOKEN = os.getenv("FORENSIC_API_TOKEN", "").strip()
 _BSRE_CA_BUNDLE_PATH = os.getenv("BSRE_CA_BUNDLE_PATH", "").strip()
+_TOOLKIT_CLI_PATH = Path(__file__).resolve().parent / "toolkit_cli.py"
+_TOOLKIT_CLI_TIMEOUT_SEC = int(os.getenv("FORENSIC_TOOLKIT_TIMEOUT", "10"))
+_TOOLKIT_MAX_DIM = int(os.getenv("FORENSIC_TOOLKIT_MAX_DIM", "1200"))
 
 
 def _load_ca_bundle() -> tuple[List[Any], List[Any]]:
@@ -123,7 +131,7 @@ class VerifyPdfRequest(BaseModel):
     pdf_base64: str
 
 
-def _load_image(req: AnalyzeRequest) -> np.ndarray:
+def _decode_request_bytes(req: AnalyzeRequest) -> bytes:
     b64 = req.image_base64.split(",", 1)[-1].strip()
     if not b64:
         raise HTTPException(status_code=400, detail="Empty image_base64 payload")
@@ -139,7 +147,10 @@ def _load_image(req: AnalyzeRequest) -> np.ndarray:
         raise HTTPException(status_code=400, detail="Empty image binary")
     if len(raw) > MAX_DECODED_BYTES:
         raise HTTPException(status_code=413, detail="Decoded image exceeds 12 MB limit")
+    return raw
 
+
+def _load_image_from_bytes(raw: bytes) -> np.ndarray:
     arr = np.frombuffer(raw, dtype=np.uint8)
     img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     if img is None:
@@ -150,6 +161,73 @@ def _load_image(req: AnalyzeRequest) -> np.ndarray:
         raise HTTPException(status_code=413, detail="Image resolution exceeds 25 MP safety limit")
 
     return img
+
+
+def _run_toolkit_cli(raw_bytes: bytes, source_mime: str, mode_fisik: bool) -> Dict[str, Any]:
+    """
+    Run lightweight headless `toolkit_cli.py` in a bounded subprocess so memory
+    is returned cleanly to the OS on completion (critical for 4 GB RAM VPS).
+    """
+    if not _TOOLKIT_CLI_PATH.is_file():
+        return {"available": False, "error": "toolkit_cli.py not found"}
+
+    mime_lower = (source_mime or "").lower()
+    if "png" in mime_lower:
+        suffix = ".png"
+    elif "webp" in mime_lower:
+        suffix = ".webp"
+    else:
+        suffix = ".jpg"
+
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="bsae_fk_", suffix=suffix, delete=False) as tf:
+            tf.write(raw_bytes)
+            tmp_path = tf.name
+
+        cmd = [
+            sys.executable,
+            str(_TOOLKIT_CLI_PATH),
+            tmp_path,
+            "--source-mime",
+            source_mime or "image/jpeg",
+            "--max-dim",
+            str(_TOOLKIT_MAX_DIM),
+        ]
+        if mode_fisik:
+            cmd.append("--mode-fisik")
+
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=_TOOLKIT_CLI_TIMEOUT_SEC,
+            check=False,
+        )
+        stdout = (proc.stdout or "").strip()
+        if not stdout:
+            return {
+                "available": False,
+                "error": f"toolkit_cli empty output (rc={proc.returncode}): {(proc.stderr or '')[:200]}",
+            }
+        data = json.loads(stdout)
+        if not isinstance(data, dict):
+            return {"available": False, "error": "toolkit_cli returned non-object JSON"}
+        return data
+    except subprocess.TimeoutExpired:
+        return {"available": False, "timed_out": True, "error": f"toolkit_cli timeout after {_TOOLKIT_CLI_TIMEOUT_SEC}s"}
+    except Exception as exc:
+        return {"available": False, "error": str(exc)[:200]}
+    finally:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
+def _load_image(req: AnalyzeRequest) -> np.ndarray:
+    return _load_image_from_bytes(_decode_request_bytes(req))
 
 
 def _resize_cap(img: np.ndarray, max_dim: int = MAX_DIMENSION) -> np.ndarray:
@@ -744,6 +822,7 @@ def health() -> Dict[str, Any]:
         "has_zbar": HAS_ZBAR,
         "has_pyhanko": HAS_PYHANKO,
         "has_bsre_ca_bundle": bool(_TRUST_ROOTS),
+        "has_toolkit_cli": _TOOLKIT_CLI_PATH.is_file(),
     }
 
 
@@ -804,7 +883,8 @@ def analyze(
 
 
 def _run_analyze(req: AnalyzeRequest) -> Dict[str, Any]:
-    raw_img = _load_image(req)
+    raw_bytes = _decode_request_bytes(req)
+    raw_img = _load_image_from_bytes(raw_bytes)
     img = _resize_cap(raw_img, MAX_DIMENSION)
     h, w = img.shape[:2]
 
@@ -813,6 +893,7 @@ def _run_analyze(req: AnalyzeRequest) -> Dict[str, Any]:
 
     source_mime = (req.source_mime or "").strip().lower()
     ela_skipped_reason: Optional[str] = None
+    toolkit_result: Dict[str, Any] = {"available": False}
 
     if source_mime == "application/pdf":
         # Vector PDFs (e.g. SIAK KK/Akta monochrome TTE) should not run JPEG ELA or photocopy box heuristics,
@@ -853,10 +934,16 @@ def _run_analyze(req: AnalyzeRequest) -> Dict[str, Any]:
 
         # Lightweight ORB Copy-Move (clone region) check for color raster images (JPEG/PNG/WebP)
         forensic.update(_analyze_copy_move(img))
+
+        # Run lightweight headless Forensic-Image-Analysis-Toolkit CLI + OpenCV Lab/HSV Tip-Ex/Ink
+        toolkit_result = _run_toolkit_cli(raw_bytes, source_mime, mode_fisik=False)
     else:
         forensic = _analyze_photocopy_tampering(img)
         anomaly_score = forensic["photocopy_tamper_score"]
         ela_b64 = None
+
+        # Run toolkit CLI in photocopy mode (Noise Map + Metadata/C2PA + Tip-Ex/Ink density)
+        toolkit_result = _run_toolkit_cli(raw_bytes, source_mime, mode_fisik=True)
 
     return {
         "success": True,
@@ -866,5 +953,6 @@ def _run_analyze(req: AnalyzeRequest) -> Dict[str, Any]:
         "anomaly_score": anomaly_score,
         "ela_skipped_reason": ela_skipped_reason,
         "metrics": forensic,
+        "toolkit": toolkit_result,
         "ela_heatmap_base64": ela_b64,
     }
