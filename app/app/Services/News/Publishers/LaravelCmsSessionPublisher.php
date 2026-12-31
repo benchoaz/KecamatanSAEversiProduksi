@@ -198,10 +198,19 @@ class LaravelCmsSessionPublisher implements NewsPublisherInterface
                 ];
             }
 
+            $remoteUrl = $this->resolvePublishedUrl(
+                $body,
+                $finalUrl,
+                $berita,
+                $target,
+                (string) $actionValue,
+                $config
+            );
+
             return [
                 'success' => true,
                 'status' => NewsDistributionLog::STATUS_PUBLISHED,
-                'remote_url' => $finalUrl ?: $this->buildUrl($target->base_url, '/cms/berita'),
+                'remote_url' => $remoteUrl,
                 'response_excerpt' => "Berhasil dikirim ({$actionValue}) ke {$storeUrl} (HTTP {$storeResp->status()}).",
             ];
         } catch (\Throwable $e) {
@@ -226,7 +235,7 @@ class LaravelCmsSessionPublisher implements NewsPublisherInterface
             ];
         }
 
-        $jar = new CookieJar();
+        $jar = new CookieJar;
         $loginUrl = $this->buildUrl($target->base_url, $target->login_path ?: '/cms/login');
 
         $getLogin = $this->makeClient($jar, $target)->get($loginUrl);
@@ -289,6 +298,7 @@ class LaravelCmsSessionPublisher implements NewsPublisherInterface
                 'cookies' => $jar,
                 'verify' => $verifySsl,
                 'allow_redirects' => ['max' => 5, 'track_redirects' => true],
+                'force_ip_resolve' => 'v4',
             ])
             ->withHeaders([
                 'User-Agent' => 'KecamatanSAE-NewsPublisher/1.0',
@@ -456,5 +466,110 @@ class LaravelCmsSessionPublisher implements NewsPublisherInterface
         }
 
         return mb_substr(implode(' | ', $messages), 0, 500);
+    }
+
+    /**
+     * Tentukan URL publik berita setelah submit CMS sukses.
+     * CMS Laravel umumnya redirect ke halaman index admin (/cms/berita), bukan ke URL publik (/berita/{slug}).
+     */
+    protected function resolvePublishedUrl(
+        string $body,
+        string $finalUrl,
+        Berita $berita,
+        NewsDistributionTarget $target,
+        string $actionValue,
+        array $config = []
+    ): string {
+        $fallbackUrl = $finalUrl ?: $this->buildUrl($target->base_url, '/cms/berita');
+
+        if (strtolower(trim($actionValue)) === 'draft') {
+            return $fallbackUrl;
+        }
+
+        $publicPathPrefix = '/'.trim((string) ($config['public_path_prefix'] ?? 'berita'), '/');
+        $expectedSlug = Str::slug((string) $berita->judul);
+
+        if ($expectedSlug !== '') {
+            $extracted = $this->extractPublicArticleUrlFromHtml($body, $target->base_url, $publicPathPrefix, $expectedSlug);
+            if ($extracted !== null) {
+                return $extracted;
+            }
+        }
+
+        if ($finalUrl !== '' && ! $this->isCmsAdminUrl($finalUrl, $target)) {
+            return $finalUrl;
+        }
+
+        if ($expectedSlug !== '') {
+            return $this->buildUrl($target->base_url, "{$publicPathPrefix}/{$expectedSlug}");
+        }
+
+        return $fallbackUrl;
+    }
+
+    protected function extractPublicArticleUrlFromHtml(
+        string $html,
+        string $baseUrl,
+        string $publicPathPrefix,
+        string $expectedSlug
+    ): ?string {
+        if ($html === '' || $expectedSlug === '') {
+            return null;
+        }
+
+        $targetHost = strtolower((string) parse_url($baseUrl, PHP_URL_HOST));
+        if (! preg_match_all('/href=["\']([^"\']+)["\']/i', $html, $matches)) {
+            return null;
+        }
+
+        $normalizedPrefix = strtolower(rtrim($publicPathPrefix, '/')).'/';
+        $normalizedSlug = strtolower($expectedSlug);
+
+        foreach ($matches[1] as $rawHref) {
+            $href = trim(html_entity_decode($rawHref));
+            if ($href === '' || Str::startsWith($href, ['#', 'javascript:', 'mailto:', 'tel:'])) {
+                continue;
+            }
+
+            $candidate = Str::startsWith($href, ['http://', 'https://'])
+                ? $href
+                : $this->buildUrl($baseUrl, $href);
+
+            $host = strtolower((string) parse_url($candidate, PHP_URL_HOST));
+            if ($targetHost !== '' && $host !== $targetHost) {
+                continue;
+            }
+
+            $path = strtolower((string) parse_url($candidate, PHP_URL_PATH));
+            if (Str::startsWith($path, '/cms/') || $path === '/cms') {
+                continue;
+            }
+
+            if (Str::startsWith($path, $normalizedPrefix)) {
+                $slugSegment = trim(substr($path, strlen($normalizedPrefix)), '/');
+                if ($slugSegment === $normalizedSlug || Str::startsWith($slugSegment, $normalizedSlug.'-')) {
+                    return $candidate;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    protected function isCmsAdminUrl(string $url, NewsDistributionTarget $target): bool
+    {
+        $path = '/'.trim(strtolower((string) parse_url($url, PHP_URL_PATH)), '/');
+        if ($path === '/cms' || Str::startsWith($path, '/cms/')) {
+            return true;
+        }
+
+        foreach ([$target->login_path, $target->create_path, $target->store_path] as $cmsPath) {
+            $normalized = '/'.trim(strtolower((string) $cmsPath), '/');
+            if ($normalized !== '/' && $path === $normalized) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
