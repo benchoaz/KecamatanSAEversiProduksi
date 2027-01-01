@@ -348,7 +348,7 @@
                             <span class="text-slate-300">—</span>
                         @endif
                     </td>
-                    <td class="px-4 py-3 text-center text-slate-400">{{ $desa->luas_wilayah ? number_format($desa->luas_wilayah, 2) : '—' }}</td>
+                    <td class="px-4 py-3 text-center text-slate-600 font-medium">{{ (float) $desa->luas_wilayah > 0 ? number_format((float) $desa->luas_wilayah, 2) : '—' }}</td>
                 </tr>
                 @endforeach
             </tbody>

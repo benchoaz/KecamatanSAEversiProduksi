@@ -3339,59 +3339,138 @@
                 attribution: '&copy; OpenStreetMap contributors'
             }).addTo(map);
 
-            const activeRegionName = "{{ strtoupper(appProfile()->region_name) }}";
-            const geoBaseDir = "/data/geo";
-            const getGeoName = (props) => (props.NM_KEC || props.nm_kecamatan || props.name || props.NAMOBJ || props.village_name || "").toUpperCase();
+            const activeRegionName = @json(strtoupper((string) appProfile()->region_name));
+            const geoLayerUrls = @json($geoLayerUrls ?? ['kecamatan' => '/data/geo/layer_kecamatan.geojson', 'desa' => '/data/geo/layer_desa.geojson', 'poi' => '/data/geo/layer_poi.geojson']);
 
-            fetch(`${geoBaseDir}/layer_kecamatan.geojson`)
-                .then(res => res.json())
-                .then(data => {
-                    const filteredFeatures = data.features.filter(f => {
-                        const featName = getGeoName(f.properties);
-                        return featName.includes(activeRegionName) || activeRegionName.includes(featName);
-                    });
-                    const renderData = filteredFeatures.length > 0 ? { ...data, features: filteredFeatures } : data;
-                    L.geoJSON(renderData, { style: { color: '#0d9488', weight: 15, opacity: 0.05, fill: false, interactive: false } }).addTo(map);
-                    L.geoJSON(renderData, { style: { color: '#1e293b', weight: 4, opacity: 0.8, dashArray: '1, 12', lineCap: 'round', fill: false, interactive: false } }).addTo(map);
-                    if (filteredFeatures.length > 0) {
-                        initialBounds = L.geoJSON(renderData).getBounds();
-                        map.fitBounds(initialBounds, { padding: [100, 100] });
-                    }
-                }).catch(e => {});
+            const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;',
+            }[ch]));
+
+            const isSafeHttpUrl = (url) => {
+                if (!url || typeof url !== 'string') return false;
+                try {
+                    const parsed = new URL(url, window.location.origin);
+                    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+                } catch (_) {
+                    return false;
+                }
+            };
+
+            const normalizeGeoKey = (val) => String(val ?? '')
+                .replace(/^(desa|kelurahan|kecamatan|kec\.?)\s+/i, '')
+                .replace(/[^a-z0-9]/gi, '')
+                .toLowerCase();
+
+            const getGeoName = (props) => String(
+                props?.nama_desa || props?.name || props?.T_DESA || props?.WADMKD ||
+                props?.T_KEC || props?.WADMKC || props?.NM_KEC || props?.nm_kecamatan ||
+                props?.NAMOBJ || props?.village_name || props?.NAME || ''
+            ).trim().toUpperCase();
+
+            const villageLookup = { byCode: {}, byName: {} };
+            @foreach($desas as $desa)
+                {
+                    const meta = @json([
+                        'kode_desa' => (string) ($desa->kode_desa ?? ''),
+                        'name' => (string) $desa->nama_desa,
+                        'website' => (string) ($desa->website ?? ''),
+                        'luas_wilayah' => (float) ($desa->luas_wilayah ?? 0),
+                    ]);
+                    if (meta.kode_desa) villageLookup.byCode[meta.kode_desa] = meta;
+                    villageLookup.byName[normalizeGeoKey(meta.name)] = meta;
+                }
+            @endforeach
+
+            const findVillageMeta = (props) => {
+                const code = String(props?.kode_desa || props?.KDEPUM || '').trim();
+                if (code && villageLookup.byCode[code]) return villageLookup.byCode[code];
+                return villageLookup.byName[normalizeGeoKey(getGeoName(props))] || null;
+            };
+
+            if (geoLayerUrls.kecamatan) {
+                fetch(geoLayerUrls.kecamatan)
+                    .then(res => res.ok ? res.json() : null)
+                    .then(data => {
+                        if (!data || !Array.isArray(data.features)) return;
+                        const filteredFeatures = data.features.filter(f => {
+                            const featName = getGeoName(f.properties);
+                            if (!featName || !activeRegionName) return false;
+                            return featName.includes(activeRegionName) || activeRegionName.includes(featName);
+                        });
+                        const renderData = filteredFeatures.length > 0 ? { ...data, features: filteredFeatures } : data;
+                        L.geoJSON(renderData, { style: { color: '#0d9488', weight: 15, opacity: 0.05, fill: false, interactive: false } }).addTo(map);
+                        L.geoJSON(renderData, { style: { color: '#1e293b', weight: 4, opacity: 0.8, dashArray: '1, 12', lineCap: 'round', fill: false, interactive: false } }).addTo(map);
+                        if (filteredFeatures.length > 0) {
+                            initialBounds = L.geoJSON(renderData).getBounds();
+                            map.fitBounds(initialBounds, { padding: [100, 100] });
+                        }
+                    }).catch(() => {});
+            }
 
             let desaLayer;
-            fetch(`${geoBaseDir}/layer_desa.geojson`)
-                .then(res => res.json())
-                .then(data => {
-                    desaLayer = L.geoJSON(data, {
-                        style: (f) => ({ fillColor: villageColors[data.features.indexOf(f) % villageColors.length], fillOpacity: 0.25, color: 'white', weight: 1.5, className: 'premium-desa-path' }),
-                        onEachFeature: (feature, layer) => {
-                            const nama = getGeoName(feature.properties);
-                            const slug = nama.toLowerCase().replace(/\s+/g, '');
-                            layer.on({
-                                mouseover: (e) => {
-                                    e.target.setStyle({ fillOpacity: 0.6, weight: 3, color: '#fff', fillColor: '#0d9488' });
-                                    layer.bindTooltip(`<div class="px-3 py-2 text-center"><p class="text-[8px] font-bold text-teal-400 uppercase tracking-widest mb-0.5">Wilayah Desa</p><p class="text-sm font-black text-white mb-1.5">${nama}</p></div>`, { sticky: true, className: 'premium-tooltip', direction: 'top', offset: [0, -10] }).openTooltip();
-                                    e.target.bringToFront();
-                                },
-                                mouseout: (e) => desaLayer.resetStyle(e.target),
-                                click: (e) => { e.originalEvent.stopPropagation(); map.flyToBounds(e.target.getBounds(), { padding: [80, 80], duration: 1.2 }); },
-                                dblclick: (e) => { e.originalEvent.stopPropagation(); window.open(`https://${slug}.tatadesa.com`, '_blank'); }
-                            });
+            if (geoLayerUrls.desa) {
+                fetch(geoLayerUrls.desa)
+                    .then(res => res.ok ? res.json() : null)
+                    .then(data => {
+                        if (!data || !Array.isArray(data.features)) return;
+                        desaLayer = L.geoJSON(data, {
+                            style: (f) => ({ fillColor: villageColors[data.features.indexOf(f) % villageColors.length], fillOpacity: 0.25, color: 'white', weight: 1.5, className: 'premium-desa-path' }),
+                            onEachFeature: (feature, layer) => {
+                                const props = feature.properties || {};
+                                const meta = findVillageMeta(props);
+                                const nama = (meta?.name || getGeoName(props) || 'DESA').toUpperCase();
+                                const areaKm2 = Number(props.luaskm2 || props.luas_km2 || meta?.luas_wilayah || 0);
+                                const areaHtml = areaKm2 > 0
+                                    ? `<p class="text-[10px] font-semibold text-slate-300 mb-0">${escapeHtml(areaKm2.toFixed(2))} km²</p>`
+                                    : '';
+                                layer.on({
+                                    mouseover: (e) => {
+                                        e.target.setStyle({ fillOpacity: 0.6, weight: 3, color: '#fff', fillColor: '#0d9488' });
+                                        layer.bindTooltip(`<div class="px-3 py-2 text-center"><p class="text-[8px] font-bold text-teal-400 uppercase tracking-widest mb-0.5">Wilayah Desa</p><p class="text-sm font-black text-white mb-0.5">${escapeHtml(nama)}</p>${areaHtml}</div>`, { sticky: true, className: 'premium-tooltip', direction: 'top', offset: [0, -10] }).openTooltip();
+                                        e.target.bringToFront();
+                                    },
+                                    mouseout: (e) => desaLayer.resetStyle(e.target),
+                                    click: (e) => { e.originalEvent.stopPropagation(); map.flyToBounds(e.target.getBounds(), { padding: [80, 80], duration: 1.2 }); },
+                                    dblclick: (e) => {
+                                        e.originalEvent.stopPropagation();
+                                        const targetUrl = meta?.website || '';
+                                        if (isSafeHttpUrl(targetUrl)) {
+                                            window.open(targetUrl, '_blank', 'noopener,noreferrer');
+                                        }
+                                    }
+                                });
+                            }
+                        }).addTo(map);
+                        if (!desaLayer.getBounds().isEmpty()) {
+                            if (!initialBounds) initialBounds = desaLayer.getBounds();
+                            map.fitBounds(desaLayer.getBounds(), { padding: [60, 60] });
                         }
-                    }).addTo(map);
-                    if (!desaLayer.getBounds().isEmpty()) {
-                        if (!initialBounds) initialBounds = desaLayer.getBounds();
-                        map.fitBounds(desaLayer.getBounds(), { padding: [60, 60] });
-                    }
-                }).catch(e => {});
+                    }).catch(() => {});
+            }
 
-            fetch(`${geoBaseDir}/layer_poi.geojson`).then(res => res.json()).then(data => {
-                L.geoJSON(data, {
-                    pointToLayer: (feature, latlng) => L.marker(latlng, { icon: L.divIcon({ className: 'poi-pulse-wrapper', html: `<div class="pulse-ring"></div><div class="pulse-core shadow-2xl"><i class="fas fa-university"></i></div><div class="poi-label">${feature.properties.name}</div>`, iconSize: [40, 40], iconAnchor: [20, 20] }) }),
-                    onEachFeature: (feature, layer) => { layer.on('click', () => window.open(feature.properties.map_url, '_blank')); }
-                }).addTo(map);
-            }).catch(e => {});
+            if (geoLayerUrls.poi) {
+                fetch(geoLayerUrls.poi)
+                    .then(res => res.ok ? res.json() : null)
+                    .then(data => {
+                        if (!data || !Array.isArray(data.features)) return;
+                        L.geoJSON(data, {
+                            pointToLayer: (feature, latlng) => {
+                                const poiName = escapeHtml(feature.properties?.name || 'Lokasi');
+                                return L.marker(latlng, { icon: L.divIcon({ className: 'poi-pulse-wrapper', html: `<div class="pulse-ring"></div><div class="pulse-core shadow-2xl"><i class="fas fa-university"></i></div><div class="poi-label">${poiName}</div>`, iconSize: [40, 40], iconAnchor: [20, 20] }) });
+                            },
+                            onEachFeature: (feature, layer) => {
+                                const mapUrl = feature.properties?.map_url || '';
+                                if (isSafeHttpUrl(mapUrl)) {
+                                    layer.on('click', () => window.open(mapUrl, '_blank', 'noopener,noreferrer'));
+                                }
+                            }
+                        }).addTo(map);
+                    }).catch(() => {});
+            }
         }); // End DOMContentLoaded wrapper
     </script>
 

@@ -269,6 +269,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
 
         Route::get('/settings/geospasial', [GeospasialWilayahController::class, 'index'])->name('settings.geospasial');
         Route::post('/settings/geospasial/upload', [GeospasialWilayahController::class, 'upload'])->name('settings.geospasial.upload');
+        Route::post('/settings/geospasial/sync-areas', [GeospasialWilayahController::class, 'syncAreas'])->name('settings.geospasial.sync-areas');
+        Route::delete('/settings/geospasial/{type}', [GeospasialWilayahController::class, 'destroy'])->name('settings.geospasial.destroy');
 
         // Pelayanan / Public Service Settings
         Route::get('/settings/pelayanan', [ApplicationProfileController::class, 'pelayananSettings'])->name('settings.pelayanan');

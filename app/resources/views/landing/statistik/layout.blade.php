@@ -234,94 +234,146 @@
                 attribution: '&copy; OpenStreetMap contributors'
             }).addTo(map);
 
-            const geoBaseDir = "/data/geo";
-            const activeRegionName = "{{ strtoupper(appProfile()->region_name) }}";
+            const geoLayerUrls = @json($geoLayerUrls ?? ['kecamatan' => '/data/geo/layer_kecamatan.geojson', 'desa' => '/data/geo/layer_desa.geojson', 'poi' => '/data/geo/layer_poi.geojson']);
+            const activeRegionName = @json(strtoupper((string) appProfile()->region_name));
+
+            const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;',
+            }[ch]));
+
+            const isSafeHttpUrl = (url) => {
+                if (!url || typeof url !== 'string') return false;
+                try {
+                    const parsed = new URL(url, window.location.origin);
+                    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+                } catch (_) {
+                    return false;
+                }
+            };
+
+            const normalizeGeoKey = (val) => String(val ?? '')
+                .replace(/^(desa|kelurahan|kecamatan|kec\.?)\s+/i, '')
+                .replace(/[^a-z0-9]/gi, '')
+                .toLowerCase();
 
             // Helper to find name in properties
-            const getGeoName = (props) => (props.name || props.NAMOBJ || props.village_name || props.NAME || "").toUpperCase();
+            const getGeoName = (props) => String(
+                props?.nama_desa || props?.name || props?.T_DESA || props?.WADMKD ||
+                props?.T_KEC || props?.WADMKC || props?.NM_KEC || props?.nm_kecamatan ||
+                props?.NAMOBJ || props?.village_name || props?.NAME || ''
+            ).trim().toUpperCase();
 
-            // Website Mapping from Database
-            const villageUrls = {
-                @foreach($desas as $desa)
-                    "{{ strtoupper($desa->nama_desa) }}": "{{ $desa->website ?? '#' }}",
-                @endforeach
+            // Village Metadata Mapping from Database
+            const villageLookup = { byCode: {}, byName: {} };
+            @foreach($desas as $desa)
+                {
+                    const meta = @json([
+                        'kode_desa' => (string) ($desa->kode_desa ?? ''),
+                        'name' => (string) $desa->nama_desa,
+                        'website' => (string) ($desa->website ?? ''),
+                        'luas_wilayah' => (float) ($desa->luas_wilayah ?? 0),
+                    ]);
+                    if (meta.kode_desa) villageLookup.byCode[meta.kode_desa] = meta;
+                    villageLookup.byName[normalizeGeoKey(meta.name)] = meta;
+                }
+            @endforeach
+
+            const findVillageMeta = (props) => {
+                const code = String(props?.kode_desa || props?.KDEPUM || '').trim();
+                if (code && villageLookup.byCode[code]) return villageLookup.byCode[code];
+                return villageLookup.byName[normalizeGeoKey(getGeoName(props))] || null;
             };
 
             // Layer 1: Kecamatan Boundary
-            fetch(`${geoBaseDir}/layer_kecamatan.geojson`)
-                .then(res => res.json())
-                .then(data => {
-                    const filtered = data.features.filter(f => {
-                        const name = getGeoName(f.properties);
-                        return name.includes(activeRegionName) || activeRegionName.includes(name);
-                    });
-                    const renderData = filtered.length > 0 ? { ...data, features: filtered } : data;
-                    
-                    L.geoJSON(renderData, {
-                        style: { color: '#0f766e', weight: 4, opacity: 0.8, dashArray: '1, 10', fill: false, interactive: false }
-                    }).addTo(map);
+            if (geoLayerUrls.kecamatan) {
+                fetch(geoLayerUrls.kecamatan)
+                    .then(res => res.ok ? res.json() : null)
+                    .then(data => {
+                        if (!data || !Array.isArray(data.features)) return;
+                        const filtered = data.features.filter(f => {
+                            const name = getGeoName(f.properties);
+                            if (!name || !activeRegionName) return false;
+                            return name.includes(activeRegionName) || activeRegionName.includes(name);
+                        });
+                        const renderData = filtered.length > 0 ? { ...data, features: filtered } : data;
+                        
+                        L.geoJSON(renderData, {
+                            style: { color: '#0f766e', weight: 4, opacity: 0.8, dashArray: '1, 10', fill: false, interactive: false }
+                        }).addTo(map);
 
-                    if (filtered.length > 0) {
-                        initialBounds = L.geoJSON(renderData).getBounds();
-                        map.fitBounds(initialBounds, { padding: [50, 50] });
-                    }
-                });
+                        if (filtered.length > 0) {
+                            initialBounds = L.geoJSON(renderData).getBounds();
+                            map.fitBounds(initialBounds, { padding: [50, 50] });
+                        }
+                    }).catch(() => {});
+            }
 
             // Layer 2: Village Boundaries
-            fetch(`${geoBaseDir}/layer_desa.geojson`)
-                .then(res => res.json())
-                .then(data => {
-                    L.geoJSON(data, {
-                        style: function (feature) {
-                            const idx = data.features.indexOf(feature) % villageColors.length;
-                            return { fillColor: villageColors[idx], weight: 2, opacity: 1, color: 'white', fillOpacity: 0.4 };
-                        },
-                        onEachFeature: function (feature, layer) {
-                            const name = getGeoName(feature.properties);
-                            // Always use tatadesa.com pattern (lowercase, no spaces)
-                            const slug = name.toLowerCase().replace(/\s+/g, '');
-                            const url = `https://${slug}.tatadesa.com`;
+            if (geoLayerUrls.desa) {
+                fetch(geoLayerUrls.desa)
+                    .then(res => res.ok ? res.json() : null)
+                    .then(data => {
+                        if (!data || !Array.isArray(data.features)) return;
+                        L.geoJSON(data, {
+                            style: function (feature) {
+                                const idx = data.features.indexOf(feature) % villageColors.length;
+                                return { fillColor: villageColors[idx], weight: 2, opacity: 1, color: 'white', fillOpacity: 0.4 };
+                            },
+                            onEachFeature: function (feature, layer) {
+                                const props = feature.properties || {};
+                                const meta = findVillageMeta(props);
+                                const name = (meta?.name || getGeoName(props) || 'DESA').toUpperCase();
+                                const areaKm2 = Number(props.luaskm2 || props.luas_km2 || meta?.luas_wilayah || 0);
+                                const areaSuffix = areaKm2 > 0 ? `<br><span class="text-[8px] font-bold text-teal-700">${escapeHtml(areaKm2.toFixed(2))} km²</span>` : '';
+                                const url = meta?.website || '';
 
-                            // Permanent Label
-                            layer.bindTooltip(`<span class="font-black text-[9px] uppercase tracking-tighter text-slate-700">${name}</span>`, {
-                                permanent: true,
-                                direction: 'center',
-                                className: 'village-label-tooltip'
-                            });
+                                // Permanent Label
+                                layer.bindTooltip(`<span class="font-black text-[9px] uppercase tracking-tighter text-slate-700">${escapeHtml(name)}</span>${areaSuffix}`, {
+                                    permanent: true,
+                                    direction: 'center',
+                                    className: 'village-label-tooltip'
+                                });
 
-                            // Disable any default popup
-                            layer.unbindPopup();
+                                // Disable any default popup
+                                layer.unbindPopup();
 
-                            layer.on({
-                                click: (e) => {
-                                    // Prevent any popup from opening
-                                    e.originalEvent.stopPropagation();
-                                    map.flyToBounds(e.target.getBounds(), {
-                                        padding: [80, 80],
-                                        duration: 1.2
-                                    });
-                                },
-                                dblclick: (e) => {
-                                    e.originalEvent.stopPropagation();
-                                    window.open(url, '_blank');
-                                },
-                                mouseover: (e) => {
-                                    const l = e.target;
-                                    l.setStyle({ fillOpacity: 0.7, weight: 3 });
-                                },
-                                mouseout: (e) => {
-                                    const l = e.target;
-                                    l.setStyle({ fillOpacity: 0.4, weight: 2 });
-                                }
-                            });
-                        }
-                    }).addTo(map);
+                                layer.on({
+                                    click: (e) => {
+                                        // Prevent any popup from opening
+                                        e.originalEvent.stopPropagation();
+                                        map.flyToBounds(e.target.getBounds(), {
+                                            padding: [80, 80],
+                                            duration: 1.2
+                                        });
+                                    },
+                                    dblclick: (e) => {
+                                        e.originalEvent.stopPropagation();
+                                        if (isSafeHttpUrl(url)) {
+                                            window.open(url, '_blank', 'noopener,noreferrer');
+                                        }
+                                    },
+                                    mouseover: (e) => {
+                                        const l = e.target;
+                                        l.setStyle({ fillOpacity: 0.7, weight: 3 });
+                                    },
+                                    mouseout: (e) => {
+                                        const l = e.target;
+                                        l.setStyle({ fillOpacity: 0.4, weight: 2 });
+                                    }
+                                });
+                            }
+                        }).addTo(map);
 
-                    // Close any existing popups when clicking the map
-                    map.on('popupopen', function(e) {
-                        map.closePopup();
-                    });
-                });
+                        // Close any existing popups when clicking the map
+                        map.on('popupopen', function() {
+                            map.closePopup();
+                        });
+                    }).catch(() => {});
+            }
 
             // Marker Sync from Database
             const villageMarkers = L.featureGroup();

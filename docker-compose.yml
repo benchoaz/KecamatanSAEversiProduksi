@@ -80,6 +80,7 @@ services:
       - ./app/resources/views:/var/www/resources/views:ro
       - ./app/database/migrations:/var/www/database/migrations:ro
       - ./app/public/build:/var/www/public/build:ro
+      - ./app/public/data:/var/www/public/data:ro
       - ./app/storage:/var/www/storage:rw
       - ./app/.env:/var/www/.env:ro
     networks:

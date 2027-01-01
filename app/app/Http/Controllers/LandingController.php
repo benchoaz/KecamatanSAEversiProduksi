@@ -12,6 +12,7 @@ use App\Models\Umkm;
 use App\Models\UmkmLocal;
 use App\Services\ApplicationProfileService;
 use App\Services\Economy\SembakoQueryService;
+use App\Services\Geospatial\GeoJsonLayerService;
 use App\Support\ModelCache;
 use Illuminate\Support\Facades\Cache;
 
@@ -68,6 +69,7 @@ class LandingController extends Controller
 
         // Data Harga Bahan Pokok Harian (di-cache Redis, non-blocking)
         $sembakoMonitor = app(SembakoQueryService::class)->getHomepageMonitorData();
+        $geoLayerUrls = app(GeoJsonLayerService::class)->getPublicLayerUrls();
 
         return view('landing', compact(
             'publicAnnouncements',
@@ -81,6 +83,7 @@ class LandingController extends Controller
             'officialUmkms',
             'featuredProducts',
             'sembakoMonitor',
+            'geoLayerUrls',
             'heroBg',
             'bgOpacity',
             'bgBlur',
@@ -286,6 +289,7 @@ class LandingController extends Controller
         return [
             'desas' => $desas,
             'demografiStats' => $demografiStats,
+            'geoLayerUrls' => app(GeoJsonLayerService::class)->getPublicLayerUrls(),
             'publicAnnouncements' => $publicAnnouncements,
             'heroBg' => $heroBg,
             'bgOpacity' => $bgOpacity,
