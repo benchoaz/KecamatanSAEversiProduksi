@@ -172,11 +172,11 @@
             <div class="flex flex-col sm:flex-row items-center gap-2 sm:gap-4 text-center sm:text-left">
                 <p>&copy; {{ date('Y') }} Pemerintah {{ $regionFull }}, Kabupaten Probolinggo.</p>
                 <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-                    <a href="{{ route('legal.privacy') }}" class="text-slate-200 hover:text-white underline underline-offset-4 transition-colors">
+                    <a href="{{ route('legal.privacy') }}" class="text-slate-200 hover:text-white no-underline transition-colors">
                         Kebijakan Privasi (Privacy Policy)
                     </a>
                     <span class="text-slate-600" aria-hidden="true">&middot;</span>
-                    <a href="{{ route('legal.terms') }}" class="text-slate-200 hover:text-white underline underline-offset-4 transition-colors">
+                    <a href="{{ route('legal.terms') }}" class="text-slate-200 hover:text-white no-underline transition-colors">
                         Ketentuan Layanan (Terms of Service)
                     </a>
                 </div>
