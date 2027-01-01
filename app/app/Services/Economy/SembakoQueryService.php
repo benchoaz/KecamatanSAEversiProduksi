@@ -307,8 +307,8 @@ class SembakoQueryService
             'categories' => $grouped,
             'all_items' => $allItems,
             'total_count' => count($allItems),
-            'up_count' => count(array_filter($featured, fn (array $i) => $i['trend'] === CommodityPrice::TREND_UP)),
-            'down_count' => count(array_filter($featured, fn (array $i) => $i['trend'] === CommodityPrice::TREND_DOWN)),
+            'up_count' => count(array_filter($allItems, fn (array $i) => $i['trend'] === CommodityPrice::TREND_UP)),
+            'down_count' => count(array_filter($allItems, fn (array $i) => $i['trend'] === CommodityPrice::TREND_DOWN)),
         ];
     }
 }

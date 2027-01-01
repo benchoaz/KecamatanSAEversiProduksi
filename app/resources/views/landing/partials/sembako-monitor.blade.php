@@ -22,20 +22,19 @@
                         Indeks Harga Konsumen Harian
                     </span>
                     <span class="text-slate-300" aria-hidden="true">&middot;</span>
-                    <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold {{ ($monitor['is_fresh'] ?? true) ? 'text-emerald-800 bg-emerald-50 border-emerald-200' : 'text-amber-800 bg-amber-50 border-amber-200' }} border px-2 py-0.5 rounded">
-                        <span class="w-1.5 h-1.5 rounded-full {{ ($monitor['is_fresh'] ?? true) ? 'bg-emerald-600' : 'bg-amber-600' }}"></span>
-                        {{ $monitor['freshness_label'] }}
+                    <span class="inline-flex items-center text-[11px] font-semibold {{ ($monitor['is_fresh'] ?? true) ? 'text-emerald-800 bg-emerald-50 border-emerald-200' : 'text-amber-800 bg-amber-50 border-amber-200' }} border px-2 py-0.5 rounded">
+                        {{ $monitor['freshness_label'] ?? 'Update Terkini' }}
                     </span>
                 </div>
                 <h3 id="sembako-heading" class="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">
                     Pantauan Harga Bahan Pokok
                 </h3>
                 <p class="text-xs text-slate-600 mt-1" style="font-variant-numeric: tabular-nums;">
-                    Data efektif: <strong class="font-semibold text-slate-800">{{ $monitor['effective_date_label'] }}</strong>
+                    Data efektif: <strong class="font-semibold text-slate-800">{{ $monitor['effective_date_label'] ?? '-' }}</strong>
                     <span class="mx-1.5 text-slate-300">|</span>
                     Sumber:
                     @if($safeSourceUrl !== '')
-                        <a href="{{ $safeSourceUrl }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-2">{{ $monitor['source_label'] }}</a>
+                        <a href="{{ $safeSourceUrl }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-teal-800 hover:text-teal-950 no-underline transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 rounded-sm">{{ $monitor['source_label'] ?? 'Panel Harga Pangan Resmi' }}</a>
                     @else
                         <span class="font-semibold text-slate-800">{{ $monitor['source_label'] ?? 'Panel Harga Pangan Resmi' }}</span>
                     @endif
@@ -86,18 +85,18 @@
                 {{-- Sub-bar Info Cakupan --}}
                 <div class="px-5 py-2.5 md:px-8 bg-white border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600" style="font-variant-numeric: tabular-nums;">
                     <div>
-                        <span class="font-semibold text-slate-800">{{ $tab['subtitle'] }}:</span>
-                        <span>{{ $tab['label'] }}</span>
+                        <span class="font-semibold text-slate-800">{{ $tab['subtitle'] ?? 'Titik Pantau' }}:</span>
+                        <span>{{ $tab['label'] ?? '-' }}</span>
                     </div>
                     <div class="flex items-center gap-4 text-[11px] font-semibold">
                         <span class="inline-flex items-center gap-1 text-rose-700">
-                            <span aria-hidden="true">&uarr;</span> Naik: {{ $tab['up_count'] }}
+                            <span aria-hidden="true">&uarr;</span> Naik: {{ (int) ($tab['up_count'] ?? 0) }}
                         </span>
                         <span class="inline-flex items-center gap-1 text-emerald-700">
-                            <span aria-hidden="true">&darr;</span> Turun: {{ $tab['down_count'] }}
+                            <span aria-hidden="true">&darr;</span> Turun: {{ (int) ($tab['down_count'] ?? 0) }}
                         </span>
                         <span class="text-slate-500">
-                            Total terpantau: {{ $tab['total_count'] }} komoditas
+                            Total terpantau: {{ (int) ($tab['total_count'] ?? 0) }} komoditas
                         </span>
                     </div>
                 </div>
@@ -116,13 +115,13 @@
                                 @endphp
                                 <div class="p-2.5 sm:px-5 sm:py-3.5 md:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 hover:bg-slate-50/90 transition-colors min-w-0">
                                     <div class="flex items-baseline gap-1.5 sm:gap-3 min-w-0">
-                                        <span class="hidden sm:inline text-[11px] font-semibold text-slate-400 w-5 shrink-0">
+                                        <span class="hidden sm:inline text-[11px] font-semibold text-slate-500 w-5 shrink-0">
                                             {{ str_pad((string) $rowNum, 2, '0', STR_PAD_LEFT) }}
                                         </span>
                                         <div class="min-w-0">
                                             <div class="flex items-center gap-1">
-                                                <span class="text-xs sm:text-sm font-semibold text-slate-900 truncate" title="{{ $item['name'] }}">
-                                                    {{ $item['name'] }}
+                                                <span class="text-xs sm:text-sm font-semibold text-slate-900 truncate" title="{{ $item['name'] ?? '-' }}">
+                                                    {{ $item['name'] ?? '-' }}
                                                 </span>
                                                 @if(!empty($item['is_area_fallback']))
                                                     <span class="text-[9px] sm:text-[10px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-1 sm:px-1.5 py-0.5 rounded shrink-0" title="Menggunakan rata-rata kabupaten karena titik pasar belum menginput item ini">
@@ -131,7 +130,7 @@
                                                 @endif
                                             </div>
                                             <span class="text-[10px] sm:text-[11px] text-slate-500 font-medium block leading-tight">
-                                                per {{ $item['unit'] }}
+                                                per {{ $item['unit'] ?? 'kg' }}
                                             </span>
                                         </div>
                                     </div>
@@ -215,17 +214,17 @@
                                                 $aTrend = $allItem['trend'] ?? 'flat';
                                                 $aDiff = (int) ($allItem['change_amount'] ?? 0);
                                             @endphp
-                                            <tr class="hover:bg-slate-50" data-search="{{ mb_strtolower($allItem['name'] . ' ' . $allItem['category']) }}">
+                                            <tr class="hover:bg-slate-50" data-search="{{ mb_strtolower(($allItem['name'] ?? '') . ' ' . ($allItem['category'] ?? '')) }}">
                                                 <td class="py-2 px-3.5 font-semibold text-slate-900">
-                                                    {{ $allItem['name'] }}
+                                                    {{ $allItem['name'] ?? '-' }}
                                                     @if(!empty($allItem['is_area_fallback']))
                                                         <span class="text-[10px] font-normal text-slate-500">(Kab.)</span>
                                                     @endif
                                                 </td>
-                                                <td class="py-2 px-3 text-slate-600 hidden sm:table-cell">{{ $allItem['category'] }}</td>
-                                                <td class="py-2 px-3 text-slate-600">{{ $allItem['unit'] }}</td>
+                                                <td class="py-2 px-3 text-slate-600 hidden sm:table-cell">{{ $allItem['category'] ?? 'Bahan Pokok' }}</td>
+                                                <td class="py-2 px-3 text-slate-600">{{ $allItem['unit'] ?? 'kg' }}</td>
                                                 <td class="py-2 px-3.5 font-bold text-slate-900 text-right">
-                                                    Rp {{ number_format((int) $allItem['price_today'], 0, ',', '.') }}
+                                                    Rp {{ number_format((int) ($allItem['price_today'] ?? 0), 0, ',', '.') }}
                                                 </td>
                                                 <td class="py-2 px-3.5 text-right">
                                                     @if($aTrend === 'up' && $aDiff > 0)
@@ -238,6 +237,11 @@
                                                 </td>
                                             </tr>
                                         @endforeach
+                                        <tr id="sembako-drawer-empty-{{ $tKey }}" class="hidden">
+                                            <td colspan="5" class="py-6 px-4 text-center text-xs text-slate-500">
+                                                Tidak ada komoditas yang cocok dengan pencarian Anda.
+                                            </td>
+                                        </tr>
                                     </tbody>
                                 </table>
                             </div>
@@ -286,10 +290,17 @@
         var tbody = document.getElementById('sembako-drawer-body-' + tabKey);
         if (!tbody) return;
         var needle = (query || '').toLowerCase().trim();
+        var visibleCount = 0;
         tbody.querySelectorAll('tr[data-search]').forEach(function (row) {
             var hay = row.getAttribute('data-search') || '';
-            row.style.display = (needle === '' || hay.indexOf(needle) !== -1) ? '' : 'none';
+            var isMatch = (needle === '' || hay.indexOf(needle) !== -1);
+            row.style.display = isMatch ? '' : 'none';
+            if (isMatch) visibleCount++;
         });
+        var emptyRow = document.getElementById('sembako-drawer-empty-' + tabKey);
+        if (emptyRow) {
+            emptyRow.classList.toggle('hidden', visibleCount > 0);
+        }
     };
 </script>
 @endif

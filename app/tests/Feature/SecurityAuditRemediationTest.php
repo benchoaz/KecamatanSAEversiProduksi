@@ -28,13 +28,16 @@ use App\Models\WorkDirectory;
 use App\Providers\Filament\AdminPanelProvider;
 use App\Providers\Filament\DesaPanelProvider;
 use Filament\Panel;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema as SchemaFacade;
 use Illuminate\Support\Str;
+use ReflectionProperty;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
 
@@ -88,6 +91,8 @@ class SecurityAuditRemediationTest extends TestCase
     {
         Config::set('database.default', $this->originalDefault);
         DB::purge($this->conn);
+        RefreshDatabaseState::$migrated = false;
+        (new ReflectionProperty(Model::class, 'guardableColumns'))->setValue(null, []);
 
         parent::tearDown();
     }

@@ -27,14 +27,15 @@
 
     $topAnnouncement = $allAnnouncements->first();
     $totalAnnouncements = $allAnnouncements->count();
-    $hasFullSembakoSection = (bool) (appProfile()->is_menu_umkm_active ?? true);
+    $hasFullSembakoSection = (bool) appProfile()->is_menu_umkm_active;
     $rawSourceUrl = trim((string) ($monitor['source_url'] ?? ''));
     $safeSourceUrl = preg_match('#^https?://#i', $rawSourceUrl) === 1 ? $rawSourceUrl : '';
 @endphp
 
 <div id="pengumuman" class="container mx-auto px-4 sm:px-6 relative z-10 mt-6 sm:mt-10 mb-8 sm:mb-12">
     <section aria-label="Informasi Terkini dan Pantauan Harga Bahan Pokok"
-        class="bg-white rounded-3xl sm:rounded-[2rem] shadow-[0_16px_40px_rgba(15,23,42,0.06)] border border-slate-200/80 overflow-hidden">
+        class="bg-white rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] border border-slate-300/80 overflow-hidden">
+        <div class="h-1 w-full bg-teal-700"></div>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80">
 
@@ -44,12 +45,12 @@
                     {{-- Header Info Hari Ini --}}
                     <div class="flex items-center justify-between gap-2.5 mb-3.5 sm:mb-5">
                         <div class="flex items-center gap-3">
-                            <div class="w-9 h-9 sm:w-11 sm:h-11 bg-amber-100 text-amber-600 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 border border-amber-200/60">
-                                <i class="fas fa-bolt text-base sm:text-lg" aria-hidden="true"></i>
+                            <div class="w-9 h-9 sm:w-11 sm:h-11 bg-teal-50 text-teal-700 rounded-xl flex items-center justify-center shrink-0 border border-teal-200/80">
+                                <i class="fas fa-bullhorn text-base sm:text-lg" aria-hidden="true"></i>
                             </div>
                             <div>
-                                <h2 class="text-base sm:text-xl font-black text-slate-900 leading-tight">Info Hari Ini</h2>
-                                <p class="text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-0.5">
+                                <h2 class="text-base sm:text-xl font-bold text-slate-900 tracking-tight leading-tight">Info Hari Ini</h2>
+                                <p class="text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase tracking-wider mt-0.5">
                                     Update Terkini Kecamatan
                                 </p>
                             </div>
@@ -86,13 +87,13 @@
                                 ? $topAnnouncement->title
                                 : 'Agenda Kecamatan';
                         @endphp
-                        <article class="bg-slate-50 hover:bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200/80 hover:border-teal-300 transition-colors">
+                        <article class="bg-slate-50 hover:bg-white p-3.5 sm:p-5 rounded-xl border border-slate-200/80 hover:border-teal-300 transition-colors">
                             <div class="flex items-center justify-between gap-2 mb-2">
-                                <span class="{{ $badgeClasses }} border text-[10px] sm:text-[11px] font-extrabold px-2 py-0.5 rounded-md uppercase tracking-wide">
+                                <span class="{{ $badgeClasses }} border text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded uppercase tracking-wide">
                                     {{ $badgeLabel }}
                                 </span>
                                 @if($topAnnouncement->created_at)
-                                    <span class="text-[11px] sm:text-xs text-slate-400 font-semibold" style="font-variant-numeric: tabular-nums;">
+                                    <span class="text-[11px] sm:text-xs text-slate-500 font-semibold" style="font-variant-numeric: tabular-nums;">
                                         {{ $topAnnouncement->created_at->diffForHumans() }}
                                     </span>
                                 @endif
@@ -114,15 +115,14 @@
                                     <span>Pelajari Selengkapnya</span>
                                     <i class="fas fa-chevron-right text-[9px]" aria-hidden="true"></i>
                                 </button>
-                                <span class="hidden sm:inline text-[11px] text-slate-400 font-medium">Klik untuk tanya via Asisten</span>
                             </div>
                         </article>
                     @else
-                        <div class="bg-slate-50/80 border border-slate-200/70 rounded-2xl p-6 text-center">
-                            <p class="text-xs font-semibold text-slate-500">
+                        <div class="bg-slate-50/80 border border-slate-200/70 rounded-xl p-6 text-center">
+                            <p class="text-xs font-semibold text-slate-600">
                                 Belum ada pengumuman khusus hari ini.
                             </p>
-                            <p class="text-[11px] text-slate-400 mt-1">
+                            <p class="text-[11px] text-slate-500 mt-1">
                                 Seluruh layanan tatap muka maupun daring berjalan normal sesuai jam kerja.
                             </p>
                         </div>
@@ -148,16 +148,15 @@
                         {{-- Header Panel Sembako --}}
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 mb-3.5 sm:mb-5">
                             <div class="flex items-start sm:items-center gap-3">
-                                <div class="w-9 h-9 sm:w-11 sm:h-11 bg-teal-50 text-teal-700 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 border border-teal-200/80">
+                                <div class="w-9 h-9 sm:w-11 sm:h-11 bg-teal-50 text-teal-700 rounded-xl flex items-center justify-center shrink-0 border border-teal-200/80">
                                     <i class="fas fa-scale-balanced text-base sm:text-lg" aria-hidden="true"></i>
                                 </div>
                                 <div class="min-w-0">
                                     <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                                        <h2 class="text-base sm:text-xl font-black text-slate-900 leading-tight">
+                                        <h2 class="text-base sm:text-xl font-bold text-slate-900 tracking-tight leading-tight">
                                             Harga Bahan Pokok
                                         </h2>
-                                        <span class="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold {{ ($monitor['is_fresh'] ?? true) ? 'text-emerald-800 bg-emerald-50 border-emerald-200' : 'text-amber-800 bg-amber-50 border-amber-200' }} border px-1.5 sm:px-2 py-0.5 rounded-md">
-                                            <span class="w-1.5 h-1.5 rounded-full {{ ($monitor['is_fresh'] ?? true) ? 'bg-emerald-600' : 'bg-amber-600' }}"></span>
+                                        <span class="inline-flex items-center text-[10px] sm:text-[11px] font-semibold {{ ($monitor['is_fresh'] ?? true) ? 'text-emerald-800 bg-emerald-50 border-emerald-200' : 'text-amber-800 bg-amber-50 border-amber-200' }} border px-2 py-0.5 rounded">
                                             {{ $monitor['freshness_label'] ?? 'Update Terkini' }}
                                         </span>
                                     </div>
@@ -242,8 +241,8 @@
                                         <div class="min-w-0 bg-white p-2.5 sm:p-3.5 rounded-xl border border-slate-200/80 hover:border-teal-300 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3">
                                             <div class="min-w-0">
                                                 <div class="flex items-center gap-1">
-                                                    <span class="text-xs sm:text-sm font-bold text-slate-900 truncate" title="{{ $item['name'] }}">
-                                                        {{ $item['name'] }}
+                                                    <span class="text-xs sm:text-sm font-bold text-slate-900 truncate" title="{{ $item['name'] ?? '-' }}">
+                                                        {{ $item['name'] ?? '-' }}
                                                     </span>
                                                     @if(!empty($item['is_area_fallback']))
                                                         <span class="text-[9px] sm:text-[10px] font-medium text-slate-500 bg-slate-100 border border-slate-200 px-1 py-0.5 rounded shrink-0" title="Menggunakan rata-rata wilayah">
@@ -252,13 +251,13 @@
                                                     @endif
                                                 </div>
                                                 <div class="text-[10px] sm:text-xs text-slate-500 font-medium leading-tight mt-0.5">
-                                                    per {{ $item['unit'] }}
+                                                    per {{ $item['unit'] ?? 'kg' }}
                                                 </div>
                                             </div>
 
                                             <div class="flex flex-wrap items-center justify-between sm:block sm:text-right shrink-0 gap-x-1.5 gap-y-1 pt-1 sm:pt-0 border-t sm:border-t-0 border-slate-100">
-                                                <div class="text-xs sm:text-sm font-extrabold text-slate-900 sm:mb-1 whitespace-nowrap">
-                                                    Rp {{ number_format((int) $item['price_today'], 0, ',', '.') }}
+                                                <div class="text-xs sm:text-sm font-bold text-slate-900 sm:mb-1 whitespace-nowrap">
+                                                    Rp {{ number_format((int) ($item['price_today'] ?? 0), 0, ',', '.') }}
                                                 </div>
                                                 @if($trend === 'up' && $diff > 0)
                                                     <span class="inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-bold text-rose-800 bg-rose-50 border border-rose-200 px-1.5 sm:px-2 py-0.5 rounded-md whitespace-nowrap">
@@ -289,7 +288,7 @@
                         <div class="text-xs text-slate-500">
                             Sumber:
                             @if($safeSourceUrl !== '')
-                                <a href="{{ $safeSourceUrl }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-slate-700 hover:text-teal-800 underline underline-offset-2">
+                                <a href="{{ $safeSourceUrl }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-slate-700 hover:text-teal-700 no-underline transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 rounded-sm">
                                     {{ $monitor['source_label'] ?? 'Panel Harga Pangan Resmi' }}
                                 </a>
                             @else
@@ -299,14 +298,14 @@
 
                         @if($hasFullSembakoSection)
                             <a href="#harga-pangan"
-                                class="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-700 hover:text-white border border-teal-200 hover:border-teal-700 px-3.5 py-2 rounded-xl transition-colors shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">
+                                class="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-700 hover:text-white border border-teal-200 hover:border-teal-700 px-3.5 py-2 rounded-lg transition-colors shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">
                                 <span>Lihat Semua <span id="top-sembako-total-cta">{{ $defaultTotalCount }}</span> Komoditas</span>
                                 <span aria-hidden="true">&darr;</span>
                             </a>
                         @else
                             <button type="button"
                                 onclick="if (typeof openBotWithQuery === 'function') { openBotWithQuery('Info harga sembako lengkap hari ini'); }"
-                                class="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-700 hover:text-white border border-teal-200 hover:border-teal-700 px-3.5 py-2 rounded-xl transition-colors shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">
+                                class="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-700 hover:text-white border border-teal-200 hover:border-teal-700 px-3.5 py-2 rounded-lg transition-colors shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">
                                 <span>Tanya Daftar Lengkap (<span id="top-sembako-total-cta">{{ $defaultTotalCount }}</span> Item)</span>
                                 <span aria-hidden="true">&rarr;</span>
                             </button>
@@ -322,14 +321,14 @@
 {{-- Dialog Daftar Lengkap Pengumuman (Aktif bila terdapat > 1 Info Hari Ini) --}}
 @if($totalAnnouncements > 1)
     <dialog id="allAnnouncementsModal" class="modal modal-bottom sm:modal-middle">
-        <div class="modal-box max-w-2xl bg-white p-0 rounded-3xl overflow-hidden border border-slate-200">
+        <div class="modal-box max-w-2xl bg-white p-0 rounded-2xl overflow-hidden border border-slate-200">
             <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
                 <div class="flex items-center gap-3">
-                    <div class="w-9 h-9 bg-amber-100 text-amber-600 rounded-xl flex items-center justify-center">
-                        <i class="fas fa-bolt text-sm" aria-hidden="true"></i>
+                    <div class="w-9 h-9 bg-teal-50 text-teal-700 border border-teal-200/80 rounded-xl flex items-center justify-center">
+                        <i class="fas fa-bullhorn text-sm" aria-hidden="true"></i>
                     </div>
                     <div>
-                        <h3 class="text-base font-black text-slate-900 leading-tight">Semua Info Hari Ini</h3>
+                        <h3 class="text-base font-bold text-slate-900 tracking-tight leading-tight">Semua Info Hari Ini</h3>
                         <p class="text-xs text-slate-500" style="font-variant-numeric: tabular-nums;">
                             {{ $totalAnnouncements }} pengumuman terkini
                         </p>
@@ -337,7 +336,7 @@
                 </div>
                 <form method="dialog">
                     <button type="submit" aria-label="Tutup daftar pengumuman"
-                        class="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 flex items-center justify-center transition-colors">
+                        class="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 flex items-center justify-center transition-colors">
                         <i class="fas fa-times" aria-hidden="true"></i>
                     </button>
                 </form>
@@ -355,13 +354,13 @@
                             : 'bg-teal-50 text-teal-800 border-teal-200';
                         $annTitle = trim((string) ($ann->title ?? '')) !== '' ? $ann->title : 'Agenda Kecamatan';
                     @endphp
-                    <article class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                    <article class="bg-slate-50 p-4 rounded-xl border border-slate-200/80">
                         <div class="flex items-center justify-between gap-2 mb-2">
-                            <span class="{{ $annBadgeCls }} border text-[10px] font-extrabold px-2 py-0.5 rounded uppercase tracking-wide">
+                            <span class="{{ $annBadgeCls }} border text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wide">
                                 {{ $annBadge }}
                             </span>
                             @if($ann->created_at)
-                                <span class="text-xs text-slate-400 font-semibold" style="font-variant-numeric: tabular-nums;">
+                                <span class="text-xs text-slate-500 font-semibold" style="font-variant-numeric: tabular-nums;">
                                     {{ $ann->created_at->diffForHumans() }}
                                 </span>
                             @endif

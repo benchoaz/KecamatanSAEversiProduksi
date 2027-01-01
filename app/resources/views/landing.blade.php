@@ -474,7 +474,7 @@
                             </div>
                         </div>
                         <a href="https://wa.me/{{ $waLink }}" 
-                           target="_blank"
+                           target="_blank" rel="noopener noreferrer"
                            class="btn bg-white hover:bg-emerald-50 text-emerald-700 border-0 rounded-2xl px-8 h-12 font-black transition-all flex items-center gap-2 w-full sm:w-auto justify-center">
                             Mulai Chat <i class="fas fa-paper-plane text-[10px]"></i>
                         </a>
@@ -841,7 +841,7 @@
                                 <h4 class="text-lg font-black text-slate-800 mb-4 line-clamp-1 group-hover:text-teal-700 transition-colors">{{ $fp->product }}</h4>
                                 <div class="flex items-center gap-2">
                                     <a href="{{ $detailLink }}" class="flex-1 bg-slate-50 hover:bg-teal-600 hover:text-white text-slate-600 font-bold py-3 rounded-xl text-xs text-center transition-all">Lihat Detail</a>
-                                    <a href="https://wa.me/{{ $waPhone }}" target="_blank" class="w-11 h-11 bg-emerald-50 text-emerald-500 rounded-xl flex items-center justify-center hover:bg-emerald-500 hover:text-white transition-all"><i class="fab fa-whatsapp text-lg"></i></a>
+                                    <a href="https://wa.me/{{ $waPhone }}" target="_blank" rel="noopener noreferrer" class="w-11 h-11 bg-emerald-50 text-emerald-500 rounded-xl flex items-center justify-center hover:bg-emerald-500 hover:text-white transition-all"><i class="fab fa-whatsapp text-lg"></i></a>
                                 </div>
                             </div>
                         </div>
@@ -1024,7 +1024,7 @@
                         </p>
 
                         <div class="flex flex-wrap justify-center lg:justify-start gap-4">
-                            <a href="https://sukma.jatimprov.go.id/fe/survey?idUser=2710" target="_blank"
+                            <a href="https://sukma.jatimprov.go.id/fe/survey?idUser=2710" target="_blank" rel="noopener noreferrer"
                                 class="btn bg-teal-500 hover:bg-teal-400 text-slate-900 border-0 rounded-2xl px-10 h-16 font-black shadow-[0_10px_30px_rgba(20,184,166,0.3)] transition-all">
                                 <i class="fas fa-external-link-alt mr-2 text-sm"></i>
                                 Isi Survei Sekarang
@@ -1799,7 +1799,7 @@
                         Dengan menyerahkan pengaduan ini, Anda setuju bahwa pengaduan akan diproses oleh pihak
                         kecamatan. Untuk
                         laporan terkait korupsi atau penyimpangan berat, silakan gunakan kanal resmi <a
-                            href="https://lapor.go.id" target="_blank" class="font-bold underline">SP4N-LAPOR</a>.
+                            href="https://lapor.go.id" target="_blank" rel="noopener noreferrer" class="font-bold underline">SP4N-LAPOR</a>.
                     </p>
                 </div>
 
@@ -1848,7 +1848,7 @@
                 </div>
 
                 <div class="space-y-3">
-                    <a href="https://sukma.jatimprov.go.id/fe/survey?idUser=2710" target="_blank"
+                    <a href="https://sukma.jatimprov.go.id/fe/survey?idUser=2710" target="_blank" rel="noopener noreferrer"
                         class="btn bg-teal-600 hover:bg-teal-700 text-white btn-block rounded-2xl py-4 h-auto font-black uppercase tracking-widest text-xs shadow-lg shadow-teal-100 transition-all">
                         Lanjut ke Portal Survei <i class="fas fa-external-link-alt ml-2"></i>
                     </a>
@@ -2069,14 +2069,19 @@
                 .replace(/'/g, '&#039;');
         }
 
+        function safeExternalUrl(url) {
+            const raw = String(url ?? '').trim();
+            return /^https?:\/\//i.test(raw) ? raw : '#';
+        }
+
         function formatChatText(raw) {
             let safe = escapeChatHtml(raw);
             // Bold *text* or **text**
             safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-bold text-slate-900">$1</strong>');
             safe = safe.replace(/(^|[\s(>])\*([^*\n]+)\*(?=[\s.,!?)<]|$)/g, '$1<strong class="font-bold text-slate-900">$2</strong>');
             // Auto-link https:// URLs safely
-            safe = safe.replace(/(https?:\/\/[^\s<]+)/g, (url) => {
-                const cleanUrl = url.replace(/[.,;)]+$/, '');
+            safe = safe.replace(/(https?:\/\/[^\s<>"']+)/g, (url) => {
+                const cleanUrl = url.replace(/(?:&quot;|&#039;|&lt;|&gt;|[.,;)])+$/g, '');
                 const trailing = url.slice(cleanUrl.length);
                 return `<a href="${cleanUrl}" target="_blank" rel="noopener noreferrer" class="text-teal-700 underline font-semibold break-all hover:text-teal-900">${cleanUrl}</a>${trailing}`;
             });
@@ -2120,7 +2125,7 @@
             toast.className = `fixed top-20 right-5 z-50 ${colors} text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-3 animate-[slideIn_0.3s_ease-out]`;
             toast.innerHTML = `
                 <i class="fas ${type === 'success' ? 'fa-check-circle' : 'fa-info-circle'}"></i>
-                <span class="text-sm font-medium">${message}</span>
+                <span class="text-sm font-medium">${escapeChatHtml(message)}</span>
             `;
 
             document.body.appendChild(toast);
@@ -2204,9 +2209,10 @@
                 let messageHtml = '';
                 if (options && Array.isArray(options)) {
                     // Multi-choice / Suggestion Card
-                    const buttons = options.map(opt => 
-                        `<button onclick="sendQuickChip('${opt.question}')" class="btn btn-xs btn-outline btn-teal rounded-lg lowercase text-[9px] block w-full text-left mb-1 truncate">${opt.question}</button>`
-                    ).join('');
+                    const buttons = options.map(opt => {
+                        const safeQ = escapeChatHtml(opt?.question ?? '');
+                        return `<button type="button" data-quick-chip="${safeQ}" onclick="sendQuickChip(this.dataset.quickChip)" class="btn btn-xs btn-outline btn-teal rounded-lg lowercase text-[9px] block w-full text-left mb-1 truncate">${safeQ}</button>`;
+                    }).join('');
 
                     messageHtml = `
                         <div class="w-8 h-8 rounded-full bg-teal-100 flex items-center justify-center shrink-0 shadow-sm border border-teal-200">
@@ -2237,7 +2243,7 @@
                             </div>
                             <div class="p-4 space-y-3">
                                 <div class="text-[11px] text-slate-700 leading-relaxed">
-                                    ${text.replace(/\n/g, '<br>')}
+                                    ${formatChatText(text)}
                                 </div>
                                 <div class="pt-3 border-t border-slate-100 flex flex-col gap-2">
                                     <p class="text-[9px] text-slate-400 font-medium italic">Apakah informasi ini membantu?</p>
@@ -2560,7 +2566,7 @@
             div.className = 'form-control bg-white/60 p-2 rounded-xl border border-slate-100 flex flex-col gap-1 transition-all hover:border-teal-200';
             div.innerHTML = `
                 <div class="flex justify-between items-center px-1">
-                    <input type="text" name="foto_labels[]" value="${label}" 
+                    <input type="text" name="foto_labels[]" value="${escapeChatHtml(label)}" 
                         class="bg-transparent border-none text-[10px] font-bold text-slate-600 focus:ring-0 p-0 w-full" 
                         placeholder="Nama Berkas (Contoh: KTP)...">
                     <button type="button" onclick="this.parentElement.parentElement.remove()" class="text-slate-300 hover:text-rose-500 transition-colors">
@@ -2839,20 +2845,20 @@
                     Swal.fire({
                         icon: 'info',
                         title: 'Informasi',
-                        html: `<p class="text-sm text-slate-600">${result.message}</p>
-                               <a href="${result.link}" target="_blank" class="btn btn-sm btn-warning mt-3">Buka SP4N-LAPOR</a>`,
+                        html: `<p class="text-sm text-slate-600">${escapeChatHtml(result.message)}</p>
+                               <a href="${escapeChatHtml(safeExternalUrl(result.link))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-warning mt-3">Buka SP4N-LAPOR</a>`,
                         confirmButtonColor: '#f59e0b'
                     });
                 } else if (result.type === 'siak_referral') {
                     Swal.fire({
                         icon: 'info',
                         title: 'Informasi Layanan',
-                        html: `<p class="text-sm text-slate-600">${result.message}</p>
-                               <a href="${result.link}" target="_blank" class="btn btn-sm btn-info mt-3">Buka Portal SIAK</a>`,
+                        html: `<p class="text-sm text-slate-600">${escapeChatHtml(result.message)}</p>
+                               <a href="${escapeChatHtml(safeExternalUrl(result.link))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-info mt-3">Buka Portal SIAK</a>`,
                         confirmButtonColor: '#0ea5e9'
                     });
                 } else if (result.errors) {
-                    const errors = Object.values(result.errors).flat().join('<br>');
+                    const errors = Object.values(result.errors).flat().map(escapeChatHtml).join('<br>');
                     Swal.fire({
                         icon: 'error',
                         title: 'Validasi Gagal',
@@ -3197,20 +3203,20 @@
                     Swal.fire({
                         icon: 'info',
                         title: 'Informasi',
-                        html: `<p class="text-sm text-slate-600">${result.message}</p>
-                               <a href="${result.link}" target="_blank" class="btn btn-sm btn-warning mt-3">Buka SP4N-LAPOR</a>`,
+                        html: `<p class="text-sm text-slate-600">${escapeChatHtml(result.message)}</p>
+                               <a href="${escapeChatHtml(safeExternalUrl(result.link))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-warning mt-3">Buka SP4N-LAPOR</a>`,
                         confirmButtonColor: '#f59e0b'
                     });
                 } else if (result.type === 'siak_referral') {
                     Swal.fire({
                         icon: 'info',
                         title: 'Informasi Layanan',
-                        html: `<p class="text-sm text-slate-600">${result.message}</p>
-                               <a href="${result.link}" target="_blank" class="btn btn-sm btn-info mt-3">Buka Portal SIAK</a>`,
+                        html: `<p class="text-sm text-slate-600">${escapeChatHtml(result.message)}</p>
+                               <a href="${escapeChatHtml(safeExternalUrl(result.link))}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-info mt-3">Buka Portal SIAK</a>`,
                         confirmButtonColor: '#0ea5e9'
                     });
                 } else if (result.errors) {
-                    const errors = Object.values(result.errors).flat().join('<br>');
+                    const errors = Object.values(result.errors).flat().map(escapeChatHtml).join('<br>');
                     Swal.fire({
                         icon: 'error',
                         title: 'Validasi Gagal',

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Announcement;
+use App\Models\AppProfile;
 use App\Models\CommodityPrice;
 use App\Models\User;
 use App\Models\WhatsappSession;
@@ -11,6 +12,7 @@ use App\Services\Economy\SembakoSyncService;
 use App\Services\Economy\SiskaperbapoFetcherService;
 use App\Services\WhatsApp\SembakoPriceBotHandler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -284,6 +286,13 @@ class SembakoPriceMonitorTest extends TestCase
         ]);
 
         app(SembakoSyncService::class)->sync('2026-12-31', 0, 'siskaperbapo');
+        AppProfile::create([
+            'app_name' => 'Kecamatan SAE',
+            'region_name' => 'Test',
+            'region_level' => 'kecamatan',
+            'is_menu_umkm_active' => true,
+        ]);
+        Cache::forget('app_profile_global');
         $author = User::create([
             'nama_lengkap' => 'Operator Kecamatan',
             'username' => 'operator_info_test',
@@ -325,6 +334,18 @@ class SembakoPriceMonitorTest extends TestCase
             ->assertSee('Menampilkan', false)
             ->assertSee('6 dari 14', false)
             ->assertSee('Beras Medium')
-            ->assertSee('Lihat Semua');
+            ->assertSee('Lihat Semua')
+            ->assertSee('no-underline', false)
+            ->assertDontSee('underline underline-offset-2', false)
+            ->assertSee('sembako-drawer-empty-', false);
+
+        $monitor = app(SembakoQueryService::class)->getHomepageMonitorData();
+        foreach ($monitor['tabs'] as $tab) {
+            $allItems = $tab['all_items'] ?? [];
+            $expectedUp = count(array_filter($allItems, fn (array $i) => ($i['trend'] ?? '') === CommodityPrice::TREND_UP));
+            $expectedDown = count(array_filter($allItems, fn (array $i) => ($i['trend'] ?? '') === CommodityPrice::TREND_DOWN));
+            $this->assertSame($expectedUp, $tab['up_count']);
+            $this->assertSame($expectedDown, $tab['down_count']);
+        }
     }
 }
