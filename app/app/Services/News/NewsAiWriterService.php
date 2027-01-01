@@ -3,6 +3,7 @@
 namespace App\Services\News;
 
 use App\Services\ProbolinggoOfficialsService;
+use App\Services\SocialMedia\AttractiveCopyStyleService;
 use App\Services\SocialMedia\SocialHashtagEngine;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -37,7 +38,10 @@ class NewsAiWriterService
      *   how?: ?string,
      *   direct_quotes?: ?string,
      *   kategori?: ?string,
-     *   revision_note?: ?string
+     *   revision_note?: ?string,
+     *   copy_style?: ?string,
+     *   media_type?: ?string,
+     *   social_only?: bool
      * }  $input
      */
     public function compose(array $input): array
@@ -54,10 +58,22 @@ class NewsAiWriterService
         $now = Carbon::now('Asia/Jakarta');
         $dateNow = $now->translatedFormat('l, d F Y');
         $regionName = $profile?->full_region_name ?? 'Kecamatan, Kabupaten Probolinggo';
+        $styleSvc = app(AttractiveCopyStyleService::class);
+        $mediaType = in_array($input['media_type'] ?? '', [
+            AttractiveCopyStyleService::MEDIA_VIDEO,
+            AttractiveCopyStyleService::MEDIA_CAROUSEL,
+            AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO,
+        ], true) ? (string) $input['media_type'] : AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO;
+        $copyStyle = $styleSvc->normalizeStyle($input['copy_style'] ?? null, $mediaType);
+        $socialOnly = (bool) ($input['social_only'] ?? false);
+
+        $input['copy_style'] = $copyStyle;
+        $input['media_type'] = $mediaType;
+        $input['social_only'] = $socialOnly;
 
         $mode = (string) ($input['mode'] ?? 'structured_5w1h');
         $officialsContext = $this->buildOfficialsContext();
-        $systemPrompt = $this->buildSystemPrompt($regionName, $dateNow, $officialsContext, $mode);
+        $systemPrompt = $this->buildSystemPrompt($regionName, $dateNow, $officialsContext, $mode, $copyStyle, $mediaType, $socialOnly);
         $userPrompt = $this->buildUserPrompt($input);
         $temperature = $mode === 'story_expand' ? 0.35 : 0.25;
 
@@ -81,22 +97,54 @@ class NewsAiWriterService
 
     protected function buildOfficialsContext(): string
     {
+        $profile = appProfile();
+        $regionName = $profile?->full_region_name ?? 'Kecamatan, Kabupaten Probolinggo';
+        $rawRegion = trim((string) ($profile?->region_name ?: ''));
+        $shortRegion = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Kecamatan';
+
         try {
             $data = $this->officialsService->getData();
             $camat = $this->officialsService->getCamatBesuk();
-            $bupati = $data['bupati'] ?? 'dr. Mohammad Haris';
-            $wakilBupati = $data['wakil_bupati'] ?? 'Fahmi AHZ';
-            $sekda = $data['sekda'] ?? 'Ugas Irwanto, S.Sos., M.Si';
+            $bupati = $data['bupati'] ?? '';
+            $wakilBupati = $data['wakil_bupati'] ?? '';
+            $sekda = $data['sekda'] ?? '';
 
-            return "- Camat Besuk: {$camat}\n- Bupati Probolinggo: {$bupati}\n- Wakil Bupati Probolinggo: {$wakilBupati}\n- Sekda Kab. Probolinggo: {$sekda}";
+            $lines = ["- Camat {$shortRegion}: {$camat}"];
+            if ($bupati !== '') {
+                $lines[] = "- Bupati: {$bupati}";
+            }
+            if ($wakilBupati !== '') {
+                $lines[] = "- Wakil Bupati: {$wakilBupati}";
+            }
+            if ($sekda !== '') {
+                $lines[] = "- Sekda: {$sekda}";
+            }
+
+            return implode("\n", $lines);
         } catch (\Throwable $e) {
-            return '- Wilayah: Kecamatan Besuk, Kabupaten Probolinggo';
+            return "- Wilayah: {$regionName}";
         }
     }
 
-    protected function buildSystemPrompt(string $regionName, string $dateNow, string $officialsContext, string $mode = 'structured_5w1h'): string
-    {
+    protected function buildSystemPrompt(
+        string $regionName,
+        string $dateNow,
+        string $officialsContext,
+        string $mode = 'structured_5w1h',
+        string $copyStyle = AttractiveCopyStyleService::STYLE_ATRAKTIF,
+        string $mediaType = AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO,
+        bool $socialOnly = false
+    ): string {
         $categories = implode(', ', self::ALLOWED_CATEGORIES);
+        $regionLabel = app(SocialHashtagEngine::class)->regionLabel(appProfile());
+        $socialGuidelines = app(AttractiveCopyStyleService::class)->buildNewsPromptGuidelines(
+            $copyStyle,
+            $mediaType,
+            $regionLabel,
+            true,
+            $socialOnly
+        );
+
         $modeInstruction = $mode === 'story_expand'
             ? "MODE CERITA BEBAS (AI AUTO-EXPAND):\n"
                 ."- Pelapor mengetik cerita/kronologi bebas dengan bahasa santai.\n"
@@ -121,14 +169,10 @@ ATURAN KERAS ANTI-HALUSINASI & ANTI-SLOP:
    - Gunakan struktur piramida terbalik: paragraf pertama (lead) wajib memuat inti What, Who, When, Where yang tersedia.
    - Kalimat aktif, lugas, informatif.
    - DILARANG menggunakan frasa klise birokrasi/AI: "Dalam rangka mewujudkan", "sinergi yang luar biasa", "antusiasme warga yang membludak", "tidak dapat dipungkiri", "sebagai wujud nyata", "berjalan dengan sangat lancar dan meriah" (kecuali pelapor menyebutkannya secara faktual), atau tanda seru berlebihan.
-   - Selalu tulis "Besuk" dengan huruf B kapital.
+   - Tulis nama wilayah {$regionLabel} dengan huruf kapital awal yang benar.
 5. KATEGORI: Pilih satu yang paling tepat dari daftar: {$categories}.
-6. CAPTION MEDIA SOSIAL (adaptasi per platform, tetap faktual, taat EYD V, bebas typo, tanpa tanda bintang * dan tanpa URL mentah):
-   - facebook: 2 paragraf ringkas informatif; akhiri dengan kalimat baku "Baca selengkapnya pada tautan di kolom komentar pertama." (JANGAN gunakan kata "Simak" atau "Simpan", jangan tulis URL atau daftar tagar di badan caption).
-   - instagram: Baris pertama hook tajam <= 120 karakter + poin ringkas + akhiri dengan kalimat baku "Baca selengkapnya di website resmi {$regionName}." (JANGAN gunakan kata "Simpan informasi ini" atau "Simak", wajib akhiri dengan tanda titik, jangan tulis daftar tagar di badan caption).
-   - tiktok_title: Judul singkat <= 90 karakter untuk kolom judul TikTok.
-   - tiktok: 1-2 kalimat utuh maksimal 145 karakter bermuatan kata kunci pencarian lokal, wajib diakhiri tanda titik (jangan terpotong di tengah kata dan jangan tulis daftar tagar di badan caption).
-   - contextual_hashtags: Array berisi 5 sampai 8 tagar spesifik konten dalam Bahasa Indonesia baku EYD V berformat PascalCase (contoh: #TahunBaru2027, bukan ejaan campur/typo seperti #Happynewyears2027) TANPA menduplikasi nama kabupaten/kecamatan secara terpisah, dan TANPA #fyp, #viral, #trending, #instagood, #berita, atau klaim tak terbukti.
+6. CAPTION MEDIA SOSIAL:
+{$socialGuidelines}
 7. EJAAN & TANDA BACA: Periksa kembali agar tidak ada salah ketik (typo) dan setiap kalimat atau paragraf non-tagar berakhir dengan tanda baca yang tepat (titik, tanda tanya, atau tanda seru).
 
 KELUARAN WAJIB JSON MURNI sesuai skema tanpa markdown code fence.
@@ -217,6 +261,7 @@ PROMPT;
                         'instagram' => ['type' => 'STRING'],
                         'tiktok' => ['type' => 'STRING'],
                         'tiktok_title' => ['type' => 'STRING'],
+                        'video_cover_hook' => ['type' => 'STRING'],
                     ],
                     'required' => ['facebook', 'instagram', 'tiktok', 'tiktok_title'],
                 ],
@@ -294,7 +339,7 @@ PROMPT;
     protected function callZaiJson(string $apiKey, string $systemPrompt, string $userPrompt, float $temperature = 0.25): array
     {
         $models = ['glm-4.5-flash', 'glm-4.7', 'glm-4.6', 'glm-4.5'];
-        $schemaHint = "\n\nKEMBALIKAN HANYA JSON VALID dengan struktur persis: {\"judul\":string,\"ringkasan\":string,\"konten_html\":string,\"kategori_saran\":string,\"missing_fields\":string[],\"five_w_one_h\":{\"what\":string,\"who\":string,\"when\":string,\"where\":string,\"why\":string,\"how\":string},\"social_captions\":{\"facebook\":string,\"instagram\":string,\"tiktok\":string,\"tiktok_title\":string},\"contextual_hashtags\":string[]}.";
+        $schemaHint = "\n\nKEMBALIKAN HANYA JSON VALID dengan struktur persis: {\"judul\":string,\"ringkasan\":string,\"konten_html\":string,\"kategori_saran\":string,\"missing_fields\":string[],\"five_w_one_h\":{\"what\":string,\"who\":string,\"when\":string,\"where\":string,\"why\":string,\"how\":string},\"social_captions\":{\"facebook\":string,\"instagram\":string,\"tiktok\":string,\"tiktok_title\":string,\"video_cover_hook\":string},\"contextual_hashtags\":string[]}.";
         $lastError = 'Tidak ada respons dari Z.AI API.';
 
         foreach ($models as $model) {
@@ -378,6 +423,17 @@ PROMPT;
         $rawIg = $this->ensureTerminalPunctuation(str_replace('*', '', trim(strip_tags((string) ($captions['instagram'] ?? '')))));
         $rawTt = str_replace('*', '', trim(strip_tags((string) ($captions['tiktok'] ?? ''))));
         $ttTitle = mb_substr(trim(strip_tags((string) ($captions['tiktok_title'] ?? ''))) ?: $judul, 0, 90);
+        $mediaType = (string) ($input['media_type'] ?? AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO);
+        $copyStyle = (string) ($input['copy_style'] ?? AttractiveCopyStyleService::STYLE_ATRAKTIF);
+        $socialOnly = (bool) ($input['social_only'] ?? false);
+        $coverHook = trim(strip_tags((string) ($captions['video_cover_hook'] ?? '')));
+        if ($mediaType === AttractiveCopyStyleService::MEDIA_VIDEO && $coverHook === '') {
+            $coverHook = app(AttractiveCopyStyleService::class)->buildDeterministicVideoCoverHook(
+                $judul,
+                trim((string) ($fiveW['where'] ?? '')) ?: null
+            );
+        }
+        $coverHook = $mediaType === AttractiveCopyStyleService::MEDIA_VIDEO ? mb_substr($coverHook, 0, 48) : '';
 
         return [
             'judul' => $judul,
@@ -399,7 +455,10 @@ PROMPT;
                 'instagram' => $engine->applyPlatformHashtags($rawIg, $igBundle['hashtags'], $igBundle['mentions']),
                 'tiktok' => $engine->applyPlatformHashtags($rawTt, $ttBundle['hashtags'], $ttBundle['mentions'], 220),
                 'tiktok_title' => $ttTitle,
-                'fb_first_comment' => true,
+                'video_cover_hook' => $coverHook,
+                'copy_style' => $copyStyle,
+                'media_type' => $mediaType,
+                'fb_first_comment' => ! $socialOnly,
             ],
             'contextual_hashtags' => $engine->parseTags($aiContextualTags, $sourceText),
             'model_used' => $model,

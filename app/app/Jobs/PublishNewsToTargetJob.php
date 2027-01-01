@@ -116,9 +116,16 @@ class PublishNewsToTargetJob implements ShouldQueue
             if ($isTikTok) {
                 $extraInfo .= "\nCatatan: Draf telah dikirim ke Kotak Masuk aplikasi TikTok untuk ditinjau dan dipublikasikan.";
                 $captions = is_array($berita->social_captions) ? $berita->social_captions : [];
+                $coverHook = trim((string) ($captions['video_cover_hook'] ?? ''));
                 $ttCaption = trim((string) ($captions['tiktok'] ?? ''));
-                if ($ttCaption !== '') {
-                    $extraInfo .= "\n\n*Caption & Tagar TikTok (siap salin):*\n{$ttCaption}";
+                if ($coverHook !== '' || $ttCaption !== '') {
+                    $extraInfo .= "\n\n*Caption & Tagar TikTok (siap salin):*";
+                    if ($coverHook !== '') {
+                        $extraInfo .= "\nTeks Sampul 3 Detik: {$coverHook}";
+                    }
+                    if ($ttCaption !== '') {
+                        $extraInfo .= "\n{$ttCaption}";
+                    }
                 }
             }
 

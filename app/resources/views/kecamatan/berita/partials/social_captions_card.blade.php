@@ -9,6 +9,9 @@
     $igVal = old('social_captions.instagram', (string) ($existingCaptions['instagram'] ?? ''));
     $ttVal = old('social_captions.tiktok', (string) ($existingCaptions['tiktok'] ?? ''));
     $ttTitleVal = old('social_captions.tiktok_title', (string) ($existingCaptions['tiktok_title'] ?? ''));
+    $copyStyleVal = old('copy_style', (string) ($existingCaptions['copy_style'] ?? 'atraktif'));
+    $coverHookVal = old('social_captions.video_cover_hook', (string) ($existingCaptions['video_cover_hook'] ?? ''));
+    $copyStyleOptions = app(\App\Services\SocialMedia\AttractiveCopyStyleService::class)->styleOptions();
 
     $fbFirstCommentRaw = old('social_captions.fb_first_comment', $existingCaptions['fb_first_comment'] ?? true);
     $fbFirstCommentChecked = filter_var($fbFirstCommentRaw, FILTER_VALIDATE_BOOLEAN);
@@ -24,11 +27,18 @@
                 Disesuaikan otomatis per platform (FB 3–4 tagar, IG 5–7 tagar, TikTok 4–5 tagar) dan disaring dari tagar sampah.
             </div>
         </div>
-        <button type="button" id="btn-generate-social-copy" onclick="generateSocialCopyFromArticle()"
-            class="btn btn-sm fw-semibold text-white rounded-2 px-3"
-            style="background-color: #1d4ed8; border-color: #1d4ed8;">
-            <i class="fas fa-wand-magic-sparkles me-1"></i> Susun Caption &amp; Tagar Otomatis
-        </button>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <select name="copy_style" id="select-copy-style" class="form-select form-select-sm bg-slate-50 border-slate-200" style="width: auto;">
+                @foreach($copyStyleOptions as $code => $opt)
+                    <option value="{{ $code }}" {{ $copyStyleVal === $code ? 'selected' : '' }}>Gaya: {{ $opt['label'] }}</option>
+                @endforeach
+            </select>
+            <button type="button" id="btn-generate-social-copy" onclick="generateSocialCopyFromArticle()"
+                class="btn btn-sm fw-semibold text-white rounded-2 px-3"
+                style="background-color: #1d4ed8; border-color: #1d4ed8;">
+                <i class="fas fa-wand-magic-sparkles me-1"></i> Susun Caption &amp; Tagar Otomatis
+            </button>
+        </div>
     </div>
 
     <div class="card-body p-4">
@@ -146,6 +156,15 @@
 
             <!-- TikTok -->
             <div class="tab-pane fade" id="tab-social-tt" role="tabpanel">
+                <div class="mb-3">
+                    <label for="caption-video-cover-hook" class="form-label small fw-semibold text-slate-700 mb-1">
+                        Teks Sampul 3 Detik Pertama (Khusus Video, Maks 48 Karakter)
+                    </label>
+                    <input type="text" name="social_captions[video_cover_hook]" id="caption-video-cover-hook" maxlength="48"
+                        class="form-control form-control-sm bg-slate-50 border-slate-200"
+                        placeholder="Otomatis terisi saat menyusun caption mode video..."
+                        value="{{ $coverHookVal }}">
+                </div>
                 <div class="mb-3">
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <label for="caption-tiktok-title" class="form-label small fw-semibold text-slate-700 mb-0">
@@ -294,12 +313,16 @@
         const igEl = document.getElementById('caption-instagram');
         const ttEl = document.getElementById('caption-tiktok');
         const ttTitleEl = document.getElementById('caption-tiktok-title');
+        const coverHookEl = document.getElementById('caption-video-cover-hook');
+        const styleEl = document.getElementById('select-copy-style');
         const fbToggle = document.getElementById('fb-first-comment-toggle');
 
         if (fbEl && typeof data.facebook === 'string') fbEl.value = data.facebook;
         if (igEl && typeof data.instagram === 'string') igEl.value = data.instagram;
         if (ttEl && typeof data.tiktok === 'string') ttEl.value = data.tiktok;
         if (ttTitleEl && typeof data.tiktok_title === 'string') ttTitleEl.value = data.tiktok_title;
+        if (coverHookEl && typeof data.video_cover_hook === 'string') coverHookEl.value = data.video_cover_hook;
+        if (styleEl && typeof data.copy_style === 'string') styleEl.value = data.copy_style;
         if (fbToggle && typeof data.fb_first_comment === 'boolean') fbToggle.checked = data.fb_first_comment;
 
         updateSocialCounters();
@@ -314,6 +337,10 @@
         const kategori = document.getElementById('input-kategori')?.value || 'Pemerintahan';
         const customHashtags = document.getElementById('custom-social-hashtags')?.value?.trim() || '';
         const fbFirstComment = !!document.getElementById('fb-first-comment-toggle')?.checked;
+        const copyStyle = document.getElementById('select-copy-style')?.value || 'atraktif';
+        const hasVideoFile = !!(document.querySelector('input[name="social_video"]')?.files?.length);
+        const mediaType = hasVideoFile ? 'video' : 'single_photo';
+        const socialOnly = !!document.getElementById('toggle-social-only')?.checked;
 
         if (!judul) {
             alertBox.className = 'alert alert-warning py-2 px-3 small mb-3';
@@ -341,6 +368,9 @@
                     kategori,
                     custom_hashtags: customHashtags,
                     fb_first_comment: fbFirstComment,
+                    copy_style: copyStyle,
+                    media_type: mediaType,
+                    social_only: socialOnly,
                 }),
             });
 

@@ -10,15 +10,14 @@ use App\Models\Berita;
 use App\Models\NewsDistributionTarget;
 use App\Models\SocialMediaAccount;
 use App\Models\User;
-use App\Models\WahaN8nSetting;
 use App\Models\WaNewsSession;
 use App\Models\WaUmkmPromoSession;
-use App\Services\Media\NewsImageCompressor;
 use App\Services\News\NewsAiWriterService;
 use App\Services\News\NewsDistributionOrchestrator;
+use App\Services\News\NewsSocialCopyService;
+use App\Services\SocialMedia\AttractiveCopyStyleService;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -139,10 +138,10 @@ class NewsCreationBotHandler implements WaBotFlowInterface
 
         // Deteksi otomatis link YouTube jika pengirim menyertakannya di tengah sesi berita
         if ($trimmed !== '' && YoutubeHelper::extractId($trimmed)) {
-            $colData = is_array($activeSession->collected_data) ? $activeSession->collected_data : [];
+            $meta = is_array($activeSession->extracted_5w1h) ? $activeSession->extracted_5w1h : [];
             if (preg_match('#https?://(?:www\.|m\.)?(?:youtube\.com|youtu\.be)/\S+#i', $trimmed, $ym)) {
-                $colData['youtube_url'] = rtrim($ym[0], '.,;)');
-                $activeSession->update(['collected_data' => $colData]);
+                $meta['_youtube_url'] = rtrim($ym[0], '.,;)');
+                $activeSession->update(['extracted_5w1h' => $meta]);
             }
         }
 
@@ -217,16 +216,18 @@ class NewsCreationBotHandler implements WaBotFlowInterface
         ]);
 
         $trusted->update(['last_command_at' => now()]);
-        $photoNote = count($mediaPaths) > 0 ? "\n📷 1 foto sudah tersimpan otomatis.\n" : '';
+        $mediaNote = count($mediaPaths) > 0
+            ? "\n".$this->formatMediaSavedNote($mediaPaths[0], $mediaPaths)."\n"
+            : '';
 
         return $this->reply(
             'news_choose_mode',
-            "📝 *PEMBUATAN BERITA WHATSAPP*{$photoNote}\n"
+            "📝 *PEMBUATAN BERITA WHATSAPP*{$mediaNote}\n"
             ."Silakan pilih cara menulis berita:\n\n"
             ."*1.* *Mode 5W+1H (Dipandu)*\n"
-            ."Bot memandu tanya-jawab singkat (Judul, Apa, Siapa, Kapan, Di mana, Mengapa, Bagaimana + Foto) agar data lengkap.\n\n"
+            ."Bot memandu tanya-jawab singkat (Judul, Apa, Siapa, Kapan, Di mana, Mengapa, Bagaimana + Foto/Video) agar data lengkap.\n\n"
             ."*2.* *Mode Cerita Bebas (AI Kembangkan Otomatis)*\n"
-            ."Cukup ketik cerita kegiatan dengan bahasa santai + kirim foto, AI otomatis mengembangkannya menjadi berita jurnalistik utuh.\n\n"
+            ."Cukup ketik cerita kegiatan dengan bahasa santai + kirim foto atau video pendek (MP4), AI otomatis menyusun berita & caption menarik.\n\n"
             .'Balas angka *1* atau *2* untuk mulai _(ketik *BATAL* untuk berhenti)_.'
         );
     }
@@ -238,7 +239,10 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             $mediaPaths[] = $stored;
             $session->update(['media_paths' => $mediaPaths]);
             if ($text === '') {
-                return $this->reply('news_choose_mode_media', '📷 Foto tersimpan (total '.count($mediaPaths)." foto).\nSilakan balas *1* (Mode 5W+1H) atau *2* (Mode Cerita Bebas).");
+                return $this->reply(
+                    'news_choose_mode_media',
+                    $this->formatMediaSavedNote($stored, $mediaPaths)."\nSilakan balas *1* (Mode 5W+1H) atau *2* (Mode Cerita Bebas)."
+                );
             }
         }
 
@@ -325,10 +329,10 @@ class NewsCreationBotHandler implements WaBotFlowInterface
     protected function handleStoryInput(AiTrustedNumber $trusted, WaNewsSession $session, string $text, ?string $mediaInput): array
     {
         $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
-        $photoAdded = false;
+        $addedPath = null;
         if ($mediaInput && ($stored = $this->storeIncomingMedia($mediaInput))) {
             $mediaPaths[] = $stored;
-            $photoAdded = true;
+            $addedPath = $stored;
         }
 
         $rawInputs = is_array($session->raw_inputs) ? $session->raw_inputs : [];
@@ -356,13 +360,18 @@ class NewsCreationBotHandler implements WaBotFlowInterface
         }
 
         $parts = count($rawInputs);
-        $photos = count($mediaPaths);
-        $note = $photoAdded ? '📷 Foto & ' : '📝 ';
+        $mediaCounts = $this->countMedia($mediaPaths);
+        $mediaBadge = $mediaCounts['videos'] > 0
+            ? "{$mediaCounts['photos']} foto, {$mediaCounts['videos']} video MP4"
+            : "{$mediaCounts['photos']} foto";
+        $note = $addedPath !== null
+            ? ($this->isVideoPath($addedPath) ? '🎬 Video MP4 & ' : '📷 Foto & ')
+            : '📝 ';
 
         return $this->reply(
             'news_story_chunk',
-            "{$note}Cerita diterima ({$parts} bagian teks, {$photos} foto).\n"
-            .'Lanjut tambah cerita/foto, atau balas *PROSES* untuk mengembangkan berita secara otomatis.'
+            "{$note}Cerita diterima ({$parts} bagian teks, {$mediaBadge}).\n"
+            .'Lanjut tambah cerita/foto/video, atau balas *PROSES* untuk mengembangkan berita & caption otomatis.'
         );
     }
 
@@ -404,10 +413,10 @@ class NewsCreationBotHandler implements WaBotFlowInterface
         }
 
         $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
-        $photoAdded = false;
+        $addedPath = null;
         if ($mediaInput && ($stored = $this->storeIncomingMedia($mediaInput))) {
             $mediaPaths[] = $stored;
-            $photoAdded = true;
+            $addedPath = $stored;
             $session->update(['media_paths' => $mediaPaths]);
         }
 
@@ -418,22 +427,22 @@ class NewsCreationBotHandler implements WaBotFlowInterface
                 return $this->moveToConfirmData($session, $data);
             }
 
-            if ($photoAdded) {
+            if ($addedPath !== null) {
                 return $this->reply(
                     'news_media_added',
-                    '📷 Foto diterima (total '.count($mediaPaths)." foto).\nKirim foto lagi atau ketik *SELESAI* jika sudah cukup."
+                    $this->formatMediaSavedNote($addedPath, $mediaPaths)."\nKirim foto/video lagi atau ketik *SELESAI* jika sudah cukup."
                 );
             }
 
-            if ($mediaInput && ! $photoAdded) {
-                return $this->reply('news_media_failed', '⚠️ Foto gagal diproses. Mohon kirim ulang fotonya (format JPG/PNG).');
+            if ($mediaInput && $addedPath === null) {
+                return $this->reply('news_media_failed', '⚠️ Media gagal diproses. Mohon kirim ulang (format foto JPG/PNG atau video MP4/MOV maks. 20 MB).');
             }
 
             return $this->reply('news_interview_photo', $this->interviewQuestion('foto'));
         }
 
         if ($text === '') {
-            $note = $photoAdded ? "📷 Foto tersimpan. Silakan jawab pertanyaan berikut:\n\n" : '';
+            $note = $addedPath !== null ? $this->formatMediaSavedNote($addedPath, $mediaPaths)."\nSilakan jawab pertanyaan berikut:\n\n" : '';
 
             return $this->reply('news_interview_repeat', $note.$this->interviewQuestion($step));
         }
@@ -467,18 +476,19 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             $lines[] = "• *{$label}:* ".($value !== '' ? $value : '_(kosong)_');
         }
         $allMedia = is_array($session->media_paths) ? $session->media_paths : [];
-        $photoCount = count(array_filter($allMedia, fn ($p) => is_string($p) && ! str_starts_with($p, 'social_videos/')));
-        $hasVideo = count(array_filter($allMedia, fn ($p) => is_string($p) && str_starts_with($p, 'social_videos/'))) > 0;
-        $colData = is_array($session->collected_data) ? $session->collected_data : [];
-        $ytLine = ! empty($colData['youtube_url']) ? "\n*Video YouTube:* {$colData['youtube_url']}" : '';
-        $vidLine = $hasVideo ? "\n*Video Medsos:* 1 video MP4 (otomatis hapus 30m pasca-terbit)" : '';
+        $counts = $this->countMedia($allMedia);
+        $youtubeUrl = (string) ($data['_youtube_url'] ?? '');
+        $ytLine = $youtubeUrl !== '' ? "\n• *Video YouTube:* {$youtubeUrl}" : '';
+        $vidLine = $counts['videos'] > 0
+            ? "\n• *Video Medsos:* {$counts['videos']} video MP4 (khusus medsos, otomatis hapus 30m pasca-terbit)"
+            : '';
 
-        return "📋 *Rekap Data Berita*\n\n".implode("\n", $lines)."\n• *Foto:* {$photoCount} gambar\n\n"
+        return "📋 *Rekap Data Berita*\n\n".implode("\n", $lines)."\n• *Foto:* {$counts['photos']} gambar{$vidLine}{$ytLine}\n\n"
             ."Apakah data ini sudah benar?\n"
-            ."• Balas *YA* untuk disusun AI menjadi berita\n"
+            ."• Balas *YA* untuk disusun AI menjadi berita & caption medsos\n"
             ."• Balas *UBAH <bagian> <isi baru>*, contoh: _UBAH KAPAN Senin, 21 Desember 2026_\n"
             ."  (bagian: judul, apa, siapa, kapan, dimana, mengapa, bagaimana)\n"
-            .'• Kirim foto untuk menambah gambar • *BATAL* untuk membatalkan';
+            .'• Kirim foto/video untuk menambah media • *BATAL* untuk membatalkan';
     }
 
     protected function handleConfirmData(AiTrustedNumber $trusted, WaNewsSession $session, string $text, ?string $mediaInput): array
@@ -490,7 +500,7 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             $mediaPaths[] = $stored;
             $session->update(['media_paths' => $mediaPaths]);
             if ($text === '') {
-                return $this->reply('news_media_added', '📷 Foto tambahan tersimpan (total '.count($mediaPaths)." foto).\nBalas *YA* jika data sudah benar.");
+                return $this->reply('news_media_added', $this->formatMediaSavedNote($stored, $mediaPaths)."\nBalas *YA* jika data sudah benar.");
             }
         }
 
@@ -583,22 +593,27 @@ class NewsCreationBotHandler implements WaBotFlowInterface
     protected function handleCollectingOrClarifying(AiTrustedNumber $trusted, WaNewsSession $session, string $text, ?string $mediaInput): array
     {
         $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
+        $addedPath = null;
         if ($mediaInput) {
             $stored = $this->storeIncomingMedia($mediaInput);
             if ($stored) {
                 $mediaPaths[] = $stored;
+                $addedPath = $stored;
             }
         }
 
         $rawInputs = is_array($session->raw_inputs) ? $session->raw_inputs : [];
 
-        // Jika hanya kirim foto tanpa teks
+        // Jika hanya kirim foto/video tanpa teks
         if ($text === '' && $mediaInput) {
             $session->update(['media_paths' => $mediaPaths]);
+            $note = $addedPath !== null
+                ? $this->formatMediaSavedNote($addedPath, $mediaPaths)
+                : '⚠️ Media gagal diproses (format foto JPG/PNG atau video MP4/MOV maks. 20 MB).';
 
             return $this->reply(
                 'news_media_added',
-                '📷 Foto berhasil dilampirkan (Total: '.count($mediaPaths)." foto).\nSilakan kirim kronologi 5W+1H atau ketik *LANJUT* jika bahan teks sudah dikirim."
+                "{$note}\nSilakan kirim kronologi 5W+1H atau ketik *LANJUT* jika bahan teks sudah dikirim."
             );
         }
 
@@ -629,12 +644,23 @@ class NewsCreationBotHandler implements WaBotFlowInterface
         $combinedNotes = implode("\n\n", is_array($session->raw_inputs) ? $session->raw_inputs : []);
         $existingFiveW = is_array($session->extracted_5w1h) ? $session->extracted_5w1h : [];
         $mode = $modeOverride ?? (string) ($existingFiveW['_mode'] ?? 'structured_5w1h');
+        $allMedia = is_array($session->media_paths) ? $session->media_paths : [];
+        $counts = $this->countMedia($allMedia);
+        $styleSvc = app(AttractiveCopyStyleService::class);
+        $mediaType = $styleSvc->detectMediaType($counts['videos'] > 0, $counts['photos']);
+        $copyStyle = $styleSvc->normalizeStyle((string) ($existingFiveW['_copy_style'] ?? ''), $mediaType);
+        $publishInternalWeb = array_key_exists('_publish_internal_web', $existingFiveW)
+            ? (bool) $existingFiveW['_publish_internal_web']
+            : true;
 
         try {
             $draft = $this->aiWriter->compose([
                 'raw_notes' => $combinedNotes,
                 'revision_note' => $revisionNote,
                 'mode' => $mode,
+                'copy_style' => $copyStyle,
+                'media_type' => $mediaType,
+                'social_only' => ! $publishInternalWeb,
             ]);
         } catch (\Throwable $e) {
             Log::error('[NewsCreationBot] AI compose failed', ['error' => $e->getMessage()]);
@@ -685,6 +711,11 @@ class NewsCreationBotHandler implements WaBotFlowInterface
 
         $fiveWToStore = is_array($draft['five_w_one_h'] ?? null) ? $draft['five_w_one_h'] : [];
         $fiveWToStore['_mode'] = $mode;
+        $fiveWToStore['_copy_style'] = $copyStyle;
+        $fiveWToStore['_publish_internal_web'] = $publishInternalWeb;
+        if (! empty($existingFiveW['_youtube_url'])) {
+            $fiveWToStore['_youtube_url'] = $existingFiveW['_youtube_url'];
+        }
 
         $session->update([
             'state' => WaNewsSession::STATE_PREVIEW,
@@ -697,7 +728,7 @@ class NewsCreationBotHandler implements WaBotFlowInterface
 
     protected function handlePreviewAction(AiTrustedNumber $trusted, WaNewsSession $session, string $text, ?string $mediaInput): array
     {
-        // Tambah foto di tahap preview
+        // Tambah foto atau video di tahap preview
         if ($mediaInput) {
             $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
             $stored = $this->storeIncomingMedia($mediaInput);
@@ -707,11 +738,93 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             }
 
             if ($text === '') {
+                $note = $stored
+                    ? $this->formatMediaSavedNote($stored, $mediaPaths)
+                    : '⚠️ Media gagal diproses (format foto JPG/PNG atau video MP4/MOV maks. 20 MB).';
+
                 return $this->reply(
                     'news_media_added',
-                    '📷 Foto tambahan tersimpan (Total: '.count($mediaPaths)." foto).\nKetik *TERBIT* untuk menerbitkan atau *REVISI <catatan>* untuk mengubah teks."
+                    "{$note}\nKetik *TERBIT* / *TERBIT TIKTOK SAJA* untuk menerbitkan atau *REVISI <catatan>*."
                 );
             }
+        }
+
+        // Ubah target distribusi: TARGET TIKTOK | TARGET FB IG | TARGET TIKTOK WEB | TARGET WEB | TARGET MEDSOS | TARGET SEMUA
+        $targetSelector = app(WaTargetSelectorService::class);
+        if (($targetSpec = $targetSelector->parseTargetCommand($text)) !== null) {
+            $resolved = $targetSelector->resolveNewsTargets($targetSpec);
+            if (! $resolved['publish_internal_web'] && empty($resolved['website_ids']) && empty($resolved['social_ids'])) {
+                $missingText = ! empty($resolved['missing_platforms'])
+                    ? ' (Akun '.implode(', ', $resolved['missing_platforms']).' belum aktif/terhubung)'
+                    : '';
+
+                return $this->reply(
+                    'news_target_empty',
+                    "⚠️ Target yang dipilih tidak tersedia{$missingText}.\nContoh: *TARGET TIKTOK*, *TARGET IG FB*, *TARGET TIKTOK WEB*, *TARGET WEB*, *TARGET MEDSOS*, atau *TARGET SEMUA*."
+                );
+            }
+
+            $meta = is_array($session->extracted_5w1h) ? $session->extracted_5w1h : [];
+            $meta['_publish_internal_web'] = $resolved['publish_internal_web'];
+            $session->update([
+                'selected_website_ids' => $resolved['website_ids'],
+                'selected_social_ids' => $resolved['social_ids'],
+                'extracted_5w1h' => $meta,
+            ]);
+
+            $warnMissing = ! empty($resolved['missing_platforms'])
+                ? "\n⚠️ Catatan: Akun ".implode(', ', $resolved['missing_platforms']).' belum aktif sehingga dilewati.'
+                : '';
+
+            return $this->reply(
+                'news_target_updated',
+                "🎯 *Target diperbarui:* {$resolved['summary_label']}{$warnMissing}\n\n"
+                .$this->formatPreviewMessage($trusted, $session->fresh())
+            );
+        }
+
+        // Ubah gaya penulisan caption: GAYA ATRAKTIF | GAYA VIDEO | GAYA CERITA | GAYA RESMI
+        $styleSvc = app(AttractiveCopyStyleService::class);
+        if (($newStyle = $styleSvc->parseStyleCommand($text)) !== null) {
+            $meta = is_array($session->extracted_5w1h) ? $session->extracted_5w1h : [];
+            $meta['_copy_style'] = $newStyle;
+            $session->update(['extracted_5w1h' => $meta]);
+
+            $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
+            $allMedia = is_array($session->media_paths) ? $session->media_paths : [];
+            $counts = $this->countMedia($allMedia);
+            $mediaType = $styleSvc->detectMediaType($counts['videos'] > 0, $counts['photos']);
+            $publishInternalWeb = array_key_exists('_publish_internal_web', $meta) ? (bool) $meta['_publish_internal_web'] : true;
+
+            $regenerated = app(NewsSocialCopyService::class)->generate([
+                'judul' => (string) ($draft['judul'] ?? ''),
+                'ringkasan' => (string) ($draft['ringkasan'] ?? ''),
+                'konten' => (string) ($draft['konten_html'] ?? ''),
+                'kategori' => (string) ($draft['kategori_saran'] ?? 'Pemerintahan'),
+                'copy_style' => $newStyle,
+                'media_type' => $mediaType,
+                'social_only' => ! $publishInternalWeb,
+                'fb_first_comment' => $publishInternalWeb,
+            ], allowAi: true);
+
+            $draft['social_captions'] = [
+                'facebook' => $regenerated['facebook'],
+                'instagram' => $regenerated['instagram'],
+                'tiktok' => $regenerated['tiktok'],
+                'tiktok_title' => $regenerated['tiktok_title'],
+                'video_cover_hook' => $regenerated['video_cover_hook'],
+                'copy_style' => $regenerated['copy_style'],
+                'media_type' => $regenerated['media_type'],
+                'fb_first_comment' => $regenerated['fb_first_comment'],
+            ];
+            $session->update(['ai_draft' => $draft]);
+
+            return $this->reply(
+                'news_style_updated',
+                "✍️ *Gaya caption diubah ke:* {$styleSvc->styleLabel($newStyle)}\n\n"
+                .app(WaSocialCaptionHelper::class)->formatFullCaptionsView($draft['social_captions'])
+                ."\n\nBalas *YA* / *TERBIT TIKTOK SAJA* untuk mengirim."
+            );
         }
 
         // Lihat caption lengkap FB, IG, & TikTok
@@ -764,56 +877,102 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             return $this->runAiAndBuildResponse($trusted, $session, trim($m[1]), true);
         }
 
-        // Konfirmasi YA / OK / TERBIT / TERBIT WEB SAJA
-        if (preg_match('/^(TERBIT\s+WEB\s+SAJA|TERBIT|KIRIM|YA|IYA|OK|OKE|SIAP|YES|Y)(?:\s+(\d{4,6}))?[\s.!]*$/i', $text, $m)) {
-            $cmd = strtoupper(preg_replace('/\s+/', ' ', trim($m[1])) ?? '');
-            $pin = $m[2] ?? '';
+        // Konfirmasi publikasi (standar atau shortcut per platform: TERBIT TIKTOK SAJA, TERBIT IG SAJA, TERBIT WEB SAJA, dll.)
+        if (($shortcut = $targetSelector->parsePublishShortcut($text)) !== null && ! $shortcut['manual_pack']) {
+            $cmd = $shortcut['cmd'];
+            $pin = $shortcut['pin'];
 
             if ($trusted->hasPin() && ! $trusted->verifyPin($pin)) {
                 return $this->reply(
                     'news_pin_required',
-                    "🔐 Akun Anda dilindungi PIN.\nSilakan balas: *{$cmd} <PIN_ANDA>* (contoh: YA 123456) untuk melanjutkan publikasi."
+                    "🔐 Akun Anda dilindungi PIN.\nSilakan balas: *{$cmd} <PIN_ANDA>* (contoh: {$cmd} 123456) untuk melanjutkan publikasi."
                 );
             }
 
-            $webOnly = $cmd === 'TERBIT WEB SAJA';
+            if ($shortcut['override'] && is_array($shortcut['spec'])) {
+                $resolved = $targetSelector->resolveNewsTargets($shortcut['spec']);
+                if (! $resolved['publish_internal_web'] && empty($resolved['website_ids']) && empty($resolved['social_ids'])) {
+                    $missingText = ! empty($resolved['missing_platforms'])
+                        ? ' (Akun '.implode(', ', $resolved['missing_platforms']).' belum aktif/terhubung)'
+                        : '';
 
-            return $this->finalizeAndPublish($trusted, $session, $webOnly);
+                    return $this->reply(
+                        'news_target_empty',
+                        "⚠️ Gagal menerbitkan: kanal tujuan tidak tersedia{$missingText}."
+                    );
+                }
+
+                return $this->finalizeAndPublish($trusted, $session, $resolved);
+            }
+
+            $meta = is_array($session->extracted_5w1h) ? $session->extracted_5w1h : [];
+            $publishInternalWeb = array_key_exists('_publish_internal_web', $meta) ? (bool) $meta['_publish_internal_web'] : true;
+
+            return $this->finalizeAndPublish($trusted, $session, [
+                'publish_internal_web' => $publishInternalWeb,
+                'website_ids' => is_array($session->selected_website_ids) ? $session->selected_website_ids : [],
+                'social_ids' => is_array($session->selected_social_ids) ? $session->selected_social_ids : [],
+            ]);
         }
 
         return $this->reply(
             'news_preview_help',
             "Pilihan konfirmasi draf berita:\n"
-            ."• *YA* / *OK* — Terbitkan ke Website & Medsos\n"
-            ."• *TERBIT WEB SAJA* — Hanya ke Website (tanpa medsos)\n"
+            ."• *YA* / *OK* — Terbitkan ke target saat ini\n"
+            ."• *TERBIT TIKTOK SAJA* / *TERBIT IG SAJA* / *TERBIT FB SAJA* — Khusus 1 medsos (tanpa web)\n"
+            ."• *TERBIT WEB SAJA* — Khusus website (tanpa medsos)\n"
+            ."• *TARGET TIKTOK WEB* / *TARGET IG FB* / *TARGET SEMUA* — Ubah pilihan kanal\n"
+            ."• *GAYA ATRAKTIF* / *VIDEO* / *CERITA* / *RESMI* — Ubah gaya caption\n"
             ."• *LIHAT CAPTION* — Lihat teks FB, IG & TikTok\n"
             ."• *TAGAR #kata1 #kata2* — Ubah/tambah tagar medsos\n"
             ."• *REVISI <catatan>* — Minta AI perbaiki draf\n"
-            ."• Kirim foto untuk menambah lampiran gambar\n"
+            ."• Kirim foto/video untuk menambah media\n"
             .'• *BATAL* — Batalkan draf'
         );
     }
 
-    protected function finalizeAndPublish(AiTrustedNumber $trusted, WaNewsSession $session, bool $webOnly): array
+    /**
+     * @param  array{publish_internal_web?: bool, website_ids?: array<int, int|string>, social_ids?: array<int, int|string>}  $targetOverride
+     */
+    protected function finalizeAndPublish(AiTrustedNumber $trusted, WaNewsSession $session, array $targetOverride = []): array
     {
         $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
         if (empty($draft['judul']) || empty($draft['konten_html'])) {
             return $this->reply('news_empty_draft', '⚠️ Draf berita kosong. Silakan ulangi dengan mengetik */berita*.');
         }
 
+        $meta = is_array($session->extracted_5w1h) ? $session->extracted_5w1h : [];
+        $publishInternalWeb = array_key_exists('publish_internal_web', $targetOverride)
+            ? (bool) $targetOverride['publish_internal_web']
+            : (array_key_exists('_publish_internal_web', $meta) ? (bool) $meta['_publish_internal_web'] : true);
+        $websiteIds = array_values(array_map('intval', $targetOverride['website_ids'] ?? (is_array($session->selected_website_ids) ? $session->selected_website_ids : [])));
+        $socialIds = array_values(array_map('intval', $targetOverride['social_ids'] ?? (is_array($session->selected_social_ids) ? $session->selected_social_ids : [])));
+
+        if (! $publishInternalWeb && empty($websiteIds) && empty($socialIds)) {
+            return $this->reply('news_target_empty', '⚠️ Tidak ada target aktif yang dipilih. Gunakan *TARGET TIKTOK* atau *TARGET SEMUA*.');
+        }
+
         $allMedia = is_array($session->media_paths) ? $session->media_paths : [];
-        $photoPaths = array_values(array_filter($allMedia, fn ($p) => is_string($p) && ! str_starts_with($p, 'social_videos/')));
-        $videoPaths = array_values(array_filter($allMedia, fn ($p) => is_string($p) && str_starts_with($p, 'social_videos/')));
+        $photoPaths = array_values(array_filter($allMedia, fn ($p) => is_string($p) && ! $this->isVideoPath($p)));
+        $videoPaths = array_values(array_filter($allMedia, fn ($p) => is_string($p) && $this->isVideoPath($p)));
         $thumbnail = $photoPaths[0] ?? null;
         $gallery = count($photoPaths) > 1 ? array_slice($photoPaths, 1) : null;
         $socialVideoPath = $videoPaths[0] ?? null;
-        $colData = is_array($session->collected_data) ? $session->collected_data : [];
-        $youtubeUrl = ! empty($colData['youtube_url']) && YoutubeHelper::extractId($colData['youtube_url'])
-            ? $colData['youtube_url']
+        $youtubeUrl = ! empty($meta['_youtube_url']) && YoutubeHelper::extractId((string) $meta['_youtube_url'])
+            ? (string) $meta['_youtube_url']
             : null;
 
+        $socialCaptions = is_array($draft['social_captions'] ?? null) ? $draft['social_captions'] : [];
+        $socialCaptions['_publish_mode'] = $publishInternalWeb ? 'web_and_social' : 'social_only';
+        $socialCaptions['_target_prefs'] = [
+            'publish_internal_web' => $publishInternalWeb,
+            'website_ids' => $websiteIds,
+            'social_ids' => $socialIds,
+        ];
+
         $canAutoPublish = $trusted->canAutoPublishNews();
-        $status = $canAutoPublish ? 'published' : 'draft';
+        $publishWebNow = $canAutoPublish && $publishInternalWeb;
+        $status = $publishWebNow ? 'published' : 'draft';
 
         $berita = Berita::create([
             'judul' => $draft['judul'],
@@ -826,9 +985,9 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             'social_video_path' => $socialVideoPath,
             'gallery_images' => $gallery,
             'five_w_one_h' => $draft['five_w_one_h'] ?? null,
-            'social_captions' => $draft['social_captions'] ?? null,
+            'social_captions' => $socialCaptions,
             'status' => $status,
-            'published_at' => $canAutoPublish ? now() : null,
+            'published_at' => $publishWebNow ? now() : null,
             'input_channel' => 'whatsapp',
             'author_id' => $this->resolveAuthorId(),
             'source_trusted_number_id' => $trusted->id,
@@ -836,22 +995,60 @@ class NewsCreationBotHandler implements WaBotFlowInterface
 
         $session->update([
             'berita_id' => $berita->id,
+            'selected_website_ids' => $websiteIds,
+            'selected_social_ids' => $socialIds,
             'state' => WaNewsSession::STATE_COMPLETED,
         ]);
 
-        $this->logCommand($trusted, $session->phone, $canAutoPublish ? 'news_publish' : 'news_submit_review', $berita->judul);
+        $actionLog = $canAutoPublish
+            ? ($publishInternalWeb ? 'news_publish' : 'news_publish_social_only')
+            : 'news_submit_review';
+        $this->logCommand($trusted, $session->phone, $actionLog, $berita->judul);
 
         $publicUrl = route('public.berita.show', $berita->slug);
+        $targetSummary = app(WaTargetSelectorService::class)->formatNewsTargetSummary($publishInternalWeb, $websiteIds, $socialIds);
 
         if ($canAutoPublish) {
-            $websiteIds = is_array($session->selected_website_ids) ? $session->selected_website_ids : [];
-            $socialIds = $webOnly ? [] : (is_array($session->selected_social_ids) ? $session->selected_social_ids : []);
-
             $logs = $this->orchestrator->dispatchForBerita($berita, $websiteIds, $socialIds);
 
-            $targetLines = ['✅ KecamatanSAE (Website Internal)'];
+            $targetLines = [];
+            if ($publishInternalWeb) {
+                $targetLines[] = '✅ Website Internal (Tayang)';
+            }
             foreach ($logs as $log) {
                 $targetLines[] = '⏳ '.$log->target_name_snapshot.' (Sedang dikirim)';
+            }
+
+            $tiktokClipNote = '';
+            $hasTikTokTarget = ! empty($socialIds)
+                && SocialMediaAccount::whereIn('id', $socialIds)
+                    ->whereRaw('LOWER(platform) = ?', ['tiktok'])
+                    ->exists();
+            if ($hasTikTokTarget && $socialVideoPath) {
+                $ttLines = [];
+                $coverHook = trim((string) ($socialCaptions['video_cover_hook'] ?? ''));
+                $ttCap = trim((string) ($socialCaptions['tiktok'] ?? ''));
+                if ($coverHook !== '') {
+                    $ttLines[] = "Teks Sampul 3 Detik: {$coverHook}";
+                }
+                if ($ttCap !== '') {
+                    $ttLines[] = $ttCap;
+                }
+                if (! empty($ttLines)) {
+                    $tiktokClipNote = "\n\n*Caption TikTok (siap salin ke Draf):*\n".implode("\n", $ttLines);
+                }
+            }
+
+            if (! $publishInternalWeb) {
+                return $this->reply(
+                    'news_published_social_only',
+                    "🎬 *KONTEN MEDSOS DIPROSES (#{$berita->id})*\n"
+                    ."_(Mode khusus media sosial — tidak ditampilkan di halaman berita website)_\n\n"
+                    ."*Judul:* {$berita->judul}\n"
+                    ."*Status Distribusi:*\n".implode("\n", $targetLines)
+                    .$tiktokClipNote
+                    ."\n\nHasil pengiriman ke setiap kanal akan dikabarkan lewat WhatsApp ini."
+                );
             }
 
             return $this->reply(
@@ -859,18 +1056,20 @@ class NewsCreationBotHandler implements WaBotFlowInterface
                 "🎉 *BERITA TERBIT DI WEBSITE INTERNAL (#{$berita->id})*\n\n"
                 ."*Judul:* {$berita->judul}\n"
                 ."*Link:* {$publicUrl}\n\n"
-                ."*Status Distribusi:*\n".implode("\n", $targetLines)."\n\n"
-                .'Hasil pengiriman ke setiap portal/medsos akan dikabarkan lewat WhatsApp ini.'
+                ."*Status Distribusi:*\n".implode("\n", $targetLines)
+                .$tiktokClipNote
+                ."\n\nHasil pengiriman ke setiap portal/medsos akan dikabarkan lewat WhatsApp ini."
             );
         }
 
         // Jika Kontributor -> notifikasi Editor/Super Admin untuk approval
-        $this->notifyEditorsForApproval($berita, $trusted);
+        $this->notifyEditorsForApproval($berita, $trusted, $targetSummary);
 
         return $this->reply(
             'news_pending_review',
             "📨 *DRAF BERITA TERKIRIM UNTUK PERSETUJUAN (#{$berita->id})*\n\n"
             ."*Judul:* {$berita->judul}\n"
+            ."*Target Diminta:* {$targetSummary}\n"
             .'Notifikasi persetujuan telah dikirim ke Editor/Admin Kecamatan. Anda akan dikabari begitu berita disetujui.'
         );
     }
@@ -896,37 +1095,54 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             return $this->reply('news_already_published', "ℹ️ Berita #{$beritaId} sudah berstatus terbit.");
         }
 
-        $berita->update([
-            'status' => 'published',
-            'published_at' => now(),
-            'reviewed_at' => now(),
-        ]);
+        $captions = is_array($berita->social_captions) ? $berita->social_captions : [];
+        $prefs = is_array($captions['_target_prefs'] ?? null) ? $captions['_target_prefs'] : null;
+        $publishInternalWeb = $prefs !== null
+            ? (bool) ($prefs['publish_internal_web'] ?? true)
+            : (($captions['_publish_mode'] ?? '') !== 'social_only');
 
-        $websiteIds = NewsDistributionTarget::where('is_active', true)
-            ->where('is_default_selected', true)
-            ->pluck('id')
-            ->all();
-        $socialIds = SocialMediaAccount::where('is_active', true)->pluck('id')->all();
+        if ($publishInternalWeb) {
+            $berita->update([
+                'status' => 'published',
+                'published_at' => now(),
+                'reviewed_at' => now(),
+            ]);
+        } else {
+            $berita->update([
+                'reviewed_at' => now(),
+            ]);
+        }
+
+        $websiteIds = $prefs !== null
+            ? array_values(array_map('intval', (array) ($prefs['website_ids'] ?? [])))
+            : ($publishInternalWeb
+                ? NewsDistributionTarget::where('is_active', true)->where('is_default_selected', true)->pluck('id')->all()
+                : []);
+        $socialIds = $prefs !== null
+            ? array_values(array_map('intval', (array) ($prefs['social_ids'] ?? [])))
+            : SocialMediaAccount::where('is_active', true)->pluck('id')->all();
 
         $logs = $this->orchestrator->dispatchForBerita($berita, $websiteIds, $socialIds);
         $publicUrl = route('public.berita.show', $berita->slug);
 
         // Kabari kontributor jika berasal dari WA
         if ($berita->sourceTrustedNumber && $berita->sourceTrustedNumber->phone_number) {
+            $linkLine = $publishInternalWeb ? "\nLink: {$publicUrl}" : "\n_(Mode khusus media sosial — tidak tampil di halaman berita web)_";
             WhatsAppManager::send(
                 $berita->sourceTrustedNumber->phone_number,
-                "✅ Berita Anda *#{$berita->id} ({$berita->judul})* telah *DISETUJUI* oleh {$approver->name} dan sedang didistribusikan.\nLink: {$publicUrl}"
+                "✅ Berita Anda *#{$berita->id} ({$berita->judul})* telah *DISETUJUI* oleh {$approver->name} dan sedang didistribusikan.{$linkLine}"
             );
         }
 
         $this->logCommand($approver, $approver->phone_number, 'news_approve', "#{$berita->id} {$berita->judul}");
 
+        $statusHeader = $publishInternalWeb
+            ? "✅ *Berita #{$berita->id} Disetujui & Diterbitkan*\nJudul: {$berita->judul}\nLink: {$publicUrl}\n"
+            : "✅ *Konten Medsos #{$berita->id} Disetujui (Tanpa Web)*\nJudul: {$berita->judul}\n";
+
         return $this->reply(
             'news_approved',
-            "✅ *Berita #{$berita->id} Disetujui & Diterbitkan*\n"
-            ."Judul: {$berita->judul}\n"
-            ."Link: {$publicUrl}\n"
-            .'Distribusi dijadwalkan ke '.count($logs).' kanal tambahan.'
+            $statusHeader.'Distribusi dijadwalkan ke '.count($logs).' kanal.'
         );
     }
 
@@ -958,7 +1174,7 @@ class NewsCreationBotHandler implements WaBotFlowInterface
         );
     }
 
-    protected function notifyEditorsForApproval(Berita $berita, AiTrustedNumber $contributor): void
+    protected function notifyEditorsForApproval(Berita $berita, AiTrustedNumber $contributor, string $targetSummary = ''): void
     {
         $editors = AiTrustedNumber::where('is_active', true)
             ->where(function ($q) {
@@ -969,9 +1185,10 @@ class NewsCreationBotHandler implements WaBotFlowInterface
             ->get();
 
         $editUrl = route('kecamatan.berita.edit', $berita->id);
+        $targetLine = $targetSummary !== '' ? "\nTarget: {$targetSummary}" : '';
         $msg = "📰 *PERMINTAAN PERSETUJUAN BERITA #{$berita->id}*\n"
             ."Pelapor: {$contributor->name}\n"
-            ."Judul: *{$berita->judul}*\n"
+            ."Judul: *{$berita->judul}*{$targetLine}\n"
             ."Ringkasan: {$berita->ringkasan}\n"
             ."Review Web: {$editUrl}\n\n"
             ."Balas cepat:\n"
@@ -986,29 +1203,32 @@ class NewsCreationBotHandler implements WaBotFlowInterface
     protected function formatPreviewMessage(AiTrustedNumber $trusted, WaNewsSession $session): string
     {
         $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
+        $meta = is_array($session->extracted_5w1h) ? $session->extracted_5w1h : [];
         $allMedia = is_array($session->media_paths) ? $session->media_paths : [];
-        $photoCount = count(array_filter($allMedia, fn ($p) => is_string($p) && ! str_starts_with($p, 'social_videos/')));
-        $hasVideo = count(array_filter($allMedia, fn ($p) => is_string($p) && str_starts_with($p, 'social_videos/'))) > 0;
-        $colData = is_array($session->collected_data) ? $session->collected_data : [];
-        $ytLine = ! empty($colData['youtube_url']) ? "\n*Video YouTube:* {$colData['youtube_url']}" : '';
-        $vidLine = $hasVideo ? "\n*Video Medsos:* 1 video MP4 (otomatis hapus 30m pasca-terbit)" : '';
+        $counts = $this->countMedia($allMedia);
+        $hasVideo = $counts['videos'] > 0;
+        $youtubeUrl = (string) ($meta['_youtube_url'] ?? '');
+        $ytLine = $youtubeUrl !== '' ? "\n*Video YouTube:* {$youtubeUrl}" : '';
+        $vidLine = $hasVideo ? "\n*Video Medsos:* {$counts['videos']} video MP4 (otomatis hapus 30m pasca-terbit)" : '';
+        $videoWebNote = $hasVideo
+            ? "\n💡 _File video MP4 tidak tayang di halaman berita web — gunakan *TERBIT TIKTOK SAJA* bila ingin kirim khusus ke TikTok._"
+            : '';
 
-        $targetNames = ['KecamatanSAE'];
+        $publishInternalWeb = array_key_exists('_publish_internal_web', $meta) ? (bool) $meta['_publish_internal_web'] : true;
         $wIds = is_array($session->selected_website_ids) ? $session->selected_website_ids : [];
-        if (! empty($wIds)) {
-            foreach (NewsDistributionTarget::whereIn('id', $wIds)->pluck('name') as $name) {
-                $targetNames[] = $name;
-            }
-        }
         $sIds = is_array($session->selected_social_ids) ? $session->selected_social_ids : [];
-        if (! empty($sIds)) {
-            foreach (SocialMediaAccount::whereIn('id', $sIds)->get() as $acc) {
-                $targetNames[] = strtoupper((string) $acc->platform);
-            }
-        }
+        $targetSummary = app(WaTargetSelectorService::class)->formatNewsTargetSummary($publishInternalWeb, $wIds, $sIds);
+
+        $styleSvc = app(AttractiveCopyStyleService::class);
+        $mediaType = $styleSvc->detectMediaType($hasVideo, $counts['photos']);
+        $copyStyle = $styleSvc->normalizeStyle((string) ($meta['_copy_style'] ?? ($draft['social_captions']['copy_style'] ?? '')), $mediaType);
+        $styleLabel = $styleSvc->styleLabel($copyStyle);
+
+        $coverHook = trim((string) ($draft['social_captions']['video_cover_hook'] ?? ''));
+        $coverHookLine = ($hasVideo && $coverHook !== '') ? "\n*Teks Sampul 3 Detik:* {$coverHook}" : '';
 
         $pinHint = $trusted->hasPin() ? ' <PIN>' : '';
-        $publishActionLabel = $trusted->canAutoPublishNews() ? 'Langsung terbitkan ke semua target' : 'Kirim ke Editor untuk persetujuan';
+        $publishActionLabel = $trusted->canAutoPublishNews() ? 'Terbitkan ke target aktif di atas' : 'Kirim ke Editor untuk persetujuan';
 
         // Isi berita lengkap (teks polos) agar bisa divalidasi penuh oleh pengirim
         $html = (string) ($draft['konten_html'] ?? '');
@@ -1026,16 +1246,20 @@ class NewsCreationBotHandler implements WaBotFlowInterface
         return "📋 *DRAF BERITA — MOHON DIPERIKSA*\n\n"
             .'*Judul:* '.($draft['judul'] ?? '-')."\n"
             .'*Kategori:* '.($draft['kategori_saran'] ?? 'Pemerintahan')."\n"
-            ."*Foto terlampir:* {$photoCount} gambar{$vidLine}{$ytLine}\n"
-            .'*Target:* '.implode(', ', $targetNames)."\n\n"
+            ."*Foto terlampir:* {$counts['photos']} gambar{$vidLine}{$ytLine}{$coverHookLine}\n"
+            ."*Target:* {$targetSummary}\n"
+            ."*Gaya Caption:* {$styleLabel}{$videoWebNote}\n\n"
             ."*Isi Berita:*\n{$plain}{$tagSection}\n\n"
             ."*Konfirmasi:*\n"
-            ."• *YA{$pinHint}* atau *OK{$pinHint}* — {$publishActionLabel}\n"
-            ."• *TERBIT WEB SAJA{$pinHint}* — Khusus website (tanpa medsos)\n"
-            ."• *LIHAT CAPTION* — Lihat teks FB, IG & TikTok\n"
+            ."• *YA{$pinHint}* / *OK{$pinHint}* — {$publishActionLabel}\n"
+            ."• *TERBIT TIKTOK SAJA{$pinHint}* — Khusus TikTok (tanpa web/FB/IG)\n"
+            ."• *TERBIT IG SAJA{$pinHint}* / *TERBIT FB SAJA{$pinHint}* / *TERBIT WEB SAJA{$pinHint}*\n"
+            ."• *TARGET TIKTOK WEB* / *TARGET IG FB* / *TARGET SEMUA*\n"
+            ."• *GAYA ATRAKTIF* / *VIDEO* / *CERITA* / *RESMI*\n"
+            ."• *LIHAT CAPTION* — Lihat teks lengkap FB, IG & TikTok\n"
             ."• *TAGAR #kata1 #kata2* — Ubah/tambah tagar medsos\n"
             ."• *REVISI <catatan>* — Perbaiki isi berita\n"
-            ."• Kirim foto lagi untuk menambah gambar\n"
+            ."• Kirim foto/video lagi untuk menambah media\n"
             .'• *BATAL* — Batalkan draf';
     }
 
@@ -1051,96 +1275,17 @@ class NewsCreationBotHandler implements WaBotFlowInterface
                 if (Storage::disk('public')->exists($clean)) {
                     return $clean;
                 }
-
-                // Path relatif dari GOWA (mis. statics/media/xxx.jpg atau xxx.mp4): unduh dari server GOWA dengan Basic Auth.
-                $bytes = $this->downloadGowaMedia($clean);
-                if ($bytes === null) {
-                    Log::warning('[NewsCreationBot] Media GOWA gagal diunduh', ['path' => mb_substr($clean, 0, 120)]);
-
-                    return null;
-                }
-
-                if ($this->isValidMp4VideoBytes($bytes)) {
-                    $relPath = 'social_videos/berita/'.Str::uuid().'.mp4';
-                    Storage::disk('public')->put($relPath, $bytes);
-
-                    return $relPath;
-                }
-
-                return $this->persistImageBytes($bytes);
             }
 
-            $parts = parse_url($mediaInput);
-            $mediaHost = strtolower((string) ($parts['host'] ?? ''));
-            $scheme = strtolower((string) ($parts['scheme'] ?? ''));
-            if (! in_array($scheme, ['http', 'https'], true) || $mediaHost === '') {
-                return null;
-            }
+            $stored = app(WaMediaDownloader::class)->storeImageOrVideo(
+                $mediaInput,
+                'berita/wa/'.now()->format('Y/m'),
+                'social_videos/berita',
+                'wa_',
+                false
+            );
 
-            $client = Http::timeout(20)->withOptions(['verify' => true]);
-            $settings = WahaN8nSetting::getSettings();
-            $wahaUrl = (string) ($settings?->waha_api_url ?: config('services.waha.url', ''));
-            $wahaHost = strtolower((string) (parse_url($wahaUrl, PHP_URL_HOST) ?? ''));
-
-            // Hanya kirim X-Api-Key WAHA jika host media cocok persis dengan host WAHA (cegah kebocoran key)
-            $isWahaHost = $wahaHost !== '' && $mediaHost === $wahaHost;
-            if ($isWahaHost && ! empty($settings?->waha_api_key)) {
-                $client = $client->withHeaders(['X-Api-Key' => $settings->waha_api_key]);
-            } elseif (! $isWahaHost) {
-                // Untuk URL non-WAHA, blokir IP privat/loopback (anti-SSRF)
-                if (in_array($mediaHost, ['localhost', '127.0.0.1', '::1'], true) || ! str_contains($mediaHost, '.')) {
-                    return null;
-                }
-                $ips = @gethostbynamel($mediaHost);
-                if (is_array($ips)) {
-                    foreach ($ips as $ip) {
-                        if (! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-                            return null;
-                        }
-                    }
-                }
-            }
-
-            $resp = $client->get($mediaInput);
-            if (! $resp->successful()) {
-                return null;
-            }
-
-            $body = $resp->body();
-            // Batasi unduhan maksimal 20 MB (foto HP) untuk mencegah DoS memori; selanjutnya dikompres < 1 MB
-            if ($body === '' || strlen($body) > 20 * 1024 * 1024) {
-                return null;
-            }
-
-            // Validasi konten benar-benar file gambar yang sah
-            $imgInfo = @getimagesizefromstring($body);
-            if ($imgInfo === false || empty($imgInfo['mime'])) {
-                return null;
-            }
-
-            $mime = strtolower((string) $imgInfo['mime']);
-            $ext = match ($mime) {
-                'image/png' => 'png',
-                'image/webp' => 'webp',
-                'image/jpeg', 'image/jpg' => 'jpg',
-                default => null,
-            };
-
-            if ($ext === null) {
-                return null;
-            }
-
-            // Kompres otomatis: maks 1600 px & < 1 MB (JPEG). Jika gagal, simpan asli.
-            $compressed = app(NewsImageCompressor::class)->compress($body);
-            if ($compressed) {
-                $body = $compressed['content'];
-                $ext = $compressed['extension'];
-            }
-
-            $relPath = 'berita/wa/'.now()->format('Y/m').'/wa_'.now()->format('YmdHis').'_'.Str::random(6).'.'.$ext;
-            Storage::disk('public')->put($relPath, $body);
-
-            return $relPath;
+            return $stored['path'] ?? null;
         } catch (\Throwable $e) {
             Log::warning('[NewsCreationBot] Gagal mengunduh media WA', ['error' => $e->getMessage()]);
 
@@ -1148,80 +1293,45 @@ class NewsCreationBotHandler implements WaBotFlowInterface
         }
     }
 
-    /**
-     * Unduh file media relatif dari GOWA (mengikuti pola handler Jasa/UMKM yang sudah berjalan).
-     */
-    protected function downloadGowaMedia(string $relativePath): ?string
+    protected function isVideoPath(string $path): bool
     {
-        $settings = WahaN8nSetting::getSettings();
-        $basicAuth = (string) ($settings?->waha_api_key ?: config('services.gowa.basic_auth', ''));
+        return str_starts_with($path, 'social_videos/')
+            || (bool) preg_match('/\.(mp4|mov)$/i', $path);
+    }
 
-        $bases = array_values(array_unique(array_filter([
-            rtrim((string) ($settings?->waha_api_url ?: ''), '/'),
-            rtrim((string) config('services.gowa.url', ''), '/'),
-            'http://gowa:3000',
-        ])));
-
-        foreach ($bases as $base) {
-            try {
-                $req = Http::timeout(20)->connectTimeout(5);
-                if ($basicAuth !== '' && str_contains($basicAuth, ':')) {
-                    [$user, $pass] = explode(':', $basicAuth, 2);
-                    $req = $req->withBasicAuth($user, $pass);
-                }
-
-                $resp = $req->get($base.'/'.$relativePath);
-                $body = $resp->body();
-                if ($resp->successful() && $body !== '' && strlen($body) <= 20 * 1024 * 1024
-                    && (@getimagesizefromstring($body) !== false || $this->isValidMp4VideoBytes($body))) {
-                    return $body;
-                }
-            } catch (\Throwable $e) {
-                Log::info('[NewsCreationBot] GOWA base gagal', ['base' => $base, 'error' => mb_substr($e->getMessage(), 0, 150)]);
+    /**
+     * @param  array<int, mixed>  $mediaPaths
+     * @return array{photos: int, videos: int}
+     */
+    protected function countMedia(array $mediaPaths): array
+    {
+        $photos = 0;
+        $videos = 0;
+        foreach ($mediaPaths as $p) {
+            if (! is_string($p) || $p === '') {
+                continue;
+            }
+            if ($this->isVideoPath($p)) {
+                $videos++;
+            } else {
+                $photos++;
             }
         }
 
-        return null;
+        return ['photos' => $photos, 'videos' => $videos];
     }
 
     /**
-     * Validasi magic bytes ISO Base Media (MP4 / MOV: 'ftyp' pada offset byte ke-4) dan batas <= 20 MB.
+     * @param  array<int, mixed>  $allMedia
      */
-    protected function isValidMp4VideoBytes(string $bytes): bool
+    protected function formatMediaSavedNote(string $storedPath, array $allMedia): string
     {
-        return strlen($bytes) >= 12
-            && strlen($bytes) <= 20 * 1024 * 1024
-            && substr($bytes, 4, 4) === 'ftyp';
-    }
-
-    /** Validasi, kompres (maks 1600 px & < 1 MB), lalu simpan gambar ke storage publik. */
-    protected function persistImageBytes(string $body): ?string
-    {
-        $imgInfo = @getimagesizefromstring($body);
-        if ($imgInfo === false || empty($imgInfo['mime'])) {
-            return null;
+        $counts = $this->countMedia($allMedia);
+        if ($this->isVideoPath($storedPath)) {
+            return "🎬 Video MP4 diterima ({$counts['videos']} video, {$counts['photos']} foto — otomatis hapus 30m pasca-terbit).";
         }
 
-        $ext = match (strtolower((string) $imgInfo['mime'])) {
-            'image/png' => 'png',
-            'image/webp' => 'webp',
-            'image/jpeg', 'image/jpg' => 'jpg',
-            default => null,
-        };
-        if ($ext === null) {
-            return null;
-        }
-
-        $compressed = app(NewsImageCompressor::class)->compress($body);
-        if ($compressed) {
-            $body = $compressed['content'];
-            $ext = $compressed['extension'];
-        }
-
-        $relPath = 'berita/wa/'.now()->format('Y/m').'/wa_'.now()->format('YmdHis').'_'.Str::random(6).'.'.$ext;
-        Storage::disk('public')->put($relPath, $body);
-
-        return $relPath;
+        return "📷 Foto diterima ({$counts['photos']} foto".($counts['videos'] > 0 ? ", {$counts['videos']} video MP4" : '').').';
     }
 
     protected function logCommand(AiTrustedNumber $trusted, string $phone, string $command, string $summary): void

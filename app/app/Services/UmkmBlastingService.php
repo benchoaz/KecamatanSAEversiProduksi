@@ -9,6 +9,7 @@ use App\Models\UmkmBlastCampaign;
 use App\Models\UmkmBlastTarget;
 use App\Models\UmkmProduct;
 use App\Models\WahaN8nSetting;
+use App\Services\SocialMedia\AttractiveCopyStyleService;
 use App\Services\SocialMedia\MetaGraphService;
 use App\Services\SocialMedia\TikTokPostingService;
 use App\Services\WhatsApp\WhatsAppManager;
@@ -62,7 +63,9 @@ class UmkmBlastingService
         string $posterStyle = UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
         ?string $customPhotoAbs = null,
         array $extraPhotoAbsList = [],
-        ?int $actorUserId = null
+        ?int $actorUserId = null,
+        string $copyStyle = '',
+        string $mediaType = AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO
     ): UmkmBlastCampaign {
         if (! $product) {
             $product = $umkm->products()->where('is_available', true)->first();
@@ -83,13 +86,16 @@ class UmkmBlastingService
         ]);
 
         $smartUrl = $this->buildSmartUrl($umkm, $campaign->id, 'facebook');
-        $copy = $this->aiService->generateCampaignCopy($umkm, $product, $smartUrl);
-        $posters = $this->posterService->generatePosters($umkm, $product, $campaign->id, UmkmPhotoStudioService::PRESET_ORIGINAL_RAW, $customPhotoAbs);
-
         $allPhotoAbs = array_values(array_filter(array_merge(
             $customPhotoAbs ? [$customPhotoAbs] : [],
             $extraPhotoAbsList
         ), fn ($p) => is_string($p) && $p !== '' && is_file($p)));
+        $resolvedMediaType = $mediaType === AttractiveCopyStyleService::MEDIA_VIDEO
+            ? AttractiveCopyStyleService::MEDIA_VIDEO
+            : (count($allPhotoAbs) >= 2 ? AttractiveCopyStyleService::MEDIA_CAROUSEL : $mediaType);
+        $copy = $this->aiService->generateCampaignCopy($umkm, $product, $smartUrl, [], $copyStyle, $resolvedMediaType);
+        $posters = $this->posterService->generatePosters($umkm, $product, $campaign->id, UmkmPhotoStudioService::PRESET_ORIGINAL_RAW, $customPhotoAbs);
+
         $cleanSlides = count($allPhotoAbs) >= 2
             ? $this->posterService->generateCleanPhotoSlides($allPhotoAbs, $campaign->id)
             : [];
@@ -105,6 +111,9 @@ class UmkmBlastingService
                 '_poster_style' => $posters['preset'],
                 '_image_engine' => $posters['image_engine'],
                 '_carousel_slides' => $cleanSlides,
+                '_copy_style' => $copy['copy_style'] ?? $copyStyle,
+                '_media_type' => $copy['media_type'] ?? $resolvedMediaType,
+                '_video_cover_hook' => $copy['video_cover_hook'] ?? '',
             ],
             'tiktok_video_script' => $copy['tiktok_video_script'],
             'ai_source' => $copy['ai_source'],
@@ -124,7 +133,9 @@ class UmkmBlastingService
 
     public function regenerateCampaign(
         UmkmBlastCampaign $campaign,
-        ?string $posterStyle = null
+        ?string $posterStyle = null,
+        string $copyStyle = '',
+        string $mediaType = ''
     ): UmkmBlastCampaign {
         $campaign->load(['umkm', 'product']);
         $caps = is_array($campaign->captions) ? $campaign->captions : [];
@@ -165,7 +176,15 @@ class UmkmBlastingService
         }
 
         $smartUrl = $this->buildSmartUrl($campaign->umkm, $campaign->id, 'facebook');
-        $copy = $this->aiService->generateCampaignCopy($campaign->umkm, $campaign->product, $smartUrl);
+        $resolvedMediaType = $mediaType !== ''
+            ? $mediaType
+            : (! empty($campaign->social_video_path)
+                ? AttractiveCopyStyleService::MEDIA_VIDEO
+                : (count((array) ($caps['_carousel_slides'] ?? [])) >= 2
+                    ? AttractiveCopyStyleService::MEDIA_CAROUSEL
+                    : AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO));
+        $resolvedStyle = $copyStyle !== '' ? $copyStyle : (string) ($caps['_copy_style'] ?? '');
+        $copy = $this->aiService->generateCampaignCopy($campaign->umkm, $campaign->product, $smartUrl, [], $resolvedStyle, $resolvedMediaType);
         $posters = $this->posterService->generatePosters($campaign->umkm, $campaign->product, $campaign->id, UmkmPhotoStudioService::PRESET_ORIGINAL_RAW);
 
         // Pertahankan metadata internal lain (mis. _media_prompts dari Prompt Studio, _ai_media, _video_studio)
@@ -185,7 +204,10 @@ class UmkmBlastingService
                 'whatsapp' => $copy['whatsapp'],
                 '_poster_style' => $posters['preset'],
                 '_image_engine' => $preservedMeta['_image_engine'] ?? $posters['image_engine'],
-                '_carousel_slides' => [],
+                '_carousel_slides' => $preservedMeta['_carousel_slides'] ?? [],
+                '_copy_style' => $copy['copy_style'] ?? $resolvedStyle,
+                '_media_type' => $copy['media_type'] ?? $resolvedMediaType,
+                '_video_cover_hook' => $copy['video_cover_hook'] ?? ($preservedMeta['_video_cover_hook'] ?? ''),
             ]),
             'tiktok_video_script' => $copy['tiktok_video_script'],
             'ai_source' => $copy['ai_source'],
@@ -499,12 +521,15 @@ class UmkmBlastingService
 
     /**
      * Unified publish path for Web, Scheduler, and WhatsApp AI Manager.
+     * Respects $onlyPlatforms or $campaign->targets so selective platform publishing works reliably.
      *
+     * @param  array<int, string>|null  $onlyPlatforms
      * @return array{success: bool, published: array<int, string>, errors: array<int, string>, message: string}
      */
     public function publishCampaignNow(
         UmkmBlastCampaign $campaign,
-        ?int $actorUserId = null
+        ?int $actorUserId = null,
+        ?array $onlyPlatforms = null
     ): array {
         $campaign->loadMissing(['umkm', 'product', 'targets']);
 
@@ -552,10 +577,29 @@ class UmkmBlastingService
         $meta = app(MetaGraphService::class);
         $tiktok = app(TikTokPostingService::class);
 
+        $supportedPlatforms = ['facebook', 'instagram', 'tiktok'];
+        if ($onlyPlatforms !== null && ! empty($onlyPlatforms)) {
+            $allowedPlatforms = array_values(array_intersect(
+                $supportedPlatforms,
+                array_unique(array_map('strtolower', $onlyPlatforms))
+            ));
+        } elseif ($campaign->targets->isNotEmpty()) {
+            $targetPlatforms = $campaign->targets
+                ->pluck('platform')
+                ->map(fn ($p) => strtolower((string) $p))
+                ->filter(fn ($p) => in_array($p, $supportedPlatforms, true))
+                ->unique()
+                ->values()
+                ->all();
+            $allowedPlatforms = ! empty($targetPlatforms) ? $targetPlatforms : $supportedPlatforms;
+        } else {
+            $allowedPlatforms = $supportedPlatforms;
+        }
+
         $published = [];
         $errors = [];
 
-        foreach (['facebook', 'instagram', 'tiktok'] as $platform) {
+        foreach ($allowedPlatforms as $platform) {
             $acc = $accounts->get($platform);
             if (! $acc || ! $acc->is_active || empty($acc->access_token)) {
                 continue;
@@ -669,11 +713,15 @@ class UmkmBlastingService
 
         if (! empty($published)) {
             $hasMeta = in_array('Facebook', $published, true) || in_array('Instagram', $published, true);
-            $campaign->update([
+            $campUpdates = [
                 'status' => $hasMeta ? 'published' : 'ready_manual',
                 'approved_by' => $actorUserId ?? $campaign->approved_by ?? auth()->id(),
                 'approved_at' => now(),
-            ]);
+            ];
+            if ($videoUrl && empty($errors) && empty($campaign->social_video_delete_at)) {
+                $campUpdates['social_video_delete_at'] = now()->addMinutes(30);
+            }
+            $campaign->update($campUpdates);
 
             if ($campaign->umkm) {
                 $umkmUpdates = [];

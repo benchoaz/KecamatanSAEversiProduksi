@@ -293,4 +293,44 @@ class NewsSocialCopyAndDistributionTest extends TestCase
         $this->assertStringNotContainsString('**', $ttMsg);
         $this->assertStringNotContainsString('###', $ttMsg);
     }
+
+    public function test_video_social_only_news_generates_cover_hook_and_tiktok_clip(): void
+    {
+        $svc = new NewsSocialCopyService(new SocialHashtagEngine);
+
+        $result = $svc->generate([
+            'judul' => 'Layanan KTP Keliling di Balai Desa Bago',
+            'ringkasan' => 'Warga Desa Bago dapat merekam KTP elektronik langsung di balai desa.',
+            'konten' => '<p>Layanan perekaman KTP keliling hadir di Balai Desa Bago hari Senin.</p>',
+            'kategori' => 'Pemerintahan',
+            'copy_style' => 'cepat_video',
+            'media_type' => 'video',
+            'social_only' => true,
+        ], allowAi: false);
+
+        $this->assertSame('video', $result['media_type']);
+        $this->assertSame('cepat_video', $result['copy_style']);
+        $this->assertFalse($result['fb_first_comment']);
+        $this->assertNotEmpty($result['video_cover_hook']);
+        $this->assertLessThanOrEqual(48, mb_strlen($result['video_cover_hook']));
+        $this->assertStringNotContainsString('komentar pertama', strtolower($result['facebook']));
+        $this->assertStringNotContainsString('website resmi', strtolower($result['instagram']));
+        $this->assertStringNotContainsString('simak', strtolower($result['facebook']));
+        $this->assertStringNotContainsString('simpan', strtolower($result['instagram']));
+
+        $job = new PublishNewsToTargetJob(1);
+        $berita = new Berita([
+            'judul' => 'Layanan KTP Keliling di Balai Desa Bago',
+            'social_captions' => [
+                'video_cover_hook' => $result['video_cover_hook'],
+                'tiktok' => $result['tiktok'],
+            ],
+        ]);
+        $ttLog = new NewsDistributionLog([
+            'target_name_snapshot' => 'TIKTOK - @officialtest',
+            'status' => NewsDistributionLog::STATUS_PUBLISHED,
+        ]);
+        $msg = $job->formatStatusMessage($ttLog, $berita);
+        $this->assertStringContainsString('Teks Sampul 3 Detik: '.$result['video_cover_hook'], $msg);
+    }
 }

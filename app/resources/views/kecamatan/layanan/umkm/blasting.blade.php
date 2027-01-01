@@ -509,6 +509,14 @@
                                 </div>
                             </div>
                         </details>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold text-slate-700 d-block mb-1">Gaya Penulisan Caption</label>
+                            <select name="copy_style" class="form-select form-select-sm bg-slate-50 border-slate-200">
+                                @foreach(app(\App\Services\SocialMedia\AttractiveCopyStyleService::class)->styleOptions() as $code => $opt)
+                                    <option value="{{ $code }}">{{ $opt['label'] }}</option>
+                                @endforeach
+                            </select>
+                        </div>
                         <div class="mb-3">
                             <label class="form-label small fw-semibold text-slate-700 d-block mb-1">Target Platform</label>
                             <div class="d-flex flex-wrap gap-2 small">
@@ -721,12 +729,29 @@
                                                 <button type="submit" class="btn btn-outline-secondary btn-sm rounded-3" title="Regenerasi ulang Caption AI"><i class="fas fa-sync-alt"></i></button>
                                             </form>
                                         @endif
-                                        <form action="{{ route('kecamatan.umkm.blasting.publish-meta', $camp->id) }}" method="POST" onsubmit="return confirm('Publikasikan poster 1:1 & caption ini langsung ke Facebook Page dan/atau Instagram aktif?')">
-                                            @csrf
-                                            <button type="submit" class="btn btn-primary btn-sm rounded-3" style="font-size:0.74rem;" title="Posting langsung ke Facebook Page & Instagram aktif via Meta Graph API">
-                                                <i class="fab fa-facebook me-1"></i>FB &amp; IG
-                                            </button>
-                                        </form>
+                                        <div class="btn-group btn-group-sm" role="group" aria-label="Publikasi Meta">
+                                            <form action="{{ route('kecamatan.umkm.blasting.publish-meta', $camp->id) }}" method="POST" onsubmit="return confirm('Publikasikan kampanye ini HANYA ke Facebook Page?')" class="d-inline">
+                                                @csrf
+                                                <input type="hidden" name="platform" value="facebook">
+                                                <button type="submit" class="btn btn-outline-primary btn-sm rounded-start-3" style="font-size:0.74rem;" title="Posting hanya ke Facebook Page">
+                                                    <i class="fab fa-facebook me-1"></i>FB
+                                                </button>
+                                            </form>
+                                            <form action="{{ route('kecamatan.umkm.blasting.publish-meta', $camp->id) }}" method="POST" onsubmit="return confirm('Publikasikan kampanye ini HANYA ke Instagram?')" class="d-inline">
+                                                @csrf
+                                                <input type="hidden" name="platform" value="instagram">
+                                                <button type="submit" class="btn btn-outline-danger btn-sm rounded-0" style="font-size:0.74rem;" title="Posting hanya ke Instagram">
+                                                    <i class="fab fa-instagram me-1"></i>IG
+                                                </button>
+                                            </form>
+                                            <form action="{{ route('kecamatan.umkm.blasting.publish-meta', $camp->id) }}" method="POST" onsubmit="return confirm('Publikasikan poster/video & caption ini ke target Facebook/Instagram yang dipilih?')" class="d-inline">
+                                                @csrf
+                                                <input type="hidden" name="platform" value="all">
+                                                <button type="submit" class="btn btn-primary btn-sm rounded-end-3" style="font-size:0.74rem;" title="Posting ke target Facebook & Instagram">
+                                                    FB+IG
+                                                </button>
+                                            </form>
+                                        </div>
                                         <form action="{{ route('kecamatan.umkm.blasting.send-tiktok-inbox', $camp->id) }}" method="POST">
                                             @csrf
                                             <button type="submit" class="btn btn-dark btn-sm rounded-3" style="font-size:0.74rem;" title="Kirim poster 9:16 langsung ke Draf Kotak Masuk TikTok">

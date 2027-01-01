@@ -2,6 +2,7 @@
 
 namespace App\Services\News;
 
+use App\Services\SocialMedia\AttractiveCopyStyleService;
 use App\Services\SocialMedia\SocialHashtagEngine;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -26,13 +27,19 @@ class NewsSocialCopyService
      *   kategori?: ?string,
      *   custom_hashtags?: string|array|null,
      *   fb_first_comment?: bool|int|string|null,
-     *   public_url?: ?string
+     *   public_url?: ?string,
+     *   copy_style?: ?string,
+     *   media_type?: ?string,
+     *   social_only?: bool
      * }  $input
      * @return array{
      *   facebook: string,
      *   instagram: string,
      *   tiktok: string,
      *   tiktok_title: string,
+     *   video_cover_hook: string,
+     *   copy_style: string,
+     *   media_type: string,
      *   fb_first_comment: bool,
      *   hashtags: array{facebook: array<int, string>, instagram: array<int, string>, tiktok: array<int, string>},
      *   source: string
@@ -45,9 +52,20 @@ class NewsSocialCopyService
         $kontenPlain = $this->toPlainText((string) ($input['konten'] ?? ''));
         $kategori = trim((string) ($input['kategori'] ?? 'Pemerintahan')) ?: 'Pemerintahan';
         $customRaw = $input['custom_hashtags'] ?? '';
-        $fbFirstComment = ! array_key_exists('fb_first_comment', $input)
+        $socialOnly = (bool) ($input['social_only'] ?? false);
+        $fbFirstComment = ! $socialOnly && (
+            ! array_key_exists('fb_first_comment', $input)
             || $input['fb_first_comment'] === null
-            || filter_var($input['fb_first_comment'], FILTER_VALIDATE_BOOLEAN);
+            || filter_var($input['fb_first_comment'], FILTER_VALIDATE_BOOLEAN)
+        );
+
+        $styleSvc = app(AttractiveCopyStyleService::class);
+        $mediaType = in_array($input['media_type'] ?? '', [
+            AttractiveCopyStyleService::MEDIA_VIDEO,
+            AttractiveCopyStyleService::MEDIA_CAROUSEL,
+            AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO,
+        ], true) ? (string) $input['media_type'] : AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO;
+        $copyStyle = $styleSvc->normalizeStyle($input['copy_style'] ?? null, $mediaType);
 
         $profile = appProfile();
         $regionLabel = $this->hashtagEngine->regionLabel($profile);
@@ -56,7 +74,18 @@ class NewsSocialCopyService
 
         $aiResult = null;
         if ($allowAi && $judul !== '') {
-            $aiResult = $this->tryLightweightAi($judul, $ringkasan, $kontenPlain, $kategori, $regionLabel, $userTags, $fbFirstComment);
+            $aiResult = $this->tryLightweightAi(
+                $judul,
+                $ringkasan,
+                $kontenPlain,
+                $kategori,
+                $regionLabel,
+                $userTags,
+                $fbFirstComment,
+                $copyStyle,
+                $mediaType,
+                $socialOnly
+            );
         }
 
         if ($aiResult !== null) {
@@ -65,6 +94,7 @@ class NewsSocialCopyService
             $rawIg = str_replace('*', '', trim((string) ($aiResult['instagram'] ?? '')));
             $rawTt = str_replace('*', '', trim((string) ($aiResult['tiktok'] ?? '')));
             $rawTtTitle = trim(strip_tags((string) ($aiResult['tiktok_title'] ?? '')));
+            $rawCoverHook = trim(strip_tags((string) ($aiResult['video_cover_hook'] ?? '')));
             $source = 'ai';
         } else {
             $aiTags = [];
@@ -72,43 +102,44 @@ class NewsSocialCopyService
             $rawIg = '';
             $rawTt = '';
             $rawTtTitle = '';
+            $rawCoverHook = '';
             $source = 'deterministic';
         }
 
-        // Bangun ringkasan pendek faktual untuk fallback deterministik
-        $excerpt = $ringkasan !== ''
-            ? $ringkasan
-            : ($kontenPlain !== '' ? mb_substr($kontenPlain, 0, 240) : $judul);
-        $excerpt = rtrim(trim($excerpt));
-        if ($excerpt !== '' && ! preg_match('/[.!?]$/', $excerpt)) {
-            $excerpt .= '.';
-        }
-
-        $secondPara = $fbFirstComment
-            ? 'Baca selengkapnya pada tautan di kolom komentar pertama.'
-            : (! empty($input['public_url']) ? 'Baca selengkapnya: '.$input['public_url'] : 'Informasi resmi Pemerintah Kecamatan '.$regionLabel.'.');
+        $deterministic = $styleSvc->buildDeterministicNewsCopy([
+            'judul' => $judul,
+            'ringkasan' => $ringkasan,
+            'konten_plain' => $kontenPlain,
+            'region_label' => $regionLabel,
+            'public_url' => (string) ($input['public_url'] ?? ''),
+            'fb_first_comment' => $fbFirstComment,
+            'copy_style' => $copyStyle,
+            'media_type' => $mediaType,
+            'social_only' => $socialOnly,
+        ]);
 
         if ($rawFb === '') {
-            $rawFb = $judul."\n\n".$excerpt."\n\n".$secondPara;
-        } elseif ($fbFirstComment) {
+            $rawFb = $deterministic['facebook'];
+        } elseif ($fbFirstComment && ! $socialOnly) {
             $prepared = $this->prepareFacebookFirstComment($rawFb, (string) ($input['public_url'] ?? ''));
             $rawFb = $prepared['caption'];
         }
 
         if ($rawIg === '') {
-            $igHook = mb_substr($judul, 0, 118);
-            $rawIg = $igHook."\n\n"
-                .'• '.$excerpt."\n\n"
-                ."Baca selengkapnya di website resmi Kecamatan {$regionLabel}.";
+            $rawIg = $deterministic['instagram'];
         }
 
         $rawFb = $this->ensureTerminalPunctuation($rawFb);
         $rawIg = $this->ensureTerminalPunctuation($rawIg);
 
-        $tiktokTitle = mb_substr($rawTtTitle !== '' ? $rawTtTitle : $judul, 0, 90);
+        $tiktokTitle = mb_substr($rawTtTitle !== '' ? $rawTtTitle : $deterministic['tiktok_title'], 0, 90);
         if ($rawTt === '') {
-            $rawTt = mb_substr($judul.' — '.$excerpt, 0, 145);
+            $rawTt = $deterministic['tiktok'];
         }
+
+        $videoCoverHook = $mediaType === AttractiveCopyStyleService::MEDIA_VIDEO
+            ? mb_substr($rawCoverHook !== '' ? $rawCoverHook : $deterministic['video_cover_hook'], 0, 48)
+            : '';
 
         $fbBundle = $this->hashtagEngine->buildForNews('facebook', $judul, $sourceText, $kategori, $aiTags, $userTags, $profile);
         $igBundle = $this->hashtagEngine->buildForNews('instagram', $judul, $sourceText, $kategori, $aiTags, $userTags, $profile);
@@ -123,6 +154,9 @@ class NewsSocialCopyService
             'instagram' => $instagram,
             'tiktok' => $tiktok,
             'tiktok_title' => $tiktokTitle,
+            'video_cover_hook' => $videoCoverHook,
+            'copy_style' => $copyStyle,
+            'media_type' => $mediaType,
             'fb_first_comment' => $fbFirstComment,
             'hashtags' => [
                 'facebook' => $fbBundle['hashtags'],
@@ -187,7 +221,10 @@ class NewsSocialCopyService
         string $kategori,
         string $regionLabel,
         array $userTags,
-        bool $fbFirstComment
+        bool $fbFirstComment,
+        string $copyStyle = AttractiveCopyStyleService::STYLE_ATRAKTIF,
+        string $mediaType = AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO,
+        bool $socialOnly = false
     ): ?array {
         $profile = appProfile();
         $apiKey = trim((string) ($profile?->google_api_key ?? config('services.gemini.api_key', '')));
@@ -197,23 +234,20 @@ class NewsSocialCopyService
             return null;
         }
 
-        $fbLinkRule = $fbFirstComment
-            ? 'Jangan masukkan URL di badan; akhiri dengan kalimat baku "Baca selengkapnya pada tautan di kolom komentar pertama." (JANGAN gunakan kata "Simak" atau "Simpan").'
-            : 'Sertakan ajakan membaca di website resmi Kecamatan.';
+        $guidelines = app(AttractiveCopyStyleService::class)->buildNewsPromptGuidelines(
+            $copyStyle,
+            $mediaType,
+            $regionLabel,
+            $fbFirstComment,
+            $socialOnly
+        );
         $userTagHint = ! empty($userTags) ? "\nTagar prioritas redaktur: ".implode(' ', $userTags) : '';
         $excerpt = mb_substr($kontenPlain, 0, 1200);
 
-        $prompt = "Anda adalah editor media sosial resmi Pemerintah Kecamatan {$regionLabel}, Kabupaten Probolinggo.\n"
-            ."Susun caption singkat, faktual, taat EYD V, bebas typo, anti-klise, tanpa tanda bintang (*) dan tanpa URL.\n"
-            ."JANGAN menambah tagar di dalam teks facebook/instagram/tiktok; letakkan 5-8 tagar spesifik konten di array contextual_hashtags.\n"
-            ."DILARANG memakai #fyp, #viral, #trending, #instagood, #berita, atau klaim tak ada di teks.\n"
-            ."Aturan platform:\n"
-            ."- facebook: 2 paragraf informatif ringkas. {$fbLinkRule}\n"
-            ."- instagram: baris pertama hook <= 120 karakter + poin ringkas + akhiri dengan kalimat baku \"Baca selengkapnya di website resmi Kecamatan {$regionLabel}.\" (JANGAN gunakan kata \"Simpan\" atau \"Simak\", wajib akhiri dengan tanda titik).\n"
-            ."- tiktok_title: judul super singkat <= 90 karakter.\n"
-            ."- tiktok: 1-2 kalimat utuh <= 145 karakter bermuatan kata kunci lokal, wajib diakhiri tanda titik.\n"
-            ."- contextual_hashtags: array 5-8 tagar relevan spesifik dalam Bahasa Indonesia baku PascalCase (tanpa typo/bahasa campur dan tanpa menduplikasi nama kabupaten/kecamatan secara terpisah).\n"
-            ."Keluarkan HANYA JSON valid: {\"facebook\":\"\",\"instagram\":\"\",\"tiktok\":\"\",\"tiktok_title\":\"\",\"contextual_hashtags\":[]}\n\n"
+        $prompt = "Anda adalah editor media sosial resmi Pemerintah Kecamatan {$regionLabel}.\n"
+            ."Susun caption singkat, faktual, taat EYD V, bebas typo, anti-klise.\n"
+            ."{$guidelines}\n"
+            ."Keluarkan HANYA JSON valid: {\"facebook\":\"\",\"instagram\":\"\",\"tiktok\":\"\",\"tiktok_title\":\"\",\"video_cover_hook\":\"\",\"contextual_hashtags\":[]}\n\n"
             ."Kategori: {$kategori}\nJudul: {$judul}\nRingkasan: {$ringkasan}\nIsi: {$excerpt}{$userTagHint}";
 
         $client = Http::timeout(8)->connectTimeout(4)->withOptions(['force_ip_resolve' => 'v4']);

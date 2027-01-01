@@ -122,17 +122,32 @@ class HumasDecisionExecutor
             }
 
             if ($action === 'approve') {
-                $berita->update([
-                    'status' => 'published',
-                    'published_at' => $berita->published_at ?? now(),
+                $captions = is_array($berita->social_captions) ? $berita->social_captions : [];
+                $prefs = is_array($captions['_target_prefs'] ?? null) ? $captions['_target_prefs'] : null;
+                $publishInternalWeb = $prefs !== null
+                    ? (bool) ($prefs['publish_internal_web'] ?? true)
+                    : (($captions['_publish_mode'] ?? '') !== 'social_only');
+
+                $updates = [
                     'reviewed_by' => $actor?->id,
                     'reviewed_at' => now(),
-                ]);
+                ];
+                if ($publishInternalWeb) {
+                    $updates['status'] = 'published';
+                    $updates['published_at'] = $berita->published_at ?? now();
+                }
+                $berita->update($updates);
 
                 $dispatched = 0;
                 try {
-                    $targetIds = NewsDistributionTarget::where('is_active', true)->where('is_default_selected', true)->pluck('id')->all();
-                    $socialIds = SocialMediaAccount::where('is_active', true)->pluck('id')->all();
+                    $targetIds = $prefs !== null
+                        ? array_values(array_map('intval', (array) ($prefs['website_ids'] ?? [])))
+                        : ($publishInternalWeb
+                            ? NewsDistributionTarget::where('is_active', true)->where('is_default_selected', true)->pluck('id')->all()
+                            : []);
+                    $socialIds = $prefs !== null
+                        ? array_values(array_map('intval', (array) ($prefs['social_ids'] ?? [])))
+                        : SocialMediaAccount::where('is_active', true)->pluck('id')->all();
                     if (! empty($targetIds) || ! empty($socialIds)) {
                         $logs = app(NewsDistributionOrchestrator::class)->dispatchForBerita($berita, $targetIds, $socialIds);
                         $dispatched = count($logs);
@@ -147,9 +162,11 @@ class HumasDecisionExecutor
                     'resolution_action' => $action,
                 ]);
 
+                $modeLabel = $publishInternalWeb ? 'DITERBITKAN' : 'DIPROSES (KHUSUS MEDSOS, TANPA WEB)';
+
                 return [
                     'success' => true,
-                    'message' => "Berita *#BRT-{$berita->id}* (\"{$berita->judul}\") resmi *DITERBITKAN* ({$dispatched} target distribusi diantrekan).",
+                    'message' => "Berita *#BRT-{$berita->id}* (\"{$berita->judul}\") resmi *{$modeLabel}* ({$dispatched} target distribusi diantrekan).",
                 ];
             }
 

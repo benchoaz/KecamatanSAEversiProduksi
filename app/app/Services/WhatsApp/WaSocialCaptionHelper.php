@@ -64,6 +64,10 @@ class WaSocialCaptionHelper
         ];
 
         $ttBlock = '*TikTok:*';
+        $coverHook = trim((string) ($captions['video_cover_hook'] ?? ''));
+        if ($coverHook !== '') {
+            $ttBlock .= "\nTeks Sampul 3 Detik: {$coverHook}";
+        }
         if ($ttTitle !== '') {
             $ttBlock .= "\nJudul: {$ttTitle}";
         }

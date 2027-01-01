@@ -15,6 +15,7 @@ use App\Models\UmkmBlastTarget;
 use App\Models\UmkmProduct;
 use App\Services\ApplicationProfileService;
 use App\Services\ModuleSettingsService;
+use App\Services\SocialMedia\AttractiveCopyStyleService;
 use App\Services\SocialMedia\MetaGraphService;
 use App\Services\SocialMedia\TikTokPostingService;
 use App\Services\UmkmBlastingService;
@@ -197,6 +198,7 @@ class UmkmBlastingController extends Controller
             'custom_photos.*' => 'image|mimes:jpg,jpeg,png,webp|max:8192',
             'youtube_url' => 'nullable|url|max:255',
             'social_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
+            'copy_style' => 'nullable|in:atraktif,cepat_video,cerita,resmi',
         ]);
 
         if (! empty($validated['youtube_url']) && ! YoutubeHelper::extractId($validated['youtube_url'])) {
@@ -238,7 +240,20 @@ class UmkmBlastingController extends Controller
         }
 
         $platforms = ! empty($validated['platforms']) ? $validated['platforms'] : ['facebook', 'instagram', 'tiktok'];
-        $campaign = $blastingService->createDraftCampaign($umkm, null, $platforms, UmkmPhotoStudioService::PRESET_ORIGINAL_RAW, $customPhotoAbs, $extraPhotoAbs);
+        $styleSvc = app(AttractiveCopyStyleService::class);
+        $mediaType = $styleSvc->detectMediaType($request->hasFile('social_video'), count($photoAbsList));
+        $copyStyle = $styleSvc->normalizeStyle($validated['copy_style'] ?? null, $mediaType);
+        $campaign = $blastingService->createDraftCampaign(
+            $umkm,
+            null,
+            $platforms,
+            UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
+            $customPhotoAbs,
+            $extraPhotoAbs,
+            null,
+            $copyStyle,
+            $mediaType
+        );
         $extraVideo = [];
         if (! empty($validated['youtube_url'])) {
             $extraVideo['youtube_url'] = $validated['youtube_url'];
@@ -323,6 +338,7 @@ class UmkmBlastingController extends Controller
             'poster_style' => "nullable|in:{$presetKeys}",
             'youtube_url' => 'nullable|url|max:255',
             'social_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
+            'copy_style' => 'nullable|in:atraktif,cepat_video,cerita,resmi',
         ]);
 
         if (! empty($validated['youtube_url']) && ! YoutubeHelper::extractId($validated['youtube_url'])) {
@@ -456,11 +472,25 @@ class UmkmBlastingController extends Controller
         return redirect()->back()->with('error', $res['message'] ?? 'Gagal mengirim draf ke TikTok Inbox.');
     }
 
-    public function publishMetaNow(int $id, MetaGraphService $meta)
+    public function publishMetaNow(Request $request, int $id, MetaGraphService $meta)
     {
         $campaign = UmkmBlastCampaign::with(['umkm', 'targets'])->findOrFail($id);
         if (in_array($campaign->status, ['withdrawn', 'cancelled'], true)) {
             return redirect()->back()->with('error', 'Kampanye yang sudah ditarik/dibatalkan tidak dapat dipublikasikan.');
+        }
+
+        $requestedPlatform = strtolower(trim((string) $request->input('platform', 'all')));
+        if (in_array($requestedPlatform, ['facebook', 'instagram'], true)) {
+            $metaPlatforms = [$requestedPlatform];
+        } else {
+            $targetMeta = $campaign->targets
+                ->pluck('platform')
+                ->map(fn ($p) => strtolower((string) $p))
+                ->filter(fn ($p) => in_array($p, ['facebook', 'instagram'], true))
+                ->unique()
+                ->values()
+                ->all();
+            $metaPlatforms = ! empty($targetMeta) ? $targetMeta : ['facebook', 'instagram'];
         }
         $baseUrl = rtrim((string) (AppProfile::first()?->public_url ?: config('app.url')), '/');
         $posterRel = $campaign->poster_square_path ?: $campaign->poster_vertical_path;
@@ -491,7 +521,7 @@ class UmkmBlastingController extends Controller
             )
         ));
 
-        foreach (['facebook', 'instagram'] as $platform) {
+        foreach ($metaPlatforms as $platform) {
             $acc = $accounts->get($platform);
             if (! $acc || ! $acc->is_active || empty($acc->access_token) || empty($acc->external_account_id)) {
                 continue;

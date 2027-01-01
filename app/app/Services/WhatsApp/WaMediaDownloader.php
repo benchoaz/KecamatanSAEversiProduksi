@@ -5,6 +5,7 @@ namespace App\Services\WhatsApp;
 use App\Models\WahaN8nSetting;
 use App\Services\DocumentForensics\DocumentPreprocessorService;
 use App\Services\Media\NewsImageCompressor;
+use App\Services\UmkmVideoRenderService;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -12,11 +13,13 @@ use Illuminate\Support\Str;
 
 /**
  * Layanan terpusat untuk mengunduh, memvalidasi, mengompresi, dan menyimpan
- * gambar kiriman WhatsApp (lokal / GOWA / URL publik aman).
+ * gambar, video (MP4/MOV), atau PDF kiriman WhatsApp (lokal / GOWA / URL publik aman).
  */
 class WaMediaDownloader
 {
     public const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
+
+    public const MAX_VIDEO_BYTES = 20 * 1024 * 1024; // 20 MB
 
     public const MAX_PDF_BYTES = 5 * 1024 * 1024; // 5 MB
 
@@ -121,7 +124,110 @@ class WaMediaDownloader
         }
     }
 
-    public function fetchBytes(string $mediaInput): ?string
+    /**
+     * Validasi magic bytes ISO Base Media (MP4 / MOV: 'ftyp' pada offset byte ke-4) dan batas <= 20 MB.
+     */
+    public function isValidMp4VideoBytes(string $bytes): bool
+    {
+        return strlen($bytes) >= 12
+            && strlen($bytes) <= self::MAX_VIDEO_BYTES
+            && substr($bytes, 4, 4) === 'ftyp';
+    }
+
+    /**
+     * Unduh & simpan gambar (JPG/PNG/WEBP <= 15 MB) atau video pendek (MP4/MOV <= 20 MB) ke disk `public`.
+     * Opsional mengekstrak 1 frame JPEG thumbnail otomatis dari video menggunakan FFmpeg.
+     *
+     * @return array{type: 'image'|'video', path: string, thumb_path: ?string}|null
+     */
+    public function storeImageOrVideo(
+        string $mediaInput,
+        string $imageDirectory,
+        string $videoDirectory,
+        string $prefix = 'wa_',
+        bool $extractVideoThumb = false,
+        ?string $thumbDirectory = null
+    ): ?array {
+        try {
+            $body = $this->fetchBytes($mediaInput, self::MAX_VIDEO_BYTES);
+            if ($body === null || $body === '') {
+                return null;
+            }
+
+            if ($this->isValidMp4VideoBytes($body)) {
+                $vidDir = trim($videoDirectory, '/');
+                $videoRel = $vidDir.'/'.Str::uuid().'.mp4';
+                Storage::disk('public')->makeDirectory($vidDir);
+                Storage::disk('public')->put($videoRel, $body);
+
+                $thumbRel = null;
+                if ($extractVideoThumb) {
+                    try {
+                        $tDir = trim((string) ($thumbDirectory ?: $imageDirectory), '/');
+                        $candThumb = $tDir.'/'.$prefix.'thumb_'.now()->format('YmdHis').'_'.Str::random(6).'.jpg';
+                        Storage::disk('public')->makeDirectory($tDir);
+                        $ok = app(UmkmVideoRenderService::class)->extractThumbnailFrame(
+                            Storage::disk('public')->path($videoRel),
+                            Storage::disk('public')->path($candThumb)
+                        );
+                        if ($ok) {
+                            $thumbRel = $candThumb;
+                        }
+                    } catch (\Throwable $e) {
+                        Log::warning('[WaMediaDownloader] Ekstrak thumbnail video dilewati', ['error' => $e->getMessage()]);
+                    }
+                }
+
+                return [
+                    'type' => 'video',
+                    'path' => $videoRel,
+                    'thumb_path' => $thumbRel,
+                ];
+            }
+
+            if (strlen($body) > self::MAX_IMAGE_BYTES) {
+                return null;
+            }
+
+            $imgInfo = @getimagesizefromstring($body);
+            if ($imgInfo === false || empty($imgInfo['mime'])) {
+                return null;
+            }
+
+            $ext = match (strtolower((string) $imgInfo['mime'])) {
+                'image/png' => 'png',
+                'image/webp' => 'webp',
+                'image/jpeg', 'image/jpg' => 'jpg',
+                default => null,
+            };
+            if ($ext === null) {
+                return null;
+            }
+
+            $compressed = app(NewsImageCompressor::class)->compress($body);
+            if ($compressed) {
+                $body = $compressed['content'];
+                $ext = $compressed['extension'];
+            }
+
+            $imgDir = trim($imageDirectory, '/');
+            $relPath = $imgDir.'/'.$prefix.now()->format('YmdHis').'_'.Str::random(6).'.'.$ext;
+            Storage::disk('public')->makeDirectory($imgDir);
+            Storage::disk('public')->put($relPath, $body);
+
+            return [
+                'type' => 'image',
+                'path' => $relPath,
+                'thumb_path' => null,
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('[WaMediaDownloader] Gagal memproses media WA', ['error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    public function fetchBytes(string $mediaInput, int $maxBytes = self::MAX_IMAGE_BYTES): ?string
     {
         $mediaInput = trim($mediaInput);
         if ($mediaInput === '' || str_contains($mediaInput, "\0")) {
@@ -133,7 +239,9 @@ class WaMediaDownloader
             $realInput = realpath($mediaInput);
             $realTmp = realpath(sys_get_temp_dir());
             if ($realInput && $realTmp && str_starts_with($realInput, rtrim($realTmp, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR)) {
-                return @file_get_contents($realInput) ?: null;
+                $content = @file_get_contents($realInput);
+
+                return ($content !== false && strlen($content) <= $maxBytes) ? $content : null;
             }
         }
 
@@ -143,12 +251,18 @@ class WaMediaDownloader
 
                 return null;
             }
-            $resp = Http::timeout(20)
+            $resp = Http::timeout(25)
                 ->connectTimeout(5)
                 ->withOptions(['force_ip_resolve' => 'v4'])
                 ->get($mediaInput);
 
-            return $resp->successful() ? $resp->body() : null;
+            if (! $resp->successful()) {
+                return null;
+            }
+
+            $body = $resp->body();
+
+            return ($body !== '' && strlen($body) <= $maxBytes) ? $body : null;
         }
 
         // Reject path traversal or absolute filesystem paths before querying GOWA
@@ -158,10 +272,10 @@ class WaMediaDownloader
             return null;
         }
 
-        return $this->downloadGowaMedia($mediaInput);
+        return $this->downloadGowaMedia($mediaInput, $maxBytes);
     }
 
-    protected function downloadGowaMedia(string $relativePath): ?string
+    protected function downloadGowaMedia(string $relativePath, int $maxBytes = self::MAX_IMAGE_BYTES): ?string
     {
         $settings = WahaN8nSetting::getSettings();
         $basicAuth = (string) ($settings?->waha_api_key ?: config('services.gowa.basic_auth', ''));
@@ -174,7 +288,7 @@ class WaMediaDownloader
 
         foreach ($bases as $base) {
             try {
-                $req = Http::timeout(20)
+                $req = Http::timeout(25)
                     ->connectTimeout(5)
                     ->withOptions(['force_ip_resolve' => 'v4']);
                 if ($basicAuth !== '' && str_contains($basicAuth, ':')) {
@@ -184,7 +298,7 @@ class WaMediaDownloader
 
                 $resp = $req->get($base.'/'.$relativePath);
                 $body = $resp->body();
-                if ($resp->successful() && $body !== '' && strlen($body) <= self::MAX_IMAGE_BYTES) {
+                if ($resp->successful() && $body !== '' && strlen($body) <= $maxBytes) {
                     return $body;
                 }
             } catch (\Throwable $e) {

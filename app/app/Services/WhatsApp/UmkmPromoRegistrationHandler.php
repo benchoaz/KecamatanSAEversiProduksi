@@ -1019,8 +1019,7 @@ class UmkmPromoRegistrationHandler
         if (! empty($temp['existing_umkm_id'])) {
             $umkm = Umkm::find($temp['existing_umkm_id']);
             if ($umkm) {
-                $product = UmkmProduct::create([
-                    'umkm_id' => $umkm->id,
+                $product = $umkm->products()->create([
                     'nama_produk' => $temp['nama_produk'],
                     'harga' => $harga,
                     'deskripsi' => $temp['deskripsi'] ?: null,
@@ -1104,8 +1103,7 @@ class UmkmPromoRegistrationHandler
             'allow_social_promo' => true,
         ]);
 
-        $product = UmkmProduct::create([
-            'umkm_id' => $umkm->id,
+        $product = $umkm->products()->create([
             'nama_produk' => $namaProduk,
             'harga' => $harga,
             'deskripsi' => $deskripsi,

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AppProfile;
 use App\Models\Umkm;
 use App\Models\UmkmProduct;
+use App\Services\SocialMedia\AttractiveCopyStyleService;
 use App\Services\SocialMedia\SocialHashtagEngine;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -73,11 +74,25 @@ class UmkmMarketingAiService
      * Generate multi-platform promotional copy + 15s TikTok video script.
      * Falls back cleanly to deterministic local anti-slop copy when AI is inactive or unavailable.
      *
-     * @return array{facebook: string, instagram: string, tiktok: string, whatsapp: string, tiktok_video_script: string, ai_source: string}
+     * @return array{facebook: string, instagram: string, tiktok: string, whatsapp: string, tiktok_video_script: string, video_cover_hook?: string, copy_style?: string, media_type?: string, ai_source: string}
      */
-    public function generateCampaignCopy(Umkm $umkm, ?UmkmProduct $product, string $smartUrl, array $userTags = []): array
-    {
+    public function generateCampaignCopy(
+        Umkm $umkm,
+        ?UmkmProduct $product,
+        string $smartUrl,
+        array $userTags = [],
+        string $copyStyle = '',
+        string $mediaType = AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO
+    ): array {
         $profile = appProfile();
+        $styleSvc = app(AttractiveCopyStyleService::class);
+        $mediaType = in_array($mediaType, [
+            AttractiveCopyStyleService::MEDIA_VIDEO,
+            AttractiveCopyStyleService::MEDIA_CAROUSEL,
+            AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO,
+        ], true) ? $mediaType : AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO;
+        $copyStyle = $styleSvc->normalizeStyle($copyStyle !== '' ? $copyStyle : null, $mediaType);
+
         $rawRegion = trim((string) ($profile?->region_name ?: ''));
         $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Kecamatan';
         $namaUsaha = $umkm->nama_usaha;
@@ -112,6 +127,8 @@ class UmkmMarketingAiService
                     'umkm_model' => $umkm,
                     'product_model' => $product,
                     'user_tags' => $userTags,
+                    'copy_style' => $copyStyle,
+                    'media_type' => $mediaType,
                 ]);
                 if ($aiResult !== null) {
                     return $aiResult;
@@ -121,7 +138,7 @@ class UmkmMarketingAiService
             }
         }
 
-        return $this->buildTemplateCopy($region, $namaUsaha, $namaProduk, $desa, $hargaStr, $wa, $desc, $smartUrl, $tagBundles);
+        return $this->buildTemplateCopy($region, $namaUsaha, $namaProduk, $desa, $hargaStr, $wa, $desc, $smartUrl, $tagBundles, $copyStyle, $mediaType);
     }
 
     protected function callIsolatedAi(AppProfile $profile, array $ctx): ?array
@@ -129,11 +146,14 @@ class UmkmMarketingAiService
         $provider = strtolower((string) ($profile->umkm_ai_provider ?: 'gemini'));
         $apiKey = trim((string) $profile->umkm_ai_key);
 
-        $prompt = "Anda adalah editor promosi UMKM lokal resmi Pemerintah Kecamatan {$ctx['kecamatan']}, Kabupaten Probolinggo.\n"
+        $mediaType = (string) ($ctx['media_type'] ?? AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO);
+        $copyStyle = (string) ($ctx['copy_style'] ?? AttractiveCopyStyleService::STYLE_ATRAKTIF);
+        $styleGuidelines = app(AttractiveCopyStyleService::class)->buildUmkmPromptGuidelines($copyStyle, $mediaType, (string) $ctx['kecamatan']);
+
+        $prompt = "Anda adalah editor promosi UMKM lokal resmi Pemerintah Kecamatan {$ctx['kecamatan']}.\n"
             ."ATURAN WAJIB:\n"
-            ."- Gunakan bahasa Indonesia hangat, ringkas, jujur, tidak lebay/klise.\n"
-            ."- DILARANG mengarang diskon, sertifikasi Halal/BPOM/PIRT/organik, alamat, atau testimoni yang tidak ada pada data.\n"
-            ."- Keluarkan HANYA JSON valid tanpa backtick dengan kunci: facebook, instagram, tiktok, whatsapp, tiktok_video_script, contextual_hashtags (array 4-6 tagar spesifik produk/rasa/bahan/momen yang faktual).\n\n"
+            ."- Keluarkan HANYA JSON valid tanpa backtick dengan kunci: facebook, instagram, tiktok, whatsapp, tiktok_video_script, video_cover_hook, contextual_hashtags (array 4-6 tagar spesifik produk/rasa/bahan/momen yang faktual).\n\n"
+            ."{$styleGuidelines}\n\n"
             ."DATA RESMI UMKM:\n"
             ."- Nama Usaha: {$ctx['nama_usaha']}\n"
             ."- Produk/Jasa: {$ctx['nama_produk']} ({$ctx['jenis_usaha']})\n"
@@ -238,12 +258,24 @@ class UmkmMarketingAiService
         $cleanTt = $engine->applyPlatformHashtags(str_replace('*', '', (string) $parsed['tiktok']), $ttBundle['hashtags'] ?? [], $ttBundle['mentions'] ?? [], 220);
         $cleanWa = $engine->stripInlineHashtags((string) ($parsed['whatsapp'] ?? $parsed['facebook']));
 
+        $videoCoverHook = $mediaType === AttractiveCopyStyleService::MEDIA_VIDEO
+            ? mb_substr(
+                trim(strip_tags((string) ($parsed['video_cover_hook'] ?? '')))
+                    ?: app(AttractiveCopyStyleService::class)->buildDeterministicVideoCoverHook((string) ($ctx['nama_produk'] ?? ''), (string) ($ctx['desa'] ?? '')),
+                0,
+                48
+            )
+            : '';
+
         return [
             'facebook' => $cleanFb,
             'instagram' => $cleanIg,
             'tiktok' => $cleanTt,
             'whatsapp' => $cleanWa,
             'tiktok_video_script' => (string) ($parsed['tiktok_video_script'] ?? ''),
+            'video_cover_hook' => $videoCoverHook,
+            'copy_style' => $copyStyle,
+            'media_type' => $mediaType,
             'contextual_hashtags' => $engine->parseTags($aiTags, ($ctx['nama_produk'] ?? '').' '.($ctx['deskripsi'] ?? '')),
             'ai_source' => "umkm_ai:{$provider}",
         ];
@@ -258,7 +290,9 @@ class UmkmMarketingAiService
         string $wa,
         string $desc,
         string $smartUrl,
-        array $tagBundles = []
+        array $tagBundles = [],
+        string $copyStyle = AttractiveCopyStyleService::STYLE_ATRAKTIF,
+        string $mediaType = AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO
     ): array {
         $profile = appProfile();
         $tagKec = preg_replace('/[^a-zA-Z0-9]/', '', $region) ?: 'Kecamatan';
@@ -302,31 +336,60 @@ class UmkmMarketingAiService
         $ttContactLine = $hasWa ? "Order WA: {$wa}" : "Info: {$portalHost}";
 
         $sameName = mb_strtolower(trim($namaUsaha)) === mb_strtolower(trim($namaProduk));
-        $fbIntro = $sameName
-            ? "Kenalkan {$namaUsaha}, produk lokal warga Desa {$desa}."
-            : "Kenalkan {$namaUsaha} dari Desa {$desa}, menyediakan {$namaProduk}.";
+        $styleSvc = app(AttractiveCopyStyleService::class);
+        $copyStyle = $styleSvc->normalizeStyle($copyStyle !== '' ? $copyStyle : null, $mediaType);
+        $carouselCue = $mediaType === AttractiveCopyStyleService::MEDIA_CAROUSEL ? "\nGeser foto untuk melihat detail produknya." : '';
+        $videoCoverHook = $mediaType === AttractiveCopyStyleService::MEDIA_VIDEO
+            ? $styleSvc->buildDeterministicVideoCoverHook($namaProduk, "Desa {$desa}")
+            : '';
 
-        $facebook = "Dukung Produk Lokal Kecamatan {$region}, Kabupaten Probolinggo!\n\n"
+        if ($copyStyle === AttractiveCopyStyleService::STYLE_CERITA) {
+            $fbIntro = $sameName
+                ? "Bermula dari usaha warga Desa {$desa}, {$namaUsaha} siap menemani kebutuhan Anda sehari-hari."
+                : "Dari Desa {$desa}, {$namaUsaha} menghadirkan {$namaProduk} untuk Anda coba.";
+            $igHook = "Cerita produk lokal Desa {$desa}: {$namaProduk} dari {$namaUsaha}.";
+        } elseif ($copyStyle === AttractiveCopyStyleService::STYLE_CEPAT_VIDEO && $mediaType === AttractiveCopyStyleService::MEDIA_VIDEO) {
+            $fbIntro = "{$videoCoverHook} — {$namaProduk} dari Desa {$desa}.";
+            $igHook = "{$videoCoverHook}! Lihat tampilannya langsung di video ini.";
+        } elseif ($copyStyle === AttractiveCopyStyleService::STYLE_RESMI) {
+            $fbIntro = $sameName
+                ? "Kenalkan {$namaUsaha}, produk lokal warga Desa {$desa}."
+                : "Kenalkan {$namaUsaha} dari Desa {$desa}, menyediakan {$namaProduk}.";
+            $igHook = "Profil UMKM Desa {$desa}: {$namaProduk} ({$hargaStr}).";
+        } else {
+            $fbIntro = $sameName
+                ? "Lagi cari {$namaUsaha} asli warga Desa {$desa}? Ini pilihannya."
+                : "Lagi cari {$namaProduk} asli warga Desa {$desa}? Kenalkan {$namaUsaha}.";
+            $igHook = "Cari {$namaProduk} asli warga Desa {$desa}, Kecamatan {$region}? Ini rekomendasinya.";
+        }
+
+        $facebook = "Dukung Produk Lokal Kecamatan {$region}!\n\n"
             ."{$fbIntro}\n"
-            ."{$desc}\n\n"
+            ."{$desc}{$carouselCue}\n\n"
             ."Harga: {$hargaStr}\n"
             ."{$fbContactLine}\n"
             ."Info lengkap & foto produk: {$fbUrl}\n\n"
             ."{$ctaSaveShare}\n\n"
             .$fbTags;
 
-        $instagram = "Cari {$namaProduk} asli warga Desa {$desa}, Kecamatan {$region}? Ini rekomendasinya.\n\n"
+        $instagram = "{$igHook}\n\n"
             ."• Usaha: {$namaUsaha}\n"
             ."• Harga: {$hargaStr}\n"
-            ."• Lokasi: Desa {$desa}, Kec. {$region}, Probolinggo\n"
-            ."{$igContactLine}\n\n"
+            ."• Lokasi: Desa {$desa}, Kec. {$region}\n"
+            ."{$igContactLine}{$carouselCue}\n\n"
             ."{$ctaSaveShare}\n"
             ."Klik tautan di bio atau buka: {$igUrl}\n\n"
             ."{$igTags}{$igMentionLine}";
 
-        $tiktok = $sameName
-            ? "{$namaProduk} asli Desa {$desa}! {$ttContactLine} {$ttTags}{$ttMentionSuffix}"
-            : "{$namaProduk} dari {$namaUsaha}, Desa {$desa}! {$ttContactLine} {$ttTags}{$ttMentionSuffix}";
+        if ($mediaType === AttractiveCopyStyleService::MEDIA_VIDEO) {
+            $tiktok = $sameName
+                ? "{$namaProduk} asli Desa {$desa} — {$hargaStr}. {$ttContactLine} Ada yang sudah coba? {$ttTags}{$ttMentionSuffix}"
+                : "{$namaProduk} dari {$namaUsaha} (Desa {$desa}) — {$hargaStr}. {$ttContactLine} Ada yang sudah coba? {$ttTags}{$ttMentionSuffix}";
+        } else {
+            $tiktok = $sameName
+                ? "{$namaProduk} asli Desa {$desa}! {$ttContactLine} {$ttTags}{$ttMentionSuffix}"
+                : "{$namaProduk} dari {$namaUsaha}, Desa {$desa}! {$ttContactLine} {$ttTags}{$ttMentionSuffix}";
+        }
 
         $whatsapp = "🛍️ *PROMO UMKM PILIHAN — KEC. {$region}*\n"
             ."*{$namaUsaha}* (Desa {$desa})\n"
@@ -347,6 +410,9 @@ class UmkmMarketingAiService
             'tiktok' => $tiktok,
             'whatsapp' => $whatsapp,
             'tiktok_video_script' => $script,
+            'video_cover_hook' => $videoCoverHook,
+            'copy_style' => $copyStyle,
+            'media_type' => $mediaType,
             'ai_source' => 'template_fallback',
         ];
     }
@@ -390,9 +456,17 @@ class UmkmMarketingAiService
         $hashtagSvc = app(UmkmHashtagService::class);
         $userTags = $engine->parseTags($input['custom_hashtags'] ?? '');
 
+        $styleSvc = app(AttractiveCopyStyleService::class);
+        $mediaType = in_array($input['media_type'] ?? '', [
+            AttractiveCopyStyleService::MEDIA_VIDEO,
+            AttractiveCopyStyleService::MEDIA_CAROUSEL,
+            AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO,
+        ], true) ? (string) $input['media_type'] : AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO;
+        $copyStyle = $styleSvc->normalizeStyle($input['copy_style'] ?? null, $mediaType);
+
         if ($profile && $profile->is_umkm_ai_active && ! empty($profile->umkm_ai_key)) {
             try {
-                $ai = $this->callAdminPromoAi($profile, $region, $input, $mode);
+                $ai = $this->callAdminPromoAi($profile, $region, $input, $mode, $copyStyle, $mediaType);
                 if ($ai !== null) {
                     $ext = is_array($ai['extracted'] ?? null) ? $ai['extracted'] : [];
                     $merged = [
@@ -433,6 +507,15 @@ class UmkmMarketingAiService
                     $igBundle = $hashtagSvc->build($tempUmkm, $tempProduct, $profile, 'instagram', null, $aiTags, $userTags);
                     $ttBundle = $hashtagSvc->build($tempUmkm, $tempProduct, $profile, 'tiktok', null, $aiTags, $userTags);
 
+                    $videoCoverHook = $mediaType === AttractiveCopyStyleService::MEDIA_VIDEO
+                        ? mb_substr(
+                            trim(strip_tags((string) ($ai['video_cover_hook'] ?? '')))
+                                ?: $styleSvc->buildDeterministicVideoCoverHook($merged['nama_produk'] ?: $merged['nama_usaha'], 'Desa '.$merged['desa']),
+                            0,
+                            48
+                        )
+                        : '';
+
                     return [
                         'extracted' => $merged,
                         'facebook' => $engine->applyPlatformHashtags(str_replace('*', '', (string) ($ai['facebook'] ?? '')), $fbBundle['hashtags']),
@@ -440,6 +523,9 @@ class UmkmMarketingAiService
                         'tiktok' => $engine->applyPlatformHashtags(str_replace('*', '', (string) ($ai['tiktok'] ?? '')), $ttBundle['hashtags'], $ttBundle['mentions'], 220),
                         'whatsapp' => $engine->stripInlineHashtags((string) ($ai['whatsapp'] ?? ($ai['facebook'] ?? ''))),
                         'tiktok_video_script' => (string) ($ai['tiktok_video_script'] ?? ''),
+                        'video_cover_hook' => $videoCoverHook,
+                        'copy_style' => $copyStyle,
+                        'media_type' => $mediaType,
                         'contextual_hashtags' => $engine->parseTags($aiTags, $sourceText),
                         'ai_source' => (string) ($ai['ai_source'] ?? 'umkm_ai'),
                     ];
@@ -474,13 +560,19 @@ class UmkmMarketingAiService
             'tiktok' => $hashtagSvc->build($tempUmkm, $tempProduct, $profile, 'tiktok', null, [], $userTags),
         ];
 
-        $tpl = $this->buildTemplateCopy($region, $namaUsaha, $namaProduk, $fallbackExtracted['desa'], $hargaStr, $wa, $desc, "{$baseUrl}/ekonomi", $tagBundles);
+        $tpl = $this->buildTemplateCopy($region, $namaUsaha, $namaProduk, $fallbackExtracted['desa'], $hargaStr, $wa, $desc, "{$baseUrl}/ekonomi", $tagBundles, $copyStyle, $mediaType);
 
         return array_merge(['extracted' => $fallbackExtracted], $tpl);
     }
 
-    protected function callAdminPromoAi(AppProfile $profile, string $region, array $input, string $mode): ?array
-    {
+    protected function callAdminPromoAi(
+        AppProfile $profile,
+        string $region,
+        array $input,
+        string $mode,
+        string $copyStyle = AttractiveCopyStyleService::STYLE_ATRAKTIF,
+        string $mediaType = AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO
+    ): ?array {
         $provider = strtolower((string) ($profile->umkm_ai_provider ?: 'gemini'));
         $apiKey = trim((string) $profile->umkm_ai_key);
         $regionClean = preg_replace('/[^a-zA-Z0-9]/', '', $region) ?: 'Kecamatan';
@@ -504,17 +596,16 @@ class UmkmMarketingAiService
             $lines[] = "\nCATATAN REVISI ADMIN (terapkan tanpa melanggar aturan anti-halusinasi):\n".trim((string) $input['revision_note']);
         }
 
-        $prompt = "Anda adalah editor promosi UMKM lokal resmi Pemerintah Kecamatan {$region}, Kabupaten Probolinggo.\n"
+        $styleGuidelines = app(AttractiveCopyStyleService::class)->buildUmkmPromptGuidelines($copyStyle, $mediaType, $region);
+
+        $prompt = "Anda adalah editor promosi UMKM lokal resmi Pemerintah Kecamatan {$region}.\n"
             ."{$modeNote}\n\n"
+            ."{$styleGuidelines}\n\n"
             ."ATURAN KERAS ANTI-HALUSINASI:\n"
             ."- DILARANG mengarang harga, diskon, nomor WhatsApp, alamat, atau klaim sertifikasi (Halal/BPOM/PIRT/organik) jika tidak disebut pada input.\n"
             ."- Jika suatu field tidak disebut di input, isi string kosong (atau null untuk harga).\n"
-            ."- Bahasa Indonesia hangat, lokal, jujur, tidak klise.\n"
             ."- Keluarkan HANYA JSON valid tanpa markdown backtick dengan struktur:\n"
-            .'{"extracted":{"nama_usaha":"","nama_pemilik":"","desa":"","jenis_usaha":"","nama_produk":"","harga":null,"no_wa_penjual":"","keunggulan":""},"facebook":"","instagram":"","tiktok":"","whatsapp":"","tiktok_video_script":"","contextual_hashtags":[]}'."\n\n"
-            ."ATURAN TAGAR:\n"
-            ."- Jangan menulis daftar tagar di badan caption facebook/instagram/tiktok; letakkan 4-6 tagar spesifik produk/rasa/bahan/momen di array contextual_hashtags.\n"
-            ."- DILARANG memakai #fyp, #viral, #trending, #instagood, #explorepage, atau klaim tak terbukti (Halal/BPOM/PIRT/organik/diskon).\n\n"
+            .'{"extracted":{"nama_usaha":"","nama_pemilik":"","desa":"","jenis_usaha":"","nama_produk":"","harga":null,"no_wa_penjual":"","keunggulan":""},"facebook":"","instagram":"","tiktok":"","whatsapp":"","tiktok_video_script":"","video_cover_hook":"","contextual_hashtags":[]}'."\n\n"
             ."FORMAT CAPTION:\n"
             ."- facebook: 2-3 paragraf menarik + info harga (jika ada) + desa + WA penjual (jika ada).\n"
             ."- instagram: 1 hook tajam <= 120 karakter + poin keunggulan + CTA WA/link bio{$mentionRule}.\n"

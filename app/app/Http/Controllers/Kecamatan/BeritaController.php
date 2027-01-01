@@ -13,6 +13,7 @@ use App\Models\SocialMediaAccount;
 use App\Services\News\NewsAiWriterService;
 use App\Services\News\NewsDistributionOrchestrator;
 use App\Services\News\NewsSocialCopyService;
+use App\Services\SocialMedia\AttractiveCopyStyleService;
 use App\Traits\ImageOptimizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -88,6 +89,9 @@ class BeritaController extends Controller
             'kategori' => 'nullable|string|max:100',
             'custom_hashtags' => 'nullable|string|max:300',
             'revision_note' => 'nullable|string|max:1000',
+            'copy_style' => 'nullable|in:atraktif,cepat_video,cerita,resmi',
+            'media_type' => 'nullable|in:single_photo,carousel,video',
+            'social_only' => 'nullable|boolean',
         ]);
 
         $hasAnyInput = collect(['raw_notes', 'what', 'who', 'when', 'where', 'why', 'how'])
@@ -133,6 +137,9 @@ class BeritaController extends Controller
             'kategori' => 'nullable|string|max:100',
             'custom_hashtags' => 'nullable|string|max:300',
             'fb_first_comment' => 'nullable|boolean',
+            'copy_style' => 'nullable|in:atraktif,cepat_video,cerita,resmi',
+            'media_type' => 'nullable|in:single_photo,carousel,video',
+            'social_only' => 'nullable|boolean',
         ]);
 
         try {
@@ -173,10 +180,17 @@ class BeritaController extends Controller
             'social_account_ids' => 'nullable|array',
             'social_account_ids.*' => 'integer|exists:social_media_accounts,id',
             'target_categories' => 'nullable|array',
+            'social_only' => 'nullable|boolean',
+            'copy_style' => 'nullable|in:atraktif,cepat_video,cerita,resmi',
         ]);
 
         if (! empty($validated['youtube_url']) && ! YoutubeHelper::extractId($validated['youtube_url'])) {
             return back()->withInput()->withErrors(['youtube_url' => 'Tautan YouTube tidak valid. Gunakan link youtube.com/watch?v=..., youtu.be/..., atau youtube.com/shorts/...']);
+        }
+
+        $isSocialOnly = $request->boolean('social_only');
+        if ($isSocialOnly && ! $request->filled('social_account_ids')) {
+            return back()->withInput()->withErrors(['social_account_ids' => 'Pilih minimal 1 akun media sosial untuk mode Khusus Media Sosial.']);
         }
 
         if ($request->hasFile('thumbnail')) {
@@ -197,14 +211,29 @@ class BeritaController extends Controller
         $validated['input_channel'] = 'web';
         $validated['slug'] = Str::slug($validated['judul']).'-'.Str::random(5);
 
-        if ($validated['status'] === 'published' && empty($validated['published_at'])) {
+        if ($isSocialOnly) {
+            $validated['status'] = 'draft';
+            $validated['published_at'] = null;
+        } elseif ($validated['status'] === 'published' && empty($validated['published_at'])) {
             $validated['published_at'] = now();
         }
 
-        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories', 'social_video']);
+        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories', 'social_video', 'social_only', 'copy_style']);
 
-        if ($beritaData['status'] === 'published' && $request->filled('social_account_ids')) {
-            $beritaData['social_captions'] = $this->ensureSocialCaptions($beritaData, allowAi: false);
+        $mediaType = app(AttractiveCopyStyleService::class)->detectMediaType(! empty($beritaData['social_video_path']), ! empty($beritaData['thumbnail']) ? 1 : 0);
+        if (($beritaData['status'] === 'published' || $isSocialOnly) && $request->filled('social_account_ids')) {
+            $beritaData['social_captions'] = $this->ensureSocialCaptions($beritaData, allowAi: false, copyStyle: $validated['copy_style'] ?? null, mediaType: $mediaType, socialOnly: $isSocialOnly);
+        }
+
+        if ($isSocialOnly) {
+            $caps = is_array($beritaData['social_captions'] ?? null) ? $beritaData['social_captions'] : [];
+            $caps['_publish_mode'] = 'social_only';
+            $caps['_target_prefs'] = [
+                'publish_internal_web' => false,
+                'website_ids' => [],
+                'social_ids' => array_values(array_map('intval', $request->input('social_account_ids', []))),
+            ];
+            $beritaData['social_captions'] = $caps;
         }
 
         $berita = Berita::create($beritaData);
@@ -212,7 +241,15 @@ class BeritaController extends Controller
         $this->logAudit('create', $berita);
 
         $dispatchedCount = 0;
-        if ($berita->status === 'published') {
+        if ($isSocialOnly) {
+            $logs = $orchestrator->dispatchForBerita(
+                $berita,
+                [],
+                $request->input('social_account_ids', []),
+                []
+            );
+            $dispatchedCount = count($logs);
+        } elseif ($berita->status === 'published') {
             $logs = $orchestrator->dispatchForBerita(
                 $berita,
                 $request->input('website_target_ids', []),
@@ -222,7 +259,9 @@ class BeritaController extends Controller
             $dispatchedCount = count($logs);
         }
 
-        $msg = 'Berita berhasil dibuat.';
+        $msg = $isSocialOnly
+            ? 'Konten khusus media sosial tersimpan (tidak tayang di halaman Berita Website).'
+            : 'Berita berhasil dibuat.';
         if ($dispatchedCount > 0) {
             $msg .= " Distribusi ke {$dispatchedCount} kanal tujuan telah dijadwalkan.";
 
@@ -277,10 +316,17 @@ class BeritaController extends Controller
             'social_account_ids' => 'nullable|array',
             'social_account_ids.*' => 'integer|exists:social_media_accounts,id',
             'target_categories' => 'nullable|array',
+            'social_only' => 'nullable|boolean',
+            'copy_style' => 'nullable|in:atraktif,cepat_video,cerita,resmi',
         ]);
 
         if (! empty($validated['youtube_url']) && ! YoutubeHelper::extractId($validated['youtube_url'])) {
             return back()->withInput()->withErrors(['youtube_url' => 'Tautan YouTube tidak valid. Gunakan link youtube.com/watch?v=..., youtu.be/..., atau youtube.com/shorts/...']);
+        }
+
+        $isSocialOnly = $request->boolean('social_only');
+        if ($isSocialOnly && ! $request->filled('social_account_ids')) {
+            return back()->withInput()->withErrors(['social_account_ids' => 'Pilih minimal 1 akun media sosial untuk mode Khusus Media Sosial.']);
         }
 
         if ($request->hasFile('thumbnail')) {
@@ -305,14 +351,22 @@ class BeritaController extends Controller
             $validated['social_video_delete_at'] = null;
         }
 
-        if ($validated['status'] === 'published' && ! $berita->published_at && empty($validated['published_at'])) {
+        if ($isSocialOnly) {
+            $validated['status'] = 'draft';
+            $validated['published_at'] = null;
+        } elseif ($validated['status'] === 'published' && ! $berita->published_at && empty($validated['published_at'])) {
             $validated['published_at'] = now();
         }
 
         $oldValues = $berita->getOriginal();
-        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories', 'social_video']);
+        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories', 'social_video', 'social_only', 'copy_style']);
 
-        if ($beritaData['status'] === 'published' && $request->filled('social_account_ids')) {
+        $hasVid = ! empty($beritaData['social_video_path'] ?? $berita->social_video_path);
+        $photoCount = (! empty($beritaData['thumbnail'] ?? $berita->thumbnail) ? 1 : 0)
+            + count(is_array($berita->gallery_images) ? $berita->gallery_images : []);
+        $mediaType = app(AttractiveCopyStyleService::class)->detectMediaType($hasVid, $photoCount);
+
+        if (($beritaData['status'] === 'published' || $isSocialOnly) && $request->filled('social_account_ids')) {
             $mergedForCheck = array_merge([
                 'judul' => $berita->judul,
                 'ringkasan' => $berita->ringkasan,
@@ -320,7 +374,20 @@ class BeritaController extends Controller
                 'kategori' => $berita->kategori,
                 'social_captions' => $berita->social_captions,
             ], $beritaData);
-            $beritaData['social_captions'] = $this->ensureSocialCaptions($mergedForCheck, allowAi: false);
+            $beritaData['social_captions'] = $this->ensureSocialCaptions($mergedForCheck, allowAi: false, copyStyle: $validated['copy_style'] ?? null, mediaType: $mediaType, socialOnly: $isSocialOnly);
+        }
+
+        if ($isSocialOnly) {
+            $caps = is_array($beritaData['social_captions'] ?? $berita->social_captions)
+                ? ($beritaData['social_captions'] ?? $berita->social_captions)
+                : [];
+            $caps['_publish_mode'] = 'social_only';
+            $caps['_target_prefs'] = [
+                'publish_internal_web' => false,
+                'website_ids' => [],
+                'social_ids' => array_values(array_map('intval', $request->input('social_account_ids', []))),
+            ];
+            $beritaData['social_captions'] = $caps;
         }
 
         $berita->update($beritaData);
@@ -328,7 +395,15 @@ class BeritaController extends Controller
         $this->logAudit('update', $berita, $oldValues);
 
         $dispatchedCount = 0;
-        if ($berita->status === 'published' && ($request->filled('website_target_ids') || $request->filled('social_account_ids'))) {
+        if ($isSocialOnly) {
+            $logs = $orchestrator->dispatchForBerita(
+                $berita,
+                [],
+                $request->input('social_account_ids', []),
+                []
+            );
+            $dispatchedCount = count($logs);
+        } elseif ($berita->status === 'published' && ($request->filled('website_target_ids') || $request->filled('social_account_ids'))) {
             $logs = $orchestrator->dispatchForBerita(
                 $berita,
                 $request->input('website_target_ids', []),
@@ -373,8 +448,13 @@ class BeritaController extends Controller
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
-    protected function ensureSocialCaptions(array $data, bool $allowAi = false): array
-    {
+    protected function ensureSocialCaptions(
+        array $data,
+        bool $allowAi = false,
+        ?string $copyStyle = null,
+        string $mediaType = AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO,
+        bool $socialOnly = false
+    ): array {
         $existing = is_array($data['social_captions'] ?? null) ? $data['social_captions'] : [];
         $hasAny = trim((string) ($existing['facebook'] ?? '')) !== ''
             || trim((string) ($existing['instagram'] ?? '')) !== ''
@@ -393,7 +473,10 @@ class BeritaController extends Controller
             'ringkasan' => (string) ($data['ringkasan'] ?? ''),
             'konten' => (string) ($data['konten'] ?? ''),
             'kategori' => (string) ($data['kategori'] ?? 'Pemerintahan'),
-            'fb_first_comment' => ! array_key_exists('fb_first_comment', $existing) || filter_var($existing['fb_first_comment'], FILTER_VALIDATE_BOOLEAN),
+            'copy_style' => $copyStyle ?? ($existing['copy_style'] ?? null),
+            'media_type' => $mediaType,
+            'social_only' => $socialOnly,
+            'fb_first_comment' => ! $socialOnly && (! array_key_exists('fb_first_comment', $existing) || filter_var($existing['fb_first_comment'], FILTER_VALIDATE_BOOLEAN)),
         ], $allowAi);
 
         return array_merge($existing, [
@@ -401,6 +484,9 @@ class BeritaController extends Controller
             'instagram' => $generated['instagram'],
             'tiktok' => $generated['tiktok'],
             'tiktok_title' => $generated['tiktok_title'],
+            'video_cover_hook' => $generated['video_cover_hook'],
+            'copy_style' => $generated['copy_style'],
+            'media_type' => $generated['media_type'],
             'fb_first_comment' => $generated['fb_first_comment'],
         ]);
     }

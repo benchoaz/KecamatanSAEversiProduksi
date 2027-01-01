@@ -8,11 +8,12 @@ use App\Models\AiTrustedNumber;
 use App\Models\Umkm;
 use App\Models\UmkmAdminLog;
 use App\Models\UmkmBlastCampaign;
-use App\Models\UmkmProduct;
 use App\Models\WaNewsSession;
 use App\Models\WaUmkmPromoSession;
+use App\Services\SocialMedia\AttractiveCopyStyleService;
 use App\Services\UmkmBlastingService;
 use App\Services\UmkmMarketingAiService;
+use App\Services\UmkmPhotoStudioService;
 use App\Services\UmkmTakedownService;
 use App\Support\PhoneNormalizer;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -168,8 +169,8 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
     protected function startChooseMode(AiTrustedNumber $trusted, string $phone, ?string $mediaInput): array
     {
         $mediaPaths = [];
-        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
-            $mediaPaths[] = $stored;
+        if ($mediaInput) {
+            $mediaPaths = $this->appendIncomingMedia($mediaPaths, $mediaInput);
         }
 
         WaUmkmPromoSession::create([
@@ -179,21 +180,25 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             'mode' => 'guided_promo',
             'raw_inputs' => [],
             'media_paths' => $mediaPaths,
-            'extracted_data' => [],
+            'extracted_data' => [
+                '_target_platforms' => WaTargetSelectorService::ALL_SOCIAL_PLATFORMS,
+            ],
             'expires_at' => now()->addHours(2),
         ]);
 
         $trusted->update(['last_command_at' => now()]);
-        $photoNote = count($mediaPaths) > 0 ? "\n📷 1 foto produk sudah tersimpan otomatis.\n" : '';
+        $mediaNote = count($mediaPaths) > 0
+            ? "\n".$this->formatMediaNote($mediaPaths)."\n"
+            : '';
 
         return $this->reply(
             'umkm_promo_choose_mode',
-            "📣 *PROMOSI UMKM VIA WHATSAPP (MODE ADMIN)*{$photoNote}\n"
+            "📣 *PROMOSI UMKM VIA WHATSAPP (MODE ADMIN)*{$mediaNote}\n"
             ."Silakan pilih cara membuat konten promosi UMKM:\n\n"
             ."*1.* *Mode Panduan Terstruktur (5 Langkah)*\n"
-            ."Bot memandu input satu per satu (Nama Usaha & Desa, Produk & Harga, No. WA Penjual, Keunggulan, Foto) agar data katalog rapi.\n\n"
+            ."Bot memandu input satu per satu (Nama Usaha & Desa, Produk & Harga, No. WA Penjual, Keunggulan, Foto/Video) agar data katalog rapi.\n\n"
             ."*2.* *Mode Cerita Bebas (AI Kembangkan Otomatis)*\n"
-            ."Cukup ketik cerita santai tentang produk UMKM + kirim foto, AI otomatis mengekstrak data & membuat copywriting promosi FB, IG, TikTok & WA.\n\n"
+            ."Cukup ketik cerita santai tentang produk UMKM + kirim foto atau video MP4, AI otomatis mengekstrak data & membuat copywriting promosi FB, IG, TikTok & WA.\n\n"
             .'Balas angka *1* atau *2* untuk mulai _(ketik *BATAL* untuk berhenti)_.'
         );
     }
@@ -201,11 +206,14 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
     protected function handleChooseMode(AiTrustedNumber $trusted, WaUmkmPromoSession $session, string $text, ?string $mediaInput): array
     {
         $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
-        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
-            $mediaPaths[] = $stored;
-            $session->update(['media_paths' => $mediaPaths]);
+        if ($mediaInput) {
+            $updatedPaths = $this->appendIncomingMedia($mediaPaths, $mediaInput);
+            if ($updatedPaths !== $mediaPaths) {
+                $mediaPaths = $updatedPaths;
+                $session->update(['media_paths' => $mediaPaths]);
+            }
             if ($text === '') {
-                return $this->reply('umkm_promo_media', '📷 Foto produk tersimpan (total '.count($mediaPaths)." foto).\nSilakan balas *1* (Mode Panduan) atau *2* (Mode Cerita Bebas).");
+                return $this->reply('umkm_promo_media', $this->formatMediaNote($mediaPaths)."\nSilakan balas *1* (Mode Panduan) atau *2* (Mode Cerita Bebas).");
             }
         }
 
@@ -264,7 +272,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             'produk_harga' => "(2/5) Apa *Nama Produk & Harga*-nya?\nFormat: `Nama Produk - Harga`\nContoh: _Kerupuk Udang 250gr - 15000_ (tulis `-` jika harga tanya WA)",
             'wa_penjual' => "(3/5) Berapa *Nomor WhatsApp Penjual* untuk tombol order?\nContoh: _081234567890_ (ketik *-* jika belum ada)",
             'keunggulan' => "(4/5) Apa *keunggulan produk / info promo*-nya?\nContoh: _Gurih tanpa pengawet, beli 3 gratis ongkir area Besuk_ (ketik *-* untuk lewati)",
-            'foto' => '📷 (5/5) Silakan *kirim foto produk* (boleh lebih dari satu). Jika sudah selesai atau belum ada foto, ketik *SELESAI*.',
+            'foto' => '📷 (5/5) Silakan *kirim foto produk* (boleh lebih dari satu) atau *video pendek MP4/MOV* (maks. 20 MB). Jika sudah selesai atau belum ada media, ketik *SELESAI*.',
             default => 'Silakan lanjutkan.',
         };
     }
@@ -278,11 +286,14 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         }
 
         $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
-        $photoAdded = false;
-        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
-            $mediaPaths[] = $stored;
-            $photoAdded = true;
-            $session->update(['media_paths' => $mediaPaths]);
+        $mediaAdded = false;
+        if ($mediaInput) {
+            $updatedPaths = $this->appendIncomingMedia($mediaPaths, $mediaInput);
+            if ($updatedPaths !== $mediaPaths) {
+                $mediaPaths = $updatedPaths;
+                $mediaAdded = true;
+                $session->update(['media_paths' => $mediaPaths]);
+            }
         }
 
         if ($step === 'foto') {
@@ -297,15 +308,15 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
                 return $this->reply('umkm_promo_confirm', $this->formatRecap($session->fresh()));
             }
 
-            if ($photoAdded) {
-                return $this->reply('umkm_promo_media', '📷 Foto produk diterima (total '.count($mediaPaths)." foto).\nKirim foto lagi atau ketik *SELESAI* untuk lanjut.");
+            if ($mediaAdded) {
+                return $this->reply('umkm_promo_media', $this->formatMediaNote($mediaPaths)."\nKirim foto/video lagi atau ketik *SELESAI* untuk lanjut.");
             }
 
             return $this->reply('umkm_promo_guided_photo', $this->guidedQuestion('foto'));
         }
 
         if ($text === '') {
-            $note = $photoAdded ? "📷 Foto tersimpan. Silakan jawab langkah berikut:\n\n" : '';
+            $note = $mediaAdded ? $this->formatMediaNote($mediaPaths)." Silakan jawab langkah berikut:\n\n" : '';
 
             return $this->reply('umkm_promo_guided_repeat', $note.$this->guidedQuestion($step));
         }
@@ -355,8 +366,8 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
     protected function startStoryMode(AiTrustedNumber $trusted, string $phone, string $initialText, ?string $mediaInput): array
     {
         $mediaPaths = [];
-        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
-            $mediaPaths[] = $stored;
+        if ($mediaInput) {
+            $mediaPaths = $this->appendIncomingMedia($mediaPaths, $mediaInput);
         }
 
         $session = WaUmkmPromoSession::create([
@@ -366,7 +377,9 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             'mode' => 'story_expand_promo',
             'raw_inputs' => $initialText !== '' ? [$initialText] : [],
             'media_paths' => $mediaPaths,
-            'extracted_data' => [],
+            'extracted_data' => [
+                '_target_platforms' => WaTargetSelectorService::ALL_SOCIAL_PLATFORMS,
+            ],
             'expires_at' => now()->addHours(2),
         ]);
 
@@ -385,10 +398,13 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
     protected function handleStoryInput(AiTrustedNumber $trusted, WaUmkmPromoSession $session, string $text, ?string $mediaInput): array
     {
         $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
-        $photoAdded = false;
-        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
-            $mediaPaths[] = $stored;
-            $photoAdded = true;
+        $mediaAdded = false;
+        if ($mediaInput) {
+            $updatedPaths = $this->appendIncomingMedia($mediaPaths, $mediaInput);
+            if ($updatedPaths !== $mediaPaths) {
+                $mediaPaths = $updatedPaths;
+                $mediaAdded = true;
+            }
         }
 
         $rawInputs = is_array($session->raw_inputs) ? $session->raw_inputs : [];
@@ -416,13 +432,16 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         }
 
         $parts = count($rawInputs);
-        $photos = count($mediaPaths);
-        $note = $photoAdded ? '📷 Foto & ' : '📝 ';
+        $counts = $this->countMedia($mediaPaths);
+        $mediaLabel = $counts['videos'] > 0
+            ? "{$counts['photos']} foto, {$counts['videos']} video MP4"
+            : "{$counts['photos']} foto";
+        $note = $mediaAdded ? ($counts['videos'] > 0 && $this->isVideoPath((string) end($mediaPaths)) ? '🎬 Video MP4 & ' : '📷 Foto & ') : '📝 ';
 
         return $this->reply(
             'umkm_promo_story_chunk',
-            "{$note}Info produk diterima ({$parts} bagian teks, {$photos} foto).\n"
-            .'Lanjut tambah info/foto, atau balas *PROSES* untuk membuat copywriting promosi otomatis.'
+            "{$note}Info produk diterima ({$parts} bagian teks, {$mediaLabel}).\n"
+            .'Lanjut tambah info/foto/video, atau balas *PROSES* untuk membuat copywriting promosi otomatis.'
         );
     }
 
@@ -434,25 +453,29 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             $val = trim((string) ($data[$key] ?? ''));
             $lines[] = "• *{$label}:* ".($val !== '' ? $val : '_(kosong)_');
         }
-        $photoCount = count(is_array($session->media_paths) ? $session->media_paths : []);
+        $counts = $this->countMedia(is_array($session->media_paths) ? $session->media_paths : []);
+        $vidLine = $counts['videos'] > 0 ? "\n• *Video Produk:* {$counts['videos']} video MP4" : '';
 
-        return "📋 *Rekap Data Promosi UMKM*\n\n".implode("\n", $lines)."\n• *Foto Produk:* {$photoCount} gambar\n\n"
+        return "📋 *Rekap Data Promosi UMKM*\n\n".implode("\n", $lines)."\n• *Foto Produk:* {$counts['photos']} gambar{$vidLine}\n\n"
             ."Apakah data ini sudah benar?\n"
             ."• Balas *YA* untuk disusun AI menjadi copywriting FB, IG, TikTok & WA\n"
             ."• Balas *UBAH <bagian> <isi baru>* (bagian: usaha, desa, produk, harga, wa, keunggulan)\n"
-            .'• Kirim foto untuk menambah gambar • *BATAL* untuk membatalkan';
+            .'• Kirim foto/video untuk menambah media • *BATAL* untuk membatalkan';
     }
 
     protected function handleConfirmData(AiTrustedNumber $trusted, WaUmkmPromoSession $session, string $text, ?string $mediaInput): array
     {
         $data = is_array($session->extracted_data) ? $session->extracted_data : [];
 
-        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
+        if ($mediaInput) {
             $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
-            $mediaPaths[] = $stored;
-            $session->update(['media_paths' => $mediaPaths]);
+            $updatedPaths = $this->appendIncomingMedia($mediaPaths, $mediaInput);
+            if ($updatedPaths !== $mediaPaths) {
+                $mediaPaths = $updatedPaths;
+                $session->update(['media_paths' => $mediaPaths]);
+            }
             if ($text === '') {
-                return $this->reply('umkm_promo_media', '📷 Foto tambahan tersimpan (total '.count($mediaPaths)." foto).\nBalas *YA* jika data sudah benar.");
+                return $this->reply('umkm_promo_media', $this->formatMediaNote($mediaPaths)."\nBalas *YA* jika data sudah benar.");
             }
         }
 
@@ -482,10 +505,14 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         return $this->reply('umkm_promo_confirm_help', "Mohon balas *YA* untuk lanjut ke AI, atau *UBAH <bagian> <isi baru>*.\n\n".$this->formatRecap($session->fresh()));
     }
 
-    protected function runAiAndBuildPreview(AiTrustedNumber $trusted, WaUmkmPromoSession $session, ?string $revisionNote = null): array
+    protected function runAiAndBuildPreview(AiTrustedNumber $trusted, WaUmkmPromoSession $session, ?string $revisionNote = null, ?string $copyStyleOverride = null): array
     {
         $data = is_array($session->extracted_data) ? $session->extracted_data : [];
         $combinedNotes = implode("\n\n", is_array($session->raw_inputs) ? $session->raw_inputs : []);
+        $counts = $this->countMedia(is_array($session->media_paths) ? $session->media_paths : []);
+        $styleSvc = app(AttractiveCopyStyleService::class);
+        $mediaType = $styleSvc->detectMediaType($counts['videos'] > 0, $counts['photos']);
+        $copyStyle = $styleSvc->normalizeStyle($copyStyleOverride ?? ($data['_copy_style'] ?? null), $mediaType);
 
         $input = [
             'raw_notes' => $combinedNotes,
@@ -498,10 +525,16 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             'no_wa_penjual' => (string) ($data['no_wa_penjual'] ?? ''),
             'keunggulan' => (string) ($data['keunggulan'] ?? ''),
             'revision_note' => $revisionNote,
+            'copy_style' => $copyStyle,
+            'media_type' => $mediaType,
         ];
 
         $result = $this->aiService->composeFromAdminInput($input, $session->mode ?: 'guided_promo');
         $extracted = is_array($result['extracted'] ?? null) ? $result['extracted'] : $data;
+        $extracted['_copy_style'] = $copyStyle;
+        $extracted['_target_platforms'] = is_array($data['_target_platforms'] ?? null) && ! empty($data['_target_platforms'])
+            ? array_values($data['_target_platforms'])
+            : WaTargetSelectorService::ALL_SOCIAL_PLATFORMS;
 
         $session->update([
             'state' => WaUmkmPromoSession::STATE_PREVIEW,
@@ -512,6 +545,9 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
                 'tiktok' => $result['tiktok'] ?? '',
                 'whatsapp' => $result['whatsapp'] ?? '',
                 'tiktok_video_script' => $result['tiktok_video_script'] ?? '',
+                'video_cover_hook' => $result['video_cover_hook'] ?? '',
+                'copy_style' => $result['copy_style'] ?? $copyStyle,
+                'media_type' => $result['media_type'] ?? $mediaType,
                 'ai_source' => $result['ai_source'] ?? 'template_fallback',
             ],
         ]);
@@ -523,13 +559,25 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
     {
         $ext = is_array($session->extracted_data) ? $session->extracted_data : [];
         $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
-        $photoCount = count(is_array($session->media_paths) ? $session->media_paths : []);
+        $counts = $this->countMedia(is_array($session->media_paths) ? $session->media_paths : []);
+        $styleSvc = app(AttractiveCopyStyleService::class);
+        $mediaType = $styleSvc->detectMediaType($counts['videos'] > 0, $counts['photos']);
+        $copyStyle = $styleSvc->normalizeStyle((string) ($ext['_copy_style'] ?? ($draft['copy_style'] ?? '')), $mediaType);
+        $targetPlatforms = is_array($ext['_target_platforms'] ?? null) && ! empty($ext['_target_platforms'])
+            ? array_values($ext['_target_platforms'])
+            : WaTargetSelectorService::ALL_SOCIAL_PLATFORMS;
+        $targetLabel = implode(', ', array_map('strtoupper', $targetPlatforms)).(count($targetPlatforms) === 1 ? ' saja' : '');
 
         $namaUsaha = $ext['nama_usaha'] ?: 'UMKM Warga';
         $namaProduk = $ext['nama_produk'] ?: $namaUsaha;
         $desa = $ext['desa'] ?: (appProfile()?->region_name ?: 'Kecamatan');
         $harga = ! empty($ext['harga']) ? 'Rp '.number_format((float) $ext['harga'], 0, ',', '.') : 'Tanya WA';
         $wa = ! empty($ext['no_wa_penjual']) ? $ext['no_wa_penjual'] : '⚠️ Belum diisi';
+        $mediaLine = $counts['videos'] > 0
+            ? "📷 {$counts['photos']} foto, 🎬 {$counts['videos']} video MP4"
+            : "📷 {$counts['photos']} gambar";
+        $coverHook = trim((string) ($draft['video_cover_hook'] ?? ''));
+        $coverHookLine = ($counts['videos'] > 0 && $coverHook !== '') ? "\n🎯 *Teks Sampul 3 Detik:* {$coverHook}" : '';
 
         $igPreview = mb_substr((string) ($draft['instagram'] ?? $draft['facebook'] ?? ''), 0, 380);
         $ttPreview = mb_substr((string) ($draft['tiktok'] ?? ''), 0, 180);
@@ -538,8 +586,9 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             ? "\n⚠️ _No. WA penjual belum terdeteksi — balas *UBAH WA 08xxxx* agar tombol Order WA aktif._\n"
             : '';
 
+        $pinHint = $trusted->hasPin() ? ' <PIN>' : '';
         $publishLabel = $trusted->canAutoPublishUmkmPromo()
-            ? 'Terbitkan ke Katalog Web + Paket Siap Posting FB/IG/TikTok'
+            ? "Kirim Paket WA / Publikasikan ke {$targetLabel}"
             : 'Ajukan ke Editor Kecamatan untuk persetujuan tayang';
 
         $tagBlock = app(WaSocialCaptionHelper::class)->formatHashtagSummaryBlock($draft);
@@ -550,28 +599,66 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             ."📦 *Produk:* {$namaProduk}\n"
             ."💰 *Harga:* {$harga}\n"
             ."📞 *WA Penjual:* {$wa}\n"
-            ."📷 *Foto:* {$photoCount} gambar{$waWarning}\n\n"
+            ."{$mediaLine}{$coverHookLine}\n"
+            ."🎯 *Target Medsos:* {$targetLabel}\n"
+            ."✍️ *Gaya Caption:* {$styleSvc->styleLabel($copyStyle)}{$waWarning}\n\n"
             ."━━━ *CUPLIKAN CAPTION IG/FB* ━━━\n{$igPreview}\n\n"
             ."━━━ *CAPTION TIKTOK* ━━━\n{$ttPreview}{$tagSection}\n\n"
             ."*Aksi Selanjutnya:*\n"
-            ."• Balas *YA* / *TERBIT* — {$publishLabel}\n"
+            ."• Balas *YA{$pinHint}* / *TERBIT{$pinHint}* — {$publishLabel}\n"
+            ."• Balas *TERBIT TIKTOK SAJA{$pinHint}* / *TERBIT IG SAJA{$pinHint}* / *TERBIT FB SAJA{$pinHint}*\n"
+            ."• Balas *PAKET WA* — Kirim paket siap posting manual saja\n"
+            ."• Balas *TARGET TIKTOK* / *TARGET IG FB* / *TARGET SEMUA*\n"
+            ."• Balas *GAYA ATRAKTIF* / *VIDEO* / *CERITA* / *RESMI*\n"
             ."• Balas *LIHAT CAPTION* — Lihat teks lengkap FB, IG & TikTok\n"
             ."• Balas *TAGAR #kata1 #kata2* — Ubah/tambah tagar medsos\n"
             ."• Balas *REVISI <catatan>* — Minta AI perbaiki copywriting\n"
             ."• Balas *UBAH HARGA <nominal>* atau *UBAH WA <nomor>*\n"
-            ."• Kirim foto untuk menambah gambar produk\n"
+            ."• Kirim foto/video untuk menambah media produk\n"
             .'• Balas *BATAL* untuk membatalkan';
     }
 
     protected function handlePreviewAction(AiTrustedNumber $trusted, WaUmkmPromoSession $session, string $text, ?string $mediaInput): array
     {
-        if ($mediaInput && ($stored = $this->storeIncomingImage($mediaInput))) {
+        if ($mediaInput) {
             $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
-            $mediaPaths[] = $stored;
-            $session->update(['media_paths' => $mediaPaths]);
-            if ($text === '') {
-                return $this->reply('umkm_promo_media', '📷 Foto produk tambahan tersimpan (total '.count($mediaPaths)." foto).\nKetik *YA* untuk menerbitkan atau *REVISI <catatan>*.");
+            $updatedPaths = $this->appendIncomingMedia($mediaPaths, $mediaInput);
+            if ($updatedPaths !== $mediaPaths) {
+                $mediaPaths = $updatedPaths;
+                $session->update(['media_paths' => $mediaPaths]);
             }
+            if ($text === '') {
+                return $this->reply('umkm_promo_media', $this->formatMediaNote($mediaPaths)."\nKetik *YA* / *TERBIT TIKTOK SAJA* untuk menerbitkan atau *REVISI <catatan>*.");
+            }
+        }
+
+        // Ubah target platform: TARGET TIKTOK | TARGET IG FB | TARGET SEMUA
+        $targetSelector = app(WaTargetSelectorService::class);
+        if (($targetSpec = $targetSelector->parseTargetCommand($text)) !== null) {
+            $resolved = $targetSelector->resolveUmkmPlatforms($targetSpec);
+            if (empty($resolved['platforms'])) {
+                $missing = ! empty($resolved['missing_platforms'])
+                    ? ' (Akun '.implode(', ', $resolved['missing_platforms']).' belum aktif)'
+                    : '';
+
+                return $this->reply('umkm_promo_target_empty', "⚠️ Target medsos tidak tersedia{$missing}.\nContoh: *TARGET TIKTOK*, *TARGET IG FB*, atau *TARGET SEMUA*.");
+            }
+
+            $ext = is_array($session->extracted_data) ? $session->extracted_data : [];
+            $ext['_target_platforms'] = $resolved['platforms'];
+            $session->update(['extracted_data' => $ext]);
+
+            $warnMissing = ! empty($resolved['missing_platforms'])
+                ? "\n⚠️ Akun ".implode(', ', $resolved['missing_platforms']).' belum aktif sehingga dilewati.'
+                : '';
+
+            return $this->reply('umkm_promo_target_updated', "🎯 *Target diperbarui:* {$resolved['summary_label']}{$warnMissing}\n\n".$this->formatPreview($trusted, $session->fresh()));
+        }
+
+        // Ubah gaya penulisan: GAYA ATRAKTIF | VIDEO | CERITA | RESMI
+        $styleSvc = app(AttractiveCopyStyleService::class);
+        if (($newStyle = $styleSvc->parseStyleCommand($text)) !== null) {
+            return $this->runAiAndBuildPreview($trusted, $session, null, $newStyle);
         }
 
         if (preg_match('/^LIHAT\s+CAPTION[\s.!]*$/i', $text)) {
@@ -630,9 +717,9 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             return $this->runAiAndBuildPreview($trusted, $session, trim($m[1]));
         }
 
-        if (preg_match('/^(TERBIT|KIRIM|YA|IYA|OK|OKE|SIAP|YES|Y)(?:\s+(\d{4,6}))?[\s.!]*$/i', $text, $m)) {
-            $cmd = strtoupper(trim($m[1]));
-            $pin = $m[2] ?? '';
+        if (($shortcut = $targetSelector->parsePublishShortcut($text)) !== null) {
+            $cmd = $shortcut['cmd'];
+            $pin = $shortcut['pin'];
 
             if ($trusted->hasPin() && ! $trusted->verifyPin($pin)) {
                 return $this->reply(
@@ -641,32 +728,80 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
                 );
             }
 
-            return $this->finalizeAndPublish($trusted, $session);
+            $ext = is_array($session->extracted_data) ? $session->extracted_data : [];
+            $platforms = is_array($ext['_target_platforms'] ?? null) && ! empty($ext['_target_platforms'])
+                ? array_values($ext['_target_platforms'])
+                : WaTargetSelectorService::ALL_SOCIAL_PLATFORMS;
+            $directApiPublish = false;
+
+            if ($shortcut['override'] && is_array($shortcut['spec'])) {
+                $resolved = $targetSelector->resolveUmkmPlatforms($shortcut['spec']);
+                if (empty($resolved['platforms'])) {
+                    $missing = ! empty($resolved['missing_platforms'])
+                        ? ' (Akun '.implode(', ', $resolved['missing_platforms']).' belum aktif)'
+                        : '';
+
+                    return $this->reply('umkm_promo_target_empty', "⚠️ Gagal menerbitkan: target medsos tidak tersedia{$missing}.");
+                }
+                $platforms = $resolved['platforms'];
+                $directApiPublish = true;
+            } elseif (! $shortcut['manual_pack'] && count($platforms) < count(WaTargetSelectorService::ALL_SOCIAL_PLATFORMS)) {
+                // Jika admin sudah mempersempit target dengan TARGET <platform>, YA langsung eksekusi API ke target itu
+                $directApiPublish = true;
+            }
+
+            return $this->finalizeAndPublish($trusted, $session, $platforms, $directApiPublish, (bool) $shortcut['manual_pack']);
         }
 
         return $this->reply(
             'umkm_promo_preview_help',
             "Pilihan konfirmasi promosi UMKM:\n"
             ."• *YA* / *TERBIT* — Terbitkan ke Katalog & Buat Kampanye Medsos\n"
+            ."• *TERBIT TIKTOK SAJA* / *TERBIT IG SAJA* / *TERBIT FB SAJA*\n"
+            ."• *PAKET WA* — Kirim paket siap posting manual\n"
+            ."• *TARGET TIKTOK* / *TARGET IG FB* / *TARGET SEMUA*\n"
+            ."• *GAYA ATRAKTIF* / *VIDEO* / *CERITA* / *RESMI*\n"
             ."• *LIHAT CAPTION* — Lihat teks lengkap FB, IG & TikTok\n"
             ."• *TAGAR #kata1 #kata2* — Ubah/tambah tagar medsos\n"
             ."• *REVISI <catatan>* — Minta AI perbaiki teks promosi\n"
             ."• *UBAH HARGA <nominal>* / *UBAH WA <nomor>*\n"
-            ."• Kirim foto untuk menambah gambar\n"
+            ."• Kirim foto/video untuk menambah media\n"
             .'• *BATAL* — Batalkan'
         );
     }
 
-    protected function finalizeAndPublish(AiTrustedNumber $trusted, WaUmkmPromoSession $session): array
-    {
+    /**
+     * @param  array<int, string>|null  $selectedPlatforms
+     */
+    protected function finalizeAndPublish(
+        AiTrustedNumber $trusted,
+        WaUmkmPromoSession $session,
+        ?array $selectedPlatforms = null,
+        bool $directApiPublish = false,
+        bool $forceManualPack = false
+    ): array {
         $ext = is_array($session->extracted_data) ? $session->extracted_data : [];
         $draft = is_array($session->ai_draft) ? $session->ai_draft : [];
-        $mediaPaths = is_array($session->media_paths) ? $session->media_paths : [];
-        $primaryPhoto = $mediaPaths[0] ?? null;
+        $allMedia = is_array($session->media_paths) ? $session->media_paths : [];
+        $photoPaths = array_values(array_filter($allMedia, fn ($p) => is_string($p) && ! $this->isVideoPath($p)));
+        $videoPaths = array_values(array_filter($allMedia, fn ($p) => is_string($p) && $this->isVideoPath($p)));
+        $primaryPhoto = $photoPaths[0] ?? null;
+        $socialVideoPath = $videoPaths[0] ?? null;
 
-        $namaUsaha = trim((string) ($ext['nama_usaha'] ?? '')) ?: 'UMKM Warga Besuk';
+        $platforms = ! empty($selectedPlatforms)
+            ? array_values(array_unique(array_intersect($selectedPlatforms, WaTargetSelectorService::ALL_SOCIAL_PLATFORMS)))
+            : (is_array($ext['_target_platforms'] ?? null) && ! empty($ext['_target_platforms'])
+                ? array_values(array_unique($ext['_target_platforms']))
+                : WaTargetSelectorService::ALL_SOCIAL_PLATFORMS);
+
+        $styleSvc = app(AttractiveCopyStyleService::class);
+        $mediaType = $styleSvc->detectMediaType($socialVideoPath !== null, count($photoPaths));
+        $copyStyle = $styleSvc->normalizeStyle((string) ($ext['_copy_style'] ?? ($draft['copy_style'] ?? '')), $mediaType);
+
+        $regionLabel = trim((string) (appProfile()?->region_name ?: 'Kecamatan')) ?: 'Kecamatan';
+        $namaUsaha = trim((string) ($ext['nama_usaha'] ?? '')) ?: 'UMKM Warga '.$regionLabel;
         $namaProduk = trim((string) ($ext['nama_produk'] ?? '')) ?: $namaUsaha;
-        $desa = trim((string) ($ext['desa'] ?? '')) ?: 'Besuk';
+        $desa = trim((string) ($ext['desa'] ?? '')) ?: $regionLabel;
         $jenisUsaha = trim((string) ($ext['jenis_usaha'] ?? '')) ?: 'Kuliner & Produk Lokal';
         $noWa = trim((string) ($ext['no_wa_penjual'] ?? '')) ?: $session->phone;
         $harga = ! empty($ext['harga']) && is_numeric($ext['harga']) ? (int) $ext['harga'] : 0;
@@ -710,8 +845,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         }
 
         // 2. Buat / update produk UMKM
-        $product = UmkmProduct::create([
-            'umkm_id' => $umkm->id,
+        $product = $umkm->products()->create([
             'nama_produk' => $namaProduk,
             'harga' => $harga,
             'deskripsi' => $keunggulan ?: "{$namaProduk} dari {$namaUsaha} (Desa {$desa}).",
@@ -719,8 +853,18 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             'is_available' => true,
         ]);
 
-        // 3. Buat kampanye blasting + poster, lalu simpan copywriting hasil AI/revisi admin
-        $campaign = $this->blastingService->createDraftCampaign($umkm, $product);
+        // 3. Buat kampanye blasting + poster sesuai target platform, lalu simpan copywriting & video bila ada
+        $campaign = $this->blastingService->createDraftCampaign(
+            $umkm,
+            $product,
+            $platforms,
+            UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
+            null,
+            [],
+            null,
+            $copyStyle,
+            $mediaType
+        );
         $captions = is_array($campaign->captions) ? $campaign->captions : [];
         if (! empty($draft['facebook'])) {
             $captions['facebook'] = $draft['facebook'];
@@ -734,17 +878,32 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         if (! empty($draft['whatsapp'])) {
             $captions['whatsapp'] = $draft['whatsapp'];
         }
-        $campaign->update([
+        if (! empty($draft['video_cover_hook'])) {
+            $captions['_video_cover_hook'] = $draft['video_cover_hook'];
+        }
+        $captions['_copy_style'] = $copyStyle;
+        $captions['_media_type'] = $mediaType;
+
+        $campaignUpdate = [
             'captions' => $captions,
             'tiktok_video_script' => $draft['tiktok_video_script'] ?: $campaign->tiktok_video_script,
             'ai_source' => $draft['ai_source'] ?? $campaign->ai_source,
-        ]);
+        ];
+        if ($socialVideoPath !== null) {
+            $captions['_video_studio'] = array_merge(is_array($captions['_video_studio'] ?? null) ? $captions['_video_studio'] : [], [
+                'raw_video_path' => $socialVideoPath,
+                'render_status' => 'idle',
+            ]);
+            $campaignUpdate['captions'] = $captions;
+            $campaignUpdate['social_video_path'] = $socialVideoPath;
+        }
+        $campaign->update($campaignUpdate);
 
         UmkmAdminLog::create([
             'umkm_id' => $umkm->id,
             'action' => 'promo_wa_admin',
             'actor' => $trusted->name,
-            'notes' => "Promosi UMKM dibuat via WA Admin ({$session->mode}), Campaign #{$campaign->id}.",
+            'notes' => "Promosi UMKM dibuat via WA Admin ({$session->mode}), Campaign #{$campaign->id}, target: ".implode(',', $platforms).'.',
         ]);
 
         $session->update([
@@ -755,9 +914,50 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
 
         $this->logCommand($trusted, $session->phone, $canAutoPublish ? 'umkm_promo_publish' : 'umkm_promo_submit', "#{$campaign->id} {$namaUsaha} - {$namaProduk}");
 
-        $smartUrl = $this->blastingService->buildSmartUrl($umkm, $campaign->id, 'whatsapp');
+        $smartUrl = $this->blastingService->buildSmartUrl($umkm, $campaign->id, $platforms[0] ?? 'whatsapp');
+        $targetLabel = implode(', ', array_map('strtoupper', $platforms));
 
         if ($canAutoPublish) {
+            if ($directApiPublish && ! $forceManualPack) {
+                $pubRes = $this->blastingService->publishCampaignNow($campaign->fresh(['umkm', 'product', 'targets']), null, $platforms);
+                $tiktokClip = '';
+                if (in_array('tiktok', $platforms, true) && $socialVideoPath !== null) {
+                    $ttLines = [];
+                    if (! empty($captions['_video_cover_hook'])) {
+                        $ttLines[] = 'Teks Sampul 3 Detik: '.$captions['_video_cover_hook'];
+                    }
+                    if (! empty($captions['tiktok'])) {
+                        $ttLines[] = (string) $captions['tiktok'];
+                    }
+                    if (! empty($ttLines)) {
+                        $tiktokClip = "\n\n*Caption TikTok (siap salin ke Draf):*\n".implode("\n", $ttLines);
+                    }
+                }
+
+                if ($pubRes['success']) {
+                    return $this->reply(
+                        'umkm_promo_published',
+                        "🎉 *PROMOSI UMKM DIPUBLIKASIKAN (#{$campaign->id})*\n\n"
+                        ."🏪 *Usaha:* {$umkm->nama_usaha} (Desa {$umkm->desa})\n"
+                        ."📦 *Produk:* {$product->nama_produk}\n"
+                        ."🎯 *Target:* {$targetLabel}\n"
+                        ."ℹ️ {$pubRes['message']}\n"
+                        ."🔗 *Smart Link Order:* {$smartUrl}{$tiktokClip}"
+                    );
+                }
+
+                $packRes = $this->blastingService->sendManualPackToAdminWa($campaign->fresh(), $session->phone);
+
+                return $this->reply(
+                    'umkm_promo_published_fallback',
+                    "⚠️ Publikasi API ke *{$targetLabel}* belum berhasil: {$pubRes['message']}\n\n"
+                    .(($packRes['success'] ?? false)
+                        ? 'Paket siap posting manual sudah dikirim ke chat ini sebagai cadangan.'
+                        : 'Silakan tinjau kampanye di /kecamatan/umkm/blasting.')
+                    .$tiktokClip
+                );
+            }
+
             $packRes = $this->blastingService->sendManualPackToAdminWa($campaign->fresh(), $session->phone);
             $packNote = ($packRes['success'] ?? false)
                 ? '✅ Paket siap posting (poster + caption FB/IG/TikTok + skrip video) sudah dikirim ke chat ini.'
@@ -768,6 +968,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
                 "🎉 *PROMOSI UMKM AKTIF (#{$campaign->id})*\n\n"
                 ."🏪 *Usaha:* {$umkm->nama_usaha} (Desa {$umkm->desa})\n"
                 ."📦 *Produk:* {$product->nama_produk}\n"
+                ."🎯 *Target:* {$targetLabel}\n"
                 ."🔗 *Smart Link Order:* {$smartUrl}\n\n"
                 ."{$packNote}"
             );
@@ -779,6 +980,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             'umkm_promo_pending_approval',
             "📨 *DRAF PROMOSI UMKM TERKIRIM KE EDITOR (#{$campaign->id})*\n\n"
             ."Usaha: *{$umkm->nama_usaha}* — {$product->nama_produk}\n"
+            ."Target: {$targetLabel}\n"
             .'Menunggu persetujuan Editor Kecamatan. Anda akan dikabari otomatis setelah disetujui.'
         );
     }
@@ -947,6 +1149,80 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
     protected function storeIncomingImage(string $mediaInput): ?string
     {
         return app(WaMediaDownloader::class)->storeImage($mediaInput, 'umkm/products', 'wa_');
+    }
+
+    /**
+     * Unduh foto atau video pendek MP4/MOV (<= 20 MB + ekstrak thumbnail otomatis) lalu tambahkan ke daftar media sesi.
+     *
+     * @param  array<int, mixed>  $mediaPaths
+     * @return array<int, mixed>
+     */
+    protected function appendIncomingMedia(array $mediaPaths, string $mediaInput): array
+    {
+        $saved = app(WaMediaDownloader::class)->storeImageOrVideo(
+            $mediaInput,
+            'umkm/products',
+            'social_videos/umkm',
+            'wa_',
+            true,
+            'umkm/products'
+        );
+
+        if ($saved === null) {
+            return $mediaPaths;
+        }
+
+        if ($saved['type'] === 'video') {
+            $mediaPaths[] = $saved['path'];
+            if (! empty($saved['thumb_path'])) {
+                array_unshift($mediaPaths, $saved['thumb_path']);
+            }
+        } else {
+            $mediaPaths[] = $saved['path'];
+        }
+
+        return array_values(array_unique($mediaPaths));
+    }
+
+    protected function isVideoPath(string $path): bool
+    {
+        return str_starts_with($path, 'social_videos/')
+            || (bool) preg_match('/\.(mp4|mov)$/i', $path);
+    }
+
+    /**
+     * @param  array<int, mixed>  $mediaPaths
+     * @return array{photos: int, videos: int}
+     */
+    protected function countMedia(array $mediaPaths): array
+    {
+        $photos = 0;
+        $videos = 0;
+        foreach ($mediaPaths as $p) {
+            if (! is_string($p) || $p === '') {
+                continue;
+            }
+            if ($this->isVideoPath($p)) {
+                $videos++;
+            } else {
+                $photos++;
+            }
+        }
+
+        return ['photos' => $photos, 'videos' => $videos];
+    }
+
+    /**
+     * @param  array<int, mixed>  $mediaPaths
+     */
+    protected function formatMediaNote(array $mediaPaths): string
+    {
+        $counts = $this->countMedia($mediaPaths);
+        if ($counts['videos'] > 0) {
+            return "🎬 Media produk tersimpan ({$counts['videos']} video MP4, {$counts['photos']} foto).";
+        }
+
+        return "📷 Foto produk tersimpan (total {$counts['photos']} foto).";
     }
 
     protected function normalizeWa(string $raw): string

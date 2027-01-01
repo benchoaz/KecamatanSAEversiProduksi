@@ -223,11 +223,20 @@
                             <a href="{{ route('kecamatan.berita.targets.index') }}" class="small text-decoration-none">Atur</a>
                         </div>
                         <div class="card-body p-4">
+                            <div class="form-check p-2 px-3 rounded-3 bg-slate-50 border border-slate-200 mb-3">
+                                <input class="form-check-input ms-0 me-2" type="checkbox" name="social_only" value="1"
+                                    id="toggle-social-only" {{ old('social_only') ? 'checked' : '' }}
+                                    onchange="toggleSocialOnlyMode(this.checked)">
+                                <label class="form-check-label small fw-bold text-slate-800" for="toggle-social-only">
+                                    Khusus Media Sosial (tanpa tayang di Website Berita)
+                                </label>
+                                <div class="text-[11px] text-slate-500 mt-1">Cocok untuk kirim video MP4 pendek hanya ke TikTok, IG Reels, atau FB Video.</div>
+                            </div>
                             <div class="small fw-bold text-slate-600 mb-2">Website Tujuan</div>
                             <div class="form-check mb-2">
-                                <input class="form-check-input" type="checkbox" checked disabled>
+                                <input class="form-check-input" type="checkbox" id="internal-web-indicator" checked disabled>
                                 <label class="form-check-label small fw-bold text-slate-700">
-                                    KecamatanSAE (Website Internal)
+                                    Website Internal Kecamatan
                                 </label>
                             </div>
                             @forelse($websiteTargets ?? [] as $wt)
@@ -335,6 +344,9 @@
                     direct_quotes: document.getElementById('ai-quotes')?.value || '',
                     kategori: document.getElementById('input-kategori')?.value || '',
                     custom_hashtags: document.getElementById('custom-social-hashtags')?.value || '',
+                    copy_style: document.getElementById('select-copy-style')?.value || 'atraktif',
+                    media_type: document.querySelector('input[name="social_video"]')?.files?.length ? 'video' : 'single_photo',
+                    social_only: !!document.getElementById('toggle-social-only')?.checked,
                 };
 
                 btn.disabled = true;
@@ -404,6 +416,19 @@
                     btn.innerHTML = '<i class="fas fa-sparkles me-1"></i> Susun Berita dengan AI';
                 }
             }
+
+            function toggleSocialOnlyMode(isSocialOnly) {
+                const indicator = document.getElementById('internal-web-indicator');
+                if (indicator) indicator.checked = !isSocialOnly;
+                document.querySelectorAll('input[name="website_target_ids[]"]').forEach(cb => {
+                    cb.disabled = isSocialOnly;
+                    if (isSocialOnly) cb.checked = false;
+                });
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                const el = document.getElementById('toggle-social-only');
+                if (el && el.checked) toggleSocialOnlyMode(true);
+            });
         </script>
     @endpush
 @endsection
