@@ -433,81 +433,8 @@
     </div>
 
 
-    <!-- Section: Pusat Layanan Digital (Unified) -->
-    @if($featuredLayanan->isNotEmpty())
-    <div class="relative z-30 py-12">
-        <div class="container mx-auto px-6">
-            <div class="max-w-4xl mx-auto">
-                <!-- Group Header -->
-                <div class="flex flex-col items-center mb-8 text-center animate-fade-in">
-                    <div class="inline-flex items-center gap-2 bg-white/60 backdrop-blur-md px-4 py-1.5 rounded-full border border-white/50 shadow-sm mb-4">
-                        <span class="w-1.5 h-1.5 bg-teal-500 rounded-full"></span>
-                        <span class="text-[10px] font-black uppercase tracking-[0.2em] text-teal-700">Pusat Layanan Digital</span>
-                    </div>
-                </div>
-
-
-
-                <!-- Section: Layanan Paling Dicari (Grid) -->
-                <div class="grid grid-cols-2 md:grid-cols-{{ min(4, count($featuredLayanan) > 0 ? count($featuredLayanan) : 1) }} gap-5">
-                    @forelse($featuredLayanan as $svc)
-                        @php
-                            $bgColor = $svc->warna_bg ?? 'bg-white/90';
-                            $textColor = $svc->warna_text ?? 'text-slate-800';
-                            $iconBg = str_replace('bg-', 'bg-', $svc->warna_bg); // Simple fallback
-                            if (str_contains($iconBg, '-50')) {
-                                $iconBg = str_replace('-50', '-100', $iconBg);
-                            } else {
-                                $iconBg = 'bg-slate-100';
-                            }
-                            
-                            $cardAction = 'modal';
-                            $cardUrl = '';
-                            if ($svc->has_nodes) {
-                                $cardAction = 'redirect';
-                                $cardUrl = route('apply.layanan', $svc->slug);
-                            } elseif ($svc->link_type === 'loker') {
-                                $cardAction = 'redirect';
-                                $cardUrl = route('public.loker.create');
-                            } elseif ($svc->link_type === 'external') {
-                                $cardAction = 'redirect';
-                                $cardUrl = $svc->custom_link ?? '';
-                            }
-                        @endphp
-                        <div role="button" tabindex="0" onclick="handlePopularServiceClick(this)"
-                            aria-label="Layanan {{ $svc->nama_layanan }}"
-                            data-action="{{ $cardAction }}"
-                            data-url="{{ $cardUrl }}"
-                            data-name="{{ $svc->nama_layanan }}"
-                            data-desc="{{ $svc->deskripsi_syarat }}"
-                            data-reqs="{{ json_encode($svc->attachment_requirements ?? []) }}"
-                            class="bg-white p-5 rounded-2xl border border-slate-200 hover:border-emerald-700 transition-colors cursor-pointer group flex flex-col items-center text-center">
-                            <div class="civic-icon-box mb-3">
-                                <i class="fas {{ $svc->ikon ?? 'fa-file-lines' }}" aria-hidden="true"></i>
-                            </div>
-                            <h3 class="font-bold text-slate-900 text-xs md:text-sm mb-1 line-clamp-1 group-hover:text-emerald-800 transition-colors">{{ $svc->nama_layanan }}</h3>
-                            <p class="text-[11px] text-slate-600 font-semibold line-clamp-1">{{ $svc->estimasi_waktu ?? 'Akses Cepat' }}</p>
-                        </div>
-                    @empty
-                        <div class="col-span-full text-center py-12 bg-white rounded-2xl border border-slate-200">
-                            <p class="text-slate-600 text-sm font-semibold">Layanan publik sedang diperbarui.</p>
-                        </div>
-                    @endforelse
-                </div>
-
-                <!-- Subtle Help Text -->
-                <p class="text-center text-[10px] text-slate-400 mt-8 font-black uppercase tracking-widest opacity-60">
-                    <i class="fas fa-info-circle mr-2"></i> Akses data Anda menggunakan nomor yang terdaftar
-                </p>
-            </div>
-        </div>
-    </div>
-    @endif
-
-
-
     <!-- Section: WhatsApp Slim Banner (NEW) -->
-    <div class="container mx-auto px-6 relative z-10 mt-8 mb-4">
+    <div class="container mx-auto px-6 relative z-10 mt-10 mb-4">
         <div class="max-w-4xl mx-auto">
             <div class="bg-gradient-to-r from-emerald-600 to-teal-600 p-1 rounded-[2rem] shadow-xl shadow-emerald-900/10 transition-transform hover:scale-[1.01]">
                 <div class="bg-white/10 backdrop-blur-md rounded-[1.9rem] px-6 py-4 flex flex-col md:flex-row items-center justify-between gap-4">

@@ -6,6 +6,8 @@
 @php
     $tabs = $monitor['tabs'] ?? [];
     $defaultTabKey = $monitor['default_tab'] ?? array_key_first($tabs);
+    $rawSourceUrl = trim((string) ($monitor['source_url'] ?? ''));
+    $safeSourceUrl = preg_match('#^https?://#i', $rawSourceUrl) === 1 ? $rawSourceUrl : '';
 @endphp
 <section id="harga-pangan" aria-labelledby="sembako-heading" class="mb-16">
     <div class="bg-white border border-slate-300/80 rounded-2xl overflow-hidden shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
@@ -31,7 +33,12 @@
                 <p class="text-xs text-slate-600 mt-1" style="font-variant-numeric: tabular-nums;">
                     Data efektif: <strong class="font-semibold text-slate-800">{{ $monitor['effective_date_label'] }}</strong>
                     <span class="mx-1.5 text-slate-300">|</span>
-                    Sumber: <a href="{{ $monitor['source_url'] }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-2">{{ $monitor['source_label'] }}</a>
+                    Sumber:
+                    @if($safeSourceUrl !== '')
+                        <a href="{{ $safeSourceUrl }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-2">{{ $monitor['source_label'] }}</a>
+                    @else
+                        <span class="font-semibold text-slate-800">{{ $monitor['source_label'] ?? 'Panel Harga Pangan Resmi' }}</span>
+                    @endif
                 </p>
             </div>
 
@@ -46,7 +53,7 @@
                             aria-selected="{{ $isActive ? 'true' : 'false' }}"
                             aria-controls="sembako-tab-panel-{{ $tKey }}"
                             data-sembako-tab="{{ $tKey }}"
-                            onclick="window.switchSembakoMarketTab('{{ $tKey }}')"
+                            onclick="window.switchSembakoMarketTab(this.dataset.sembakoTab)"
                             class="js-sembako-tab-btn px-3.5 py-2 rounded-lg text-xs font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 {{ $isActive ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900' }}">
                             <span>{{ $tab['label'] }}</span>
                         </button>
@@ -95,60 +102,62 @@
                     </div>
                 </div>
 
-                {{-- 2-Column Crisp Ledger Table (12 Core Household Commodities) --}}
-                <div class="grid grid-cols-1 md:grid-cols-2 md:divide-x divide-slate-200" style="font-variant-numeric: tabular-nums;">
+                {{-- 2-Column Crisp Ledger Table (Compact 2-Column Grid di Mobile, 2-Column Ledger di Desktop) --}}
+                <div class="grid grid-cols-2 divide-x divide-slate-200" style="font-variant-numeric: tabular-nums;">
                     @foreach([$leftColumn, $rightColumn] as $colIdx => $colItems)
-                        <div class="divide-y divide-slate-200/80 {{ $colIdx === 1 ? 'border-t md:border-t-0 border-slate-200/80' : '' }}">
+                        <div class="divide-y divide-slate-200/80 min-w-0">
                             @foreach($colItems as $idx => $item)
                                 @php
                                     $rowNum = ($colIdx * $halfCount) + $idx + 1;
                                     $trend = $item['trend'] ?? 'flat';
                                     $diff = (int) ($item['change_amount'] ?? 0);
+                                    $priceToday = (int) ($item['price_today'] ?? 0);
+                                    $priceYesterday = (int) ($item['price_yesterday'] ?? 0);
                                 @endphp
-                                <div class="px-5 py-3.5 md:px-6 flex items-center justify-between gap-3 hover:bg-slate-50/90 transition-colors">
-                                    <div class="flex items-baseline gap-3 min-w-0">
-                                        <span class="text-[11px] font-semibold text-slate-400 w-5 shrink-0">
+                                <div class="p-2.5 sm:px-5 sm:py-3.5 md:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 hover:bg-slate-50/90 transition-colors min-w-0">
+                                    <div class="flex items-baseline gap-1.5 sm:gap-3 min-w-0">
+                                        <span class="hidden sm:inline text-[11px] font-semibold text-slate-400 w-5 shrink-0">
                                             {{ str_pad((string) $rowNum, 2, '0', STR_PAD_LEFT) }}
                                         </span>
                                         <div class="min-w-0">
-                                            <div class="flex flex-wrap items-center gap-1.5">
-                                                <span class="text-sm font-semibold text-slate-900 truncate">
+                                            <div class="flex items-center gap-1">
+                                                <span class="text-xs sm:text-sm font-semibold text-slate-900 truncate" title="{{ $item['name'] }}">
                                                     {{ $item['name'] }}
                                                 </span>
                                                 @if(!empty($item['is_area_fallback']))
-                                                    <span class="text-[10px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded" title="Menggunakan rata-rata kabupaten karena titik pasar belum menginput item ini">
-                                                        Rata-rata Kab.
+                                                    <span class="text-[9px] sm:text-[10px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-1 sm:px-1.5 py-0.5 rounded shrink-0" title="Menggunakan rata-rata kabupaten karena titik pasar belum menginput item ini">
+                                                        Kab.
                                                     </span>
                                                 @endif
                                             </div>
-                                            <span class="text-[11px] text-slate-500 font-medium">
+                                            <span class="text-[10px] sm:text-[11px] text-slate-500 font-medium block leading-tight">
                                                 per {{ $item['unit'] }}
                                             </span>
                                         </div>
                                     </div>
 
-                                    <div class="text-right shrink-0 flex items-center gap-2.5">
-                                        <div>
-                                            <div class="text-sm md:text-base font-bold text-slate-900 leading-tight">
-                                                Rp {{ number_format((int) $item['price_today'], 0, ',', '.') }}
+                                    <div class="flex flex-wrap items-center justify-between sm:justify-end gap-x-1.5 gap-y-1 sm:gap-2.5 shrink-0">
+                                        <div class="sm:text-right">
+                                            <div class="text-xs sm:text-sm md:text-base font-bold text-slate-900 leading-tight whitespace-nowrap">
+                                                Rp {{ number_format($priceToday, 0, ',', '.') }}
                                             </div>
-                                            @if($item['price_yesterday'] > 0 && $item['price_yesterday'] !== $item['price_today'])
-                                                <div class="text-[10px] text-slate-500">
-                                                    Kemarin Rp {{ number_format((int) $item['price_yesterday'], 0, ',', '.') }}
+                                            @if($priceYesterday > 0 && $priceYesterday !== $priceToday)
+                                                <div class="hidden sm:block text-[10px] text-slate-500">
+                                                    Kemarin Rp {{ number_format($priceYesterday, 0, ',', '.') }}
                                                 </div>
                                             @endif
                                         </div>
 
                                         @if($trend === 'up' && $diff > 0)
-                                            <span class="inline-flex items-center gap-0.5 text-[11px] font-bold text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded min-w-[74px] justify-end" title="Naik dibanding data sebelumnya">
+                                            <span class="inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-bold text-rose-800 bg-rose-50 border border-rose-200 px-1.5 sm:px-2 py-0.5 rounded sm:min-w-[74px] justify-end whitespace-nowrap" title="Naik dibanding data sebelumnya">
                                                 <span aria-hidden="true">&uarr;</span> +{{ number_format($diff, 0, ',', '.') }}
                                             </span>
                                         @elseif($trend === 'down' && $diff < 0)
-                                            <span class="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded min-w-[74px] justify-end" title="Turun dibanding data sebelumnya">
+                                            <span class="inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 sm:px-2 py-0.5 rounded sm:min-w-[74px] justify-end whitespace-nowrap" title="Turun dibanding data sebelumnya">
                                                 <span aria-hidden="true">&darr;</span> -{{ number_format(abs($diff), 0, ',', '.') }}
                                             </span>
                                         @else
-                                            <span class="inline-flex items-center justify-center text-[11px] font-semibold text-slate-600 bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded min-w-[64px]">
+                                            <span class="inline-flex items-center justify-center text-[10px] sm:text-[11px] font-semibold text-slate-600 bg-slate-100 border border-slate-200/80 px-1.5 sm:px-2 py-0.5 rounded sm:min-w-[64px] whitespace-nowrap">
                                                 Tetap
                                             </span>
                                         @endif
@@ -182,8 +191,9 @@
                                 <div class="relative w-full sm:w-72">
                                     <input type="search"
                                         id="sembako-search-{{ $tKey }}"
+                                        data-sembako-drawer="{{ $tKey }}"
                                         placeholder="Ketik: elpiji, pupuk, ikan, cabai..."
-                                        oninput="window.filterSembakoDrawer('{{ $tKey }}', this.value)"
+                                        oninput="window.filterSembakoDrawer(this.dataset.sembakoDrawer, this.value)"
                                         class="w-full text-xs font-medium text-slate-800 bg-slate-50 border border-slate-300 rounded-lg pl-3 pr-3 py-2 focus:bg-white focus:border-teal-700 focus:outline-none">
                                 </div>
                             </div>
@@ -253,7 +263,8 @@
 </section>
 
 <script>
-    window.switchSembakoMarketTab = function (targetKey) {
+    window.switchSembakoMarketTab = function (targetKey, skipSync) {
+        if (!targetKey) return;
         document.querySelectorAll('.js-sembako-tab-panel').forEach(function (panel) {
             var isMatch = panel.getAttribute('data-sembako-panel') === targetKey;
             panel.classList.toggle('hidden', !isMatch);
@@ -266,6 +277,9 @@
             btn.classList.toggle('shadow-sm', isMatch);
             btn.classList.toggle('text-slate-600', !isMatch);
         });
+        if (!skipSync && typeof window.switchTopSembakoTab === 'function') {
+            window.switchTopSembakoTab(targetKey, true);
+        }
     };
 
     window.filterSembakoDrawer = function (tabKey, query) {
