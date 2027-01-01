@@ -2,6 +2,8 @@
 
 return [
 
+    'legacy_spatie_schedule_enabled' => filter_var(env('SPATIE_BACKUP_SCHEDULE_ENABLED', false), FILTER_VALIDATE_BOOL),
+
     'backup' => [
 
         /*

@@ -62,10 +62,12 @@ class Kernel extends ConsoleKernel
         // Dead-man switch monitoring backup database harian (alert WA bila backup sehat > 26 jam)
         $schedule->command('backup:check-health')->dailyAt('06:00')->withoutOverlapping();
 
-        // Automated Google Drive Backup Strategy (cached via appProfile agar tidak query DB tiap menit)
+        // Legacy Spatie Backup schedule dinonaktifkan secara default karena backup DB/media
+        // utama dijalankan dari host cron terenkripsi (scripts/backup/backup-db.sh & backup-files.sh).
+        // Aktifkan hanya bila SPATIE_BACKUP_SCHEDULE_ENABLED=true di environment.
         try {
             $profile = appProfile();
-            if ($profile && $profile->is_backup_active) {
+            if (config('backup.legacy_spatie_schedule_enabled', false) && $profile && $profile->is_backup_active) {
                 // 1. Daily Database Backup (Fast & Critical) - 02:00 AM
                 $schedule->command('backup:run --only-db --disable-notifications')->dailyAt('02:00')->withoutOverlapping();
 

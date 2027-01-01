@@ -1,81 +1,161 @@
 #!/bin/bash
 # ============================================================
-# SILAP — Files/Media Backup Script
+# BesukSAE / KecamatanSAE — Hardened Media/Files Backup Script
+# Mode Utama   : Restic terenkripsi off-site (--tag media)
+# Mode Fallback: rclone sync (hanya bila Restic tidak tersedia)
+#
 # Usage:
 #   ./scripts/backup/backup-files.sh
 #
-# Pastikan 'rclone' sudah terkonfigurasi dengan nama remote 'gdrive'.
+# Catatan keamanan:
+#   - Tidak pernah mengubah ownership/izin folder storage/app/public*,
+#     private/, ataupun symlink relatif public/storage.
+#   - Menggunakan --tag media --group-by host,tags agar forget/prune
+#     media tidak pernah menghapus snapshot database.
 # ============================================================
 set -euo pipefail
+umask 077
 
-# ── Konfigurasi ────────────────────────────────────────────
+LOCK_FILE="/var/lock/kecamatan-backup-files.lock"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+    echo "Backup media lain sedang berjalan (lock aktif: $LOCK_FILE). Lewati."
+    exit 0
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+APP_CONTAINER="${APP_CONTAINER:-kecamatan-app}"
 
-SOURCE_DIR="$ROOT_DIR/app/storage/app/public"
-# Ambil alamat folder Google Drive dari Dasbor Admin (ModuleSetting) via Docker
-echo "🔍 Mengambil pengaturan direktori Google Drive dari sistem..."
-# Fallback ke default jika perintah gagal
-DB_CLOUD_PATH=$(docker exec kecamatan-app php artisan setting:get backup gdrive_path --default="gdrive:backup/kecamatan-files/" 2>/dev/null || echo "gdrive:backup/kecamatan-files/")
-
-# Hilangkan spasi berlebih
-DEST_CLOUD=$(echo "$DB_CLOUD_PATH" | xargs)
-LOG_FILE="$ROOT_DIR/storage/logs/rclone-files.log"
-
-echo ""
-echo "📂 SILAP Media Files Backup"
-echo "========================"
-echo "📅 Waktu  : $(date '+%Y-%m-%d %H:%M:%S')"
-echo "📁 Sumber : $SOURCE_DIR"
-echo "☁️  Target : $DEST_CLOUD"
-echo ""
-
-# ── Step 1: Validasi Folder Sumber ─────────────────────────
-if [ ! -d "$SOURCE_DIR" ]; then
-    echo "❌ Folder sumber tidak ditemukan: $SOURCE_DIR"
-    exit 1
+RESTIC_ENV="/etc/kecamatan-backup/restic-gdrive.env"
+if [ ! -f "$RESTIC_ENV" ] && [ -f "/etc/kecamatan-backup/restic-r2.env" ]; then
+    RESTIC_ENV="/etc/kecamatan-backup/restic-r2.env"
 fi
 
-# ── Step 2: Validasi Rclone ────────────────────────────────
-if ! command -v rclone &> /dev/null; then
-    echo "❌ Aplikasi 'rclone' tidak ditemukan."
-    echo "   Silakan install dengan: curl https://rclone.org/install.sh | sudo bash"
-    exit 1
-fi
+NOTES=""
 
-# ── Step 3: Proses Sinkronisasi (Upload) ───────────────────
-echo "⏳ Memulai sinkronisasi file ke Google Drive..."
-echo "   (Hanya meng-upload file baru atau yang berubah)"
-
-# Buat folder log jika belum ada
-mkdir -p "$(dirname "$LOG_FILE")"
-
-if rclone sync "$SOURCE_DIR" "$DEST_CLOUD" \
-    --progress \
-    --log-file="$LOG_FILE" \
-    --log-level INFO \
-    --transfers 4 \
-    --checkers 8 \
-    --retries 3; then
-    
-    echo ""
-    echo "✅ Sinkronisasi file publik berhasil!"
-
-    PRIVATE_COMPLAINT_DIR="$ROOT_DIR/app/storage/app/private/pengaduan"
-    if [ -d "$PRIVATE_COMPLAINT_DIR" ]; then
-        echo "🔒 Menyinkronkan arsip bukti pengaduan privat..."
-        rclone sync "$PRIVATE_COMPLAINT_DIR" "${DEST_CLOUD%/}/pengaduan-private/" \
-            --log-file="$LOG_FILE" \
-            --log-level INFO \
-            --transfers 2 \
-            --checkers 4 \
-            --retries 3 || echo "⚠️ Sinkronisasi bukti pengaduan privat gagal (cek log)."
+alert_failure() {
+    local msg="$1"
+    if docker inspect "$APP_CONTAINER" >/dev/null 2>&1; then
+        docker exec "$APP_CONTAINER" php artisan system:vps-alert \
+            --severity=warning \
+            --key=media-backup \
+            --title="Backup Media Off-site Gagal" \
+            --message="$msg" >/dev/null 2>&1 || true
     fi
-    echo "   Log tersimpan di: $LOG_FILE"
-else
-    echo ""
-    echo "❌ Sinkronisasi gagal! Silakan cek log: $LOG_FILE"
-    exit 1
+}
+
+on_error() {
+    local exit_code=$?
+    local msg="${NOTES:-Backup media berhenti dengan exit code $exit_code.}"
+    echo "[ERROR] $(date '+%Y-%m-%d %H:%M:%S %Z') $msg" >&2
+    alert_failure "$msg"
+    exit "$exit_code"
+}
+trap on_error ERR
+
+echo ""
+echo "=== BesukSAE Media Files Backup ==="
+echo "Waktu  : $(date '+%Y-%m-%d %H:%M:%S %Z')"
+
+# Kumpulkan hanya direktori sumber yang benar-benar ada (read-only traversal)
+SOURCES=()
+for candidate in \
+    "$ROOT_DIR/app/storage/app/public" \
+    "$ROOT_DIR/app/storage/app/public_services" \
+    "$ROOT_DIR/app/storage/app/private/pengaduan"
+do
+    if [ -d "$candidate" ]; then
+        SOURCES+=("$candidate")
+    fi
+done
+
+if [ "${#SOURCES[@]}" -eq 0 ]; then
+    NOTES="Tidak ada direktori sumber media yang ditemukan di $ROOT_DIR/app/storage/app."
+    false
 fi
 
+echo "Sumber : ${SOURCES[*]}"
+
+# ── Mode Utama: Restic Terenkripsi ─────────────────────────
+if [ -f "$RESTIC_ENV" ] && command -v restic >/dev/null 2>&1; then
+    echo "Mode   : Restic terenkripsi off-site (--tag media)"
+    if ! (
+        set -a
+        # shellcheck disable=SC1090
+        source "$RESTIC_ENV"
+        set +a
+        nice -n 19 ionice -c 3 restic backup \
+            --quiet \
+            --tag media \
+            --exclude '*.tmp' \
+            --exclude 'livewire-tmp' \
+            --exclude 'video_renders' \
+            "${SOURCES[@]}"
+        nice -n 19 ionice -c 3 restic forget \
+            --quiet \
+            --tag media \
+            --group-by host,tags \
+            --keep-daily 7 \
+            --keep-weekly 4 \
+            --keep-monthly 6 \
+            --prune
+    ); then
+        NOTES="Eksekusi restic backup/forget untuk tag media gagal."
+        false
+    fi
+    echo "[OK] Backup & retensi GFS media terenkripsi Restic berhasil."
+    echo ""
+    exit 0
+fi
+
+# ── Mode Fallback: Rclone (hanya jika Restic tidak tersedia) ─
+echo "Mode   : Fallback rclone (Restic env/binary tidak ditemukan)"
+if ! command -v rclone >/dev/null 2>&1; then
+    NOTES="Restic maupun rclone tidak tersedia di host VPS."
+    false
+fi
+
+RAW_PATH="gdrive:besuksae-backup/db/"
+if docker inspect "$APP_CONTAINER" >/dev/null 2>&1; then
+    RAW_PATH=$(docker exec "$APP_CONTAINER" php artisan setting:get backup gdrive_path --default="gdrive:besuksae-backup/db/" 2>/dev/null | tail -n 1 | tr -d '\r' | xargs || echo "gdrive:besuksae-backup/db/")
+fi
+
+# Validasi regex ketat agar tidak ada option injection atau path traversal
+if [[ ! "$RAW_PATH" =~ ^[a-zA-Z0-9_-]+:[a-zA-Z0-9_./-]*$ ]] || [[ "$RAW_PATH" == -* ]] || [[ "$RAW_PATH" == *".."* ]]; then
+    NOTES="Path rclone ditolak oleh validasi keamanan: $RAW_PATH"
+    false
+fi
+
+REMOTE_PREFIX="${RAW_PATH%%:*}"
+BASE_SUBPATH="${RAW_PATH#*:}"
+BASE_SUBPATH="${BASE_SUBPATH%/}"
+# Pisahkan subdirektori media di sebelah folder DB bila berakhiran /db
+if [[ "$BASE_SUBPATH" == */db ]]; then
+    MEDIA_BASE="${REMOTE_PREFIX}:${BASE_SUBPATH%/db}/media"
+else
+    MEDIA_BASE="${REMOTE_PREFIX}:${BASE_SUBPATH:+${BASE_SUBPATH}/}media"
+fi
+
+echo "Target : $MEDIA_BASE"
+
+for src in "${SOURCES[@]}"; do
+    sub_name="$(basename "$src")"
+    if [ "$src" = "$ROOT_DIR/app/storage/app/private/pengaduan" ]; then
+        sub_name="pengaduan-private"
+    fi
+    if ! nice -n 19 ionice -c 3 rclone sync \
+        --transfers 2 \
+        --checkers 4 \
+        --retries 3 \
+        --exclude '*.tmp' \
+        --exclude 'livewire-tmp/**' \
+        --exclude 'video_renders/**' \
+        -- "$src" "${MEDIA_BASE}/${sub_name}/"; then
+        NOTES="Sinkronisasi rclone gagal untuk folder $sub_name."
+        false
+    fi
+done
+
+echo "[OK] Sinkronisasi fallback rclone media selesai."
 echo ""

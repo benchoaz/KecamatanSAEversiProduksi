@@ -1,81 +1,73 @@
-# Panduan Deployment KecamatanSAE (GitHub -> VPS)
+# Panduan Deployment BesukSAE / KecamatanSAE (GitHub → VPS)
 
-Dokumen ini berisi langkah-langkah untuk melakukan deployment perubahan terbaru dari repositori GitHub ke server VPS Produksi.
+Dokumen ini berisi prosedur standar deployment dari repositori GitHub ke server VPS produksi terpadu. Untuk perawatan harian otomatis, monitoring, log rotation, dan SOP restore, lihat [docs/PEDOMAN_PERAWATAN_VPS.md](docs/PEDOMAN_PERAWATAN_VPS.md).
 
-## 1. Persiapan Repositori (Local -> GitHub)
+## Informasi Server Produksi
 
-Pastikan semua perubahan terbaru sudah di-push ke GitHub:
+| Item | Nilai |
+| :--- | :--- |
+| **Host / IP Publik** | `43.173.6.29` |
+| **User SSH** | `ubuntu` (SSH key `~/.ssh/besuksae_ed25519`) |
+| **Direktori Proyek** | `/home/ubuntu/kecamatanSAE` |
+| **Branch** | `main` |
+| **Compose File** | `docker-compose.yml` (unified stack, 12 container) |
+| **Domain Produksi** | `https://kecamatanbesuk.web.id` |
 
-```bash
-# Tambahkan semua file baru dan perubahan
-git add .
+## 1. Pre-Flight, Commit & Push (Local → GitHub)
 
-# Buat commit dengan pesan yang jelas
-git commit -m "feat: integrasi navigasi dinamis, sinkronisasi demografi, dan perbaikan sidebar"
+Periksa perubahan lokal dan **stage hanya file yang relevan** (hindari `git add .` membabi buta):
 
-# Push ke main branch
+```powershell
+git status
+git diff --stat
+git add <path-file-yang-relevan>
+git commit -m "<type>(<scope>): <pesan singkat yang jelas>"
 git push origin main
 ```
 
-## 2. Persiapan Server VPS
+**DILARANG meng-commit:** `.env*`, `backups/`, `*.sql`, `*.sqlite`, `acme.json`, kunci privat (`*.key`), atau perubahan runtime `app/storage/app/pejabat_probolinggokab.json`.
 
-Hubungkan ke VPS via SSH:
-```bash
-ssh root@<IP_VPS_ANDA>
+## 2. Deploy ke VPS Menggunakan Helper Script
+
+Gunakan skrip terotomatisasi `deploy_vps.py` (kredensial dibaca dari SSH key atau `.env.vps.local` yang di-gitignore):
+
+```powershell
+# Mode cepat (PHP, Blade, Routes, Public, Migrations, Config yang di-bind-mount)
+python .agents/skills/vps-deploy/scripts/deploy_vps.py --quick
+
+# Mode update docker-compose.yml / Nginx / Traefik tanpa rebuild
+python .agents/skills/vps-deploy/scripts/deploy_vps.py --up
+
+# Mode rebuild image (perubahan Dockerfile, composer.*, atau services/forensic)
+python .agents/skills/vps-deploy/scripts/deploy_vps.py --build --services app scheduler queue
 ```
 
-Masuk ke direktori projek:
-```bash
-cd /root/KecamatanSAEversiProduksi
+> Bila perubahan menyentuh kode yang dijalankan queue worker (`app/Jobs`, `app/Services`, `app/Models`, `app/config`), jalankan juga:
+> ```bash
+> docker compose exec -T app php artisan queue:restart
+> ```
+
+## 3. Verifikasi Pasca Deploy
+
+```powershell
+# Cek penuh: 12 container, git, endpoint health, RAM, Swap, SSD, Docker disk
+python .agents/skills/vps-deploy/scripts/deploy_vps.py --check
+
+# Cek postur keamanan: SSH, Fail2ban, DOCKER-USER, izin .env, backup terbaru
+python .agents/skills/vps-deploy/scripts/deploy_vps.py --sec-check
+
+# Cek log terbaru
+python .agents/skills/vps-deploy/scripts/deploy_vps.py --logs
 ```
 
-## 3. Update Kode di VPS
+Pastikan:
+- Semua 12 container berstatus `Up` dan tidak `unhealthy`.
+- Endpoint `http://127.0.0.1:8000/api/whatsapp/health` dan `http://127.0.0.1:8001/health` mengembalikan HTTP `200`.
+- Kapasitas RAM & SSD berstatus `AMAN` (< 75%).
 
-Tarik perubahan terbaru dari GitHub:
-```bash
-git pull origin main
-```
+## 4. Catatan Keamanan Produksi
 
-## 4. Jalankan Docker (Production Mode)
-
-Gunakan `docker-compose.vps.yml` untuk lingkungan produksi:
-
-```bash
-# Restart container untuk memuat perubahan kode dan env
-docker compose -f docker-compose.vps.yml up -d --build
-```
-
-## 5. Finalisasi di VPS
-
-Setelah container berjalan, lakukan langkah pembersihan dan migrasi:
-
-```bash
-# Jalankan migrasi database
-docker compose -f docker-compose.vps.yml exec app php artisan migrate --force
-
-# Sinkronisasi Menu Navigasi
-docker compose -f docker-compose.vps.yml exec app php artisan db:seed --class=NavigationSeeder --force
-
-# Sinkronisasi Data Demografi (17 Desa)
-docker compose -f docker-compose.vps.yml exec app php artisan desa:sync-demografi
-
-# Bersihkan Cache
-docker compose -f docker-compose.vps.yml exec app php artisan optimize:clear
-```
-
-## 6. Monitoring
-
-Cek status container:
-```bash
-docker compose -f docker-compose.vps.yml ps
-```
-
-Cek log jika terjadi error:
-```bash
-docker compose -f docker-compose.vps.yml logs -f app
-```
-
----
-**Catatan Penting:**
-- Pastikan file `/root/KecamatanSAEversiProduksi/app/.env` di VPS sudah memiliki konfigurasi produksi yang benar.
-- Domain `kecamatanbesuk.web.id` sudah diarahkan ke IP VPS.
+- Jangan pernah menjalankan `git reset --hard` atau `git clean -fd` di VPS.
+- Jangan pernah mengubah symlink relatif `app/public/storage` (`../storage/app/public`) atau ownership `app/storage/app/public_services/` (`82:82`).
+- Sebelum menjalankan migrasi besar yang berisiko, ambil snapshot DB terlebih dahulu dengan `/home/ubuntu/kecamatanSAE/scripts/backup/backup-db.sh --pre-deploy`.
+- Lihat [docs/PEDOMAN_PERAWATAN_VPS.md](docs/PEDOMAN_PERAWATAN_VPS.md) untuk jadwal backup DB/media, watchdog kesehatan, rotasi log, dan uji restore.
