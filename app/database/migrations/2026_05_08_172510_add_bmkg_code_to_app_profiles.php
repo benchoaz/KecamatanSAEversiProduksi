@@ -12,7 +12,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('app_profiles', function (Blueprint $table) {
-            $table->string('bmkg_adm4_code')->nullable()->default('35.13.13.2012'); // Default to Besuk Agung
+            $table->string('bmkg_adm4_code')->nullable()->default('35.13.13.2012'); // Default to Sindetanyar, Kec. Besuk
         });
     }
 

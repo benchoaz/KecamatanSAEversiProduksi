@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\BmkgAlertLog;
 use App\Models\WahaN8nSetting;
+use App\Services\Weather\CapPolygonVerifier;
+use App\Services\Weather\OpenMeteoClient;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -24,6 +26,14 @@ class WeatherService
         'severe' => 3,
         'extreme' => 4,
     ];
+
+    public function __construct(
+        protected ?CapPolygonVerifier $polygonVerifier = null,
+        protected ?OpenMeteoClient $openMeteo = null,
+    ) {
+        $this->polygonVerifier ??= new CapPolygonVerifier;
+        $this->openMeteo ??= new OpenMeteoClient;
+    }
 
     /**
      * Base HTTP client configured for BMKG endpoints (IPv4 only to avoid WSL IPv6 timeouts).
@@ -51,7 +61,7 @@ class WeatherService
             Cache::forget($cacheKey);
         }
 
-        return Cache::remember($cacheKey, 1800, function () use ($adm4) {
+        return Cache::remember($cacheKey, 1800, function () use ($adm4, $forceRefresh) {
             try {
                 $response = $this->bmkgClient(10)->get('https://api.bmkg.go.id/publik/prakiraan-cuaca', [
                     'adm4' => $adm4,
@@ -71,8 +81,54 @@ class WeatherService
                 Log::error('Failed to fetch weather from BMKG: '.$e->getMessage());
             }
 
+            $coords = $this->getTargetCoordinates();
+            $fallback = $this->openMeteo->getForecast($coords['lat'], $coords['lon'], $forceRefresh);
+            if ($fallback['success'] ?? false) {
+                return $this->formatOpenMeteoFallback($fallback, $adm4);
+            }
+
             return ['success' => false, 'message' => 'Gagal mengambil data prakiraan cuaca BMKG'];
         });
+    }
+
+    /**
+     * Fetch GPS-based Open-Meteo forecast for cross-checking BMKG data.
+     */
+    public function getCrossCheckForecast(?float $lat = null, ?float $lon = null, bool $forceRefresh = false): array
+    {
+        $coords = ($lat !== null && $lon !== null)
+            ? ['lat' => $lat, 'lon' => $lon]
+            : $this->getTargetCoordinates();
+
+        return $this->openMeteo->getForecast($coords['lat'], $coords['lon'], $forceRefresh);
+    }
+
+    /**
+     * Resolve target coordinates without calling getForecast() to avoid recursion.
+     *
+     * @return array{lat: float, lon: float}
+     */
+    public function getTargetCoordinates(?array $forecastMeta = null): array
+    {
+        $profile = appProfile();
+        if (is_numeric($profile->map_latitude ?? null) && is_numeric($profile->map_longitude ?? null)) {
+            return [
+                'lat' => (float) $profile->map_latitude,
+                'lon' => (float) $profile->map_longitude,
+            ];
+        }
+
+        if (is_numeric($forecastMeta['lat'] ?? null) && is_numeric($forecastMeta['lon'] ?? null)) {
+            return [
+                'lat' => (float) $forecastMeta['lat'],
+                'lon' => (float) $forecastMeta['lon'],
+            ];
+        }
+
+        return [
+            'lat' => -7.7926,
+            'lon' => 113.4948,
+        ];
     }
 
     /**
@@ -83,6 +139,47 @@ class WeatherService
         $adm4 = trim((string) ($adm4 ?: (appProfile()->bmkg_adm4_code ?? $this->defaultAdm4)));
         Cache::forget("weather_forecast_{$adm4}");
         Cache::forget('bmkg_active_alert_summary');
+
+        $coords = $this->getTargetCoordinates();
+        $this->openMeteo->clearCache($coords['lat'], $coords['lon']);
+    }
+
+    /**
+     * Convert Open-Meteo forecast into BMKG-compatible fallback payload.
+     */
+    protected function formatOpenMeteoFallback(array $fallback, string $adm4): array
+    {
+        $profile = appProfile();
+        $rawRegion = trim((string) ($profile->region_name ?? ''));
+        $kecamatan = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
+        $location = "Kec. {$kecamatan} (Koordinat GPS)";
+        $sourceAttribution = OpenMeteoClient::SOURCE_ATTRIBUTION.' (cadangan saat BMKG tidak merespons)';
+
+        $text = "Prakiraan Cuaca di {$location} (Sumber: {$sourceAttribution}):\n";
+        foreach ($fallback['today_summary'] ?? [] as $entry) {
+            $text .= "- {$entry}\n";
+        }
+
+        return [
+            'success' => true,
+            'is_fallback' => true,
+            'adm4' => $adm4,
+            'provinsi' => 'Jawa Timur',
+            'kotkab' => 'Probolinggo',
+            'kecamatan' => $kecamatan,
+            'desa' => null,
+            'lat' => $fallback['lat'] ?? null,
+            'lon' => $fallback['lon'] ?? null,
+            'location' => $location,
+            'current' => $fallback['current'] ?? null,
+            'current_temp' => $fallback['current_temp'] ?? null,
+            'current_humidity' => $fallback['current_humidity'] ?? null,
+            'current_wind_speed' => $fallback['current_wind_speed'] ?? null,
+            'current_time' => $fallback['current_time'] ?? null,
+            'today_summary' => $fallback['today_summary'] ?? [],
+            'raw_text' => $text,
+            'source_attribution' => $sourceAttribution,
+        ];
     }
 
     /**
@@ -150,11 +247,14 @@ class WeatherService
 
         $formatted = [
             'success' => true,
+            'is_fallback' => false,
             'adm4' => $adm4,
             'provinsi' => $provinsi,
             'kotkab' => $kotkab,
             'kecamatan' => $kecamatan,
             'desa' => $desa,
+            'lat' => isset($lokasi['lat']) && is_numeric($lokasi['lat']) ? (float) $lokasi['lat'] : null,
+            'lon' => isset($lokasi['lon']) && is_numeric($lokasi['lon']) ? (float) $lokasi['lon'] : null,
             'location' => $desa ? "{$desa}, Kec. {$kecamatan}, {$kotkab}" : "Kec. {$kecamatan}, {$kotkab}",
             'current' => null,
             'current_temp' => null,
@@ -241,6 +341,7 @@ class WeatherService
         $minRank = self::SEVERITY_RANK[strtolower($minSeverity)] ?? 2;
 
         $region = $this->getTargetRegionContext();
+        $coords = $this->getTargetCoordinates();
 
         try {
             $rssResponse = $this->bmkgClient(10)->get('https://www.bmkg.go.id/alerts/nowcast/id/rss.xml');
@@ -314,6 +415,25 @@ class WeatherService
                         continue;
                     }
 
+                    $polygons = $cap['polygons'] ?? [];
+                    $polygonCount = count($polygons);
+                    $polygonVerified = null;
+
+                    if ($polygonCount > 0) {
+                        $polygonVerified = $this->polygonVerifier->matchesAnyPolygon($coords['lat'], $coords['lon'], $polygons);
+                        if ($scope === 'kecamatan' && ! $polygonVerified) {
+                            Log::info('BMKG CAP text matched kecamatan but target coordinates are outside all CAP polygons; skipping', [
+                                'guid' => $guid,
+                                'kecamatan' => $region['kecamatan'],
+                                'lat' => $coords['lat'],
+                                'lon' => $coords['lon'],
+                                'polygon_count' => $polygonCount,
+                            ]);
+
+                            continue;
+                        }
+                    }
+
                     $headline = $cap['headline'] ?: $title;
                     $expiresStr = $cap['expires_at'] ? $cap['expires_at']->toIso8601String() : '';
                     $contentHash = hash('sha256', $guid.'|'.$expiresStr.'|'.$severity.'|'.$headline);
@@ -331,6 +451,8 @@ class WeatherService
                         'certainty' => $cap['certainty'] ?: 'Observed',
                         'area_desc' => $cap['area_desc'],
                         'area_matched' => $matchedArea,
+                        'polygon_verified' => $polygonVerified,
+                        'polygon_count' => $polygonCount,
                         'effective_at' => $cap['effective_at']?->toIso8601String(),
                         'expires_at' => $cap['expires_at']?->toIso8601String(),
                         'link' => $link,
@@ -446,6 +568,7 @@ class WeatherService
                 'description' => trim((string) ($selectedInfo->description ?? '')),
                 'instruction' => trim((string) ($selectedInfo->instruction ?? '')),
                 'area_desc' => implode('; ', array_unique($areas)),
+                'polygons' => $this->polygonVerifier->extractPolygons($selectedInfo),
                 'effective_at' => $this->parseDateSafely($effective),
                 'expires_at' => $this->parseDateSafely($expires),
             ];
@@ -566,9 +689,9 @@ class WeatherService
         $minMag = $minMag ?? (float) ($settings?->earthquake_min_magnitude ?? 5.0);
         $maxDistanceKm = $maxDistanceKm ?? (int) ($settings?->earthquake_max_distance_km ?? 300);
 
-        $profile = appProfile();
-        $targetLat = is_numeric($profile->map_latitude ?? null) ? (float) $profile->map_latitude : -7.7926;
-        $targetLon = is_numeric($profile->map_longitude ?? null) ? (float) $profile->map_longitude : 113.4948;
+        $coords = $this->getTargetCoordinates();
+        $targetLat = $coords['lat'];
+        $targetLon = $coords['lon'];
         $region = $this->getTargetRegionContext();
 
         try {

@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -56,9 +55,9 @@ class UserSeeder extends Seeder
             );
         }
 
-        // 4. Operator Desa & Kepala Desa (Sample: Alas Kandang - 3513062001)
+        // 4. Operator Desa & Kepala Desa (Sample: Alas Kandang - 35.13.13.2015)
         // Get Desa ID
-        $desaId = DB::table('desa')->where('kode_desa', '3513062001')->value('id');
+        $desaId = DB::table('desa')->whereIn('kode_desa', ['35.13.13.2015', '3513132015'])->value('id');
 
         if ($desaId) {
             // Operator Desa

@@ -846,12 +846,14 @@ class BotSettingsController extends Controller
         $forecast = $weatherService->getForecast($adm4 ?: null, true);
         $alerts = $weatherService->checkBmkgAlerts($scope ?: null, $minSeverity ?: null);
         $earthquake = $weatherService->checkBmkgEarthquake();
+        $crossCheck = $weatherService->getCrossCheckForecast(null, null, true);
 
         return response()->json([
             'success' => (bool) (($forecast['success'] ?? false) || ($alerts['success'] ?? false) || ($earthquake['success'] ?? false)),
             'forecast' => $forecast,
             'alerts' => $alerts,
             'earthquake' => $earthquake,
+            'cross_check' => $crossCheck,
         ]);
     }
 

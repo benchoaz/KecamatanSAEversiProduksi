@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\AiGlobalMemory;
+use App\Models\AppProfile;
 use App\Models\BmkgAlertLog;
 use App\Models\WaBroadcastDelivery;
 use App\Models\WaBroadcastGroup;
@@ -295,10 +297,14 @@ class WeatherBroadcastService
             ? "\n\n*Arahan Khusus Wilayah:*\n{$customDirectives}"
             : '';
 
+        $crossCheckLine = $this->buildOpenMeteoCrossCheckLine();
+        $crossCheckBlock = $crossCheckLine !== '' ? "\n{$crossCheckLine}" : '';
+
         $message = "*[UJI COBA SISTEM — BROADCAST CUACA BMKG]*\n\n"
             ."Ini adalah pesan uji coba dari layanan peringatan dini satu arah *Pemerintah Kecamatan {$region['kecamatan']}*.\n\n"
             ."*Wilayah Pantau:* {$desaLabel}Kec. {$region['kecamatan']}, Kab. {$region['kabupaten']}\n"
-            ."*Prakiraan Saat Ini:* {$cuacaLine}\n"
+            ."*Prakiraan Saat Ini:* {$cuacaLine}"
+            .$crossCheckBlock."\n"
             ."*Status Peringatan Ekstrem:* {$alertSummaryClean}"
             .$directiveBlock."\n\n"
             .'_Sumber Resmi: '.WeatherService::SOURCE_ATTRIBUTION."_\n"
@@ -384,6 +390,9 @@ class WeatherBroadcastService
             ? "\n\n*Arahan Khusus Wilayah:*\n{$customDirectives}"
             : '';
 
+        $crossCheckLine = $this->buildOpenMeteoCrossCheckLine();
+        $crossCheckBlock = $crossCheckLine !== '' ? "{$crossCheckLine}\n\n" : '';
+
         $linkLine = ! empty($alert['link']) ? "\n*Detail CAP BMKG:* {$alert['link']}\n" : '';
 
         return "*PERINGATAN DINI CUACA EKSTREM — KECAMATAN {$kecUpper}*\n\n"
@@ -392,6 +401,7 @@ class WeatherBroadcastService
             ."*Tingkat Peringatan:* {$severityLabel}\n"
             ."*Berlaku:* {$waktuLine}\n\n"
             ."*Ringkasan:*\n{$desc}\n\n"
+            .$crossCheckBlock
             ."*Imbauan Kewaspadaan:*\n{$instruction}"
             .$directiveBlock."\n"
             .$linkLine
@@ -400,12 +410,48 @@ class WeatherBroadcastService
     }
 
     /**
+     * Build an optional non-blocking Open-Meteo (ECMWF/GFS) rainfall cross-check line for WhatsApp.
+     */
+    protected function buildOpenMeteoCrossCheckLine(): string
+    {
+        try {
+            $cc = $this->weatherService->getCrossCheckForecast();
+            if (! ($cc['success'] ?? false)) {
+                return '';
+            }
+
+            $prob = $cc['next_3h_max_prob'] ?? null;
+            $currentMm = $cc['current_precipitation_mm'] ?? null;
+            if ($prob === null && $currentMm === null) {
+                return '';
+            }
+
+            $cond = trim((string) ($cc['current'] ?? 'Berawan'));
+            $parts = [$cond];
+            if ($prob !== null) {
+                $parts[] = "Peluang {$prob}%";
+            }
+
+            $mm = $cc['next_3h_max_mm'] ?? $currentMm;
+            $peakTime = $cc['next_3h_peak_time'] ?? null;
+            if ($mm !== null) {
+                $peakSuffix = $peakTime ? " ({$peakTime})" : '';
+                $parts[] = "estimasi puncak ~{$mm} mm/jam{$peakSuffix}";
+            }
+
+            return '*Pembanding Curah Hujan (Open-Meteo/ECMWF):* '.implode(', ', $parts);
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    /**
      * Ambil arahan khusus cuaca/banjir/sungai yang ditanam Admin lewat WA (#perintah) atau Dashboard Trusted Memory.
      */
     protected function getActiveWeatherDirectives(): string
     {
         try {
-            $memories = \App\Models\AiGlobalMemory::activeNow()
+            $memories = AiGlobalMemory::activeNow()
                 ->orderByDesc('updated_at')
                 ->limit(15)
                 ->get(['content', 'topic_key']);
@@ -595,7 +641,7 @@ class WeatherBroadcastService
      */
     protected function resolveBotName(string $kecamatan): string
     {
-        $raw = trim((string) (\App\Models\AppProfile::first()?->ai_bot_name ?? ''), " \t\n\r\0\x0B*");
+        $raw = trim((string) (AppProfile::first()?->ai_bot_name ?? ''), " \t\n\r\0\x0B*");
         if ($raw !== '' && strcasecmp($raw, 'SAE-Bot') !== 0) {
             return $raw;
         }

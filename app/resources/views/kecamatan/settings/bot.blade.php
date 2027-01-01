@@ -1260,7 +1260,12 @@ function testBmkgConnection() {
             if (alertList.length > 0) {
                 html += `<div class="p-2 rounded" style="background:#fffbeb;border:1px solid #fde68a;">
                     <strong>${alertList.length} Peringatan Ekstrem Aktif:</strong><br>` +
-                    alertList.map(it => `• [${escapeHtmlSafe(it.severity)}] ${escapeHtmlSafe(it.title)}`).join('<br>') +
+                    alertList.map(it => {
+                        const polyBadge = it.polygon_verified === true
+                            ? ` <span class="badge bg-success text-white ms-1" style="font-size:0.65rem;">&#10003; Poligon GPS</span>`
+                            : '';
+                        return `• [${escapeHtmlSafe(it.severity)}] ${escapeHtmlSafe(it.title)}${polyBadge}`;
+                    }).join('<br>') +
                     `</div>`;
             } else {
                 html += `<div class="p-2 rounded" style="background:#f8fafc;border:1px solid #e2e8f0;">
@@ -1270,6 +1275,15 @@ function testBmkgConnection() {
         } else {
             html += `<div class="p-2 rounded" style="background:#fef2f2;border:1px solid #fecaca;">
                 <strong>CAP BMKG Gagal:</strong> ${escapeHtmlSafe(a.message || 'Tidak tersedia')}
+            </div>`;
+        }
+        const cc = data.cross_check || {};
+        if (cc.success) {
+            const probText = cc.next_3h_max_prob !== null && cc.next_3h_max_prob !== undefined ? `${escapeHtmlSafe(cc.next_3h_max_prob)}%` : '-';
+            const mmText = cc.current_precipitation_mm !== null && cc.current_precipitation_mm !== undefined ? `${escapeHtmlSafe(cc.current_precipitation_mm)} mm/jam` : '-';
+            html += `<div class="p-2 rounded mt-2" style="background:#eff6ff;border:1px solid #bfdbfe;">
+                <strong>Pembanding Open-Meteo (GPS):</strong> ${escapeHtmlSafe(cc.current || '-')} (${escapeHtmlSafe(cc.current_temp ?? '-')}°C, Lembab ${escapeHtmlSafe(cc.current_humidity ?? '-')}%)<br>
+                <span class="text-muted">Curah hujan saat ini: ${mmText} · Peluang hujan maks. 3 jam: ${probText}</span>
             </div>`;
         }
         const eq = data.earthquake || {};
