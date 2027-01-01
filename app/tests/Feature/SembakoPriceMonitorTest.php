@@ -335,9 +335,14 @@ class SembakoPriceMonitorTest extends TestCase
             ->assertSee('6 dari 14', false)
             ->assertSee('Beras Medium')
             ->assertSee('Lihat Semua')
+            ->assertSee('allSembakoModal', false)
+            ->assertSee('openAllSembakoModal()', false)
             ->assertSee('no-underline', false)
             ->assertDontSee('underline underline-offset-2', false)
+            ->assertDontSee('id="sembako-heading"', false)
             ->assertSee('sembako-drawer-empty-', false);
+
+        $this->assertSame(1, substr_count($response->getContent(), 'id="harga-pangan"'));
 
         $monitor = app(SembakoQueryService::class)->getHomepageMonitorData();
         foreach ($monitor['tabs'] as $tab) {

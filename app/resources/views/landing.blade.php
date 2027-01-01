@@ -792,8 +792,6 @@
         <div class="absolute bottom-0 left-0 w-[500px] h-[500px] bg-teal-100/30 rounded-full blur-[100px] -translate-x-1/2 translate-y-1/2 pointer-events-none"></div>
 
         <div class="container mx-auto px-6 relative z-10">
-            @include('landing.partials.sembako-monitor')
-
             <div class="flex flex-col md:flex-row items-end justify-between mb-12 gap-6">
                 <div class="text-left">
                     <div class="inline-flex items-center gap-2 bg-amber-50 text-amber-700 px-4 py-1.5 rounded-full mb-4 text-[10px] font-black uppercase tracking-widest border border-amber-100">

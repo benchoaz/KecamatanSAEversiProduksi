@@ -27,7 +27,6 @@
 
     $topAnnouncement = $allAnnouncements->first();
     $totalAnnouncements = $allAnnouncements->count();
-    $hasFullSembakoSection = (bool) appProfile()->is_menu_umkm_active;
     $rawSourceUrl = trim((string) ($monitor['source_url'] ?? ''));
     $safeSourceUrl = preg_match('#^https?://#i', $rawSourceUrl) === 1 ? $rawSourceUrl : '';
 @endphp
@@ -143,7 +142,7 @@
 
             {{-- PANEL KANAN: RINGKASAN HARGA BAHAN POKOK 2 KOLOM (7 Kolom) --}}
             @if($hasSembako)
-                <div class="lg:col-span-7 p-4 sm:p-7 bg-slate-50/60 flex flex-col justify-between">
+                <div id="harga-pangan" class="lg:col-span-7 p-4 sm:p-7 bg-slate-50/60 flex flex-col justify-between scroll-mt-24">
                     <div>
                         {{-- Header Panel Sembako --}}
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 mb-3.5 sm:mb-5">
@@ -296,20 +295,12 @@
                             @endif
                         </div>
 
-                        @if($hasFullSembakoSection)
-                            <a href="#harga-pangan"
-                                class="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-700 hover:text-white border border-teal-200 hover:border-teal-700 px-3.5 py-2 rounded-lg transition-colors shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">
-                                <span>Lihat Semua <span id="top-sembako-total-cta">{{ $defaultTotalCount }}</span> Komoditas</span>
-                                <span aria-hidden="true">&darr;</span>
-                            </a>
-                        @else
-                            <button type="button"
-                                onclick="if (typeof openBotWithQuery === 'function') { openBotWithQuery('Info harga sembako lengkap hari ini'); }"
-                                class="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-700 hover:text-white border border-teal-200 hover:border-teal-700 px-3.5 py-2 rounded-lg transition-colors shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">
-                                <span>Tanya Daftar Lengkap (<span id="top-sembako-total-cta">{{ $defaultTotalCount }}</span> Item)</span>
-                                <span aria-hidden="true">&rarr;</span>
-                            </button>
-                        @endif
+                        <button type="button"
+                            onclick="window.openAllSembakoModal()"
+                            class="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-700 hover:text-white border border-teal-200 hover:border-teal-700 px-3.5 py-2 rounded-lg transition-colors shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">
+                            <i class="fas fa-table-list text-[11px]" aria-hidden="true"></i>
+                            <span>Lihat Semua <span id="top-sembako-total-cta">{{ $defaultTotalCount }}</span> Komoditas</span>
+                        </button>
                     </div>
                 </div>
             @endif
@@ -384,10 +375,216 @@
     </dialog>
 @endif
 
-@if($hasSembako && count($tabs) > 1)
+{{-- Dialog Daftar Lengkap Harga Bahan Pokok --}}
+@if($hasSembako)
+    <dialog id="allSembakoModal" aria-labelledby="allSembakoModalTitle" class="modal modal-bottom sm:modal-middle">
+        <div class="modal-box max-w-4xl w-full bg-white p-0 rounded-2xl overflow-hidden border border-slate-200">
+            <div class="h-1 w-full bg-teal-700"></div>
+
+            {{-- Header Modal --}}
+            <div class="px-5 py-4 sm:px-6 bg-slate-50 border-b border-slate-200 flex items-start justify-between gap-3">
+                <div class="flex items-start gap-3 min-w-0">
+                    <div class="w-9 h-9 bg-teal-50 text-teal-700 border border-teal-200/80 rounded-xl flex items-center justify-center shrink-0">
+                        <i class="fas fa-scale-balanced text-sm" aria-hidden="true"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h3 id="allSembakoModalTitle" class="text-base sm:text-lg font-bold text-slate-900 tracking-tight leading-tight">
+                                Pantauan Harga Bahan Pokok
+                            </h3>
+                            <span class="inline-flex items-center text-[10px] sm:text-[11px] font-semibold {{ ($monitor['is_fresh'] ?? true) ? 'text-emerald-800 bg-emerald-50 border-emerald-200' : 'text-amber-800 bg-amber-50 border-amber-200' }} border px-2 py-0.5 rounded">
+                                {{ $monitor['freshness_label'] ?? 'Update Terkini' }}
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-600 mt-1" style="font-variant-numeric: tabular-nums;">
+                            Data efektif: <strong class="font-semibold text-slate-800">{{ $monitor['effective_date_label'] ?? '-' }}</strong>
+                            <span class="mx-1.5 text-slate-300" aria-hidden="true">|</span>
+                            Sumber:
+                            @if($safeSourceUrl !== '')
+                                <a href="{{ $safeSourceUrl }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-teal-800 hover:text-teal-950 no-underline transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 rounded-sm">{{ $monitor['source_label'] ?? 'Panel Harga Pangan Resmi' }}</a>
+                            @else
+                                <span class="font-semibold text-slate-800">{{ $monitor['source_label'] ?? 'Panel Harga Pangan Resmi' }}</span>
+                            @endif
+                        </p>
+                    </div>
+                </div>
+                <form method="dialog">
+                    <button type="submit" aria-label="Tutup daftar harga bahan pokok"
+                        class="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 flex items-center justify-center shrink-0 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">
+                        <i class="fas fa-times" aria-hidden="true"></i>
+                    </button>
+                </form>
+            </div>
+
+            {{-- Toolbar Tab Pasar & Pencarian --}}
+            <div class="px-5 py-3 sm:px-6 bg-white border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                @if(count($tabs) > 1)
+                    <div role="tablist" aria-label="Pilih titik pantau pasar lengkap" class="inline-flex flex-wrap bg-slate-200/75 p-0.5 rounded-xl gap-1 self-start sm:self-center">
+                        @foreach($tabs as $tKey => $tab)
+                            @php $isActiveTab = ($tKey === $defaultTabKey); @endphp
+                            <button type="button"
+                                role="tab"
+                                id="modal-sembako-tab-btn-{{ $tKey }}"
+                                aria-selected="{{ $isActiveTab ? 'true' : 'false' }}"
+                                aria-controls="modal-sembako-panel-{{ $tKey }}"
+                                data-modal-sembako-tab="{{ $tKey }}"
+                                onclick="window.switchTopSembakoTab(this.dataset.modalSembakoTab)"
+                                class="js-modal-sembako-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 {{ $isActiveTab ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900' }}">
+                                {{ $tab['label'] }}
+                            </button>
+                        @endforeach
+                    </div>
+                @else
+                    @php $onlyTab = reset($tabs); @endphp
+                    <div class="text-xs text-slate-600">
+                        <span class="font-semibold text-slate-800">{{ $onlyTab['subtitle'] ?? 'Titik Pantau' }}:</span>
+                        <span>{{ $onlyTab['label'] ?? '-' }}</span>
+                    </div>
+                @endif
+
+                <div class="w-full sm:w-72">
+                    <label for="sembako-modal-search" class="sr-only">Cari komoditas bahan pokok</label>
+                    <input type="search"
+                        id="sembako-modal-search"
+                        placeholder="Cari komoditas: beras, cabai, minyak, telur..."
+                        oninput="window.filterAllSembakoModal(this.value)"
+                        class="w-full text-xs font-medium text-slate-800 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 focus:bg-white focus:border-teal-700 focus:outline-none">
+                </div>
+            </div>
+
+            {{-- Body Scrollable: Tabel Lengkap Per Titik Pantau --}}
+            <div class="max-h-[60vh] overflow-y-auto bg-white">
+                @foreach($tabs as $tKey => $tab)
+                    @php
+                        $isActiveTab = ($tKey === $defaultTabKey);
+                        $tabTotalCount = (int) ($tab['total_count'] ?? count($tab['all_items'] ?? []));
+                        $tabUpCount = (int) ($tab['up_count'] ?? 0);
+                        $tabDownCount = (int) ($tab['down_count'] ?? 0);
+                        $tabFlatCount = max(0, $tabTotalCount - $tabUpCount - $tabDownCount);
+                    @endphp
+                    <div id="modal-sembako-panel-{{ $tKey }}"
+                        role="tabpanel"
+                        aria-labelledby="{{ count($tabs) > 1 ? 'modal-sembako-tab-btn-' . $tKey : 'allSembakoModalTitle' }}"
+                        data-modal-sembako-panel="{{ $tKey }}"
+                        class="js-modal-sembako-panel {{ $isActiveTab ? '' : 'hidden' }}"
+                        style="font-variant-numeric: tabular-nums;">
+
+                        {{-- Sub-bar Ringkasan Tren --}}
+                        <div class="px-5 py-2.5 sm:px-6 bg-slate-50/70 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                            <div>
+                                <span class="font-semibold text-slate-800">{{ $tab['subtitle'] ?? 'Titik Pantau' }}:</span>
+                                <span>{{ $tab['label'] ?? '-' }}</span>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
+                                <span class="inline-flex items-center gap-0.5 text-rose-700">
+                                    <span aria-hidden="true">&uarr;</span> Naik: {{ $tabUpCount }}
+                                </span>
+                                <span class="inline-flex items-center gap-0.5 text-emerald-700">
+                                    <span aria-hidden="true">&darr;</span> Turun: {{ $tabDownCount }}
+                                </span>
+                                <span class="text-slate-500">
+                                    Tetap: {{ $tabFlatCount }}
+                                </span>
+                                <span class="text-slate-500">
+                                    Total: {{ $tabTotalCount }} komoditas
+                                </span>
+                            </div>
+                        </div>
+
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead class="bg-slate-100 sticky top-0 z-10 border-b border-slate-200 text-slate-700">
+                                <tr>
+                                    <th class="py-2.5 px-4 sm:px-6 font-bold">Komoditas</th>
+                                    <th class="py-2.5 px-3 font-bold hidden sm:table-cell">Kategori</th>
+                                    <th class="py-2.5 px-3 font-bold hidden sm:table-cell">Satuan</th>
+                                    <th class="py-2.5 px-3 sm:px-4 font-bold text-right">Harga</th>
+                                    <th class="py-2.5 px-4 sm:px-6 font-bold text-right">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200/70">
+                                @foreach($tab['all_items'] ?? [] as $allItem)
+                                    @php
+                                        $aTrend = $allItem['trend'] ?? 'flat';
+                                        $aDiff = (int) ($allItem['change_amount'] ?? 0);
+                                        $aPriceToday = (int) ($allItem['price_today'] ?? 0);
+                                        $aPriceYesterday = (int) ($allItem['price_yesterday'] ?? 0);
+                                    @endphp
+                                    <tr class="hover:bg-slate-50" data-search="{{ mb_strtolower(($allItem['name'] ?? '') . ' ' . ($allItem['category'] ?? '')) }}">
+                                        <td class="py-2.5 px-4 sm:px-6">
+                                            <div class="font-semibold text-slate-900">
+                                                {{ $allItem['name'] ?? '-' }}
+                                                @if(!empty($allItem['is_area_fallback']))
+                                                    <span class="text-[10px] font-normal text-slate-500">(Kab.)</span>
+                                                @endif
+                                            </div>
+                                            <div class="text-[10px] text-slate-500 sm:hidden">
+                                                per {{ $allItem['unit'] ?? 'kg' }}
+                                            </div>
+                                        </td>
+                                        <td class="py-2.5 px-3 text-slate-600 hidden sm:table-cell">{{ $allItem['category'] ?? 'Bahan Pokok' }}</td>
+                                        <td class="py-2.5 px-3 text-slate-600 hidden sm:table-cell">{{ $allItem['unit'] ?? 'kg' }}</td>
+                                        <td class="py-2.5 px-3 sm:px-4 text-right">
+                                            <div class="font-bold text-slate-900 whitespace-nowrap">
+                                                Rp {{ number_format($aPriceToday, 0, ',', '.') }}
+                                            </div>
+                                            @if($aPriceYesterday > 0 && $aPriceYesterday !== $aPriceToday)
+                                                <div class="text-[10px] text-slate-500 whitespace-nowrap">
+                                                    Kemarin Rp {{ number_format($aPriceYesterday, 0, ',', '.') }}
+                                                </div>
+                                            @endif
+                                        </td>
+                                        <td class="py-2.5 px-4 sm:px-6 text-right whitespace-nowrap">
+                                            @if($aTrend === 'up' && $aDiff > 0)
+                                                <span class="inline-flex items-center gap-0.5 text-[11px] font-bold text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded">
+                                                    <span aria-hidden="true">&uarr;</span> +{{ number_format($aDiff, 0, ',', '.') }}
+                                                </span>
+                                            @elseif($aTrend === 'down' && $aDiff < 0)
+                                                <span class="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                                                    <span aria-hidden="true">&darr;</span> -{{ number_format(abs($aDiff), 0, ',', '.') }}
+                                                </span>
+                                            @else
+                                                <span class="inline-flex items-center text-[11px] font-semibold text-slate-600 bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded">
+                                                    Tetap
+                                                </span>
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @endforeach
+                                <tr id="sembako-drawer-empty-{{ $tKey }}" class="hidden">
+                                    <td colspan="5" class="py-6 px-4 text-center text-xs text-slate-500">
+                                        Tidak ada komoditas yang cocok dengan pencarian Anda.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                @endforeach
+            </div>
+
+            {{-- Footer Modal --}}
+            <div class="px-5 py-3.5 sm:px-6 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p class="text-[11px] text-slate-600 leading-relaxed">
+                    Harga eceran di tingkat pedagang kecil desa dapat berbeda tipis mengikuti biaya distribusi setempat.
+                </p>
+                <button type="button"
+                    onclick="document.getElementById('allSembakoModal')?.close(); if (typeof openBotWithQuery === 'function') { openBotWithQuery('Info harga sembako hari ini'); }"
+                    class="inline-flex items-center justify-center gap-2 text-xs font-bold text-teal-800 hover:text-white bg-white hover:bg-teal-700 border border-teal-700/30 hover:border-teal-700 px-4 py-2 rounded-xl transition-colors shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700">
+                    <i class="fas fa-comments text-xs" aria-hidden="true"></i>
+                    <span>Tanya Harga Pangan ke Asisten AI</span>
+                </button>
+            </div>
+        </div>
+        <form method="dialog" class="modal-backdrop">
+            <button type="submit">Tutup</button>
+        </form>
+    </dialog>
+
     <script>
-        window.switchTopSembakoTab = function (targetKey, skipSync) {
+        window._activeSembakoTabKey = @json($defaultTabKey);
+
+        window.switchTopSembakoTab = function (targetKey) {
             if (!targetKey) return;
+            window._activeSembakoTabKey = targetKey;
             var activeLabel = '';
             var activeTotal = '';
 
@@ -411,6 +608,20 @@
                 }
             });
 
+            document.querySelectorAll('.js-modal-sembako-panel').forEach(function (panel) {
+                var isMatch = panel.getAttribute('data-modal-sembako-panel') === targetKey;
+                panel.classList.toggle('hidden', !isMatch);
+            });
+
+            document.querySelectorAll('.js-modal-sembako-tab-btn').forEach(function (btn) {
+                var isMatch = btn.getAttribute('data-modal-sembako-tab') === targetKey;
+                btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+                btn.classList.toggle('bg-white', isMatch);
+                btn.classList.toggle('text-slate-900', isMatch);
+                btn.classList.toggle('shadow-sm', isMatch);
+                btn.classList.toggle('text-slate-600', !isMatch);
+            });
+
             var labelEl = document.getElementById('top-sembako-active-label');
             if (labelEl && activeLabel) {
                 labelEl.textContent = activeLabel;
@@ -420,10 +631,36 @@
             if (totalEl && activeTotal) {
                 totalEl.textContent = activeTotal;
             }
+        };
 
-            if (!skipSync && typeof window.switchSembakoMarketTab === 'function') {
-                window.switchSembakoMarketTab(targetKey, true);
+        window.filterAllSembakoModal = function (query) {
+            var needle = (query || '').toLowerCase().trim();
+            document.querySelectorAll('.js-modal-sembako-panel').forEach(function (panel) {
+                var tabKey = panel.getAttribute('data-modal-sembako-panel');
+                var visibleCount = 0;
+                panel.querySelectorAll('tr[data-search]').forEach(function (row) {
+                    var hay = row.getAttribute('data-search') || '';
+                    var isMatch = (needle === '' || hay.indexOf(needle) !== -1);
+                    row.style.display = isMatch ? '' : 'none';
+                    if (isMatch) visibleCount++;
+                });
+                var emptyRow = document.getElementById('sembako-drawer-empty-' + tabKey);
+                if (emptyRow) {
+                    emptyRow.classList.toggle('hidden', visibleCount > 0);
+                }
+            });
+        };
+
+        window.openAllSembakoModal = function () {
+            if (window._activeSembakoTabKey) {
+                window.switchTopSembakoTab(window._activeSembakoTabKey);
             }
+            var searchInput = document.getElementById('sembako-modal-search');
+            if (searchInput) {
+                searchInput.value = '';
+            }
+            window.filterAllSembakoModal('');
+            document.getElementById('allSembakoModal')?.showModal();
         };
     </script>
 @endif
