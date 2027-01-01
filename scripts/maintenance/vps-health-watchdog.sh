@@ -133,8 +133,9 @@ try:
     d = json.loads(os.environ["METRICS_JSON"])
     fj = d.get("failed_jobs", -1)
     age = d.get("latest_backup_age_hours")
+    age_s = "none" if age is None else str(age)
     host = (d.get("app_host") or "").strip()
-    print(f"{fj}|{age if age is not None else \"none\"}|{host}")
+    print(f"{fj}|{age_s}|{host}")
 except Exception:
     print("-1|error|")
 ' 2>/dev/null || echo "-1|error|")
