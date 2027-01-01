@@ -61,6 +61,7 @@ return [
             'driver' => 'single',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
+            'permission' => 0644,
         ],
 
         'daily' => [
@@ -68,6 +69,7 @@ return [
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => (int) env('LOG_DAILY_DAYS', 14),
+            'permission' => 0644,
         ],
 
         'slack' => [
@@ -85,7 +87,7 @@ return [
             'handler_with' => [
                 'host' => env('PAPERTRAIL_URL'),
                 'port' => env('PAPERTRAIL_PORT'),
-                'connectionString' => 'tls://' . env('PAPERTRAIL_URL') . ':' . env('PAPERTRAIL_PORT'),
+                'connectionString' => 'tls://'.env('PAPERTRAIL_URL').':'.env('PAPERTRAIL_PORT'),
             ],
         ],
 
@@ -124,6 +126,7 @@ return [
             'path' => storage_path('logs/trantibum.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => 14,
+            'permission' => 0644,
         ],
 
         'umkm' => [
@@ -131,6 +134,7 @@ return [
             'path' => storage_path('logs/umkm.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => 14,
+            'permission' => 0644,
         ],
 
         'loker' => [
@@ -138,6 +142,7 @@ return [
             'path' => storage_path('logs/loker.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => 14,
+            'permission' => 0644,
         ],
 
         'pelayanan' => [
@@ -145,6 +150,7 @@ return [
             'path' => storage_path('logs/pelayanan.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => 14,
+            'permission' => 0644,
         ],
     ],
 

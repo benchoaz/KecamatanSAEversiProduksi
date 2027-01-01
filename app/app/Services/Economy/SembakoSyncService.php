@@ -132,10 +132,60 @@ class SembakoSyncService
 
         $cityPayload = $this->bapanasFetcher->fetchPrices($provId, $cityId > 0 ? $cityId : null, 3);
         if ($cityPayload['non_zero_count'] < 5) {
+            $latestDbDate = CommodityPrice::query()
+                ->where('area_code', $areaCode)
+                ->where('market_code', 'all')
+                ->where('source', CommodityPrice::SOURCE_BAPANAS)
+                ->where('effective_date', '>=', Carbon::now('Asia/Jakarta')->subDays(7)->toDateString())
+                ->max('effective_date');
+
+            if ($latestDbDate) {
+                $syncedCounts = [];
+                try {
+                    $provPayload = $this->bapanasFetcher->fetchPrices($provId, null, 3);
+                    if ($provPayload['non_zero_count'] >= 5) {
+                        $syncedCounts['prov'] = $this->persistScopeRows(
+                            $areaCode,
+                            $areaName,
+                            'prov',
+                            'Rata-Rata '.$provName,
+                            $provPayload['effective_date'],
+                            $provPayload['items'],
+                            CommodityPrice::SOURCE_BAPANAS
+                        );
+                    }
+                } catch (\Throwable $e) {
+                    Log::info('Pembanding provinsi Bapanas dilewati: '.$e->getMessage());
+                }
+
+                $this->moduleSettings->set('sembako', 'last_synced_at', now('Asia/Jakarta')->toIso8601String(), 'string');
+                app(SembakoQueryService::class)->clearCache();
+
+                Log::info('SEMBAKO_BAPANAS_HOLIDAY_NO_NEW_DATA', [
+                    'area_name' => $areaName,
+                    'retained_effective_date' => (string) $latestDbDate,
+                ]);
+
+                return [
+                    'success' => true,
+                    'skipped' => true,
+                    'source' => CommodityPrice::SOURCE_BAPANAS,
+                    'effective_date' => (string) $latestDbDate,
+                    'active_market_code' => 'all',
+                    'active_market_name' => $areaName,
+                    'stale_warning' => 'Panel Harga Bapanas hari ini belum memiliki input survei kabupaten (hari libur/awal hari); mempertahankan data terakhir.',
+                    'synced_counts' => $syncedCounts,
+                ];
+            }
+
             throw new \RuntimeException("Panel Harga Bapanas belum memiliki data aktif untuk {$areaName}.");
         }
 
         $effectiveDate = $cityPayload['effective_date'];
+        $usedFallback = (bool) ($cityPayload['used_yesterday_fallback'] ?? false);
+        $staleWarning = $usedFallback
+            ? "Data survei hari ini untuk {$areaName} belum tersedia di Bapanas; menggunakan data hari kerja terakhir ({$effectiveDate})."
+            : null;
         $syncedCounts = [
             'all' => $this->persistScopeRows(
                 $areaCode,
@@ -183,7 +233,7 @@ class SembakoSyncService
             'effective_date' => $effectiveDate,
             'active_market_code' => 'all',
             'active_market_name' => $areaName,
-            'stale_warning' => null,
+            'stale_warning' => $staleWarning,
             'synced_counts' => $syncedCounts,
         ];
     }

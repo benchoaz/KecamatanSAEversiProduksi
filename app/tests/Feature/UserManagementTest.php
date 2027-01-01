@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\CheckPermission;
 use App\Http\Middleware\ModuleRoleMiddleware;
 use App\Listeners\AuditActivityListener;
 use App\Models\AuditLog;
@@ -638,5 +639,138 @@ class UserManagementTest extends TestCase
         $response->assertSee('this.dataset.userName', false);
         $response->assertDontSee('addslashes(', false);
         $response->assertSee(route('kecamatan.users.destroy-permanent', $deletable->id), false);
+    }
+
+    public function test_check_permission_expands_legacy_section_and_pipe_delimited_permissions(): void
+    {
+        Permission::firstOrCreate(['name' => 'view_inbox', 'guard_name' => 'web']);
+        Permission::firstOrCreate(['name' => 'view_layanan', 'guard_name' => 'web']);
+        Permission::firstOrCreate(['name' => 'view_pengaduan', 'guard_name' => 'web']);
+        Permission::firstOrCreate(['name' => 'view_seksi_pelayanan', 'guard_name' => 'web']);
+
+        $op = $this->makeUser('op_granular', 'Operator Kecamatan');
+        $op->givePermissionTo(['view_inbox', 'view_layanan']);
+        $this->actingAs($op);
+
+        $middleware = new CheckPermission;
+        $makeReq = function (string $uri) use ($op): Request {
+            $req = Request::create($uri, 'GET');
+            $req->setUserResolver(fn () => $op);
+
+            return $req;
+        };
+
+        // Legacy coarse section permission expands to child granular permissions
+        $resSection = $middleware->handle($makeReq('/test'), fn () => response('OK', 200), 'view_seksi_pelayanan');
+        $this->assertSame(200, $resSection->getStatusCode());
+
+        // Pipe-delimited OR passes when one matches
+        $resPipe = $middleware->handle($makeReq('/test'), fn () => response('OK', 200), 'view_inbox|view_seksi_pelayanan');
+        $this->assertSame(200, $resPipe->getStatusCode());
+
+        // Missing permission is denied with 403
+        try {
+            $middleware->handle($makeReq('/test'), fn () => response('OK', 200), 'view_pengaduan');
+            $this->fail('Expected 403 HttpException for missing view_pengaduan');
+        } catch (HttpException $e) {
+            $this->assertSame(403, $e->getStatusCode());
+        }
+
+        // Legacy direct grant of view_seksi_pelayanan still authorizes granular OR routes
+        $legacy = $this->makeUser('op_legacy_seksi', 'Operator Kecamatan');
+        $legacy->givePermissionTo('view_seksi_pelayanan');
+        $this->actingAs($legacy);
+        $legacyReq = Request::create('/test', 'GET');
+        $legacyReq->setUserResolver(fn () => $legacy);
+        $this->assertSame(
+            200,
+            $middleware->handle($legacyReq, fn () => response('OK', 200), 'view_pengaduan|view_seksi_pelayanan')->getStatusCode()
+        );
+    }
+
+    public function test_route_permission_middleware_matches_granular_menu_permissions(): void
+    {
+        foreach (['view_inbox', 'view_layanan', 'view_pemerintahan', 'view_pengaduan', 'view_umkm', 'view_kesra'] as $perm) {
+            Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'web']);
+        }
+
+        $op = $this->makeUser('op_samsul_like', 'Operator Kecamatan');
+        $op->givePermissionTo(['view_inbox', 'view_layanan', 'view_pemerintahan']);
+        $this->actingAs($op);
+
+        $middleware = new CheckPermission;
+        $runRoutePerm = function (string $routeName) use ($op, $middleware): int {
+            $route = app('router')->getRoutes()->getByName($routeName);
+            $this->assertNotNull($route, "Route {$routeName} should exist");
+            $permMw = collect($route->gatherMiddleware())
+                ->first(fn ($m) => is_string($m) && str_starts_with($m, 'permission:'));
+            $this->assertNotNull($permMw, "Route {$routeName} should have permission middleware");
+            $arg = substr($permMw, strlen('permission:'));
+
+            $req = Request::create('/'.$route->uri(), 'GET');
+            $req->setUserResolver(fn () => $op);
+
+            try {
+                return $middleware->handle($req, fn () => response('OK', 200), $arg)->getStatusCode();
+            } catch (HttpException $e) {
+                return $e->getStatusCode();
+            }
+        };
+
+        $this->assertSame(200, $runRoutePerm('kecamatan.pelayanan.inbox'));
+        $this->assertSame(200, $runRoutePerm('kecamatan.pelayanan.audit-dokumen.index'));
+        $this->assertSame(200, $runRoutePerm('kecamatan.pemerintahan.index'));
+        $this->assertSame(403, $runRoutePerm('kecamatan.pelayanan.pengaduan'));
+        $this->assertSame(403, $runRoutePerm('kecamatan.umkm.index'));
+        $this->assertSame(403, $runRoutePerm('kecamatan.kesra.index'));
+    }
+
+    public function test_edit_user_form_only_checks_direct_permissions(): void
+    {
+        $admin = $this->makeUser('sa_edit_perm', 'Super Admin');
+        $rolePerm = Permission::firstOrCreate(['name' => 'view_settings_profile', 'guard_name' => 'web']);
+        $directPerm = Permission::firstOrCreate(['name' => 'view_inbox', 'guard_name' => 'web']);
+
+        $this->roles['Operator Kecamatan']->givePermissionTo($rolePerm);
+        $target = $this->makeUser('op_direct_only', 'Operator Kecamatan');
+        $target->givePermissionTo($directPerm);
+
+        $response = $this->actingAs($admin)->get(route('kecamatan.users.edit', $target));
+        $response->assertOk();
+
+        $viewData = $response->original->getData();
+        $this->assertContains('view_inbox', $viewData['userPermissions']);
+        $this->assertNotContains('view_settings_profile', $viewData['userPermissions']);
+    }
+
+    public function test_kecamatan_dashboard_renders_permission_gated_cards_with_bootstrap_icon_boxes(): void
+    {
+        foreach (['view_inbox', 'view_layanan', 'view_pemerintahan'] as $perm) {
+            Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'web']);
+        }
+
+        $op = $this->makeUser('op_dash_cards', 'Operator Kecamatan');
+        $op->givePermissionTo(['view_inbox', 'view_layanan', 'view_pemerintahan']);
+        $this->actingAs($op);
+
+        $html = view('kecamatan.dashboard.index', [
+            'stats' => [
+                'total_penduduk' => 1000,
+                'laporan_masuk' => 5,
+                'jumlah_desa' => 17,
+                'pengunjung_hari_ini' => 10,
+                'last_updated' => now()->toDateTimeString(),
+            ],
+            'activities' => collect(),
+        ])->render();
+
+        $this->assertStringContainsString('domain-icon-box', $html);
+        $this->assertStringNotContainsString('fa-chart-line-up', $html);
+        $this->assertStringContainsString('Inbox Terpadu', $html);
+        $this->assertStringContainsString('Daftar Layanan &amp; Audit', $html);
+        $this->assertStringContainsString('Pemerintahan', $html);
+        $this->assertStringNotContainsString('Ekonomi &amp; Pembangunan', $html);
+        $this->assertStringNotContainsString('Kesejahteraan Rakyat', $html);
+        $this->assertStringNotContainsString('Trantibum &amp; Linmas', $html);
     }
 }

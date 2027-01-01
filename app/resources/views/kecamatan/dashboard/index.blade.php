@@ -114,176 +114,128 @@
             </div>
         </div>
 
+        @php
+            $dashUser = auth()->user();
+            $dashIsSuperAdmin = $dashUser && ($dashUser->username === 'admin' || $dashUser->hasRole('Super Admin') || $dashUser->hasRole('super_admin_kabupaten'));
+            $dashCan = fn (string $perm) => $dashIsSuperAdmin || ($dashUser && $dashUser->can($perm));
+
+            $quickAccessCards = collect([
+                [
+                    'perm' => 'view_inbox',
+                    'route' => route('kecamatan.pelayanan.inbox'),
+                    'icon' => 'fa-inbox',
+                    'color' => 'indigo',
+                    'title' => 'Inbox Terpadu',
+                    'desc' => 'Kelola berkas permohonan warga',
+                ],
+                [
+                    'perm' => 'view_pengaduan',
+                    'route' => route('kecamatan.pelayanan.pengaduan'),
+                    'icon' => 'fa-bullhorn',
+                    'color' => 'rose',
+                    'title' => 'Pengaduan Masyarakat',
+                    'desc' => 'Pantau laporan dan disposisi warga',
+                ],
+                [
+                    'perm' => 'view_layanan',
+                    'route' => route('kecamatan.pelayanan.layanan.index'),
+                    'icon' => 'fa-concierge-bell',
+                    'color' => 'sky',
+                    'title' => 'Daftar Layanan & Audit',
+                    'desc' => 'Atur layanan publik dan audit dokumen',
+                ],
+                [
+                    'perm' => 'view_visitor',
+                    'route' => route('kecamatan.pelayanan.visitor.index'),
+                    'icon' => 'fa-clipboard-user',
+                    'color' => 'emerald',
+                    'title' => 'Buku Tamu',
+                    'desc' => 'Catat kunjungan warga tatap muka',
+                ],
+                [
+                    'perm' => 'view_pemerintahan',
+                    'route' => route('kecamatan.pemerintahan.index'),
+                    'icon' => 'fa-building-columns',
+                    'color' => 'slate',
+                    'title' => 'Pemerintahan',
+                    'desc' => 'Monitoring SK, BPD, & Profil Desa',
+                ],
+                [
+                    'perm' => 'view_pembangunan',
+                    'route' => route('kecamatan.ekbang.index'),
+                    'icon' => 'fa-chart-line',
+                    'color' => 'teal',
+                    'title' => 'Ekonomi & Pembangunan',
+                    'desc' => 'Monitoring APBDes & Realisasi Fisik',
+                ],
+                [
+                    'perm' => 'view_kesra',
+                    'route' => route('kecamatan.kesra.index'),
+                    'icon' => 'fa-heart-pulse',
+                    'color' => 'rose',
+                    'title' => 'Kesejahteraan Rakyat',
+                    'desc' => 'Data Bantuan Sosial & Layanan Warga',
+                ],
+                [
+                    'perm' => 'view_trantibum',
+                    'route' => route('kecamatan.trantibum.index'),
+                    'icon' => 'fa-shield-halved',
+                    'color' => 'amber',
+                    'title' => 'Trantibum & Linmas',
+                    'desc' => 'Laporan Ketertiban & Keamanan Wilayah',
+                ],
+                [
+                    'perm' => 'view_umkm',
+                    'route' => route('kecamatan.umkm.index'),
+                    'icon' => 'fa-store',
+                    'color' => 'violet',
+                    'title' => 'Etalase UMKM & Blasting',
+                    'desc' => 'Kelola UMKM, jasa, & promosi warga',
+                ],
+            ])->filter(fn (array $card) => $dashCan($card['perm']))->values();
+        @endphp
+
         <div class="row g-5">
-            @if(!auth()->user()->isAdminPelayanan())
-                <!-- Domain Grid -->
-                <div class="col-xl-8 animate-entrance" style="animation-delay: 0.5s">
-                    <div class="mb-4 d-flex align-items-center justify-content-between">
-                        <div>
-                            <h4 class="fw-black text-primary-900 mb-1 tracking-tight">Bidang Pengawasan & Layanan Wilayah</h4>
-                            <p class="text-tertiary small mb-0 font-medium">Akses cepat ke setiap modul operasional kecamatan
-                            </p>
-                        </div>
-                        <div class="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
-                            <i class="fas fa-ellipsis-h"></i>
-                        </div>
-                    </div>
-                    <div class="row g-4">
-                        <div class="col-md-6">
-                            <a href="{{ route('kecamatan.pemerintahan.index') }}" class="text-decoration-none group">
-                                <div class="card border-0 shadow-soft rounded-5 p-4 h-100 position-relative overflow-hidden domain-card transition-all"
-                                    style="background: white;">
-                                    <div
-                                        class="position-absolute top-0 end-0 w-32 h-32 bg-primary opacity-0 group-hover:opacity-5 blur-3xl -translate-y-1/2 translate-x-1/2 transition-opacity">
-                                    </div>
-                                    <div class="d-flex align-items-center gap-4 position-relative z-10">
-                                        <div class="icon-box bg-slate-900 text-white rounded-4xl d-flex align-items-center justify-content-center shadow-lg group-hover:scale-110 transition-transform"
-                                            style="width: 65px; height: 65px;">
-                                            <i class="fas fa-building-user fa-xl"></i>
-                                        </div>
-                                        <div>
-                                            <h6 class="mb-1 fw-black text-primary-900 fs-5 group-hover:text-primary-600">
-                                                Pemerintahan</h6>
-                                            <p class="mb-0 text-tertiary small leading-snug">Monitoring SK, BPD, & Profil Desa
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </a>
-                        </div>
-                        <div class="col-md-6">
-                            <a href="{{ route('kecamatan.ekbang.index') }}" class="text-decoration-none group">
-                                <div class="card border-0 shadow-soft rounded-5 p-4 h-100 position-relative overflow-hidden domain-card transition-all"
-                                    style="background: white;">
-                                    <div
-                                        class="position-absolute top-0 end-0 w-32 h-32 bg-teal-500 opacity-0 group-hover:opacity-5 blur-3xl -translate-y-1/2 translate-x-1/2 transition-opacity">
-                                    </div>
-                                    <div class="d-flex align-items-center gap-4 position-relative z-10">
-                                        <div class="icon-box bg-teal-600 text-white rounded-4xl d-flex align-items-center justify-content-center shadow-lg group-hover:scale-110 transition-transform"
-                                            style="width: 65px; height: 65px;">
-                                            <i class="fas fa-chart-line-up fa-xl"></i>
-                                        </div>
-                                        <div>
-                                            <h6 class="mb-1 fw-black text-primary-900 fs-5 group-hover:text-teal-600">Ekonomi &
-                                                Pembangunan</h6>
-                                            <p class="mb-0 text-tertiary small leading-snug">Monitoring APBDes & Realisasi Fisik
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </a>
-                        </div>
-                        <div class="col-md-6">
-                            <a href="{{ route('kecamatan.kesra.index') }}" class="text-decoration-none group">
-                                <div class="card border-0 shadow-soft rounded-5 p-4 h-100 position-relative overflow-hidden domain-card transition-all"
-                                    style="background: white;">
-                                    <div
-                                        class="position-absolute top-0 end-0 w-32 h-32 bg-rose-500 opacity-0 group-hover:opacity-5 blur-3xl -translate-y-1/2 translate-x-1/2 transition-opacity">
-                                    </div>
-                                    <div class="d-flex align-items-center gap-4 position-relative z-10">
-                                        <div class="icon-box bg-rose-600 text-white rounded-4xl d-flex align-items-center justify-content-center shadow-lg group-hover:scale-110 transition-transform"
-                                            style="width: 65px; height: 65px;">
-                                            <i class="fas fa-heart-pulse fa-xl"></i>
-                                        </div>
-                                        <div>
-                                            <h6 class="mb-1 fw-black text-primary-900 fs-5 group-hover:text-rose-600">
-                                                Kesejahteraan Rakyat</h6>
-                                            <p class="mb-0 text-tertiary small leading-snug">Data Bantuan Sosial & Layanan Warga
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </a>
-                        </div>
-                        <div class="col-md-6">
-                            <a href="{{ route('kecamatan.trantibum.index') }}" class="text-decoration-none group">
-                                <div class="card border-0 shadow-soft rounded-5 p-4 h-100 position-relative overflow-hidden domain-card transition-all"
-                                    style="background: white;">
-                                    <div
-                                        class="position-absolute top-0 end-0 w-32 h-32 bg-amber-500 opacity-0 group-hover:opacity-5 blur-3xl -translate-y-1/2 translate-x-1/2 transition-opacity">
-                                    </div>
-                                    <div class="d-flex align-items-center gap-4 position-relative z-10">
-                                        <div class="icon-box bg-amber-500 text-white rounded-4xl d-flex align-items-center justify-content-center shadow-lg group-hover:scale-110 transition-transform"
-                                            style="width: 65px; height: 65px;">
-                                            <i class="fas fa-shield-halved fa-xl"></i>
-                                        </div>
-                                        <div>
-                                            <h6 class="mb-1 fw-black text-primary-900 fs-5 group-hover:text-amber-600">Trantibum
-                                                & Linmas</h6>
-                                            <p class="mb-0 text-tertiary small leading-snug">Laporan Ketertiban & Keamanan
-                                                Wilayah</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </a>
-                        </div>
+            <!-- Quick Access Domain Grid (Permission-Gated) -->
+            <div class="col-xl-8 animate-entrance" style="animation-delay: 0.5s">
+                <div class="mb-4 d-flex align-items-center justify-content-between">
+                    <div>
+                        <h4 class="fw-black text-primary-900 mb-1 tracking-tight">Bidang Pengawasan & Layanan Wilayah</h4>
+                        <p class="text-tertiary small mb-0 font-medium">Akses cepat ke modul operasional sesuai hak akses akun Anda</p>
                     </div>
                 </div>
-            @else
-                <!-- Pelayanan Domain quick access for Admin Pelayanan -->
-                <div class="col-xl-8 animate-entrance" style="animation-delay: 0.5s">
-                    <div class="mb-4 d-flex align-items-center justify-content-between">
-                        <div>
-                            <h4 class="fw-black text-primary-900 mb-1 tracking-tight">Bidang Pelayanan Terpadu</h4>
-                            <p class="text-tertiary small mb-0 font-medium">Akses cepat ke manajemen pelayanan dan pengaduan</p>
-                        </div>
-                    </div>
+
+                @if($quickAccessCards->isNotEmpty())
                     <div class="row g-4">
-                        <div class="col-md-6">
-                            <a href="{{ route('kecamatan.pelayanan.inbox') }}" class="text-decoration-none group">
-                                <div class="card border-0 shadow-soft rounded-5 p-4 h-100 position-relative overflow-hidden domain-card transition-all"
-                                    style="background: white;">
-                                    <div class="d-flex align-items-center gap-4 position-relative z-10">
-                                        <div class="icon-box bg-indigo-600 text-white rounded-4xl d-flex align-items-center justify-content-center shadow-lg"
-                                            style="width: 65px; height: 65px;">
-                                            <i class="fas fa-inbox fa-xl"></i>
-                                        </div>
-                                        <div>
-                                            <h6 class="mb-1 fw-black text-primary-900 fs-5">Inbox Terpadu</h6>
-                                            <p class="mb-0 text-tertiary small leading-snug">Kelola semua berkas permohonan
-                                                warga</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </a>
-                        </div>
-                        <div class="col-md-6">
-                            <a href="{{ route('kecamatan.pelayanan.pengaduan') }}" class="text-decoration-none group">
-                                <div class="card border-0 shadow-soft rounded-5 p-4 h-100 position-relative overflow-hidden domain-card transition-all"
-                                    style="background: white;">
-                                    <div class="d-flex align-items-center gap-4 position-relative z-10">
-                                        <div class="icon-box bg-rose-500 text-white rounded-4xl d-flex align-items-center justify-content-center shadow-lg"
-                                            style="width: 65px; height: 65px;">
-                                            <i class="fas fa-bullhorn fa-xl"></i>
-                                        </div>
-                                        <div>
-                                            <h6 class="mb-1 fw-black text-primary-900 fs-5">Pengaduan Masyarakat</h6>
-                                            <p class="mb-0 text-tertiary small leading-snug">Pantau laporan via WhatsApp</p>
+                        @foreach($quickAccessCards as $card)
+                            <div class="col-md-6">
+                                <a href="{{ $card['route'] }}" class="text-decoration-none d-block h-100">
+                                    <div class="card border-0 shadow-soft rounded-5 p-4 h-100 position-relative overflow-hidden domain-card transition-all"
+                                        style="background: white;">
+                                        <div class="d-flex align-items-center gap-4 position-relative z-10">
+                                            <div class="domain-icon-box domain-icon-{{ $card['color'] }} shadow-sm">
+                                                <i class="fas {{ $card['icon'] }} fa-lg"></i>
+                                            </div>
+                                            <div>
+                                                <h6 class="mb-1 fw-black text-primary-900 fs-5">{{ $card['title'] }}</h6>
+                                                <p class="mb-0 text-tertiary small leading-snug">{{ $card['desc'] }}</p>
+                                            </div>
                                         </div>
                                     </div>
-                                </div>
-                            </a>
-                        </div>
-                        <div class="col-md-6">
-                            <a href="{{ route('kecamatan.pelayanan.visitor.index') }}" class="text-decoration-none group">
-                                <div class="card border-0 shadow-soft rounded-5 p-4 h-100 position-relative overflow-hidden domain-card transition-all"
-                                    style="background: white;">
-                                    <div class="d-flex align-items-center gap-4 position-relative z-10">
-                                        <div class="icon-box bg-emerald-500 text-white rounded-4xl d-flex align-items-center justify-content-center shadow-lg"
-                                            style="width: 65px; height: 65px;">
-                                            <i class="fas fa-book fa-xl"></i>
-                                        </div>
-                                        <div>
-                                            <h6 class="mb-1 fw-black text-primary-900 fs-5">Buku Tamu</h6>
-                                            <p class="mb-0 text-tertiary small leading-snug">Catat kunjungan warga</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </a>
-                        </div>
+                                </a>
+                            </div>
+                        @endforeach
                     </div>
-                </div>
-            @endif
+                @else
+                    <div class="card border-0 shadow-soft rounded-5 p-5 text-center" style="background: white;">
+                        <div class="domain-icon-box domain-icon-slate mx-auto mb-3">
+                            <i class="fas fa-lock fa-lg"></i>
+                        </div>
+                        <h6 class="fw-black text-primary-900 mb-1">Belum Ada Modul Aktif</h6>
+                        <p class="text-tertiary small mb-0">Akun Anda belum memiliki izin akses modul operasional. Hubungi Super Admin untuk pengaturan hak akses.</p>
+                    </div>
+                @endif
+            </div>
 
             <!-- Activity Log -->
             <div class="col-xl-4 animate-entrance" style="animation-delay: 0.6s">
@@ -428,8 +380,29 @@
         .premium-welcome .welcome-avatar div {
             background-color: #0f172a !important;
         }
+        .domain-icon-box {
+            width: 60px;
+            height: 60px;
+            min-width: 60px;
+            border-radius: 1rem;
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .domain-icon-indigo { background-color: #4f46e5; }
+        .domain-icon-rose { background-color: #e11d48; }
+        .domain-icon-sky { background-color: #0284c7; }
+        .domain-icon-emerald { background-color: #059669; }
+        .domain-icon-slate { background-color: #0f172a; }
+        .domain-icon-teal { background-color: #0d9488; }
+        .domain-icon-amber { background-color: #d97706; }
+        .domain-icon-violet { background-color: #7c3aed; }
+
         .premium-welcome .welcome-avatar i {
             color: #ffffff !important;
+        }
     </style>
 @endpush
 

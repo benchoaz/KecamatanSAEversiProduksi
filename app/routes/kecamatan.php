@@ -42,107 +42,122 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
     });
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
-    // Standardized Pelayanan Module (Akses: Seksi Pelayanan Umum)
-    Route::middleware(['permission:view_seksi_pelayanan'])->prefix('pelayanan')->name('pelayanan.')->group(function () {
-        Route::get('/inbox', [PelayananController::class, 'inbox'])->name('inbox');
-        Route::get('/pengaduan', [PelayananController::class, 'pengaduanIndex'])->name('pengaduan');
-        Route::get('/pengaduan/rekap', [PelayananController::class, 'pengaduanRekap'])->name('pengaduan.rekap');
-        Route::get('/pengaduan/rekap/export-csv', [PelayananController::class, 'pengaduanRekapCsv'])->name('pengaduan.rekap.csv');
-        Route::get('/pengaduan/mitra', [ComplaintPartnerController::class, 'index'])->name('pengaduan.partners.index');
-        Route::post('/pengaduan/mitra', [ComplaintPartnerController::class, 'store'])->name('pengaduan.partners.store');
-        Route::put('/pengaduan/mitra/{id}', [ComplaintPartnerController::class, 'update'])->name('pengaduan.partners.update');
-        Route::post('/pengaduan/mitra/{id}/toggle', [ComplaintPartnerController::class, 'toggle'])->name('pengaduan.partners.toggle');
-        Route::post('/pengaduan/mitra/{id}/test-wa', [ComplaintPartnerController::class, 'testWhatsapp'])->name('pengaduan.partners.test-wa');
-        Route::delete('/pengaduan/mitra/{id}', [ComplaintPartnerController::class, 'destroy'])->name('pengaduan.partners.destroy');
-        Route::get('/pengaduan/{id}', [PelayananController::class, 'pengaduanShow'])->name('pengaduan.show');
-        Route::get('/pengaduan/{id}/berita-acara', [PelayananController::class, 'pengaduanBeritaAcara'])->name('pengaduan.berita-acara');
-        Route::post('/pengaduan/{id}/disposisi', [PelayananController::class, 'pengaduanDisposisi'])->name('pengaduan.disposisi');
-        Route::put('/pengaduan/{id}', [PelayananController::class, 'pengaduanUpdateStatus'])->name('pengaduan.update-status');
-        Route::put('/pengaduan/{id}/sender', [PelayananController::class, 'pengaduanUpdateSender'])->name('pengaduan.update-sender');
-        Route::get('/statistics', [PelayananController::class, 'statistics'])->name('statistics');
+    // Standardized Pelayanan Module (Akses: granular per sub-modul + fallback view_seksi_pelayanan)
+    Route::prefix('pelayanan')->name('pelayanan.')->group(function () {
+        Route::middleware(['permission:view_inbox|view_inbox_pelayanan|view_inbox_ekonomi|view_seksi_pelayanan'])->group(function () {
+            Route::get('/inbox', [PelayananController::class, 'inbox'])->name('inbox');
+        });
 
-        Route::prefix('visitor')->name('visitor.')->group(function () {
+        Route::middleware(['permission:view_pengaduan|view_seksi_pelayanan'])->group(function () {
+            Route::get('/pengaduan', [PelayananController::class, 'pengaduanIndex'])->name('pengaduan');
+            Route::get('/pengaduan/rekap', [PelayananController::class, 'pengaduanRekap'])->name('pengaduan.rekap');
+            Route::get('/pengaduan/rekap/export-csv', [PelayananController::class, 'pengaduanRekapCsv'])->name('pengaduan.rekap.csv');
+            Route::get('/pengaduan/mitra', [ComplaintPartnerController::class, 'index'])->name('pengaduan.partners.index');
+            Route::post('/pengaduan/mitra', [ComplaintPartnerController::class, 'store'])->name('pengaduan.partners.store');
+            Route::put('/pengaduan/mitra/{id}', [ComplaintPartnerController::class, 'update'])->name('pengaduan.partners.update');
+            Route::post('/pengaduan/mitra/{id}/toggle', [ComplaintPartnerController::class, 'toggle'])->name('pengaduan.partners.toggle');
+            Route::post('/pengaduan/mitra/{id}/test-wa', [ComplaintPartnerController::class, 'testWhatsapp'])->name('pengaduan.partners.test-wa');
+            Route::delete('/pengaduan/mitra/{id}', [ComplaintPartnerController::class, 'destroy'])->name('pengaduan.partners.destroy');
+            Route::get('/pengaduan/{id}', [PelayananController::class, 'pengaduanShow'])->name('pengaduan.show');
+            Route::get('/pengaduan/{id}/berita-acara', [PelayananController::class, 'pengaduanBeritaAcara'])->name('pengaduan.berita-acara');
+            Route::post('/pengaduan/{id}/disposisi', [PelayananController::class, 'pengaduanDisposisi'])->name('pengaduan.disposisi');
+            Route::put('/pengaduan/{id}', [PelayananController::class, 'pengaduanUpdateStatus'])->name('pengaduan.update-status');
+            Route::put('/pengaduan/{id}/sender', [PelayananController::class, 'pengaduanUpdateSender'])->name('pengaduan.update-sender');
+        });
+
+        Route::middleware(['permission:view_statistics|view_seksi_pelayanan'])->group(function () {
+            Route::get('/statistics', [PelayananController::class, 'statistics'])->name('statistics');
+        });
+
+        Route::middleware(['permission:view_visitor|view_seksi_pelayanan'])->prefix('visitor')->name('visitor.')->group(function () {
             Route::get('/', [PelayananController::class, 'visitorIndex'])->name('index');
             Route::post('/', [PelayananController::class, 'visitorStore'])->name('store');
             Route::put('/{id}', [PelayananController::class, 'visitorUpdate'])->name('update');
             Route::post('/clear', [PelayananController::class, 'visitorClear'])->name('clear');
         });
 
-        Route::prefix('faq')->name('faq.')->group(function () {
+        Route::middleware(['permission:view_faq|view_seksi_pelayanan'])->prefix('faq')->name('faq.')->group(function () {
             Route::get('/', [PelayananController::class, 'faqIndex'])->name('index');
             Route::post('/', [PelayananController::class, 'faqStore'])->name('store');
             Route::post('/sync', [PelayananController::class, 'faqSync'])->name('sync');
             Route::put('/{id}', [PelayananController::class, 'faqUpdate'])->name('update');
         });
 
-        Route::prefix('layanan')->name('layanan.')->group(function () {
-            Route::get('/', [PelayananController::class, 'layananIndex'])->name('index');
-            Route::get('/create', [PelayananController::class, 'layananCreate'])->name('create');
-            Route::post('/', [PelayananController::class, 'layananStore'])->name('store');
-            Route::get('/{id}/edit', [PelayananController::class, 'layananEdit'])->name('edit');
-            Route::put('/{id}', [PelayananController::class, 'layananUpdate'])->name('update');
-            Route::patch('/{id}/toggle-status', [PelayananController::class, 'layananToggleStatus'])->name('toggle-status');
-            Route::delete('/{id}', [PelayananController::class, 'layananDestroy'])->name('destroy');
+        Route::middleware(['permission:view_layanan|view_seksi_pelayanan'])->group(function () {
+            Route::prefix('layanan')->name('layanan.')->group(function () {
+                Route::get('/', [PelayananController::class, 'layananIndex'])->name('index');
+                Route::get('/create', [PelayananController::class, 'layananCreate'])->name('create');
+                Route::post('/', [PelayananController::class, 'layananStore'])->name('store');
+                Route::get('/{id}/edit', [PelayananController::class, 'layananEdit'])->name('edit');
+                Route::put('/{id}', [PelayananController::class, 'layananUpdate'])->name('update');
+                Route::patch('/{id}/toggle-status', [PelayananController::class, 'layananToggleStatus'])->name('toggle-status');
+                Route::delete('/{id}', [PelayananController::class, 'layananDestroy'])->name('destroy');
 
-            // Node Manager (Decision Tree Builder)
-            Route::get('/{id}/nodes', [ServiceNodeController::class, 'index'])->name('nodes.index');
-            Route::post('/nodes', [ServiceNodeController::class, 'store'])->name('nodes.store');
-            Route::put('/nodes/{node}', [ServiceNodeController::class, 'update'])->name('nodes.update');
-            Route::delete('/nodes/{node}', [ServiceNodeController::class, 'destroy'])->name('nodes.destroy');
+                // Node Manager (Decision Tree Builder)
+                Route::get('/{id}/nodes', [ServiceNodeController::class, 'index'])->name('nodes.index');
+                Route::post('/nodes', [ServiceNodeController::class, 'store'])->name('nodes.store');
+                Route::put('/nodes/{node}', [ServiceNodeController::class, 'update'])->name('nodes.update');
+                Route::delete('/nodes/{node}', [ServiceNodeController::class, 'destroy'])->name('nodes.destroy');
 
-            // Requirements (per node)
-            Route::post('/requirements', [ServiceNodeController::class, 'storeRequirement'])->name('requirements.store');
+                // Requirements (per node)
+                Route::post('/requirements', [ServiceNodeController::class, 'storeRequirement'])->name('requirements.store');
+            });
+
+            // Operator Layanan Desa (OLD) Management (must sit BEFORE catch-all /{id})
+            Route::prefix('operator-desa')->name('operator-desa.')->group(function () {
+                Route::get('/', [OperatorLayananDesaController::class, 'index'])->name('index');
+                Route::post('/', [OperatorLayananDesaController::class, 'store'])->name('store');
+                Route::put('/layanan-rules', [OperatorLayananDesaController::class, 'updateLayananRules'])->name('layanan-rules.update');
+                Route::put('/{id}', [OperatorLayananDesaController::class, 'update'])->name('update');
+                Route::delete('/{id}', [OperatorLayananDesaController::class, 'destroy'])->name('destroy');
+                Route::post('/{id}/send-otp', [OperatorLayananDesaController::class, 'sendOtp'])->middleware('throttle:5,1')->name('send-otp');
+                Route::post('/{id}/verify-otp', [OperatorLayananDesaController::class, 'verifyOtp'])->middleware('throttle:10,1')->name('verify-otp');
+            });
+
+            // Standalone Verifikasi & Audit Keaslian Dokumen Kependudukan (MUST sit BEFORE catch-all /{id})
+            Route::prefix('audit-dokumen')->name('audit-dokumen.')->group(function () {
+                Route::get('/', [DocumentAuditController::class, 'index'])->name('index');
+                Route::post('/analyze', [DocumentAuditController::class, 'analyze'])->middleware('throttle:10,1')->name('analyze');
+                Route::get('/bundle/{bundleKey}', [DocumentAuditController::class, 'bundleSummary'])->where('bundleKey', '[a-zA-Z0-9_\-]+')->name('bundle');
+                Route::get('/{id}', [DocumentAuditController::class, 'show'])->whereNumber('id')->name('show');
+                Route::get('/{id}/preview', [DocumentAuditController::class, 'preview'])->whereNumber('id')->name('preview');
+                Route::post('/{id}/decision', [DocumentAuditController::class, 'saveDecision'])->whereNumber('id')->name('decision');
+                Route::post('/{id}/purge', [DocumentAuditController::class, 'purgeNow'])->whereNumber('id')->name('purge');
+                Route::delete('/{id}', [DocumentAuditController::class, 'destroy'])->whereNumber('id')->name('destroy');
+            });
         });
 
-        // Operator Layanan Desa (OLD) Management (must sit BEFORE catch-all /{id})
-        Route::prefix('operator-desa')->name('operator-desa.')->group(function () {
-            Route::get('/', [OperatorLayananDesaController::class, 'index'])->name('index');
-            Route::post('/', [OperatorLayananDesaController::class, 'store'])->name('store');
-            Route::put('/layanan-rules', [OperatorLayananDesaController::class, 'updateLayananRules'])->name('layanan-rules.update');
-            Route::put('/{id}', [OperatorLayananDesaController::class, 'update'])->name('update');
-            Route::delete('/{id}', [OperatorLayananDesaController::class, 'destroy'])->name('destroy');
-            Route::post('/{id}/send-otp', [OperatorLayananDesaController::class, 'sendOtp'])->middleware('throttle:5,1')->name('send-otp');
-            Route::post('/{id}/verify-otp', [OperatorLayananDesaController::class, 'verifyOtp'])->middleware('throttle:10,1')->name('verify-otp');
+        Route::middleware(['permission:view_feedback|view_seksi_pelayanan'])->group(function () {
+            Route::get('/feedback/results', [PelayananController::class, 'feedbackIndex'])->name('feedback.index');
         });
 
-        // Standalone Verifikasi & Audit Keaslian Dokumen Kependudukan (MUST sit BEFORE catch-all /{id})
-        Route::prefix('audit-dokumen')->name('audit-dokumen.')->group(function () {
-            Route::get('/', [DocumentAuditController::class, 'index'])->name('index');
-            Route::post('/analyze', [DocumentAuditController::class, 'analyze'])->middleware('throttle:10,1')->name('analyze');
-            Route::get('/bundle/{bundleKey}', [DocumentAuditController::class, 'bundleSummary'])->where('bundleKey', '[a-zA-Z0-9_\-]+')->name('bundle');
-            Route::get('/{id}', [DocumentAuditController::class, 'show'])->whereNumber('id')->name('show');
-            Route::get('/{id}/preview', [DocumentAuditController::class, 'preview'])->whereNumber('id')->name('preview');
-            Route::post('/{id}/decision', [DocumentAuditController::class, 'saveDecision'])->whereNumber('id')->name('decision');
-            Route::post('/{id}/purge', [DocumentAuditController::class, 'purgeNow'])->whereNumber('id')->name('purge');
-            Route::delete('/{id}', [DocumentAuditController::class, 'destroy'])->whereNumber('id')->name('destroy');
+        Route::middleware(['permission:view_inbox|view_inbox_pelayanan|view_inbox_ekonomi|view_pengaduan|view_seksi_pelayanan'])->group(function () {
+            // Fast-track walk-in (tatap muka) submission (MUST sit BEFORE catch-all /{id})
+            Route::post('/loket-cepat', [PelayananController::class, 'loketStore'])->name('loket-store');
+
+            // Pelayanan Detail & Status Update: Catch-all ID routes moved to end
+            // to avoid hijacking static prefixes like /visitor, /faq, /layanan
+            Route::get('/{id}', [PelayananController::class, 'show'])->whereNumber('id')->name('show');
+            Route::put('/{id}', [PelayananController::class, 'updateStatus'])->whereNumber('id')->name('update-status');
+            Route::delete('/{id}', [PelayananController::class, 'destroy'])->whereNumber('id')->name('destroy');
+            Route::post('/bulk-destroy', [PelayananController::class, 'bulkDestroy'])->name('bulk-destroy');
+            Route::post('/clear-all', [PelayananController::class, 'clearAll'])->name('clear-all');
+            Route::post('/{id}/history-comment', [PelayananController::class, 'addHistoryComment'])->whereNumber('id')->name('history-comment');
+            Route::post('/{id}/screen-documents', [PelayananController::class, 'screenDocuments'])
+                ->whereNumber('id')
+                ->middleware('throttle:10,1')
+                ->name('screen-documents');
+            Route::post('/{id}/attachments', [PelayananController::class, 'storeAttachment'])->whereNumber('id')->name('attachments.store');
+            Route::get('/attachment/{attachmentId}/file', [PelayananController::class, 'serveAttachment'])->name('attachment.file');
+            Route::delete('/attachment/{attachmentId}', [PelayananController::class, 'destroyAttachment'])->name('attachment.destroy');
+            Route::post('/attachment/{attachmentId}/validate', [PelayananController::class, 'validateAttachment'])
+                ->middleware('throttle:10,1')
+                ->name('attachment.validate');
         });
-
-        // Fast-track walk-in (tatap muka) submission (MUST sit BEFORE catch-all /{id})
-        Route::post('/loket-cepat', [PelayananController::class, 'loketStore'])->name('loket-store');
-
-        // Pelayanan Detail & Status Update: Catch-all ID routes moved to end
-        // to avoid hijacking static prefixes like /visitor, /faq, /layanan
-        Route::get('/{id}', [PelayananController::class, 'show'])->whereNumber('id')->name('show');
-        Route::put('/{id}', [PelayananController::class, 'updateStatus'])->whereNumber('id')->name('update-status');
-        Route::delete('/{id}', [PelayananController::class, 'destroy'])->whereNumber('id')->name('destroy');
-        Route::post('/bulk-destroy', [PelayananController::class, 'bulkDestroy'])->name('bulk-destroy');
-        Route::post('/clear-all', [PelayananController::class, 'clearAll'])->name('clear-all');
-        Route::post('/{id}/history-comment', [PelayananController::class, 'addHistoryComment'])->whereNumber('id')->name('history-comment');
-        Route::post('/{id}/screen-documents', [PelayananController::class, 'screenDocuments'])
-            ->whereNumber('id')
-            ->middleware('throttle:10,1')
-            ->name('screen-documents');
-        Route::post('/{id}/attachments', [PelayananController::class, 'storeAttachment'])->whereNumber('id')->name('attachments.store');
-        Route::get('/attachment/{attachmentId}/file', [PelayananController::class, 'serveAttachment'])->name('attachment.file');
-        Route::delete('/attachment/{attachmentId}', [PelayananController::class, 'destroyAttachment'])->name('attachment.destroy');
-        Route::post('/attachment/{attachmentId}/validate', [PelayananController::class, 'validateAttachment'])
-            ->middleware('throttle:10,1')
-            ->name('attachment.validate');
-        Route::get('/feedback/results', [PelayananController::class, 'feedbackIndex'])->name('feedback.index');
     });
 
-    // UMKM & Jasa (Layanan Publik) (Akses: Seksi Ekbang & Pembangunan)
-    Route::middleware(['permission:view_seksi_ekbang'])->prefix('umkm')->name('umkm.')->group(function () {
+    // UMKM & Jasa (Layanan Publik) (Akses: view_umkm atau fallback view_seksi_ekbang)
+    Route::middleware(['permission:view_umkm|view_seksi_ekbang'])->prefix('umkm')->name('umkm.')->group(function () {
         // Media Sosial Product Blasting (MUST sit BEFORE catch-all /{id} routes)
         Route::prefix('blasting')->name('blasting.')->group(function () {
             Route::get('/', [UmkmBlastingController::class, 'index'])->name('index');
@@ -196,8 +211,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         Route::post('/{id}/hard-delete', [LayananPublikController::class, 'umkmHardDelete'])->name('hard-delete');
     });
 
-    // Jasa Management (Parallel to UMKM) (Akses: Seksi Ekbang & Pembangunan)
-    Route::middleware(['permission:view_seksi_ekbang'])->prefix('jasa')->name('jasa.')->group(function () {
+    // Jasa Management (Parallel to UMKM) (Akses: view_umkm atau fallback view_seksi_ekbang)
+    Route::middleware(['permission:view_umkm|view_seksi_ekbang'])->prefix('jasa')->name('jasa.')->group(function () {
         Route::get('/create', [LayananPublikController::class, 'jasaCreate'])->name('create');
         Route::post('/', [LayananPublikController::class, 'jasaStore'])->name('store');
         Route::get('/{id}/handover', [LayananPublikController::class, 'jasaHandover'])->name('handover');
@@ -339,8 +354,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::get('/perencanaan/foto/{id}', [FileController::class, 'perencanaanFoto'])->name('perencanaan-foto');
         });
 
-        // Pemerintahan (Monitoring Side) (Akses: Seksi Pemerintahan)
-        Route::middleware(['permission:view_seksi_pemerintahan'])->prefix('pemerintahan')->name('pemerintahan.')->group(function () {
+        // Pemerintahan (Monitoring Side) (Akses: view_pemerintahan atau fallback view_seksi_pemerintahan)
+        Route::middleware(['permission:view_pemerintahan|view_pemerintahan_index|view_seksi_pemerintahan'])->prefix('pemerintahan')->name('pemerintahan.')->group(function () {
             Route::get('/', [PemerintahanController::class, 'index'])->name('index');
             Route::get('/export-audit', [PemerintahanController::class, 'exportAudit'])->name('export');
 
@@ -390,8 +405,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             ->except(['show'])
             ->middleware(['permission:view_announcements']);
 
-        // Ekbang (Monitoring Side) (Akses: Seksi Ekbang & Pembangunan)
-        Route::middleware(['permission:view_seksi_ekbang'])->prefix('ekbang')->name('ekbang.')->group(function () {
+        // Ekbang (Monitoring Side) (Akses: view_pembangunan atau fallback view_seksi_ekbang)
+        Route::middleware(['permission:view_pembangunan|view_pembangunan_index|view_ssh|view_sbu|view_pencairan_dd|view_seksi_ekbang'])->prefix('ekbang')->name('ekbang.')->group(function () {
             Route::get('/', [EkbangController::class, 'index'])->name('index');
             Route::get('/export-audit', [EkbangController::class, 'exportAudit'])->name('export');
             Route::get('/dana-desa', [EkbangController::class, 'danaDesa'])->name('dana-desa.index');
@@ -401,8 +416,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::get('/audit', [EkbangController::class, 'audit'])->name('audit.index');
         });
 
-        // Pembangunan & BLT (Monitoring Side) (Akses: Seksi Ekbang & Pembangunan)
-        Route::middleware(['permission:view_seksi_ekbang'])->prefix('pembangunan')->name('pembangunan.')->group(function () {
+        // Pembangunan & BLT (Monitoring Side) (Akses: view_pembangunan atau fallback view_seksi_ekbang)
+        Route::middleware(['permission:view_pembangunan|view_pembangunan_index|view_ssh|view_sbu|view_pencairan_dd|view_seksi_ekbang'])->prefix('pembangunan')->name('pembangunan.')->group(function () {
             Route::get('/', [PembangunanController::class, 'index'])->name('index');
             Route::get('/{id}/detail', [PembangunanController::class, 'show'])->name('show');
             Route::get('/blt', [PembangunanController::class, 'bltIndex'])->name('blt.index');
@@ -425,8 +440,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             });
         });
 
-        // Kesejahteraan Rakyat (Akses: Seksi Kesejahteraan Rakyat)
-        Route::middleware(['permission:view_seksi_kesra'])->prefix('kesra')->name('kesra.')->group(function () {
+        // Kesejahteraan Rakyat (Akses: view_kesra atau fallback view_seksi_kesra)
+        Route::middleware(['permission:view_kesra|view_seksi_kesra'])->prefix('kesra')->name('kesra.')->group(function () {
             Route::get('/', [KesraController::class, 'index'])->name('index');
             Route::get('/export-audit', [KesraController::class, 'exportAudit'])->name('export');
             Route::get('/bansos', [KesraController::class, 'bansosIndex'])->name('bansos.index');
@@ -438,8 +453,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::post('/process/{id}', [KesraController::class, 'process'])->name('process');
         });
 
-        // Trantibum Module - Isolated with role-based access (Akses: Seksi Trantibum & Linmas)
-        Route::middleware(['module.role:trantibum', 'permission:view_seksi_trantibum'])->prefix('trantibum')->name('trantibum.')->group(function () {
+        // Trantibum Module - Isolated with role-based access (Akses: view_trantibum atau fallback view_seksi_trantibum)
+        Route::middleware(['module.role:trantibum', 'permission:view_trantibum|view_trantibum_index|view_trantibum_kejadian|view_trantibum_relawan|view_seksi_trantibum'])->prefix('trantibum')->name('trantibum.')->group(function () {
             Route::get('/', [TrantibumController::class, 'index'])->name('index');
             Route::get('/kejadian', [TrantibumController::class, 'kejadian'])->name('kejadian');
             Route::get('/relawan', [TrantibumController::class, 'relawan'])->name('relawan');
@@ -449,8 +464,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::get('/{id}', [TrantibumController::class, 'show'])->name('show');
         });
 
-        // Modul Master Data (Akses: Seksi Pemerintahan)
-        Route::middleware(['permission:view_seksi_pemerintahan'])->prefix('master')->name('master.')->group(function () {
+        // Modul Master Data (Akses: view_master_desa/view_pemerintahan atau fallback view_seksi_pemerintahan)
+        Route::middleware(['permission:view_master_desa|view_pemerintahan|view_seksi_pemerintahan'])->prefix('master')->name('master.')->group(function () {
             Route::post('desa/sync-demografi', [DesaMasterController::class, 'syncDemografi'])->name('desa.sync-demografi');
             Route::resource('desa', DesaMasterController::class)->except(['show']);
         });

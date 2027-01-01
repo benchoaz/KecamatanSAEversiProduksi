@@ -135,7 +135,7 @@ class UserManagementController extends Controller
             $menusQuery->where('target_dashboard', 'desa');
         }
         $menus = $menusQuery->get();
-        $userPermissions = $user->getPermissionNames()->toArray();
+        $userPermissions = $user->getDirectPermissions()->pluck('name')->toArray();
 
         return view('kecamatan.users.edit', compact(
             'user',

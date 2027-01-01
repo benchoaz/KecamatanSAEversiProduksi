@@ -197,7 +197,7 @@ Route::middleware(['auth'])->prefix('api/layanan')->name('api.layanan.')->group(
     Route::get('/nodes/{nodeId}/requirements', [ServiceNodeController::class, 'getRequirements'])->name('requirements');
     Route::get('/nodes/{nodeId}/children', [ServiceNodeController::class, 'getChildren'])->name('children');
     Route::delete('/requirements/{id}', [ServiceNodeController::class, 'destroyRequirement'])
-        ->middleware('permission:view_seksi_pelayanan')
+        ->middleware('permission:view_layanan|view_seksi_pelayanan')
         ->name('requirements.destroy');
 });
 

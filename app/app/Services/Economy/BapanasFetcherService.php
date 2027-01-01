@@ -95,7 +95,7 @@ class BapanasFetcherService
 
     /**
      * @param  array<string, mixed>  $payload
-     * @return array{region_label: string, effective_date: string, non_zero_count: int, items: array<int, array<string, mixed>>}
+     * @return array{region_label: string, effective_date: string, non_zero_count: int, used_yesterday_fallback: bool, items: array<int, array<string, mixed>>}
      */
     public function parseResponsePayload(array $payload): array
     {
@@ -151,10 +151,69 @@ class BapanasFetcherService
             ];
         }
 
+        // Holiday / early-morning fallback: when today's survey is empty (all 0), reuse yesterday's prices.
+        $usedYesterdayFallback = false;
+        if ($nonZeroCount < 5) {
+            $fallbackItems = [];
+            $fallbackDate = null;
+            $fallbackOrder = 200;
+
+            foreach (($payload['data'] ?? []) as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+
+                $yesterday = (int) round((float) ($row['yesterday'] ?? 0));
+                if ($yesterday <= 0) {
+                    continue;
+                }
+
+                $id = (int) ($row['id'] ?? 0);
+                $rawName = trim((string) ($row['name'] ?? ''));
+                if ($rawName === '') {
+                    continue;
+                }
+
+                if ($fallbackDate === null && ! empty($row['yesterday_date'])) {
+                    $fallbackDate = $this->parseIndonesianDate((string) $row['yesterday_date']);
+                }
+
+                $mapped = self::COMMODITY_MAP[$id] ?? null;
+                $slug = $mapped['slug'] ?? Str::slug($rawName);
+                $displayName = $mapped['label'] ?? $rawName;
+                $category = $mapped['category'] ?? 'Bahan Pokok';
+                $sortOrder = $mapped['order'] ?? (++$fallbackOrder);
+                $isFeatured = $mapped['featured'] ?? false;
+                $unit = $this->normalizeUnit((string) ($row['satuan'] ?? 'kg'));
+
+                $fallbackItems[] = [
+                    'commodity_slug' => $slug,
+                    'commodity_name' => $displayName,
+                    'category' => $category,
+                    'unit' => $unit,
+                    'is_featured' => $isFeatured,
+                    'sort_order' => $sortOrder,
+                    'price_yesterday' => $yesterday,
+                    'price_today' => $yesterday,
+                    'change_amount' => 0,
+                    'change_percent' => 0.0,
+                    'trend' => CommodityPrice::TREND_FLAT,
+                ];
+            }
+
+            if (count($fallbackItems) >= 5) {
+                $items = $fallbackItems;
+                $nonZeroCount = count($fallbackItems);
+                $effectiveDate = $fallbackDate ?? Carbon::now('Asia/Jakarta')->subDay()->toDateString();
+                $usedYesterdayFallback = true;
+            }
+        }
+
         return [
             'region_label' => $regionLabel,
             'effective_date' => $effectiveDate,
             'non_zero_count' => $nonZeroCount,
+            'used_yesterday_fallback' => $usedYesterdayFallback,
             'items' => $items,
         ];
     }
@@ -208,6 +267,12 @@ class BapanasFetcherService
 
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $clean)) {
             return $clean;
+        }
+
+        if (preg_match('/^(\d{2})-(\d{2})-(\d{4})$/', $clean, $m)) {
+            if (checkdate((int) $m[2], (int) $m[1], (int) $m[3])) {
+                return Carbon::createFromDate((int) $m[3], (int) $m[2], (int) $m[1], 'Asia/Jakarta')->toDateString();
+            }
         }
 
         return null;

@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Desa;
 use App\Models\PengunjungKecamatan;
 use App\Models\Submission;
+use App\Models\UmkmLocal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 
@@ -35,7 +36,7 @@ class DashboardController extends Controller
                 return (object) [
                     'icon' => $this->getIconForAction($log->action),
                     'type' => $this->getTypeForAction($log->action),
-                    'message' => ($log->user->name ?? 'System').' '.$log->action.' '.$log->table_name,
+                    'message' => ($log->user->nama_lengkap ?? $log->user->username ?? 'System').' '.$log->action.' '.$log->table_name,
                     'time' => $log->created_at->diffForHumans(),
                 ];
             });
@@ -77,7 +78,7 @@ class DashboardController extends Controller
             'total_penduduk' => $totalPenduduk,
             'surat_bulan_ini' => $suratBulanIni,
             'jumlah_desa' => $desaAgg['jumlah_desa'],
-            'umkm_terdaftar' => \App\Models\UmkmLocal::count(),
+            'umkm_terdaftar' => UmkmLocal::count(),
             'trend' => [
                 'penduduk' => '+0.0%', // Bisa dikalkulasi jika ada data historis
                 'surat' => '+0.0%',
