@@ -31,12 +31,19 @@
                         </div>
                         <div class="card-body p-4">
                             <div class="row g-3">
-                                <div class="col-12">
+                                <div class="col-md-6">
                                     <label class="form-label fw-bold">Username (Permanen)</label>
                                     <input type="text" class="form-control bg-light" value="{{ $user->username }}" readonly
                                         disabled title="Username bersifat permanen dan tidak dapat diubah">
                                     <div class="form-text x-small text-danger">Identitas username terkunci secara sistem.
                                     </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label fw-bold">Nomor WhatsApp <small class="text-muted fw-normal">(Opsional)</small></label>
+                                    <input type="text" name="no_hp"
+                                        class="form-control @error('no_hp') is-invalid @enderror"
+                                        value="{{ old('no_hp', $user->no_hp) }}" placeholder="0812xxxxxxxx / 62812xxxxxxxx">
+                                    @error('no_hp') <div class="invalid-feedback">{{ $message }}</div> @enderror
                                 </div>
                                 <div class="col-12">
                                     <label class="form-label fw-bold">Nama Lengkap</label>
@@ -55,7 +62,7 @@
                                             <i class="fas fa-eye"></i>
                                         </button>
                                     </div>
-                                    <div class="form-text x-small">Kosongkan jika tidak ingin mengubah password.</div>
+                                    <div class="form-text x-small">Kosongkan jika tidak ingin mengubah password. Perubahan password otomatis memutus sesi aktif pengguna.</div>
                                     @error('password') <div class="text-danger small mt-1">{{ $message }}</div> @enderror
                                 </div>
                                 <div class="col-md-6">
@@ -66,6 +73,15 @@
                                         <button class="btn btn-outline-secondary" type="button" onclick="togglePassword('password_confirm_input', this)" title="Tampilkan/Sembunyikan">
                                             <i class="fas fa-eye"></i>
                                         </button>
+                                    </div>
+                                </div>
+                                <div class="col-12">
+                                    <div class="form-check p-3 bg-light rounded-3 border">
+                                        <input class="form-check-input ms-0 me-2" type="checkbox" name="must_change_password" value="1" id="must_change_password"
+                                            {{ old('must_change_password', $user->must_change_password) ? 'checked' : '' }}>
+                                        <label class="form-check-label small fw-semibold" for="must_change_password">
+                                            Wajib ganti password saat login berikutnya
+                                        </label>
                                     </div>
                                 </div>
                             </div>
@@ -147,13 +163,15 @@
                         </div>
                         <div class="card-body p-0" id="permission_matrix_body">
                             <ul class="nav nav-tabs nav-fill bg-light border-0" id="permissionTabs" role="tablist">
+                                @if(! ($isDelegatedMode ?? false))
                                 <li class="nav-item" role="presentation">
                                     <button class="nav-link active py-3 border-0 rounded-0 fw-semibold" id="kecamatan-tab" data-bs-toggle="tab" data-bs-target="#kecamatan-pane" type="button" role="tab">
                                         <i class="fas fa-city me-1"></i> Dashboard Kecamatan
                                     </button>
                                 </li>
+                                @endif
                                 <li class="nav-item" role="presentation">
-                                    <button class="nav-link py-3 border-0 rounded-0 fw-semibold" id="desa-tab" data-bs-toggle="tab" data-bs-target="#desa-pane" type="button" role="tab">
+                                    <button class="nav-link {{ ($isDelegatedMode ?? false) ? 'active' : '' }} py-3 border-0 rounded-0 fw-semibold" id="desa-tab" data-bs-toggle="tab" data-bs-target="#desa-pane" type="button" role="tab">
                                         <i class="fas fa-house-chimney me-1"></i> Dashboard Desa
                                     </button>
                                 </li>
@@ -161,6 +179,7 @@
                             
                             <div class="tab-content p-4" id="permissionTabsContent">
                                 {{-- Dashboard Kecamatan Pane --}}
+                                @if(! ($isDelegatedMode ?? false))
                                 <div class="tab-pane fade show active" id="kecamatan-pane" role="tabpanel" tabindex="0">
                                     @php
                                         $kecamatanMenus = $menus->where('target_dashboard', 'kecamatan');
@@ -206,7 +225,7 @@
                                                             <div class="form-check d-flex align-items-center gap-2">
                                                                 <input class="form-check-input menu-parent" type="checkbox" name="permissions[]" 
                                                                        id="p_m_{{ $menu->id }}" value="{{ $menu->permission_name }}"
-                                                                       {{ in_array($menu->permission_name, $userPermissions) ? 'checked' : '' }}
+                                                                       {{ in_array($menu->permission_name, old('permissions', $userPermissions)) ? 'checked' : '' }}
                                                                        data-group="{{ $menu->id }}"
                                                                        data-section="{{ $groupMeta['section'] }}">
                                                                 <label class="form-check-label fw-bold cursor-pointer text-dark" for="p_m_{{ $menu->id }}" style="font-size:0.9rem;">
@@ -219,7 +238,7 @@
                                                                         <div class="form-check mb-1">
                                                                             <input class="form-check-input menu-child child-group-{{ $menu->id }}" type="checkbox" name="permissions[]" 
                                                                                    id="p_s_{{ $sub->id }}" value="{{ $sub->permission_name }}"
-                                                                                   {{ in_array($sub->permission_name, $userPermissions) ? 'checked' : '' }}
+                                                                                   {{ in_array($sub->permission_name, old('permissions', $userPermissions)) ? 'checked' : '' }}
                                                                                    data-parent="{{ $menu->id }}">
                                                                             <label class="form-check-label x-small cursor-pointer text-muted" for="p_s_{{ $sub->id }}">
                                                                                 {{ $sub->name }}
@@ -236,10 +255,10 @@
                                         @endif
                                     @endforeach
                                 </div>
-
+                                @endif
 
                                 {{-- Dashboard Desa Pane --}}
-                                <div class="tab-pane fade" id="desa-pane" role="tabpanel" tabindex="0">
+                                <div class="tab-pane fade {{ ($isDelegatedMode ?? false) ? 'show active' : '' }}" id="desa-pane" role="tabpanel" tabindex="0">
                                     <div class="row g-3">
                                         @foreach($menus->where('target_dashboard', 'desa') as $menu)
                                             <div class="col-12">
@@ -247,7 +266,7 @@
                                                     <div class="form-check d-flex align-items-center gap-2">
                                                         <input class="form-check-input menu-parent" type="checkbox" name="permissions[]" 
                                                                id="p_m_d_{{ $menu->id }}" value="{{ $menu->permission_name }}"
-                                                               {{ in_array($menu->permission_name, $userPermissions) ? 'checked' : '' }}
+                                                               {{ in_array($menu->permission_name, old('permissions', $userPermissions)) ? 'checked' : '' }}
                                                                data-group="{{ $menu->id }}">
                                                         <label class="form-check-label fw-bold cursor-pointer" for="p_m_d_{{ $menu->id }}">
                                                             <i class="{{ $menu->icon }} text-muted me-2" style="width:20px;"></i> {{ $menu->name }}
@@ -260,7 +279,7 @@
                                                                     <div class="form-check">
                                                                         <input class="form-check-input menu-child child-group-{{ $menu->id }}" type="checkbox" name="permissions[]" 
                                                                                id="p_s_d_{{ $sub->id }}" value="{{ $sub->permission_name }}"
-                                                                               {{ in_array($sub->permission_name, $userPermissions) ? 'checked' : '' }}
+                                                                               {{ in_array($sub->permission_name, old('permissions', $userPermissions)) ? 'checked' : '' }}
                                                                                data-parent="{{ $menu->id }}">
                                                                         <label class="form-check-label small cursor-pointer" for="p_s_d_{{ $sub->id }}">
                                                                             {{ $sub->name }}

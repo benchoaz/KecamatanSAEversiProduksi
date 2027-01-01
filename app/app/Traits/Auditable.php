@@ -68,7 +68,7 @@ trait Auditable
 
         AuditLog::create([
             'user_id' => $user->id,
-            'domain' => $user->role ? (str_contains(strtolower($user->role->nama_role), 'desa') ? 'desa' : 'kecamatan') : 'kecamatan',
+            'domain' => $user->role ? (str_contains(strtolower((string) ($user->role->nama_role ?? '')), 'desa') ? 'desa' : 'kecamatan') : 'kecamatan',
             'action' => $action,
             'table_name' => $model->getTable(),
             'record_id' => $model->id,

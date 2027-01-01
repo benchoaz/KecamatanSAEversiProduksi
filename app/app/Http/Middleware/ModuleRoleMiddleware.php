@@ -28,14 +28,14 @@ class ModuleRoleMiddleware
     protected array $moduleRoles = [
         'trantibum' => ['trantibum_admin', 'Super Admin', 'Operator Kecamatan', 'super_admin_kabupaten'],
         'umkm' => ['umkm_admin', 'Super Admin', 'Operator Kecamatan', 'super_admin_kabupaten'],
-        'loker' => ['umkm_admin', 'Super Admin', 'Operator Kecamatan', 'super_admin_kabupaten'],
+        'loker' => ['loker_admin', 'umkm_admin', 'Super Admin', 'Operator Kecamatan', 'super_admin_kabupaten'],
         'pelayanan' => ['pelayanan_admin', 'Super Admin', 'Operator Kecamatan', 'super_admin_kabupaten'],
     ];
 
     /**
      * Handle an incoming request.
      *
-     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
+     * @param  Closure(Request): (Response)  $next
      * @param  string  $module  The module identifier (trantibum, umkm, loker, pelayanan)
      */
     public function handle(Request $request, Closure $next, string $module): Response

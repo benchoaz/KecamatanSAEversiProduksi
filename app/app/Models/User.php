@@ -60,6 +60,7 @@ class User extends Authenticatable implements FilamentUser, HasName
         'status',
         'last_login',
         'force_logout_at',
+        'must_change_password',
         'foto',
         'no_hp',
     ];
@@ -70,6 +71,8 @@ class User extends Authenticatable implements FilamentUser, HasName
 
     // Role Constants
     const ROLE_SUPER_ADMIN = 'Super Admin';
+
+    const ROLE_SUPER_ADMIN_KABUPATEN = 'super_admin_kabupaten';
 
     const ROLE_OPERATOR_KECAMATAN = 'Operator Kecamatan';
 
@@ -88,6 +91,22 @@ class User extends Authenticatable implements FilamentUser, HasName
     const ROLE_UMKM_ADMIN = 'umkm_admin';
 
     const ROLE_LOKER_ADMIN = 'loker_admin';
+
+    public const CORE_ASSIGNABLE_ROLES = [
+        self::ROLE_SUPER_ADMIN,
+        self::ROLE_SUPER_ADMIN_KABUPATEN,
+        self::ROLE_OPERATOR_KECAMATAN,
+        self::ROLE_OPERATOR_DESA,
+        self::ROLE_OPERATOR_LAYANAN_DESA,
+        self::ROLE_VERIFIKATOR,
+        self::ROLE_AUDITOR,
+    ];
+
+    public const DESA_SCOPED_ROLES = [
+        self::ROLE_OPERATOR_DESA,
+        'operator_desa',
+        self::ROLE_OPERATOR_LAYANAN_DESA,
+    ];
 
     public function isModuleAdmin()
     {
@@ -114,6 +133,7 @@ class User extends Authenticatable implements FilamentUser, HasName
         'password' => 'hashed',
         'last_login' => 'datetime',
         'force_logout_at' => 'datetime',
+        'must_change_password' => 'boolean',
     ];
 
     // Cache role name to avoid repeated lookups
@@ -169,6 +189,35 @@ class User extends Authenticatable implements FilamentUser, HasName
         return $this->hasRole('Super Admin');
     }
 
+    public function isKabupatenSuperAdmin(): bool
+    {
+        $roleName = strtolower(trim((string) ($this->role?->name ?? $this->role?->nama_role ?? '')));
+
+        return $roleName === self::ROLE_SUPER_ADMIN_KABUPATEN
+            || $this->hasRole(self::ROLE_SUPER_ADMIN_KABUPATEN);
+    }
+
+    public function isCoreSuperAdmin(): bool
+    {
+        return $this->isSuperAdmin()
+            || $this->username === 'admin'
+            || $this->isKabupatenSuperAdmin();
+    }
+
+    public function canManageUsers(): bool
+    {
+        return $this->isCoreSuperAdmin() || $this->isOperatorKecamatan();
+    }
+
+    public function isDesaScoped(): bool
+    {
+        return in_array(
+            strtolower(trim((string) ($this->role_name ?? ''))),
+            array_map('strtolower', self::DESA_SCOPED_ROLES),
+            true
+        );
+    }
+
     public function isOperatorKecamatan()
     {
         return $this->hasRole('Operator Kecamatan');
@@ -218,5 +267,15 @@ class User extends Authenticatable implements FilamentUser, HasName
     public function umkmLocals()
     {
         return $this->hasMany(UmkmLocal::class, 'owner_user_id');
+    }
+
+    public function auditLogs()
+    {
+        return $this->hasMany(AuditLog::class, 'user_id');
+    }
+
+    public function desaServiceOperators()
+    {
+        return $this->hasMany(DesaServiceOperator::class, 'user_id');
     }
 }

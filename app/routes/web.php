@@ -5,6 +5,7 @@ use App\Http\Controllers\AuthController;
 // use App\Http\Controllers\Public\LayananController;
 use App\Http\Controllers\Desa\OperatorLayananController;
 use App\Http\Controllers\EmbedWidgetController;
+use App\Http\Controllers\ForcePasswordChangeController;
 use App\Http\Controllers\Hub\Auth\LoginController;
 use App\Http\Controllers\Hub\DashboardController;
 use App\Http\Controllers\Hub\DistrictController;
@@ -155,7 +156,10 @@ Route::middleware(['auth'])->group(function () {
         // FAIL-SAFE: Always allow 'admin' to access Kecamatan Dashboard
         if ($user->username === 'admin' ||
             $user->hasRole('Super Admin') ||
+            $user->isKabupatenSuperAdmin() ||
             $user->hasRole('Operator Kecamatan') ||
+            $user->isVerifikator() ||
+            $user->isAuditor() ||
             $user->isModuleAdmin()) {
             return redirect()->route('kecamatan.dashboard');
         }
@@ -177,6 +181,12 @@ Route::middleware(['auth'])->group(function () {
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::get('/profile/password', [ProfileController::class, 'editPassword'])->name('profile.password.edit');
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password.update');
+
+    // Mandatory first-login / post-reset password change
+    Route::get('/password/wajib-ganti', [ForcePasswordChangeController::class, 'show'])->name('password.force-change.show');
+    Route::put('/password/wajib-ganti', [ForcePasswordChangeController::class, 'update'])
+        ->middleware('throttle:10,1')
+        ->name('password.force-change.update');
 });
 
 // Sitemap

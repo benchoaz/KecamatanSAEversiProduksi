@@ -5,266 +5,259 @@ namespace App\Http\Controllers\Kecamatan;
 use App\Http\Controllers\Controller;
 use App\Models\Desa;
 use App\Models\NavMenu;
-use App\Models\NavSubMenu;
-use App\Models\Role;
 use App\Models\User;
+use App\Services\UserManagementService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\View\View;
 
 class UserManagementController extends Controller
 {
-    public function index(Request $request)
+    public function __construct(
+        private readonly UserManagementService $userManagementService
+    ) {}
+
+    public function index(Request $request): View
     {
-        $this->authorizeSuperAdmin();
+        $this->authorize('viewAny', User::class);
 
-        $query = User::with(['role', 'desa']);
+        $actor = auth()->user();
+        $filters = $request->only(['search', 'role_id', 'desa_id', 'status']);
 
-        if ($request->filled('search')) {
-            $query->where(function ($q) use ($request) {
-                $q->where('nama_lengkap', 'like', '%'.$request->search.'%')
-                    ->orWhere('username', 'like', '%'.$request->search.'%');
-            });
-        }
+        $users = $this->userManagementService
+            ->getManageableUsersQuery($actor, $filters)
+            ->latest()
+            ->paginate(12)
+            ->withQueryString();
 
-        if ($request->filled('role_id')) {
-            $query->where('role_id', $request->role_id);
-        }
+        $stats = $this->userManagementService->getSummaryStats($actor);
+        $roles = $this->userManagementService->getAssignableRoles($actor);
+        $villages = Desa::active()->orderBy('nama_desa')->get();
+        $isDelegatedMode = ! $this->userManagementService->isSuperAdmin($actor);
 
-        $users = $query->latest()->paginate(10);
-        $roles = $this->getAssignableRoles();
+        $deletableIds = $users->getCollection()
+            ->filter(fn (User $u) => $this->userManagementService->canPermanentlyDelete($actor, $u))
+            ->pluck('id')
+            ->all();
 
-        return view('kecamatan.users.index', compact('users', 'roles'));
+        $manageableTargetIds = $users->getCollection()
+            ->filter(fn (User $u) => $this->userManagementService->canManageTarget($actor, $u))
+            ->pluck('id')
+            ->all();
+
+        return view('kecamatan.users.index', compact(
+            'users',
+            'stats',
+            'roles',
+            'villages',
+            'isDelegatedMode',
+            'deletableIds',
+            'manageableTargetIds'
+        ));
     }
 
-    public function create()
+    public function create(): View
     {
-        $this->authorizeSuperAdmin();
+        $this->authorize('create', User::class);
 
-        $roles = $this->getAssignableRoles();
-        $villages = Desa::active()->get();
-        $menus = NavMenu::with('subMenus')->orderBy('order')->get();
+        $actor = auth()->user();
+        $roles = $this->userManagementService->getAssignableRoles($actor);
+        $villages = Desa::active()->orderBy('nama_desa')->get();
+        $isDelegatedMode = ! $this->userManagementService->isSuperAdmin($actor);
 
-        return view('kecamatan.users.create', compact('roles', 'villages', 'menus'));
+        $menusQuery = NavMenu::with('subMenus')->orderBy('order');
+        if ($isDelegatedMode) {
+            $menusQuery->where('target_dashboard', 'desa');
+        }
+        $menus = $menusQuery->get();
+
+        return view('kecamatan.users.create', compact('roles', 'villages', 'menus', 'isDelegatedMode'));
     }
 
-    public function store(Request $request)
+    public function store(Request $request): RedirectResponse
     {
-        $this->authorizeSuperAdmin();
+        $this->authorize('create', User::class);
 
         $validated = $request->validate([
             'nama_lengkap' => 'required|string|max:150',
             'username' => 'required|string|alpha_dash|unique:users,username|max:50',
+            'no_hp' => 'nullable|string|max:25',
             'password' => 'required|string|min:8|confirmed',
             'role_id' => 'required|exists:roles,id',
             'desa_id' => 'nullable|exists:desa,id',
             'status' => 'required|in:aktif,nonaktif',
+            'must_change_password' => 'nullable|boolean',
+            'send_via_whatsapp' => 'nullable|boolean',
+            'permissions' => 'nullable|array',
+            'permissions.*' => 'string|max:150',
         ]);
 
-        $role = Role::findOrFail($request->role_id);
-        $this->guardRoleEscalation($role);
+        $result = $this->userManagementService->createUser(
+            auth()->user(),
+            [
+                ...$validated,
+                'must_change_password' => $request->boolean('must_change_password'),
+            ],
+            $request->input('permissions', []),
+            $request->boolean('send_via_whatsapp')
+        );
 
-        // Validation Logic: Operator Desa & Operator Layanan Desa MUST have desa_id
-        $isDesaRole = $this->isDesaScopedRole($role);
-
-        if ($isDesaRole && empty($request->desa_id)) {
-            return back()->withErrors(['desa_id' => 'Role tingkat Desa wajib memilih Desa penempatan.'])->withInput($request->except(['password', 'password_confirmation']));
+        $message = 'Pengguna baru berhasil ditambahkan ke sistem.';
+        if ($request->boolean('send_via_whatsapp')) {
+            $wa = $result['whatsapp_result'];
+            if ($wa && ($wa['success'] ?? false)) {
+                $message .= ' Detail akses telah dikirim melalui WhatsApp.';
+            } else {
+                $message .= ' Namun pengiriman WhatsApp gagal: '.($wa['message'] ?? 'nomor belum diisi.');
+            }
         }
 
-        // Validation Logic: Kecamatan/Admin MUST NOT have desa_id
-        if (! $isDesaRole) {
-            $validated['desa_id'] = null;
-        }
-
-        $validated['password'] = Hash::make($request->password);
-        $user = User::create($validated);
-
-        // Sinkronkan role ke tabel Spatie model_has_roles agar konsisten dengan users.role_id
-        $user->syncRoles([$role->name]);
-
-        $this->syncWhitelistedPermissions($user, $role, $request->input('permissions', []));
-
-        // Clear navigation cache
-        app(\App\Services\NavigationService::class)->clearCache($user->id);
-
-        return redirect()->route('kecamatan.users.index')
-            ->with('success', 'User berhasil ditambahkan ke sistem.');
+        return redirect()->route('kecamatan.users.index')->with('success', $message);
     }
 
-    public function edit(User $user)
+    public function edit(User $user): View
     {
-        $this->authorizeSuperAdmin();
+        $this->authorize('update', $user);
 
-        if ($user->role && $this->isKabupatenSuperAdminRole($user->role) && ! $this->actorIsKabupatenSuperAdmin()) {
-            abort(403, 'Anda tidak berwenang mengubah akun Super Admin Kabupaten.');
+        $actor = auth()->user();
+        $roles = $this->userManagementService->getAssignableRoles($actor);
+        $villages = Desa::active()->orderBy('nama_desa')->get();
+        $isDelegatedMode = ! $this->userManagementService->isSuperAdmin($actor);
+
+        // Include target's current legacy role if Super Admin is editing an older module-admin account.
+        if (! $isDelegatedMode && $user->role && ! $roles->contains('id', $user->role_id) && ! $this->userManagementService->isKabupatenSuperAdminRole($user->role)) {
+            $roles = $roles->push($user->role);
         }
 
-        $roles = $this->getAssignableRoles();
-        $villages = Desa::active()->get();
-        $menus = NavMenu::with('subMenus')->orderBy('order')->get();
+        $menusQuery = NavMenu::with('subMenus')->orderBy('order');
+        if ($isDelegatedMode) {
+            $menusQuery->where('target_dashboard', 'desa');
+        }
+        $menus = $menusQuery->get();
         $userPermissions = $user->getPermissionNames()->toArray();
 
-        return view('kecamatan.users.edit', compact('user', 'roles', 'villages', 'menus', 'userPermissions'));
+        return view('kecamatan.users.edit', compact(
+            'user',
+            'roles',
+            'villages',
+            'menus',
+            'userPermissions',
+            'isDelegatedMode'
+        ));
     }
 
-    public function update(Request $request, User $user)
+    public function update(Request $request, User $user): RedirectResponse
     {
-        $this->authorizeSuperAdmin();
-
-        if ($user->role && $this->isKabupatenSuperAdminRole($user->role) && ! $this->actorIsKabupatenSuperAdmin()) {
-            abort(403, 'Anda tidak berwenang mengubah akun Super Admin Kabupaten.');
-        }
+        $this->authorize('update', $user);
 
         $validated = $request->validate([
             'nama_lengkap' => 'required|string|max:150',
+            'no_hp' => 'nullable|string|max:25',
             'role_id' => 'required|exists:roles,id',
             'desa_id' => 'nullable|exists:desa,id',
             'status' => 'required|in:aktif,nonaktif',
             'password' => 'nullable|string|min:8|confirmed',
+            'must_change_password' => 'nullable|boolean',
+            'permissions' => 'nullable|array',
+            'permissions.*' => 'string|max:150',
         ]);
 
-        if ($user->id === auth()->id() && $validated['status'] === 'nonaktif') {
-            return back()->withErrors(['status' => 'Anda tidak dapat menonaktifkan akun Anda sendiri.'])->withInput();
-        }
-
-        $role = Role::findOrFail($request->role_id);
-        $this->guardRoleEscalation($role);
-
-        $isDesaRole = $this->isDesaScopedRole($role);
-
-        if ($isDesaRole && empty($request->desa_id)) {
-            return back()->withErrors(['desa_id' => 'Role tingkat Desa wajib memilih Desa penempatan.'])->withInput($request->except(['password', 'password_confirmation']));
-        }
-
-        if (! $isDesaRole) {
-            $validated['desa_id'] = null;
-        }
-
+        $payload = $validated;
         if ($request->filled('password')) {
-            $validated['password'] = Hash::make($request->password);
+            $payload['must_change_password'] = $request->boolean('must_change_password');
+        } elseif ($request->has('must_change_password')) {
+            $payload['must_change_password'] = $request->boolean('must_change_password');
         } else {
-            unset($validated['password']);
+            $payload['must_change_password'] = false;
         }
 
-        // Username is immutable (not included in validated/update)
-        $user->update($validated);
-
-        // Sinkronkan role ke tabel Spatie model_has_roles agar konsisten dengan users.role_id
-        $user->syncRoles([$role->name]);
-
-        $this->syncWhitelistedPermissions($user, $role, $request->input('permissions', []));
-
-        // Clear navigation cache
-        app(\App\Services\NavigationService::class)->clearCache($user->id);
+        $this->userManagementService->updateUser(
+            auth()->user(),
+            $user,
+            $payload,
+            $request->input('permissions', [])
+        );
 
         return redirect()->route('kecamatan.users.index')
-            ->with('success', 'Data user berhasil diperbarui.');
+            ->with('success', 'Data pengguna berhasil diperbarui.');
     }
 
-    public function destroy(User $user)
+    public function destroy(User $user): RedirectResponse
     {
-        $this->authorizeSuperAdmin();
+        $this->authorize('toggleStatus', $user);
 
-        if ($user->id === auth()->id()) {
-            return back()->with('error', 'Anda tidak dapat menonaktifkan akun Anda sendiri.');
+        if ($user->status === User::STATUS_AKTIF) {
+            $this->userManagementService->toggleStatus(auth()->user(), $user);
         }
 
-        if ($user->role && $this->isKabupatenSuperAdminRole($user->role) && ! $this->actorIsKabupatenSuperAdmin()) {
-            abort(403, 'Anda tidak berwenang menonaktifkan akun Super Admin Kabupaten.');
-        }
-
-        // Absolute rule: Logical deactivation
-        $user->update(['status' => 'nonaktif']);
-
-        return back()->with('success', 'Akses user telah dinonaktifkan.');
+        return back()->with('success', 'Akses pengguna telah dinonaktifkan dan sesi aktifnya diputus.');
     }
 
-    protected function authorizeSuperAdmin(): void
+    public function toggleStatus(User $user): RedirectResponse
     {
-        $actor = auth()->user();
-        if (! $actor || ! $actor->isSuperAdmin()) {
-            abort(403, 'Hanya Super Admin yang berwenang mengelola pengguna.');
-        }
+        $this->authorize('toggleStatus', $user);
+
+        $updated = $this->userManagementService->toggleStatus(auth()->user(), $user);
+        $label = $updated->status === User::STATUS_AKTIF ? 'diaktifkan kembali' : 'dinonaktifkan dan sesi aktifnya diputus';
+
+        return back()->with('success', "Akun {$updated->nama_lengkap} berhasil {$label}.");
     }
 
-    protected function actorIsKabupatenSuperAdmin(): bool
+    public function forceLogout(User $user): RedirectResponse
     {
-        $actor = auth()->user();
-        $roleName = strtolower(trim((string) ($actor?->role?->nama_role ?? '')));
+        $this->authorize('forceLogout', $user);
 
-        return $roleName === 'super_admin_kabupaten';
+        $this->userManagementService->forceLogout(auth()->user(), $user);
+
+        return back()->with('success', "Sesi aktif {$user->nama_lengkap} telah diputus. Pengguna wajib login kembali.");
     }
 
-    protected function isKabupatenSuperAdminRole(Role $role): bool
+    public function resetPassword(Request $request, User $user): RedirectResponse
     {
-        return strtolower(trim((string) $role->nama_role)) === 'super_admin_kabupaten';
+        $this->authorize('resetPassword', $user);
+
+        $sendViaWa = $request->boolean('send_via_whatsapp');
+        $result = $this->userManagementService->resetPassword(auth()->user(), $user, $sendViaWa);
+
+        $wa = $result['whatsapp_result'];
+
+        return redirect()->route('kecamatan.users.index')
+            ->with('reset_credentials', [
+                'nama' => $user->nama_lengkap,
+                'username' => $user->username,
+                'password' => $result['plain_password'],
+                'wa_requested' => $sendViaWa,
+                'wa_sent' => (bool) ($wa['success'] ?? false),
+                'wa_message' => $wa['message'] ?? null,
+            ])
+            ->with('success', "Password {$user->nama_lengkap} berhasil direset. Pengguna wajib mengganti password saat login berikutnya.");
     }
 
-    protected function guardRoleEscalation(Role $role): void
+    public function destroyPermanent(User $user): RedirectResponse
     {
-        if ($this->isKabupatenSuperAdminRole($role) && ! $this->actorIsKabupatenSuperAdmin()) {
-            abort(403, 'Hanya Super Admin Kabupaten yang dapat menetapkan role super_admin_kabupaten.');
-        }
+        $this->authorize('permanentDelete', $user);
+
+        $nama = $user->nama_lengkap;
+        $this->userManagementService->permanentlyDelete(auth()->user(), $user);
+
+        return redirect()->route('kecamatan.users.index')
+            ->with('success', "Akun {$nama} telah dihapus permanen dari sistem.");
     }
 
-    protected function getAssignableRoles()
+    public function auditLogs(User $user): JsonResponse
     {
-        $query = Role::query()->orderBy('id');
-        if (! $this->actorIsKabupatenSuperAdmin()) {
-            $query->whereRaw('LOWER(name) != ?', ['super_admin_kabupaten']);
-        }
+        $this->authorize('view', $user);
 
-        return $query->get();
-    }
+        $logs = $this->userManagementService->getRecentAuditLogs($user, 10);
 
-    protected function isDesaScopedRole(Role $role): bool
-    {
-        $name = strtolower(trim((string) $role->nama_role));
-
-        return in_array($name, ['operator desa', 'operator_desa', 'operator_layanan_desa'], true);
-    }
-
-    /**
-     * Hanya izinkan permission yang terdaftar di NavMenu / NavSubMenu (cegah arbitrary permission injection)
-     * serta blokir permission khusus Super Admin untuk role non-Super Admin.
-     */
-    protected function syncWhitelistedPermissions(User $user, Role $role, array $requestedPermissions): void
-    {
-        $roleNameLower = strtolower(trim((string) $role->name));
-        if (in_array($roleNameLower, ['super admin', 'super_admin_kabupaten'], true)) {
-            app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
-            $user->syncPermissions([]);
-
-            return;
-        }
-
-        $superAdminOnlyMenuIds = NavMenu::whereIn('slug', ['kecamatan-users', 'kecamatan-settings'])
-            ->pluck('id')
-            ->all();
-
-        $allowed = NavMenu::whereNotNull('permission_name')
-            ->whereNotIn('id', $superAdminOnlyMenuIds)
-            ->pluck('permission_name')
-            ->merge(
-                NavSubMenu::whereNotNull('permission_name')
-                    ->whereNotIn('menu_id', $superAdminOnlyMenuIds)
-                    ->pluck('permission_name')
-            )
-            ->map(fn ($p) => trim((string) $p))
-            ->filter()
-            ->unique()
-            ->values()
-            ->all();
-
-        $clean = array_values(array_intersect(
-            array_map(fn ($p) => trim((string) $p), array_filter($requestedPermissions, 'is_string')),
-            $allowed
-        ));
-
-        foreach ($clean as $permName) {
-            \Spatie\Permission\Models\Permission::firstOrCreate(['name' => $permName, 'guard_name' => 'web']);
-        }
-
-        app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
-        $user->syncPermissions($clean);
+        return response()->json([
+            'user' => [
+                'id' => $user->id,
+                'nama_lengkap' => $user->nama_lengkap,
+                'username' => $user->username,
+            ],
+            'logs' => $logs,
+        ]);
     }
 }

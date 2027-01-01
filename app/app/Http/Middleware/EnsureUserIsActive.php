@@ -48,6 +48,29 @@ class EnsureUserIsActive
                         ->withErrors(['username' => 'Sesi Anda telah diputus oleh administrator keamanan. Silakan login kembali.']);
                 }
             }
+
+            if ($user && (bool) ($user->must_change_password ?? false)) {
+                $allowedRoutes = [
+                    'password.force-change.show',
+                    'password.force-change.update',
+                    'logout',
+                    'hub.logout',
+                    'filament.admin.auth.logout',
+                    'filament.desa.auth.logout',
+                ];
+
+                if (! $request->routeIs($allowedRoutes)) {
+                    if ($request->expectsJson()) {
+                        return response()->json([
+                            'message' => 'Anda wajib mengganti password sementara sebelum melanjutkan.',
+                            'redirect' => route('password.force-change.show'),
+                        ], 403);
+                    }
+
+                    return redirect()->route('password.force-change.show')
+                        ->with('warning', 'Demi keamanan akun, silakan buat password baru sebelum melanjutkan.');
+                }
+            }
         }
 
         return $next($request);

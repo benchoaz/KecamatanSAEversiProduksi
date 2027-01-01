@@ -63,6 +63,14 @@
                                     @error('username') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
                                 </div>
                                 <div class="col-md-6">
+                                    <label class="form-label fw-bold">Nomor WhatsApp <small class="text-muted fw-normal">(Opsional)</small></label>
+                                    <input type="text" name="no_hp"
+                                        class="form-control @error('no_hp') is-invalid @enderror"
+                                        value="{{ old('no_hp') }}" placeholder="0812xxxxxxxx / 62812xxxxxxxx">
+                                    <div class="form-text x-small">Digunakan untuk pengiriman kredensial &amp; notifikasi akun.</div>
+                                    @error('no_hp') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                                </div>
+                                <div class="col-md-6">
                                     <label class="form-label fw-bold">Password Awal</label>
                                     <div class="input-group">
                                         <input type="password" name="password" id="password_input" autocomplete="new-password"
@@ -82,7 +90,24 @@
                                             <i class="fas fa-eye"></i>
                                         </button>
                                     </div>
-                                    <div class="form-text x-small">Harap berikan password kepada user secara personal.</div>
+                                </div>
+                                <div class="col-12">
+                                    <div class="p-3 bg-light rounded-3 border d-flex flex-column gap-2">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" name="must_change_password" value="1" id="must_change_password"
+                                                {{ old('must_change_password', '1') ? 'checked' : '' }}>
+                                            <label class="form-check-label small fw-semibold" for="must_change_password">
+                                                Wajib ganti password saat login pertama
+                                            </label>
+                                        </div>
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" name="send_via_whatsapp" value="1" id="send_via_whatsapp"
+                                                {{ old('send_via_whatsapp') ? 'checked' : '' }}>
+                                            <label class="form-check-label small" for="send_via_whatsapp">
+                                                Kirim detail akun ke WhatsApp pengguna (jika nomor WA terisi)
+                                            </label>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -165,13 +190,15 @@
                         </div>
                         <div class="card-body p-0" id="permission_matrix_body">
                             <ul class="nav nav-tabs nav-fill bg-light border-0" id="permissionTabs" role="tablist">
+                                @if(! ($isDelegatedMode ?? false))
                                 <li class="nav-item" role="presentation">
                                     <button class="nav-link active py-3 border-0 rounded-0 fw-semibold" id="kecamatan-tab" data-bs-toggle="tab" data-bs-target="#kecamatan-pane" type="button" role="tab">
                                         <i class="fas fa-city me-1"></i> Dashboard Kecamatan
                                     </button>
                                 </li>
+                                @endif
                                 <li class="nav-item" role="presentation">
-                                    <button class="nav-link py-3 border-0 rounded-0 fw-semibold" id="desa-tab" data-bs-toggle="tab" data-bs-target="#desa-pane" type="button" role="tab">
+                                    <button class="nav-link {{ ($isDelegatedMode ?? false) ? 'active' : '' }} py-3 border-0 rounded-0 fw-semibold" id="desa-tab" data-bs-toggle="tab" data-bs-target="#desa-pane" type="button" role="tab">
                                         <i class="fas fa-house-chimney me-1"></i> Dashboard Desa
                                     </button>
                                 </li>
@@ -179,6 +206,7 @@
                             
                             <div class="tab-content p-4" id="permissionTabsContent">
                                 {{-- Dashboard Kecamatan Pane --}}
+                                @if(! ($isDelegatedMode ?? false))
                                 <div class="tab-pane fade show active" id="kecamatan-pane" role="tabpanel" tabindex="0">
                                     @php
                                         $kecamatanMenus = $menus->where('target_dashboard', 'kecamatan');
@@ -254,10 +282,10 @@
                                         @endif
                                     @endforeach
                                 </div>
-
+                                @endif
 
                                 {{-- Dashboard Desa Pane --}}
-                                <div class="tab-pane fade" id="desa-pane" role="tabpanel" tabindex="0">
+                                <div class="tab-pane fade {{ ($isDelegatedMode ?? false) ? 'show active' : '' }}" id="desa-pane" role="tabpanel" tabindex="0">
                                     <div class="row g-3">
                                         @foreach($menus->where('target_dashboard', 'desa') as $menu)
                                             <div class="col-12">

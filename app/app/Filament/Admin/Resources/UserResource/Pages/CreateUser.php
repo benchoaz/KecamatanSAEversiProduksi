@@ -3,7 +3,9 @@
 namespace App\Filament\Admin\Resources\UserResource\Pages;
 
 use App\Filament\Admin\Resources\UserResource;
+use App\Services\NavigationService;
 use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Validation\ValidationException;
 
 class CreateUser extends CreateRecord
 {
@@ -16,6 +18,16 @@ class CreateUser extends CreateRecord
             abort(403, 'Hanya Super Admin Kabupaten yang dapat menetapkan role super_admin_kabupaten.');
         }
 
+        if (UserResource::isDesaScopedRoleId($data['role_id'] ?? null)) {
+            if (empty($data['desa_id'])) {
+                throw ValidationException::withMessages([
+                    'desa_id' => 'Role tingkat Desa wajib memilih Desa penempatan.',
+                ]);
+            }
+        } else {
+            $data['desa_id'] = null;
+        }
+
         return $data;
     }
 
@@ -25,5 +37,7 @@ class CreateUser extends CreateRecord
         if ($roleName) {
             $this->record->syncRoles([$roleName]);
         }
+
+        app(NavigationService::class)->clearCache($this->record->id);
     }
 }

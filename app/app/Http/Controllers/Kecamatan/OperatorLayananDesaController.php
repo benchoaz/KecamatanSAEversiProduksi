@@ -11,8 +11,9 @@ use App\Models\PublicService;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\DesaConfirmationService;
+use App\Services\UserManagementService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class OperatorLayananDesaController extends Controller
@@ -52,7 +53,7 @@ class OperatorLayananDesaController extends Controller
         ));
     }
 
-    public function store(Request $request, DesaConfirmationService $service)
+    public function store(Request $request, DesaConfirmationService $service, UserManagementService $userManagementService)
     {
         $validated = $request->validate([
             'desa_id' => 'required|exists:desa,id',
@@ -61,8 +62,8 @@ class OperatorLayananDesaController extends Controller
             'whatsapp' => 'required|string|min:9|max:25',
             'is_primary' => 'nullable|boolean',
             'create_account' => 'nullable|boolean',
-            'username' => 'nullable|string|max:60|unique:users,username',
-            'password' => 'nullable|string|min:6|max:100',
+            'username' => 'nullable|string|alpha_dash|max:50|unique:users,username',
+            'password' => 'nullable|string|min:8|max:100',
             'send_otp_now' => 'nullable|boolean',
         ]);
 
@@ -78,45 +79,60 @@ class OperatorLayananDesaController extends Controller
             return redirect()->back()->withErrors(['desa_id' => 'Maksimal '.DesaConfirmationService::MAX_ACTIVE_PER_DESA.' Operator Layanan Desa aktif/menunggu per desa.'])->withInput();
         }
 
-        $userId = null;
-        if ($request->boolean('create_account')) {
-            abort_unless(auth()->user()?->isSuperAdmin(), 403, 'Hanya Super Admin yang dapat membuat akun login Operator Layanan Desa.');
+        $generatedNotice = '';
+        $actor = auth()->user();
 
-            $oldRole = Role::where('name', User::ROLE_OPERATOR_LAYANAN_DESA)
-                ->orWhere('nama_role', User::ROLE_OPERATOR_LAYANAN_DESA)
-                ->first();
-            if ($oldRole) {
-                $username = trim((string) ($validated['username'] ?? '')) ?: 'old_'.Str::slug($validated['nama'], '_').'_'.random_int(10, 99);
-                if (User::where('username', $username)->exists()) {
-                    $username .= '_'.random_int(100, 999);
-                }
-                $plainPass = trim((string) ($validated['password'] ?? '')) ?: Str::random(10);
-                $user = User::create([
-                    'nama_lengkap' => $validated['nama'],
-                    'username' => $username,
-                    'password' => Hash::make($plainPass),
-                    'role_id' => $oldRole->id,
-                    'desa_id' => $validated['desa_id'],
-                    'no_hp' => $waNorm,
-                    'status' => User::STATUS_AKTIF,
-                ]);
-                $user->assignRole(User::ROLE_OPERATOR_LAYANAN_DESA);
-                $userId = $user->id;
-            }
+        if ($request->boolean('create_account')) {
+            abort_unless($actor !== null && $actor->canManageUsers(), 403, 'Hanya Super Admin atau Operator Kecamatan yang dapat membuat akun login Operator Layanan Desa.');
         }
 
-        $operator = DesaServiceOperator::create([
-            'desa_id' => $validated['desa_id'],
-            'user_id' => $userId,
-            'nama' => $validated['nama'],
-            'jabatan' => $validated['jabatan'] ?? 'Operator Layanan Desa',
-            'whatsapp' => $waNorm,
-            'is_primary' => $request->boolean('is_primary'),
-            'status' => DesaServiceOperator::STATUS_MENUNGGU_VERIFIKASI,
-            'created_by' => auth()->id(),
-        ]);
+        $operator = DB::transaction(function () use ($request, $validated, $waNorm, $actor, $userManagementService, &$generatedNotice) {
+            $userId = null;
 
-        $flash = "Operator Layanan Desa {$operator->nama} berhasil ditambahkan.";
+            if ($request->boolean('create_account')) {
+                $oldRole = Role::where('name', User::ROLE_OPERATOR_LAYANAN_DESA)->first();
+                if ($oldRole) {
+                    $username = trim((string) ($validated['username'] ?? '')) ?: 'old_'.Str::slug($validated['nama'], '_').'_'.random_int(10, 99);
+                    if (User::where('username', $username)->exists()) {
+                        $username .= '_'.random_int(100, 999);
+                    }
+
+                    $providedPassword = trim((string) ($validated['password'] ?? ''));
+                    $plainPass = $providedPassword !== '' ? $providedPassword : $userManagementService->generateStrongPassword(12);
+
+                    $created = $userManagementService->createUser($actor, [
+                        'nama_lengkap' => $validated['nama'],
+                        'username' => $username,
+                        'password' => $plainPass,
+                        'role_id' => $oldRole->id,
+                        'desa_id' => $validated['desa_id'],
+                        'no_hp' => $waNorm,
+                        'status' => User::STATUS_AKTIF,
+                        'must_change_password' => true,
+                    ]);
+                    $userId = $created['user']->id;
+
+                    if ($providedPassword === '') {
+                        $generatedNotice = " Akun login dibuat (username: {$username}, password sementara: {$plainPass} — catat sekarang, wajib diganti saat login pertama).";
+                    } else {
+                        $generatedNotice = " Akun login dibuat (username: {$username}, wajib ganti password saat login pertama).";
+                    }
+                }
+            }
+
+            return DesaServiceOperator::create([
+                'desa_id' => $validated['desa_id'],
+                'user_id' => $userId,
+                'nama' => $validated['nama'],
+                'jabatan' => $validated['jabatan'] ?? 'Operator Layanan Desa',
+                'whatsapp' => $waNorm,
+                'is_primary' => $request->boolean('is_primary'),
+                'status' => DesaServiceOperator::STATUS_MENUNGGU_VERIFIKASI,
+                'created_by' => auth()->id(),
+            ]);
+        });
+
+        $flash = "Operator Layanan Desa {$operator->nama} berhasil ditambahkan.".$generatedNotice;
         if ($request->boolean('send_otp_now')) {
             $otpRes = $service->sendOtp($operator);
             $flash .= ' '.$otpRes['message'];

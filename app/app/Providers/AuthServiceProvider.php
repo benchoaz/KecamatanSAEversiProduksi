@@ -27,9 +27,14 @@ class AuthServiceProvider extends ServiceProvider
     {
         $this->registerPolicies();
 
-        // Implicitly grant "Super Admin" role all permissions
-        // This ensures the Super Admin is never locked out of dynamic menus or actions.
-        Gate::before(function ($user, $ability) {
+        // Implicitly grant "Super Admin" role all permissions except UserPolicy checks,
+        // which enforce self-protection, core 'admin' protection, kabupaten hierarchy, and permanent delete rules.
+        Gate::before(function ($user, $ability, array $arguments = []) {
+            $target = $arguments[0] ?? null;
+            if ($target === User::class || $target instanceof User) {
+                return null;
+            }
+
             return $user->hasRole('Super Admin') ? true : null;
         });
     }

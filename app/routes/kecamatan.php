@@ -236,10 +236,18 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         Route::get('/export', [LaporanController::class, 'export'])->name('export');
     });
 
-    // Pengaturan Sensitif & Manajemen Pengguna (KHUSUS Super Admin)
-    Route::middleware(['role:Super Admin'])->group(function () {
+    // Manajemen Pengguna (Akses: Super Admin penuh, Operator Kecamatan hanya akun tingkat Desa)
+    Route::middleware(['role:Super Admin,Operator Kecamatan'])->group(function () {
         Route::resource('users', UserManagementController::class)->except(['show']);
+        Route::patch('/users/{user}/toggle-status', [UserManagementController::class, 'toggleStatus'])->name('users.toggle-status');
+        Route::post('/users/{user}/force-logout', [UserManagementController::class, 'forceLogout'])->name('users.force-logout');
+        Route::post('/users/{user}/reset-password', [UserManagementController::class, 'resetPassword'])->name('users.reset-password');
+        Route::delete('/users/{user}/permanent', [UserManagementController::class, 'destroyPermanent'])->name('users.destroy-permanent');
+        Route::get('/users/{user}/audit-logs', [UserManagementController::class, 'auditLogs'])->name('users.audit-logs');
+    });
 
+    // Pengaturan Sensitif (KHUSUS Super Admin)
+    Route::middleware(['role:Super Admin'])->group(function () {
         Route::get('/settings/profile', [ApplicationProfileController::class, 'index'])->name('settings.profile');
         Route::put('/settings/profile', [ApplicationProfileController::class, 'update'])->name('settings.profile.update');
         Route::post('/settings/ai/test', [ApplicationProfileController::class, 'testApiKey'])->name('settings.ai.test');

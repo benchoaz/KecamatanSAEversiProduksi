@@ -3,46 +3,65 @@
 namespace App\Policies;
 
 use App\Models\User;
+use App\Services\UserManagementService;
 
 class UserPolicy
 {
-    private function isSuperAdmin(User $user): bool
-    {
-        return $user->isSuperAdmin()
-            || $user->username === 'admin'
-            || $user->hasRole('super_admin_kabupaten');
-    }
-
-    private function isKabupatenSuperAdmin(User $user): bool
-    {
-        $roleName = strtolower(trim((string) ($user->role?->name ?? '')));
-
-        return $roleName === 'super_admin_kabupaten'
-            || $user->hasRole('super_admin_kabupaten');
-    }
+    public function __construct(
+        private readonly UserManagementService $userManagementService
+    ) {}
 
     public function viewAny(User $user): bool
     {
-        return $this->isSuperAdmin($user);
+        return $user->canManageUsers();
     }
 
     public function view(User $user, User $target): bool
     {
-        return $this->isSuperAdmin($user);
+        return $this->userManagementService->canManageTarget($user, $target);
     }
 
     public function create(User $user): bool
     {
-        return $this->isSuperAdmin($user);
+        return $user->canManageUsers();
     }
 
     public function update(User $user, User $target): bool
     {
-        if (! $this->isSuperAdmin($user)) {
+        return $this->userManagementService->canManageTarget($user, $target);
+    }
+
+    public function toggleStatus(User $user, User $target): bool
+    {
+        if (! $this->userManagementService->canManageTarget($user, $target)) {
             return false;
         }
 
-        if ($this->isKabupatenSuperAdmin($target) && ! $this->isKabupatenSuperAdmin($user)) {
+        return $user->id !== $target->id && $target->username !== 'admin';
+    }
+
+    public function forceLogout(User $user, User $target): bool
+    {
+        if (! $this->userManagementService->canManageTarget($user, $target)) {
+            return false;
+        }
+
+        return $user->id !== $target->id;
+    }
+
+    public function resetPassword(User $user, User $target): bool
+    {
+        if (! $this->userManagementService->canManageTarget($user, $target)) {
+            return false;
+        }
+
+        if ($user->id === $target->id) {
+            return false;
+        }
+
+        if ($target->username === 'admin'
+            && $user->username !== 'admin'
+            && ! $user->isKabupatenSuperAdmin()) {
             return false;
         }
 
@@ -51,7 +70,7 @@ class UserPolicy
 
     public function delete(User $user, User $target): bool
     {
-        if (! $this->isSuperAdmin($user)) {
+        if (! $user->isCoreSuperAdmin()) {
             return false;
         }
 
@@ -59,15 +78,20 @@ class UserPolicy
             return false;
         }
 
-        if ($this->isKabupatenSuperAdmin($target) && ! $this->isKabupatenSuperAdmin($user)) {
+        if ($target->isKabupatenSuperAdmin() && ! $user->isKabupatenSuperAdmin()) {
             return false;
         }
 
         return true;
     }
 
+    public function permanentDelete(User $user, User $target): bool
+    {
+        return $this->userManagementService->canPermanentlyDelete($user, $target);
+    }
+
     public function deleteAny(User $user): bool
     {
-        return $this->isSuperAdmin($user);
+        return $user->isCoreSuperAdmin();
     }
 }

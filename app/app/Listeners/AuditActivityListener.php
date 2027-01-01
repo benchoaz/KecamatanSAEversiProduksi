@@ -19,9 +19,13 @@ class AuditActivityListener
             request()->session()->put('login_at', now()->timestamp);
         }
 
+        if ($user instanceof User) {
+            $user->forceFill(['last_login' => now()])->saveQuietly();
+        }
+
         AuditLog::create([
             'user_id' => $user->id,
-            'domain' => $user->role ? (str_contains(strtolower($user->role->nama_role), 'desa') ? 'desa' : 'kecamatan') : 'kecamatan',
+            'domain' => $user->role ? (str_contains(strtolower((string) ($user->role->nama_role ?? '')), 'desa') ? 'desa' : 'kecamatan') : 'kecamatan',
             'action' => 'login',
             'table_name' => 'users',
             'record_id' => $user->id,
@@ -41,7 +45,7 @@ class AuditActivityListener
 
         AuditLog::create([
             'user_id' => $user->id,
-            'domain' => $user->role ? (str_contains(strtolower($user->role->nama_role), 'desa') ? 'desa' : 'kecamatan') : 'kecamatan',
+            'domain' => $user->role ? (str_contains(strtolower((string) ($user->role->nama_role ?? '')), 'desa') ? 'desa' : 'kecamatan') : 'kecamatan',
             'action' => 'logout',
             'table_name' => 'users',
             'record_id' => $user->id,

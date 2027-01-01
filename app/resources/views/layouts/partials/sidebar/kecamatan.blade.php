@@ -337,11 +337,12 @@
         @endif
 
         {{-- 6. SISTEM & PENGATURAN --}}
-        @if($canAny(['view_users', 'view_master_desa', 'view_geospasial', 'view_settings_profile', 'view_settings_features', 'view_settings_backup', 'view_audit_logs']))
+        @php $canManageUsers = $user && $user->canManageUsers(); @endphp
+        @if($canManageUsers || $canAny(['view_users', 'view_master_desa', 'view_geospasial', 'view_settings_profile', 'view_settings_features', 'view_settings_backup', 'view_audit_logs']))
         <div class="nav-section">
             <span class="nav-section-title text-slate-500 fw-black opacity-100" style="letter-spacing: 1px;">SISTEM & PENGATURAN</span>
             <ul class="nav-menu">
-                @if($can('view_users'))
+                @if($canManageUsers || $can('view_users'))
                 <li class="nav-item">
                     <a href="{{ route('kecamatan.users.index') }}"
                         class="nav-link {{ request()->is('kecamatan/users*') ? 'active' : '' }}">
