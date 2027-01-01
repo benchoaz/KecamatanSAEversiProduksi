@@ -5,6 +5,7 @@ namespace App\Filament\Admin\Resources;
 use App\Filament\Admin\Resources\RekomendasiPencairanDdResource\Pages;
 use App\Models\DokumenPencairanDesa;
 use App\Models\RekomendasiPencairanDd;
+use App\Models\User;
 use App\Services\EvaluasiPencairanService;
 use Filament\Actions;
 use Filament\Forms;
@@ -16,6 +17,7 @@ use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 class RekomendasiPencairanDdResource extends Resource
 {
@@ -29,9 +31,56 @@ class RekomendasiPencairanDdResource extends Resource
 
     protected static ?int $navigationSort = -4;
 
+    public static function isValidator(?User $user): bool
+    {
+        return (bool) ($user && (
+            $user->isSuperAdmin()
+            || $user->isOperatorKecamatan()
+            || $user->isVerifikator()
+        ));
+    }
+
     public static function canViewAny(): bool
     {
-        return auth()->check();
+        $user = auth()->user();
+
+        return self::isValidator($user)
+            || (bool) ($user && $user->isOperatorDesa() && $user->desa_id !== null);
+    }
+
+    public static function canCreate(): bool
+    {
+        return self::canViewAny();
+    }
+
+    public static function canView(Model $record): bool
+    {
+        $user = auth()->user();
+        if (self::isValidator($user)) {
+            return true;
+        }
+
+        return (bool) ($user
+            && $user->isOperatorDesa()
+            && $user->desa_id !== null
+            && (int) $record->desa_id === (int) $user->desa_id);
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        return self::isValidator(auth()->user());
+    }
+
+    public static function canDelete(Model $record): bool
+    {
+        $user = auth()->user();
+
+        return (bool) ($user && ($user->isSuperAdmin() || $user->isOperatorKecamatan()));
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return self::canDelete(new RekomendasiPencairanDd);
     }
 
     public static function getEloquentQuery(): Builder
@@ -49,7 +98,8 @@ class RekomendasiPencairanDdResource extends Resource
     public static function form(Schema $schema): Schema
     {
         $user = auth()->user();
-        $isDesa = $user?->desa_id !== null;
+        $isValidator = self::isValidator($user);
+        $isDesa = ! $isValidator;
 
         return $schema
             ->components([
@@ -123,7 +173,8 @@ class RekomendasiPencairanDdResource extends Resource
     public static function table(Table $table): Table
     {
         $user = auth()->user();
-        $isDesa = $user?->desa_id !== null;
+        $isValidator = self::isValidator($user);
+        $isDesa = ! $isValidator;
 
         return $table
             ->columns([

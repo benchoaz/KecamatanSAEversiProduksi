@@ -102,7 +102,7 @@ class ApiTokenMiddleware
 
         // Legacy fallback tokens (backward compatibility for active WhatsApp/n8n workflows)
         // Deprecated: migrasikan ke ApiToken database ter-hash, lalu set ALLOW_LEGACY_API_TOKENS=false.
-        if (config('services.api_tokens.allow_legacy', true)) {
+        if (config('services.api_tokens.allow_legacy', false)) {
             $legacySource = $this->matchLegacyTokenSource((string) $token);
 
             if ($legacySource !== null) {
@@ -123,6 +123,22 @@ class ApiTokenMiddleware
                 }
 
                 RateLimiter::hit($rateKey, 60);
+
+                $legacyAllowedAbilities = [
+                    'env_whatsapp' => ['umkm-read', 'faq-read', 'owner-verify', 'owner-toggle'],
+                    'db_n8n' => ['umkm-read', 'faq-read', 'owner-verify', 'owner-toggle'],
+                    'env_dashboard' => ['umkm-read', 'faq-read', 'stats-read'],
+                ];
+                if ($ability !== null && ! in_array($ability, $legacyAllowedAbilities[$legacySource] ?? [], true)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Forbidden. Legacy token lacks required ability: '.$ability,
+                        'error' => [
+                            'code' => 'FORBIDDEN_SCOPE',
+                            'message' => "Kunci akses legacy tidak memiliki izin '{$ability}'.",
+                        ],
+                    ], 403);
+                }
 
                 Log::warning('Deprecated legacy API token used', [
                     'source' => $legacySource,

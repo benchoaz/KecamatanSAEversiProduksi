@@ -20,17 +20,28 @@
                     class="bg-white rounded-[2.5rem] shadow-2xl shadow-slate-200/50 border border-slate-100 overflow-hidden">
                     <div class="p-8">
                         <div class="space-y-6">
-                            <!-- Step 1: Click WA Link -->
+                            <!-- Step 1: Info Pengiriman OTP Out-of-Band -->
                             <div class="bg-teal-50/50 p-6 rounded-3xl border border-teal-100 text-center">
-                                <h3 class="text-xs font-black text-teal-800 uppercase tracking-widest mb-4">Langkah 1: Kirim
-                                    Pesan WA</h3>
-                                <a href="{{ $waUrl }}" target="_blank" onclick="showOtpInput()"
-                                    class="inline-flex items-center gap-2 bg-[#25D366] hover:bg-[#128C7E] text-white font-black px-6 py-4 rounded-2xl shadow-lg transition-all transform hover:-translate-y-1 active:scale-95">
-                                    <i class="fab fa-whatsapp text-lg"></i>
-                                    <span>Verifikasi via WhatsApp</span>
-                                </a>
+                                <h3 class="text-xs font-black text-teal-800 uppercase tracking-widest mb-3">Langkah 1: Cek Pesan WhatsApp Anda</h3>
+                                @if(!empty($otpSent))
+                                    <p class="text-xs text-slate-600 font-medium leading-relaxed mb-4">
+                                        Kode verifikasi 6 karakter telah dikirim ke nomor WhatsApp terdaftar
+                                        <strong class="text-slate-800">{{ $maskedPhone }}</strong>.
+                                    </p>
+                                @else
+                                    <p class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-2xl p-3 font-medium leading-relaxed mb-4">
+                                        Layanan pengiriman OTP WhatsApp otomatis sedang sibuk/offline. Silakan hubungi petugas kecamatan untuk verifikasi manual toko Anda.
+                                    </p>
+                                @endif
+                                @if($waUrl !== '#')
+                                    <a href="{{ $waUrl }}" target="_blank" rel="noopener noreferrer"
+                                        class="inline-flex items-center gap-2 bg-[#25D366] hover:bg-[#128C7E] text-white font-black text-xs px-5 py-3 rounded-2xl shadow-lg transition-all transform hover:-translate-y-0.5 active:scale-95">
+                                        <i class="fab fa-whatsapp text-base"></i>
+                                        <span>Hubungi Petugas Verifikasi</span>
+                                    </a>
+                                @endif
                                 <p class="text-[10px] text-teal-600 font-bold mt-4 uppercase tracking-tighter">GRATIS •
-                                    TANPA BIAYA • TANPA TELEPON</p>
+                                    AMAN • TANPA BIAYA</p>
                             </div>
 
                             <!-- Step 2: Input OTP (Initially Hidden or Focused) -->
@@ -60,7 +71,7 @@
                     <div class="pt-4 border-t border-slate-200">
                         <p class="text-[9px] text-slate-400 font-medium">
                             Masa berlaku kode: <span
-                                class="text-slate-600 font-black">{{ $verification->expired_at->diffForHumans() }}</span>
+                                class="text-slate-600 font-black">{{ $expiresAt->diffForHumans() }}</span>
                         </p>
                     </div>
                 </div>

@@ -13,6 +13,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 
 class AnnouncementResource extends Resource
 {
@@ -25,6 +26,31 @@ class AnnouncementResource extends Resource
         $user = auth()->user();
 
         return (bool) ($user && ($user->isSuperAdmin() || $user->isOperatorKecamatan()));
+    }
+
+    public static function canView(Model $record): bool
+    {
+        return self::canViewAny();
+    }
+
+    public static function canCreate(): bool
+    {
+        return self::canViewAny();
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        return self::canViewAny();
+    }
+
+    public static function canDelete(Model $record): bool
+    {
+        return self::canViewAny();
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return self::canViewAny();
     }
 
     public static function form(Schema $schema): Schema

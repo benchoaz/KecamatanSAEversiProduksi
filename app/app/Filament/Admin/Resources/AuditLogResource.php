@@ -11,6 +11,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 
 class AuditLogResource extends Resource
 {
@@ -42,6 +43,11 @@ class AuditLogResource extends Resource
     }
 
     public static function canViewAny(): bool
+    {
+        return (bool) auth()->user()?->isSuperAdmin();
+    }
+
+    public static function canView(Model $record): bool
     {
         return (bool) auth()->user()?->isSuperAdmin();
     }

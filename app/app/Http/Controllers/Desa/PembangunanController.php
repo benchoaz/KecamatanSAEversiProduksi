@@ -228,6 +228,10 @@ class PembangunanController extends Controller
     {
         $item = PembangunanDesa::where('desa_id', auth()->user()->desa_id)->findOrFail($id);
 
+        if (! in_array($item->status_laporan, ['Draft', 'Dikembalikan'], true)) {
+            abort(403, 'Laporan yang sudah dikirim tidak dapat diubah.');
+        }
+
         $validated = $request->validate([
             'nama_kegiatan' => 'required|string|max:255',
             'lokasi' => 'required|string|max:255',

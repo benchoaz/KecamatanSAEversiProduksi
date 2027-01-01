@@ -4,6 +4,7 @@ namespace App\Filament\Admin\Resources;
 
 use App\Filament\Admin\Resources\DokumenPencairanDesaResource\Pages;
 use App\Models\DokumenPencairanDesa;
+use App\Models\User;
 use Filament\Actions;
 use Filament\Forms;
 use Filament\Resources\Resource;
@@ -11,6 +12,7 @@ use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 class DokumenPencairanDesaResource extends Resource
 {
@@ -24,9 +26,56 @@ class DokumenPencairanDesaResource extends Resource
 
     protected static ?int $navigationSort = -5;
 
+    public static function isKecamatanAllowed(?User $user): bool
+    {
+        return (bool) ($user && (
+            $user->isSuperAdmin()
+            || $user->isOperatorKecamatan()
+            || $user->isVerifikator()
+        ));
+    }
+
     public static function canViewAny(): bool
     {
-        return auth()->check(); // Allowing all authenticated users for now, and filtering logic handles individual access
+        $user = auth()->user();
+
+        return self::isKecamatanAllowed($user)
+            || (bool) ($user && $user->isOperatorDesa() && $user->desa_id !== null);
+    }
+
+    public static function canCreate(): bool
+    {
+        return self::canViewAny();
+    }
+
+    public static function canView(Model $record): bool
+    {
+        $user = auth()->user();
+        if (self::isKecamatanAllowed($user)) {
+            return true;
+        }
+
+        return (bool) ($user
+            && $user->isOperatorDesa()
+            && $user->desa_id !== null
+            && (int) $record->desa_id === (int) $user->desa_id);
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        return self::canView($record);
+    }
+
+    public static function canDelete(Model $record): bool
+    {
+        return self::canView($record);
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        $user = auth()->user();
+
+        return (bool) ($user && ($user->isSuperAdmin() || $user->isOperatorKecamatan()));
     }
 
     public static function getEloquentQuery(): Builder

@@ -11,6 +11,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 
 class PelayananFaqResource extends Resource
 {
@@ -22,7 +23,32 @@ class PelayananFaqResource extends Resource
     {
         $user = auth()->user();
 
-        return (bool) ($user && ($user->isSuperAdmin() || $user->isOperatorKecamatan()));
+        return (bool) ($user && ($user->isSuperAdmin() || $user->isOperatorKecamatan() || $user->isAdminPelayanan()));
+    }
+
+    public static function canView(Model $record): bool
+    {
+        return self::canViewAny();
+    }
+
+    public static function canCreate(): bool
+    {
+        return self::canViewAny();
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        return self::canViewAny();
+    }
+
+    public static function canDelete(Model $record): bool
+    {
+        return self::canViewAny();
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return self::canViewAny();
     }
 
     public static function form(Schema $schema): Schema

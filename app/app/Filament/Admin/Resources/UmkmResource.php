@@ -7,6 +7,7 @@ use App\Filament\Admin\Resources\UmkmResource\RelationManagers;
 use App\Models\Desa;
 use App\Models\Umkm;
 use App\Models\UmkmAdminLog;
+use App\Models\User;
 use Filament\Actions;
 use Filament\Forms;
 use Filament\Resources\Resource;
@@ -15,12 +16,61 @@ use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 class UmkmResource extends Resource
 {
+    public static function isUmkmManager(?User $user): bool
+    {
+        return (bool) ($user && (
+            $user->isSuperAdmin()
+            || $user->isOperatorKecamatan()
+            || $user->hasRole(User::ROLE_UMKM_ADMIN)
+        ));
+    }
+
     public static function canViewAny(): bool
     {
-        return auth()->check();
+        $user = auth()->user();
+
+        return self::isUmkmManager($user)
+            || (bool) ($user && $user->isOperatorDesa() && $user->desa_id !== null);
+    }
+
+    public static function canCreate(): bool
+    {
+        return self::canViewAny();
+    }
+
+    public static function canView(Model $record): bool
+    {
+        $user = auth()->user();
+        if (self::isUmkmManager($user)) {
+            return true;
+        }
+
+        if ($user && $user->isOperatorDesa() && $user->desa_id !== null) {
+            $namaDesa = (string) ($user->desa?->nama_desa ?? '');
+
+            return $namaDesa !== '' && strcasecmp(trim((string) $record->desa), trim($namaDesa)) === 0;
+        }
+
+        return false;
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        return self::canView($record);
+    }
+
+    public static function canDelete(Model $record): bool
+    {
+        return self::canView($record);
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return self::isUmkmManager(auth()->user());
     }
 
     public static function getEloquentQuery(): Builder
@@ -100,9 +150,6 @@ class UmkmResource extends Resource
                             ->disk('public')
                             ->maxSize(5120)
                             ->directory('umkm/usaha'),
-                        Forms\Components\TextInput::make('manage_token')
-                            ->disabled()
-                            ->label('Token Kelola (Secret)'),
                     ])->columns(2),
             ]);
     }

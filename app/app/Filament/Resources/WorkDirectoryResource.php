@@ -11,6 +11,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 
 class WorkDirectoryResource extends Resource
 {
@@ -23,9 +24,34 @@ class WorkDirectoryResource extends Resource
             return false;
         }
 
-        $role = $user->role->nama_role ?? '';
+        return $user->isSuperAdmin()
+            || $user->isOperatorKecamatan()
+            || $user->hasRole('umkm_admin');
+    }
 
-        return in_array($role, ['Super Admin', 'Operator Kecamatan', 'umkm_admin']);
+    public static function canView(Model $record): bool
+    {
+        return static::canViewAny();
+    }
+
+    public static function canCreate(): bool
+    {
+        return static::canViewAny();
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        return static::canViewAny();
+    }
+
+    public static function canDelete(Model $record): bool
+    {
+        return static::canViewAny();
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return static::canViewAny();
     }
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-briefcase';

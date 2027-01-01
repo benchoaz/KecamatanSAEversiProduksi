@@ -10,6 +10,16 @@ class EditDokumenPencairanDesa extends EditRecord
 {
     protected static string $resource = DokumenPencairanDesaResource::class;
 
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        $user = auth()->user();
+        if ($user?->desa_id !== null) {
+            $data['desa_id'] = $user->desa_id;
+        }
+
+        return $data;
+    }
+
     protected function getHeaderActions(): array
     {
         return [

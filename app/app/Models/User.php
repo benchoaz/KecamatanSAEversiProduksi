@@ -22,6 +22,10 @@ class User extends Authenticatable implements FilamentUser, HasName
      */
     public function canAccessPanel(Panel $panel): bool
     {
+        if (strtolower((string) ($this->status ?? self::STATUS_AKTIF)) !== self::STATUS_AKTIF) {
+            return false;
+        }
+
         if ($panel->getId() === 'admin') {
             return $this->isSuperAdmin() ||
                    $this->isOperatorKecamatan() ||

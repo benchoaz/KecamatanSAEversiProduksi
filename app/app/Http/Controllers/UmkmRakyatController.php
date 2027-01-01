@@ -11,10 +11,12 @@ use App\Models\UmkmVerification;
 use App\Models\WahaN8nSetting;
 use App\Services\WhatsApp\AiManagerDispatcher;
 use App\Services\WhatsApp\WhatsAppManager;
+use App\Support\PhoneNormalizer;
 use App\Traits\ImageOptimizer;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
 class UmkmRakyatController extends Controller
@@ -91,7 +93,7 @@ class UmkmRakyatController extends Controller
 
         $umkm->save();
 
-        // Generate OTP
+        // Generate OTP and deliver out-of-band to the registered WhatsApp number
         $otp = strtoupper(Str::random(6));
         UmkmVerification::create([
             'umkm_id' => $umkm->id,
@@ -99,6 +101,29 @@ class UmkmRakyatController extends Controller
             'expired_at' => Carbon::now()->addMinutes(15),
             'is_verified' => false,
         ]);
+
+        $otpSent = false;
+        try {
+            $wahaSettings = WahaN8nSetting::getSettings();
+            if ($wahaSettings && $wahaSettings->isBotOperational()) {
+                $targetPhone = PhoneNormalizer::toIndonesian($umkm->no_wa);
+                if ($targetPhone !== '') {
+                    $regionName = appProfile()->full_region_name ?? 'Kecamatan';
+                    $otpMessage = "🔐 *KODE VERIFIKASI UMKM*\n\n"
+                        ."Halo *{$umkm->nama_pemilik}*,\n"
+                        ."Kode OTP verifikasi untuk toko *{$umkm->nama_usaha}* di portal {$regionName} adalah:\n\n"
+                        ."*{$otp}*\n\n"
+                        ."• Berlaku selama 15 menit.\n"
+                        .'• Jangan bagikan kode ini kepada siapa pun.';
+                    $otpSent = (bool) app(WhatsAppManager::class)->send($targetPhone, $otpMessage);
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[UmkmRakyat] Gagal kirim OTP WhatsApp', [
+                'umkm_id' => $umkm->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
 
         // Create Public Service entry for Inbox
         PublicService::create([
@@ -130,7 +155,10 @@ class UmkmRakyatController extends Controller
         } catch (\Throwable) {
         }
 
-        session(['pending_umkm_id' => $umkm->id]);
+        session([
+            'pending_umkm_id' => $umkm->id,
+            'pending_umkm_otp_sent' => $otpSent,
+        ]);
 
         return redirect()->route('umkm_rakyat.verify_step', $umkm->id);
     }
@@ -143,41 +171,67 @@ class UmkmRakyatController extends Controller
             abort(403, 'Akses halaman verifikasi tidak valid. Silakan daftar ulang atau masuk melalui Portal Warga.');
         }
 
-        $verification = $umkm->verifications()->where('is_verified', false)->latest()->first();
+        $verification = $umkm->verifications()
+            ->where('is_verified', false)
+            ->latest()
+            ->first();
 
         if (! $verification) {
             return redirect()->route('umkm_rakyat.index');
         }
 
-        // WhatsApp Link generation
-        $adminWa = appProfile()->whatsapp_complaint ?? appProfile()->phone ?? '6282121212121';
-
-        // Normalize admin number (remove non-digits, fix 0 to 62)
-        $adminWa = preg_replace('/[^0-9]/', '', $adminWa);
+        // Plain support WhatsApp link — NEVER embed the secret OTP inside HTML/URLs
+        $adminWa = appProfile()->whatsapp_complaint ?? appProfile()->phone ?? '';
+        $adminWa = preg_replace('/[^0-9]/', '', (string) $adminWa) ?? '';
         if (str_starts_with($adminWa, '0')) {
             $adminWa = '62'.substr($adminWa, 1);
         }
 
-        $text = 'VERIFIKASI UMKM '.$verification->kode_verifikasi;
-        $waUrl = "https://wa.me/{$adminWa}?text=".urlencode($text);
+        $supportText = "Halo Admin, saya membutuhkan bantuan verifikasi pendaftaran UMKM {$umkm->nama_usaha}.";
+        $waUrl = $adminWa !== ''
+            ? "https://wa.me/{$adminWa}?text=".urlencode($supportText)
+            : '#';
 
-        return view('public.umkm_rakyat.verify', compact('umkm', 'verification', 'waUrl'));
+        $maskedPhone = $this->maskPhone((string) $umkm->no_wa);
+        $otpSent = (bool) session('pending_umkm_otp_sent', false);
+        $expiresAt = $verification->expired_at;
+
+        return view('public.umkm_rakyat.verify', compact('umkm', 'expiresAt', 'waUrl', 'maskedPhone', 'otpSent'));
     }
 
     public function processVerify(Request $request, $id)
     {
-        $request->validate(['otp' => 'required|string']);
+        $request->validate(['otp' => 'required|string|size:6']);
 
         $umkm = Umkm::findOrFail($id);
+
+        if (session('pending_umkm_id') !== $umkm->id && ! auth()->check()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Sesi verifikasi tidak valid. Silakan daftar ulang atau masuk melalui Portal Warga.',
+            ], 403);
+        }
+
+        $rateKey = 'umkm_verify_otp:'.$umkm->id;
+        if (RateLimiter::tooManyAttempts($rateKey, 5)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Terlalu banyak percobaan OTP. Silakan tunggu beberapa menit lalu coba lagi.',
+            ], 429);
+        }
+
         $verification = $umkm->verifications()
-            ->where('kode_verifikasi', strtoupper($request->otp))
             ->where('is_verified', false)
             ->where('expired_at', '>', Carbon::now())
+            ->latest()
             ->first();
 
-        if ($verification) {
+        $inputOtp = strtoupper(trim((string) $request->input('otp')));
+        if ($verification && hash_equals(strtoupper((string) $verification->kode_verifikasi), $inputOtp)) {
+            RateLimiter::clear($rateKey);
             $verification->update(['is_verified' => true]);
             $umkm->update(['status' => Umkm::STATUS_AKTIF]);
+            session()->forget(['pending_umkm_id', 'pending_umkm_otp_sent']);
 
             UmkmAdminLog::create([
                 'umkm_id' => $umkm->id,
@@ -193,10 +247,25 @@ class UmkmRakyatController extends Controller
             ]);
         }
 
+        RateLimiter::hit($rateKey, 600);
+
         return response()->json([
             'success' => false,
             'message' => 'Kode OTP tidak valid atau sudah kedaluwarsa.',
         ], 422);
+    }
+
+    private function maskPhone(string $phone): string
+    {
+        $digits = preg_replace('/[^0-9]/', '', $phone) ?? '';
+        if (strlen($digits) <= 4) {
+            return str_repeat('x', strlen($digits));
+        }
+        if (strlen($digits) < 10) {
+            return substr($digits, 0, 2).'xxxx'.substr($digits, -2);
+        }
+
+        return substr($digits, 0, 4).'xxxx'.substr($digits, -3);
     }
 
     public function show($slug)
@@ -247,7 +316,6 @@ class UmkmRakyatController extends Controller
             'nama_usaha' => 'required|string|max:255',
             'nama_pemilik' => 'required|string|max:255',
             'nik' => 'required|string|digits:16',
-            'no_wa' => 'required|string|max:20',
             'desa' => 'required|string',
             'patokan_lokasi' => 'nullable|string|max:255',
             'jenis_usaha' => 'required|string',
@@ -258,11 +326,11 @@ class UmkmRakyatController extends Controller
             'tiktok_url' => 'nullable|active_url',
         ]);
 
+        // no_wa is intentionally immutable from self-service settings to prevent hijacking/reassigning to another citizen's WA number
         $data = $request->only([
             'nama_usaha',
             'nama_pemilik',
             'nik',
-            'no_wa',
             'desa',
             'patokan_lokasi',
             'jenis_usaha',

@@ -53,8 +53,9 @@
                             <label
                                 class="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 px-1">WhatsApp
                                 (Order)</label>
-                            <input type="text" name="no_wa" value="{{ $umkm->no_wa }}" required
-                                class="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl px-6 py-4 text-sm font-semibold text-slate-700 focus:bg-white focus:border-sky-500/20 focus:ring-4 focus:ring-sky-500/10 transition-all outline-none">
+                            <input type="text" value="{{ $umkm->no_wa }}" readonly disabled
+                                class="w-full bg-slate-100 border-2 border-slate-100 rounded-2xl px-6 py-4 text-sm font-semibold text-slate-500 cursor-not-allowed outline-none">
+                            <p class="text-[11px] text-slate-400 mt-1.5 px-1">Demi keamanan akun, perubahan nomor WhatsApp terdaftar hanya dapat dilakukan melalui petugas kecamatan.</p>
                         </div>
                         <div>
                             <label
