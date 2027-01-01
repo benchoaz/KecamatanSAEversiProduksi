@@ -638,6 +638,10 @@ class PublicServiceController extends Controller
 
         $service = PublicService::where('uuid', $uuid)->firstOrFail();
 
+        if ($service->status !== PublicService::STATUS_SELESAI) {
+            return response()->json(['message' => 'Penilaian hanya dapat diberikan setelah layanan berstatus selesai.'], 422);
+        }
+
         // Prevent double feedback
         if ($service->feedback_at) {
             return response()->json(['message' => 'Anda sudah memberikan penilaian untuk layanan ini.'], 422);

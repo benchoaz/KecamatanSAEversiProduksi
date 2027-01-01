@@ -78,8 +78,8 @@ Route::prefix('umkm-rakyat')->name('umkm_rakyat.')->group(function () {
         return redirect()->route('portal_warga.login');
     })->name('send_access');
 
-    // Dasbor Pemilik UMKM (Menggunakan Token + Rate Limit)
-    Route::middleware('throttle:30,1')->prefix('{token}/manage')->name('manage')->group(function () {
+    // Dasbor Pemilik UMKM (Menggunakan Token + Sesi Portal Warga + Rate Limit)
+    Route::middleware(['throttle:30,1', 'umkm.seller.access'])->prefix('{token}/manage')->name('manage')->group(function () {
         Route::get('/', [UmkmRakyatController::class, 'manage']);
 
         // Produk

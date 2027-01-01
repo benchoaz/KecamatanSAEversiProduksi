@@ -8,6 +8,7 @@ use App\Http\Middleware\CheckPermission;
 use App\Http\Middleware\CheckRole;
 use App\Http\Middleware\EncryptCookies;
 use App\Http\Middleware\EnsureHubTablesExist;
+use App\Http\Middleware\EnsureUmkmSellerAccess;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\Hub\HubAdminMiddleware;
@@ -107,5 +108,6 @@ class Kernel extends HttpKernel
         'hub.admin' => HubAdminMiddleware::class,
         'hub.ready' => EnsureHubTablesExist::class,
         'public.lockdown' => PublicLockdownMiddleware::class,
+        'umkm.seller.access' => EnsureUmkmSellerAccess::class,
     ];
 }

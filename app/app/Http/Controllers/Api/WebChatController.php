@@ -48,7 +48,7 @@ class WebChatController extends Controller
         $startedAt = microtime(true);
 
         // 0. Conversational Form Assistant di Chat Web (pengaduan langsung & rangkuman pendaftaran UMKM/Jasa -> form web)
-        $formResult = $this->webChatFormHandler->tryHandle($sessionId, $message);
+        $formResult = $this->webChatFormHandler->tryHandle($sessionId, $message, $ipHash);
         if ($formResult !== null && ! empty($formResult['reply'])) {
             $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
 

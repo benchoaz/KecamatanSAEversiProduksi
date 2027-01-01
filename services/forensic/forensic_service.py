@@ -62,7 +62,16 @@ app = FastAPI(
 MAX_REQUEST_BODY_BYTES = 18 * 1024 * 1024  # 18 MB raw JSON body cap
 _ANALYZE_SEMAPHORE = threading.BoundedSemaphore(1)
 _FORENSIC_API_TOKEN = os.getenv("FORENSIC_API_TOKEN", "").strip()
+_REQUIRE_API_TOKEN = os.getenv("FORENSIC_REQUIRE_TOKEN", "false").lower() == "true"
 _BSRE_CA_BUNDLE_PATH = os.getenv("BSRE_CA_BUNDLE_PATH", "").strip()
+
+
+def _verify_forensic_token(x_forensic_token: Optional[str]) -> None:
+    if _FORENSIC_API_TOKEN:
+        if not x_forensic_token or not hmac.compare_digest(x_forensic_token, _FORENSIC_API_TOKEN):
+            raise HTTPException(status_code=401, detail="Unauthorized forensic request")
+    elif _REQUIRE_API_TOKEN:
+        raise HTTPException(status_code=503, detail="Forensic API token is required but not configured")
 _TOOLKIT_CLI_PATH = Path(__file__).resolve().parent / "toolkit_cli.py"
 _TOOLKIT_CLI_TIMEOUT_SEC = int(os.getenv("FORENSIC_TOOLKIT_TIMEOUT", "10"))
 _TOOLKIT_MAX_DIM = int(os.getenv("FORENSIC_TOOLKIT_MAX_DIM", "1200"))
@@ -831,9 +840,7 @@ def verify_pdf_signature(
     req: VerifyPdfRequest,
     x_forensic_token: Optional[str] = Header(default=None, alias="X-Forensic-Token"),
 ) -> Dict[str, Any]:
-    if _FORENSIC_API_TOKEN:
-        if not x_forensic_token or not hmac.compare_digest(x_forensic_token, _FORENSIC_API_TOKEN):
-            raise HTTPException(status_code=401, detail="Unauthorized forensic request")
+    _verify_forensic_token(x_forensic_token)
 
     b64 = req.pdf_base64.split(",", 1)[-1].strip()
     if not b64:
@@ -868,9 +875,7 @@ def analyze(
     req: AnalyzeRequest,
     x_forensic_token: Optional[str] = Header(default=None, alias="X-Forensic-Token"),
 ) -> Dict[str, Any]:
-    if _FORENSIC_API_TOKEN:
-        if not x_forensic_token or not hmac.compare_digest(x_forensic_token, _FORENSIC_API_TOKEN):
-            raise HTTPException(status_code=401, detail="Unauthorized forensic request")
+    _verify_forensic_token(x_forensic_token)
 
     acquired = _ANALYZE_SEMAPHORE.acquire(timeout=15)
     if not acquired:

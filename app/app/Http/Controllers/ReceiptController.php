@@ -9,6 +9,7 @@ use BaconQrCode\Renderer\ImageRenderer;
 use BaconQrCode\Renderer\RendererStyle\RendererStyle;
 use BaconQrCode\Writer;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Symfony\Component\HttpFoundation\Response;
 
 class ReceiptController extends Controller
 {
@@ -19,10 +20,36 @@ class ReceiptController extends Controller
     {
         $renderer = new ImageRenderer(
             new RendererStyle($size),
-            new SvgImageBackEnd()
+            new SvgImageBackEnd
         );
 
         return (new Writer($renderer))->writeString($content, 'UTF-8', ErrorCorrectionLevel::H());
+    }
+
+    /**
+     * Block public receipt access for sensitive/confidential complaints.
+     */
+    protected function authorizeReceiptAccess(PublicService $service): void
+    {
+        if ($service->is_sensitive || $service->privacy_type === PublicService::PRIVACY_RAHASIA) {
+            abort_unless(auth()->user()?->isCoreSuperAdmin(), 403, 'Struk aduan rahasia hanya dapat diakses oleh pimpinan.');
+        }
+    }
+
+    /**
+     * Attach strict anti-cache/anti-index/anti-referrer headers to receipts.
+     *
+     * @param  Response  $response
+     * @return Response
+     */
+    protected function applyPrivacyHeaders($response)
+    {
+        $response->headers->set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+        $response->headers->set('Pragma', 'no-cache');
+        $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+        $response->headers->set('Referrer-Policy', 'no-referrer');
+
+        return $response;
     }
 
     /**
@@ -33,6 +60,8 @@ class ReceiptController extends Controller
         $service = PublicService::where('uuid', $uuid)
             ->with(['desa', 'handler'])
             ->firstOrFail();
+
+        $this->authorizeReceiptAccess($service);
 
         // Generate QR Code as SVG instead of PNG (removes imagick dependency)
         $trackingUrl = route('public.tracking').'?q='.$service->uuid;
@@ -53,7 +82,7 @@ class ReceiptController extends Controller
         // Download filename
         $filename = 'Struk_Pengajuan_'.$service->uuid.'.pdf';
 
-        return $pdf->download($filename);
+        return $this->applyPrivacyHeaders($pdf->download($filename));
     }
 
     /**
@@ -65,6 +94,8 @@ class ReceiptController extends Controller
             ->with(['desa', 'handler'])
             ->firstOrFail();
 
+        $this->authorizeReceiptAccess($service);
+
         $trackingUrl = route('public.tracking').'?q='.$service->uuid;
         $qrCode = base64_encode($this->buildSvgQr($trackingUrl, 200));
 
@@ -75,7 +106,7 @@ class ReceiptController extends Controller
             'appProfile' => appProfile(),
         ];
 
-        return view('receipts.service-receipt', $data);
+        return $this->applyPrivacyHeaders(response()->view('receipts.service-receipt', $data));
     }
 
     /**

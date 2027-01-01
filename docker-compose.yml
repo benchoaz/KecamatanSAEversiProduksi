@@ -541,6 +541,8 @@ services:
       - "127.0.0.1:8001:8001"
     environment:
       - BSRE_CA_BUNDLE_PATH=/app/certs/bsre-ca-bundle.pem
+      - FORENSIC_API_TOKEN=${FORENSIC_API_TOKEN:-}
+      - FORENSIC_REQUIRE_TOKEN=${FORENSIC_REQUIRE_TOKEN:-false}
     volumes:
       - ./services/forensic/certs:/app/certs:ro
     networks:

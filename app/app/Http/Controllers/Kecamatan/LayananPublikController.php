@@ -127,15 +127,15 @@ class LayananPublikController extends Controller
     {
         $umkm = Umkm::findOrFail($id);
 
-        // Generate Link
-        $manageLink = route('umkm_rakyat.manage', $umkm->manage_token);
+        // Gunakan tautan Portal Warga (magic link sekali pakai) agar token statis tidak bocor di pesan WA
+        $manageLink = route('portal_warga.login');
 
         // WhatsApp Message generator
         $waMessage = "Halo {$umkm->nama_pemilik},\n\n";
-        $waMessage .= "Berikut adalah link akses untuk mengelola Lapak UMKM Anda ({$umkm->nama_usaha}).\n\n";
-        $waMessage .= "Silakan klik link ini untuk mulai melengkapi produk dan foto:\n";
+        $waMessage .= "Lapak UMKM Anda ({$umkm->nama_usaha}) sudah terdaftar!\n\n";
+        $waMessage .= "Untuk mengelola profil toko dan produk secara aman, silakan masuk melalui Portal Warga menggunakan nomor WhatsApp terdaftar Anda ({$umkm->no_wa}):\n";
         $waMessage .= $manageLink."\n\n";
-        $waMessage .= 'Simpan link ini baik-baik. Jangan berikan kepada orang lain.';
+        $waMessage .= 'Jangan bagikan tautan login sekali pakai kepada orang lain.';
 
         // Normalize number
         $cleanPhone = preg_replace('/[^0-9]/', '', $umkm->no_wa);

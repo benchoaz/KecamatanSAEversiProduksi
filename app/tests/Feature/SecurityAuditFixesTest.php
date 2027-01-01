@@ -224,14 +224,14 @@ class SecurityAuditFixesTest extends TestCase
 
     public function test_umkm_product_update_cannot_overwrite_umkm_id_mass_assignment(): void
     {
-        $storeA = Umkm::create(['id' => 'store-a-uuid', 'nama_usaha' => 'Toko A', 'manage_token' => 'token-a', 'status' => 'aktif']);
-        $storeB = Umkm::create(['id' => 'store-b-uuid', 'nama_usaha' => 'Toko B', 'manage_token' => 'token-b', 'status' => 'aktif']);
+        $storeA = Umkm::create(['id' => 'store-a-uuid', 'nama_usaha' => 'Toko A', 'no_wa' => '081234567890', 'manage_token' => 'token-a', 'status' => 'aktif']);
+        $storeB = Umkm::create(['id' => 'store-b-uuid', 'nama_usaha' => 'Toko B', 'no_wa' => '089876543210', 'manage_token' => 'token-b', 'status' => 'aktif']);
 
         $product = new UmkmProduct(['nama_produk' => 'Kopi A', 'harga' => 10000]);
         $product->umkm_id = $storeA->id;
         $product->save();
 
-        $this->put("/umkm-rakyat/{$storeA->manage_token}/manage/products/{$product->id}", [
+        $this->withSession(['warga_phone' => '6281234567890'])->put("/umkm-rakyat/{$storeA->manage_token}/manage/products/{$product->id}", [
             'nama_produk' => 'Kopi A Updated',
             'harga' => 12000,
             'umkm_id' => $storeB->id,

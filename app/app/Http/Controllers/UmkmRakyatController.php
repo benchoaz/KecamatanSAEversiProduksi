@@ -232,6 +232,7 @@ class UmkmRakyatController extends Controller
             $verification->update(['is_verified' => true]);
             $umkm->update(['status' => Umkm::STATUS_AKTIF]);
             session()->forget(['pending_umkm_id', 'pending_umkm_otp_sent']);
+            session(['warga_phone' => PhoneNormalizer::toIndonesian((string) $umkm->no_wa)]);
 
             UmkmAdminLog::create([
                 'umkm_id' => $umkm->id,
@@ -478,78 +479,5 @@ class UmkmRakyatController extends Controller
         $umkms = Umkm::where('status', Umkm::STATUS_AKTIF)->latest()->paginate(12);
 
         return view('public.umkm_rakyat.nearby', compact('umkms'));
-    }
-
-    public function login()
-    {
-        return view('public.umkm_rakyat.login');
-    }
-
-    public function sendAccessLink(Request $request)
-    {
-        $request->validate([
-            'no_wa' => 'required|string|max:20',
-        ]);
-
-        // Normalize phone number (remove non-digits)
-        $inputWa = preg_replace('/[^0-9]/', '', $request->no_wa);
-
-        // Try to find UMKM by exact match or similar (handling 0 vs 62)
-        $umkm = Umkm::where('no_wa', 'like', '%'.$inputWa.'%')
-            ->orWhere('no_wa', 'like', '%'.ltrim($inputWa, '0').'%')
-            ->first();
-
-        if ($umkm) {
-            $waStatus = $this->sendWhatsAppMagicLink($umkm);
-
-            // Jika bot offline, kita arahkan langsung (HANYA untuk bypass darurat/testing)
-            if (! $waStatus['success']) {
-                return redirect($waStatus['url'])->with('warning', 'Bot WhatsApp Sedang Offline. Anda dialihkan langsung ke Dasbor melalui mode Bypass.');
-            }
-
-            return view('public.umkm_rakyat.login_success', compact('umkm'));
-        }
-
-        return back()->with('error', 'Nomor WhatsApp tidak ditemukan. Pastikan Anda sudah mendaftar.');
-    }
-
-    /**
-     * Kirim Magic Link via WhatsApp
-     */
-    private function sendWhatsAppMagicLink($umkm)
-    {
-        $dashboardUrl = route('umkm_rakyat.manage', $umkm->manage_token);
-
-        try {
-            $wahaSettings = WahaN8nSetting::getSettings();
-
-            if (! $wahaSettings || ! $wahaSettings->isBotOperational()) {
-                return ['success' => false, 'url' => $dashboardUrl];
-            }
-
-            // Normalize phone: strip leading 0, ensure starts with 62
-            $phone = preg_replace('/[^0-9]/', '', $umkm->no_wa);
-            if (str_starts_with($phone, '0')) {
-                $phone = '62'.substr($phone, 1);
-            } elseif (! str_starts_with($phone, '62')) {
-                $phone = '62'.$phone;
-            }
-
-            $message = "🔐 *Info Akses Dasbor UMKM*\n\n".
-                       "Halo *{$umkm->nama_pemilik}*,\n".
-                       "Seseorang (atau Anda sendiri) meminta akses untuk mengelola etalase toko *{$umkm->nama_usaha}* di portal Kecamatan Digital.\n\n".
-                       "Klik tautan aman di bawah ini untuk masuk ke Dashboard langsung tanpa password:\n".
-                       "{$dashboardUrl}\n\n".
-                       '_PENTING: Link ini adalah akses sensitif yang mengizinkan pengeditan data produk toko Anda. JANGAN BAGIKAN link ini kepada siapa pun._';
-
-            // Gunakan WhatsAppManager agar kompatibel dengan GOWA & WAHA
-            $sent = app(WhatsAppManager::class)->send($phone, $message);
-
-            return ['success' => (bool) $sent, 'url' => $dashboardUrl];
-        } catch (\Exception $e) {
-            Log::error('WA Magic Link gagal dikirim untuk UMKM: '.$e->getMessage());
-
-            return ['success' => false, 'url' => $dashboardUrl];
-        }
     }
 }

@@ -330,8 +330,20 @@ class StatusHandler
      *
      * @return array{reply: string, intent: string, source_engine: string}|null
      */
-    public function lookupForWebChat(string $code): ?array
+    public function lookupForWebChat(string $code, ?string $sessionId = null, ?string $ipHash = null): ?array
     {
+        $ipFailKey = ($ipHash !== null && $ipHash !== '') ? "web_status_fail:ip:{$ipHash}" : null;
+        $sidFailKey = ($sessionId !== null && $sessionId !== '') ? "web_status_fail:sid:{$sessionId}" : null;
+
+        if (($ipFailKey !== null && (int) Cache::get($ipFailKey, 0) >= 5)
+            || ($sidFailKey !== null && (int) Cache::get($sidFailKey, 0) >= 5)) {
+            return [
+                'reply' => "Terlalu banyak percobaan kode lacak yang tidak ditemukan.\n\nDemi keamanan data warga, silakan tunggu *10 menit* sebelum mencoba kembali.",
+                'intent' => 'web_status_rate_limited',
+                'source_engine' => 'web_status_lookup',
+            ];
+        }
+
         $upper = strtoupper(trim($code));
         $service = PublicService::whereRaw('UPPER(tracking_code) = ?', [$upper])
             ->orWhere('uuid', strtolower(trim($code)))
@@ -340,6 +352,13 @@ class StatusHandler
         $baseUrl = rtrim($this->getPublicUrl(), '/');
 
         if (! $service) {
+            if ($ipFailKey !== null) {
+                Cache::put($ipFailKey, ((int) Cache::get($ipFailKey, 0)) + 1, 600);
+            }
+            if ($sidFailKey !== null) {
+                Cache::put($sidFailKey, ((int) Cache::get($sidFailKey, 0)) + 1, 600);
+            }
+
             return [
                 'reply' => "Kode lacak *{$upper}* belum ditemukan di sistem kami.\n\nMohon pastikan penulisan 6 angka / 8 karakter kode lacak sudah benar, atau cek melalui halaman resmi:\n{$baseUrl}/layanan",
                 'intent' => 'web_status_not_found',
@@ -347,9 +366,12 @@ class StatusHandler
             ];
         }
 
-        $maskedName = ($service->is_sensitive || $service->privacy_type !== PublicService::PRIVACY_NORMAL)
+        $isPrivate = (bool) $service->is_sensitive
+            || ($service->privacy_type !== null && $service->privacy_type !== PublicService::PRIVACY_NORMAL);
+        $maskedName = $isPrivate
             ? 'Dirahasiakan'
             : $this->maskApplicantName((string) $service->nama_pemohon);
+        $displayService = $isPrivate ? 'Pengaduan Masyarakat' : (string) $service->jenis_layanan;
 
         $statusLabel = trim((string) preg_replace('/^[^\p{L}\p{N}]+/u', '', $this->getStatusBadge((string) $service->status)));
         $trackingUrl = "{$baseUrl}/layanan?q={$service->tracking_code}";
@@ -358,20 +380,14 @@ class StatusHandler
             '*INFORMASI STATUS BERKAS / LAYANAN*',
             '',
             "• Pemohon: *{$maskedName}*",
-            "• Layanan: {$service->jenis_layanan}",
+            "• Layanan: {$displayService}",
             "• Kode Lacak: *{$service->tracking_code}*",
             "• Status: *{$statusLabel}*",
             '• Tanggal Pengajuan: '.$service->created_at->format('d/m/Y'),
+            '',
+            'Untuk melihat tanggapan lengkap petugas atau mengunduh berkas hasil, buka tautan di atas dan verifikasi dengan Nomor WhatsApp pendaftar.',
+            $trackingUrl,
         ];
-
-        $publicResp = $service->effective_public_response;
-        if (! $service->is_sensitive && ! empty($publicResp)) {
-            $lines[] = '';
-            $lines[] = "*Tanggapan Petugas:*\n{$publicResp}";
-        }
-
-        $lines[] = '';
-        $lines[] = "Detail lengkap dapat dilihat di:\n{$trackingUrl}";
 
         return [
             'reply' => implode("\n", $lines),

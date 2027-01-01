@@ -33,7 +33,7 @@ class WebChatFormHandler
      *
      * @return array{reply: string, intent: string, source_engine: string}|null
      */
-    public function tryHandle(string $sessionId, string $message): ?array
+    public function tryHandle(string $sessionId, string $message, ?string $ipHash = null): ?array
     {
         $trimmed = trim($message);
         if ($trimmed === '') {
@@ -74,7 +74,7 @@ class WebChatFormHandler
                 || preg_match('/\b(status|cek|lacak|berkas|pin|kode|layanan|pengajuan)\b/u', $lower)
             )
         ) {
-            return $statusHandler->lookupForWebChat($trackingCode);
+            return $statusHandler->lookupForWebChat($trackingCode, $sessionId, $ipHash);
         }
 
         // 2a. Explicit complaint intent (even short/abbreviated like "sya mau mengadu", "sy mo lapor", "mw ngadu")
@@ -465,10 +465,10 @@ class WebChatFormHandler
 
         return match ($data['step'] ?? 'ask_name') {
             'ask_name' => "Silakan ketik *Nama Lengkap* Anda (atau ketik *ANONIM* jika ingin identitas dirahasiakan).\n\n_Jika ingin melampirkan foto bukti, Anda juga dapat mengisi langsung melalui formulir resmi web di {$url}/#pengaduan (ketik BATAL untuk keluar)._",
-            'ask_desa' => "Kejadian/aduan ini berada di *Desa mana*? (contoh: *Bago*, *Besuk Agung*, atau ketik *LEWATI* jika umum/luar desa).",
-            'ask_uraian' => "Silakan tuliskan *isi pengaduan/laporan Anda* secara jelas agar petugas dapat segera menindaklanjuti.",
-            'ask_wa' => "Terakhir, silakan masukkan *nomor WhatsApp aktif* Anda (contoh: 0812xxxxxxxx) agar petugas dapat mengirim perkembangan & PIN lacak (atau ketik *LEWATI* jika tidak ingin mencantumkan).",
-            default => "Balas *YA* untuk mengirim pengaduan sekarang, atau *BATAL* untuk membatalkan.",
+            'ask_desa' => 'Kejadian/aduan ini berada di *Desa mana*? (contoh: *Bago*, *Besuk Agung*, atau ketik *LEWATI* jika umum/luar desa).',
+            'ask_uraian' => 'Silakan tuliskan *isi pengaduan/laporan Anda* secara jelas agar petugas dapat segera menindaklanjuti.',
+            'ask_wa' => 'Terakhir, silakan masukkan *nomor WhatsApp aktif* Anda (contoh: 0812xxxxxxxx) agar petugas dapat mengirim perkembangan & PIN lacak (atau ketik *LEWATI* jika tidak ingin mencantumkan).',
+            default => 'Balas *YA* untuk mengirim pengaduan sekarang, atau *BATAL* untuk membatalkan.',
         };
     }
 
@@ -598,7 +598,7 @@ class WebChatFormHandler
             $lines[] = '• Keunggulan: '.$ex['deskripsi'];
         }
         $lines[] = '';
-        $lines[] = "Untuk melengkapi *foto produk* dan nomor WhatsApp (100% gratis), silakan lanjutkan melalui formulir resmi website kami berikut:";
+        $lines[] = 'Untuk melengkapi *foto produk* dan nomor WhatsApp (100% gratis), silakan lanjutkan melalui formulir resmi website kami berikut:';
         $lines[] = $url;
 
         return [
@@ -643,7 +643,7 @@ class WebChatFormHandler
             $lines[] = '• Keterangan: '.$ex['short_description'];
         }
         $lines[] = '';
-        $lines[] = "Untuk melengkapi verifikasi, persetujuan tampil publik (UU PDP), dan foto opsional, silakan lanjutkan melalui formulir resmi website berikut:";
+        $lines[] = 'Untuk melengkapi verifikasi, persetujuan tampil publik (UU PDP), dan foto opsional, silakan lanjutkan melalui formulir resmi website berikut:';
         $lines[] = $url;
 
         return [

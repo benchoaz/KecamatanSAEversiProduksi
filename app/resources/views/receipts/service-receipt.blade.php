@@ -276,12 +276,24 @@
             </div>
 
             {{-- Applicant Information --}}
+            @php
+                $rawWaDigits = preg_replace('/[^0-9]/', '', (string) ($service->whatsapp ?? '')) ?? '';
+                if ($rawWaDigits === '') {
+                    $maskedWa = '-';
+                } elseif (strlen($rawWaDigits) <= 4) {
+                    $maskedWa = str_repeat('x', strlen($rawWaDigits));
+                } elseif (strlen($rawWaDigits) < 10) {
+                    $maskedWa = substr($rawWaDigits, 0, 2).'xxxx'.substr($rawWaDigits, -2);
+                } else {
+                    $maskedWa = substr($rawWaDigits, 0, 4).'xxxx'.substr($rawWaDigits, -3);
+                }
+            @endphp
             <div class="section">
                 <div class="section-title">Data Pemohon</div>
                 <div class="info-grid">
                     <div class="info-row">
                         <div class="info-label">Nama Pemohon</div>
-                        <div class="info-value">{{ $service->nama_pemohon }}</div>
+                        <div class="info-value">{{ $service->privacy_type === 'anonim' ? 'ANONIM' : $service->nama_pemohon }}</div>
                     </div>
                     @if($service->nik)
                         <div class="info-row">
@@ -291,7 +303,7 @@
                     @endif
                     <div class="info-row">
                         <div class="info-label">WhatsApp</div>
-                        <div class="info-value">{{ $service->whatsapp }}</div>
+                        <div class="info-value">{{ $maskedWa }}</div>
                     </div>
                     @if($service->desa)
                         <div class="info-row">

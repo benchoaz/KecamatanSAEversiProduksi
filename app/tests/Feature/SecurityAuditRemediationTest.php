@@ -436,7 +436,7 @@ class SecurityAuditRemediationTest extends TestCase
         $this->assertSame(Umkm::STATUS_PENDING, $umkm->fresh()->status);
 
         // 3. updateSettings must NOT overwrite registered no_wa
-        $this->post(route('umkm_rakyat.manage.settings.update', $umkm->manage_token), [
+        $this->withSession(['warga_phone' => '6281234567890'])->post(route('umkm_rakyat.manage.settings.update', $umkm->manage_token), [
             'nama_usaha' => 'Warung Uji Baru',
             'nama_pemilik' => 'Ani',
             'nik' => '3513010101010001',
