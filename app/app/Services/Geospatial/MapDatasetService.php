@@ -79,7 +79,7 @@ class MapDatasetService
                 'id' => (int) ($desa->id ?? 0),
                 'kode_desa' => (string) ($desa->kode_desa ?? ''),
                 'nama_desa' => (string) ($desa->nama_desa ?? ''),
-                'website' => self::sanitizeHttpUrl($desa->website ?? null),
+                'website' => self::resolveVillageWebsite($desa),
                 'latitude' => $lat,
                 'longitude' => $lng,
                 'penduduk' => $penduduk,
@@ -209,23 +209,73 @@ class MapDatasetService
         return [];
     }
 
-    private static function sanitizeHttpUrl(mixed $url): ?string
+    /**
+     * Resolve the best sanitized public portal URL for a village record.
+     */
+    public static function resolveVillageWebsite(object $desa): ?string
+    {
+        $candidates = [
+            $desa->website ?? null,
+            $desa->website_url ?? null,
+            $desa->tatadesa_domain ?? null,
+        ];
+
+        foreach ($candidates as $candidate) {
+            $sanitized = self::sanitizeHttpUrl($candidate);
+            if ($sanitized !== null) {
+                return $sanitized;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Validate and normalize a public HTTP/HTTPS URL, prepending https:// for valid bare hostnames.
+     */
+    public static function sanitizeHttpUrl(mixed $url): ?string
     {
         if (! is_string($url)) {
             return null;
         }
 
         $trimmed = trim($url);
-        if ($trimmed === '' || filter_var($trimmed, FILTER_VALIDATE_URL) === false) {
+        if ($trimmed === '' || str_starts_with($trimmed, '//')) {
             return null;
         }
 
-        $scheme = strtolower((string) parse_url($trimmed, PHP_URL_SCHEME));
-        if (! in_array($scheme, ['http', 'https'], true)) {
+        if (preg_match('/[\s\x00-\x1F\x7F]/', $trimmed) === 1) {
             return null;
         }
 
-        return $trimmed;
+        if (preg_match('/^[a-z][a-z0-9+.-]*:/i', $trimmed) === 1) {
+            $scheme = strtolower((string) parse_url($trimmed, PHP_URL_SCHEME));
+            if (! in_array($scheme, ['http', 'https'], true)) {
+                return null;
+            }
+            $candidate = $trimmed;
+        } else {
+            $candidate = 'https://'.$trimmed;
+        }
+
+        if (filter_var($candidate, FILTER_VALIDATE_URL) === false) {
+            return null;
+        }
+
+        if (parse_url($candidate, PHP_URL_USER) !== null || parse_url($candidate, PHP_URL_PASS) !== null) {
+            return null;
+        }
+
+        $host = parse_url($candidate, PHP_URL_HOST);
+        if (! is_string($host) || $host === '' || ! str_contains($host, '.')) {
+            return null;
+        }
+
+        if (filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false) {
+            return null;
+        }
+
+        return $candidate;
     }
 
     /**

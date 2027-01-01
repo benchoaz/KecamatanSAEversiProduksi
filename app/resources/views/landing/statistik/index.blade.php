@@ -294,7 +294,7 @@
         <span class="ml-auto text-[10px] text-slate-400">Klik baris desa untuk menyorot lokasi di peta interaktif</span>
     </div>
     <div class="relative overflow-x-auto rounded-2xl border border-slate-100">
-        <table class="w-full text-xs border-collapse">
+        <table class="w-full text-xs border-collapse tabular-nums">
             <thead>
                 <tr class="bg-slate-800 text-white">
                     <th class="px-4 py-3 text-left font-bold sticky left-0 z-10 bg-slate-800">#</th>
@@ -314,6 +314,7 @@
                     $h = $desa->stat_kesehatan ?? [];
                     $stunt = $h['totalStunting'] ?? 0;
                     $desilSatu = \App\Services\Geospatial\MapDatasetService::extractDesil1Count($desa->stat_desil);
+                    $desaWebsite = \App\Services\Geospatial\MapDatasetService::resolveVillageWebsite($desa);
                     $maxPop = $desas->max('jumlah_penduduk') ?: 1;
                     $barW = $desa->jumlah_penduduk ? ($desa->jumlah_penduduk/$maxPop*100) : 0;
                 @endphp
@@ -323,11 +324,23 @@
                     title="Klik untuk menyorot Desa {{ $desa->nama_desa }} di peta"
                     class="hover:bg-teal-50/50 transition-colors group cursor-pointer {{ $i % 2 == 0 ? 'bg-white' : 'bg-slate-50/40' }}">
                     <td class="px-4 py-3 text-slate-300 font-bold sticky left-0 bg-inherit group-hover:bg-teal-50/50">{{ $i+1 }}</td>
-                    <td class="px-4 py-3 font-bold text-slate-700 sticky left-6 bg-inherit group-hover:bg-teal-50/50 border-r border-slate-100 min-w-[130px]">
-                        <span class="inline-flex items-center gap-1.5">
-                            <i class="fas fa-location-dot text-[10px] text-teal-600/60 group-hover:text-teal-600 transition-colors"></i>
-                            <span>{{ $desa->nama_desa }}</span>
-                        </span>
+                    <td class="px-4 py-3 font-bold text-slate-700 sticky left-6 bg-inherit group-hover:bg-teal-50/50 border-r border-slate-100 min-w-[150px]">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="inline-flex items-center gap-1.5 min-w-0">
+                                <i class="fas fa-location-dot text-[10px] text-teal-600/60 group-hover:text-teal-600 transition-colors shrink-0" aria-hidden="true"></i>
+                                <span class="truncate">{{ $desa->nama_desa }}</span>
+                            </span>
+                            @if($desaWebsite)
+                                <a href="{{ $desaWebsite }}"
+                                   target="_blank"
+                                   rel="noopener noreferrer"
+                                   title="Buka portal {{ $desa->nama_desa }}"
+                                   aria-label="Buka portal resmi {{ $desa->nama_desa }}"
+                                   class="inline-flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:text-teal-700 hover:bg-teal-100/70 transition-colors shrink-0">
+                                    <i class="fas fa-arrow-up-right-from-square text-[10px]" aria-hidden="true"></i>
+                                </a>
+                            @endif
+                        </div>
                     </td>
                     <td class="px-4 py-3 text-center bg-indigo-50/40">
                         <div class="flex items-center gap-2 justify-end">

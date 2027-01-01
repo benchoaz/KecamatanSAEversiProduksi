@@ -31,6 +31,8 @@ class InteractiveMapPublicTest extends TestCase
                 $table->decimal('latitude', 10, 7)->nullable();
                 $table->decimal('longitude', 10, 7)->nullable();
                 $table->string('website')->nullable();
+                $table->string('website_url')->nullable();
+                $table->string('tatadesa_domain')->nullable();
                 $table->json('stat_pendidikan')->nullable();
                 $table->json('stat_pekerjaan')->nullable();
                 $table->json('stat_agama')->nullable();
@@ -44,6 +46,12 @@ class InteractiveMapPublicTest extends TestCase
             Schema::table('desa', function (Blueprint $table) {
                 if (! Schema::hasColumn('desa', 'luas_wilayah')) {
                     $table->decimal('luas_wilayah', 8, 2)->default(0);
+                }
+                if (! Schema::hasColumn('desa', 'website_url')) {
+                    $table->string('website_url')->nullable();
+                }
+                if (! Schema::hasColumn('desa', 'tatadesa_domain')) {
+                    $table->string('tatadesa_domain')->nullable();
                 }
                 if (! Schema::hasColumn('desa', 'stat_desil')) {
                     $table->json('stat_desil')->nullable();
@@ -90,7 +98,9 @@ class InteractiveMapPublicTest extends TestCase
             'luas_wilayah' => 3.00,
             'latitude' => -7.791,
             'longitude' => 113.481,
-            'website' => 'https://desadua.example.test',
+            'website' => null,
+            'website_url' => 'desadua.example.test',
+            'tatadesa_domain' => 'desadua-fallback.example.test',
             'stat_agama' => [['nama' => 'Islam', 'jumlah' => 1800]],
             'stat_pendidikan' => [['nama' => 'SLTP', 'jumlah' => 400]],
             'stat_kesehatan' => ['totalStunting' => 2, 'totalGiziNormal' => 90, 'totalGiziBuruk' => 0, 'totalTerdaftar' => 92],
@@ -105,11 +115,12 @@ class InteractiveMapPublicTest extends TestCase
         $response->assertOk()
             ->assertSee('data-interactive-map-root', false)
             ->assertSee('id="statistikInteractiveMap-data"', false)
-            ->assertSee('public-interactive-map.js?v=20270101.1', false)
-            ->assertSee('public-interactive-map.css?v=20270101.1', false)
+            ->assertSee('public-interactive-map.js?v=20270101.2', false)
+            ->assertSee('public-interactive-map.css?v=20270101.2', false)
             ->assertSee('data-map-desa-row', false)
             ->assertSee('data-desa-kode="35.13.13.2001"', false)
             ->assertSee('"default_metric":"kepadatan"', false)
+            ->assertSee('https://desadua.example.test', false)
             ->assertSee('35.13.13.2001', false)
             ->assertSee('35.13.13.2002', false);
     }

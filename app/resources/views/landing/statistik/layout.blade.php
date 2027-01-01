@@ -41,17 +41,23 @@
     </section>
 
     <!-- Map Section (Common to Wilayah) -->
-    <div id="jelajah" class="py-16 md:py-24 bg-slate-50 overflow-hidden relative">
+    <section id="jelajah" class="py-10 md:py-14 bg-slate-50 relative scroll-mt-24 border-b border-slate-200/80">
         <div class="container mx-auto px-4 sm:px-6 relative z-10">
-            <div class="text-center mb-10 md:mb-12">
-                <div class="inline-flex items-center gap-2 bg-teal-50 text-teal-700 px-4 py-2 rounded-full mb-4 text-[10px] font-black uppercase tracking-widest">
-                    <i class="fas fa-map-marked-alt"></i>
-                    <span>Peta Sebaran Desa</span>
+            <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-3 mb-5">
+                <div>
+                    <div class="text-[11px] font-bold uppercase tracking-[0.08em] text-teal-700 mb-1">
+                        Peta Interaktif &middot; {{ appProfile()->region_name }}
+                    </div>
+                    <h2 class="text-2xl md:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight">
+                        Peta Sebaran {{ count($desas) }} Desa
+                    </h2>
                 </div>
-                <h2 class="text-3xl md:text-5xl font-black text-slate-800 mb-3">Sebaran {{ count($desas) }} Desa</h2>
-                <p class="text-slate-500 max-w-2xl mx-auto font-medium leading-relaxed text-sm md:text-base">
-                    Klik desa untuk melihat profil lengkap, bandingkan antar desa, ubah mode peta tematik, atau cek lokasi desa Anda.
-                </p>
+                <div class="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600 tabular-nums">
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white border border-slate-200">
+                        <i class="fas fa-draw-polygon text-teal-700 text-[11px]" aria-hidden="true"></i>
+                        <span>{{ count($desas) }} Desa &middot; {{ number_format((float) ($demografiStats['total_luas'] ?? 0), 2, ',', '.') }} km²</span>
+                    </span>
+                </div>
             </div>
 
             @if(! empty($mapPayload))
@@ -62,7 +68,7 @@
                 />
             @endif
         </div>
-    </div>
+    </section>
 
     <!-- Main Statistics Section -->
     <div id="demografi" class="py-20 bg-white relative overflow-hidden scroll-mt-20">
@@ -114,7 +120,7 @@
 @push('styles')
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <link rel="stylesheet" href="{{ asset('css/min/common-map.min.css?v=2.1') }}">
-<link rel="stylesheet" href="{{ asset('css/public-interactive-map.css?v=20270101.1') }}">
+<link rel="stylesheet" href="{{ asset('css/public-interactive-map.css?v=20270101.2') }}">
 <style>
     .scroll-mt-20 { scroll-margin-top: 5rem; }
 </style>
@@ -122,5 +128,5 @@
 
 @push('scripts')
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="{{ asset('js/public-interactive-map.js?v=20270101.1') }}" defer></script>
+<script src="{{ asset('js/public-interactive-map.js?v=20270101.2') }}" defer></script>
 @endpush

@@ -127,4 +127,56 @@ class MapDatasetServiceTest extends TestCase
         $this->assertSame(0, MapDatasetService::extractDesil1Count(null));
         $this->assertSame(0, MapDatasetService::extractDesil1Count('not-json'));
     }
+
+    public function test_resolve_village_website_priority_normalization_and_security(): void
+    {
+        $this->assertSame(
+            'https://primary.example.test',
+            MapDatasetService::resolveVillageWebsite((object) [
+                'website' => 'https://primary.example.test',
+                'website_url' => 'secondary.example.test',
+                'tatadesa_domain' => 'tertiary.example.test',
+            ])
+        );
+
+        $this->assertSame(
+            'https://secondary.example.test',
+            MapDatasetService::resolveVillageWebsite((object) [
+                'website' => null,
+                'website_url' => 'secondary.example.test',
+                'tatadesa_domain' => 'tertiary.example.test',
+            ])
+        );
+
+        $this->assertSame(
+            'https://www.desa-uji.example.test/profil',
+            MapDatasetService::sanitizeHttpUrl('  www.desa-uji.example.test/profil  ')
+        );
+
+        $this->assertSame(
+            'https://tertiary.example.test',
+            MapDatasetService::resolveVillageWebsite((object) [
+                'website' => 'javascript:alert(1)',
+                'website_url' => 'data:text/html,hi',
+                'tatadesa_domain' => 'tertiary.example.test',
+            ])
+        );
+
+        $unsafeInputs = [
+            null,
+            '',
+            '   ',
+            'javascript:alert(1)',
+            'data:text/html,<script>alert(1)</script>',
+            '//evil.example.test',
+            'ftp://example.test',
+            'not a url',
+            'localhost',
+            'https://user:pass@example.test',
+        ];
+
+        foreach ($unsafeInputs as $unsafe) {
+            $this->assertNull(MapDatasetService::sanitizeHttpUrl($unsafe), 'Expected null for: '.var_export($unsafe, true));
+        }
+    }
 }

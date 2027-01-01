@@ -1,6 +1,6 @@
 /* =====================================================================
- * BesukSAE Public Interactive Choropleth Map (P0–P2)
- * White-label, zero-PII client-side GIS module.
+ * Public Interactive Choropleth Map (White-Label, Zero-PII)
+ * Authoritative civic cartographic UI + client-side GIS utilities.
  * ===================================================================== */
 (function () {
     'use strict';
@@ -8,6 +8,11 @@
     const NUM_ID = new Intl.NumberFormat('id-ID');
     const DEC1_ID = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     const DEC2_ID = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    const FIT_OPTIONS = {
+        paddingTopLeft: [28, 56],
+        paddingBottomRight: [28, 56],
+    };
 
     const CATEGORICAL_COLORS = [
         '#0f766e', '#0369a1', '#1d4ed8', '#4338ca', '#6d28d9',
@@ -67,20 +72,29 @@
         },
     };
 
-    const BASEMAPS = {
-        light: {
-            url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-            options: { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' },
-        },
-        satellite: {
-            url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{x}/{y}',
-            options: { maxZoom: 19, attribution: 'Tiles &copy; Esri' },
-        },
-        osm: {
-            url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            options: { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' },
-        },
-    };
+    function createBasemapLayers() {
+        // Esri ArcGIS REST tile servers use {z}/{y}/{x} coordinate ordering.
+        return {
+            light: L.layerGroup([
+                L.tileLayer(
+                    'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+                    { maxNativeZoom: 16, maxZoom: 19, attribution: 'Tiles &copy; Esri' }
+                ),
+                L.tileLayer(
+                    'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+                    { maxNativeZoom: 16, maxZoom: 19, opacity: 0.85 }
+                ),
+            ]),
+            satellite: L.tileLayer(
+                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                { maxNativeZoom: 18, maxZoom: 19, attribution: 'Tiles &copy; Esri' }
+            ),
+            osm: L.tileLayer(
+                'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                { maxNativeZoom: 19, maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }
+            ),
+        };
+    }
 
     function escapeHtml(value) {
         return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
@@ -94,12 +108,38 @@
 
     function isSafeHttpUrl(url) {
         if (!url || typeof url !== 'string') return false;
+        const trimmed = url.trim();
+        if (!trimmed || trimmed.startsWith('//')) return false;
         try {
-            const parsed = new URL(url, window.location.origin);
-            return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+            const parsed = new URL(trimmed);
+            return (parsed.protocol === 'http:' || parsed.protocol === 'https:')
+                && Boolean(parsed.hostname)
+                && parsed.hostname.includes('.');
         } catch (_) {
             return false;
         }
+    }
+
+    function formatDisplayHost(url) {
+        try {
+            return new URL(url.trim()).hostname.replace(/^www\./i, '');
+        } catch (_) {
+            return url;
+        }
+    }
+
+    function cssEscape(value) {
+        const s = String(value ?? '');
+        if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+            return CSS.escape(s);
+        }
+        return s.replace(/["\\#.:[\]]/g, '\\$&');
+    }
+
+    function clampPct(value) {
+        const n = Number(value);
+        if (!Number.isFinite(n)) return 0;
+        return Math.max(0, Math.min(100, n));
     }
 
     function normalizeGeoKey(val) {
@@ -179,7 +219,7 @@
 
     function sanitizeCsvCell(val) {
         const s = String(val ?? '');
-        const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+        const safe = /^[\s]*[=+\-@\t\r\n]/.test(s) ? `'${s}` : s;
         return `"${safe.replace(/"/g, '""')}"`;
     }
 
@@ -222,13 +262,15 @@
             return byName.get(normalizeGeoKey(getGeoName(props))) || null;
         };
 
-        // DOM references inside rootEl
+        // DOM references
         const canvasEl = rootEl.querySelector('[data-role="canvas"]');
         const panelEl = rootEl.querySelector('[data-role="panel-content"]');
         const searchInput = rootEl.querySelector('[data-role="search-input"]');
+        const searchClearBtn = rootEl.querySelector('[data-role="search-clear"]');
         const searchResults = rootEl.querySelector('[data-role="search-results"]');
         const chipsContainer = rootEl.querySelector('[data-role="chips"]');
         const legendEl = rootEl.querySelector('[data-role="legend"]');
+        const statusEl = rootEl.querySelector('[data-role="map-status"]');
         const scrollHintEl = rootEl.querySelector('[data-role="scroll-hint"]');
         const gpsBannerEl = rootEl.querySelector('[data-role="gps-banner"]');
         const layerMenuBtn = rootEl.querySelector('[data-role="layer-menu-btn"]');
@@ -239,6 +281,21 @@
         const fullscreenBtn = rootEl.querySelector('[data-role="fullscreen-btn"]');
 
         if (!canvasEl || !panelEl) return null;
+
+        const setMapStatus = (mode, text) => {
+            if (!statusEl) return;
+            if (mode === 'hidden') {
+                statusEl.classList.add('hidden');
+                return;
+            }
+            statusEl.classList.remove('hidden', 'is-error');
+            if (mode === 'error') {
+                statusEl.classList.add('is-error');
+                statusEl.innerHTML = `<i class="fas fa-circle-exclamation" aria-hidden="true"></i><span>${escapeHtml(text)}</span>`;
+            } else {
+                statusEl.innerHTML = `<i class="fas fa-spinner fa-spin" aria-hidden="true"></i><span>${escapeHtml(text)}</span>`;
+            }
+        };
 
         // Mutable UI state
         const state = {
@@ -301,14 +358,22 @@
                 const btn = L.DomUtil.create('div', 'leaflet-control-reset');
                 btn.title = 'Reset Zoom & Posisi';
                 btn.setAttribute('role', 'button');
+                btn.setAttribute('tabindex', '0');
                 btn.setAttribute('aria-label', 'Reset Zoom dan Posisi Peta');
-                btn.innerHTML = '<i class="fas fa-crosshairs"></i>';
-                L.DomEvent.on(btn, 'click', (e) => {
+                btn.innerHTML = '<i class="fas fa-crosshairs" aria-hidden="true"></i>';
+                const doReset = (e) => {
                     L.DomEvent.stopPropagation(e);
                     if (state.initialBounds && state.initialBounds.isValid()) {
-                        map.flyToBounds(state.initialBounds, { padding: [36, 36], duration: 0.8 });
+                        map.flyToBounds(state.initialBounds, { ...FIT_OPTIONS, duration: 0.7 });
                     } else {
-                        map.flyTo(center, 13, { duration: 0.8 });
+                        map.flyTo(center, 13, { duration: 0.7 });
+                    }
+                };
+                L.DomEvent.on(btn, 'click', doReset);
+                L.DomEvent.on(btn, 'keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        doReset(e);
                     }
                 });
                 return btn;
@@ -316,11 +381,8 @@
         });
         map.addControl(new ResetControl());
 
-        // Basemap layers
-        const basemapLayers = {};
-        Object.keys(BASEMAPS).forEach((key) => {
-            basemapLayers[key] = L.tileLayer(BASEMAPS[key].url, BASEMAPS[key].options);
-        });
+        // Basemaps
+        const basemapLayers = createBasemapLayers();
         basemapLayers.light.addTo(map);
 
         // Feature layers
@@ -331,13 +393,15 @@
         const gpsGroup = L.layerGroup().addTo(map);
 
         const setBasemap = (key) => {
-            if (!BASEMAPS[key] || state.basemap === key) return;
+            if (!basemapLayers[key] || state.basemap === key) return;
             map.removeLayer(basemapLayers[state.basemap]);
             basemapLayers[key].addTo(map);
             state.basemap = key;
             rootEl.classList.toggle('bs-basemap-satellite', key === 'satellite');
             rootEl.querySelectorAll('[data-basemap]').forEach((btn) => {
-                btn.classList.toggle('is-active', btn.getAttribute('data-basemap') === key);
+                const active = btn.getAttribute('data-basemap') === key;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-pressed', active ? 'true' : 'false');
             });
             refreshPolygonStyles();
         };
@@ -366,7 +430,6 @@
             }
         }, { passive: false });
 
-        // Compute fill color for a village polygon
         const getFillColor = (village, idx) => {
             const def = METRIC_DEFS[state.metric];
             if (state.metric === 'batas') {
@@ -404,9 +467,9 @@
 
                 let style = {
                     fillColor,
-                    fillOpacity: state.metric === 'batas' ? (isSat ? 0.38 : 0.42) : (isSat ? 0.58 : 0.68),
-                    color: isSat ? 'rgba(255,255,255,0.75)' : '#ffffff',
-                    weight: 1.5,
+                    fillOpacity: state.metric === 'batas' ? (isSat ? 0.36 : 0.44) : (isSat ? 0.56 : 0.72),
+                    color: isSat ? 'rgba(255,255,255,0.78)' : '#ffffff',
+                    weight: 1.4,
                     opacity: 1,
                     dashArray: null,
                 };
@@ -414,27 +477,27 @@
                 if (isSelected) {
                     style = {
                         ...style,
-                        fillOpacity: 0.85,
+                        fillOpacity: 0.88,
                         color: '#0f172a',
-                        weight: 3.5,
+                        weight: 3,
                     };
                     if (layer.bringToFront) layer.bringToFront();
                 } else if (isCompareA) {
                     style = {
                         ...style,
-                        fillOpacity: 0.82,
+                        fillOpacity: 0.84,
                         color: '#0f766e',
-                        weight: 4,
+                        weight: 3.5,
                         dashArray: null,
                     };
                     if (layer.bringToFront) layer.bringToFront();
                 } else if (isCompareB) {
                     style = {
                         ...style,
-                        fillOpacity: 0.82,
-                        color: '#d97706',
-                        weight: 4,
-                        dashArray: '8 6',
+                        fillOpacity: 0.84,
+                        color: '#b45309',
+                        weight: 3.5,
+                        dashArray: '7 5',
                     };
                     if (layer.bringToFront) layer.bringToFront();
                 }
@@ -451,22 +514,24 @@
             const def = METRIC_DEFS[state.metric];
             if (state.metric === 'batas') {
                 legendEl.innerHTML = `
-                    <div class="text-[10px] font-black uppercase tracking-wider text-slate-700 mb-1">Batas Wilayah Administrasi</div>
-                    <p class="text-[10px] text-slate-500 leading-snug">Warna membedakan batas ${NUM_ID.format(summary.total_villages || villages.length)} desa di ${escapeHtml(config.region_name || '')}.</p>
+                    <div class="bs-legend-title" style="margin-bottom:3px;">Batas Wilayah</div>
+                    <p style="font-size:11px;color:#475569;line-height:1.35;margin:0;">
+                        ${NUM_ID.format(summary.total_villages || villages.length)} desa di ${escapeHtml(config.region_name || 'kecamatan')}.
+                    </p>
                 `;
                 return;
             }
             const stats = state.metricStats[state.metric] || { min: 0, mid: 0, max: 0 };
             const gradient = `linear-gradient(90deg, ${def.ramp.join(', ')})`;
             legendEl.innerHTML = `
-                <div class="flex items-center justify-between gap-3 mb-1.5">
-                    <span class="text-[10px] font-black uppercase tracking-wider text-slate-700">${escapeHtml(def.label)}</span>
-                    <span class="text-[9px] font-bold text-slate-400 uppercase">${escapeHtml(def.unit)}</span>
+                <div class="bs-legend-head">
+                    <span class="bs-legend-title">${escapeHtml(def.label)}</span>
+                    <span class="bs-legend-unit">${escapeHtml(def.unit)}</span>
                 </div>
-                <div class="h-2.5 w-full rounded-full mb-1.5" style="background: ${gradient};"></div>
-                <div class="flex items-center justify-between text-[9px] font-bold text-slate-500">
+                <div class="bs-legend-bar" style="background:${gradient};"></div>
+                <div class="bs-legend-ticks">
                     <span>${escapeHtml(def.format(stats.min))}</span>
-                    <span>${escapeHtml(def.format(stats.mid))}</span>
+                    <span style="color:#64748b;">${escapeHtml(def.format(stats.mid))}</span>
                     <span>${escapeHtml(def.format(stats.max))}</span>
                 </div>
             `;
@@ -485,73 +550,79 @@
             if (!geom) return '';
             if (geom.type === 'MultiPolygon') {
                 const blocks = Array.isArray(geom.coordinates) ? geom.coordinates.length : 1;
-                return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold"><i class="fas fa-shapes"></i> MultiPolygon &middot; ${blocks} blok</span>`;
+                return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">Exclave &middot; ${blocks} blok</span>`;
             }
-            return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">Polygon</span>`;
+            return '';
         };
 
         const renderOverviewPanel = () => {
-            const def = METRIC_DEFS[state.metric];
             const sortMetric = state.metric === 'batas' ? 'penduduk' : state.metric;
             const sortDef = METRIC_DEFS[sortMetric];
-            const top3 = [...villages]
+            const top5 = [...villages]
                 .sort((a, b) => Number(b[sortMetric] ?? 0) - Number(a[sortMetric] ?? 0))
-                .slice(0, 3);
+                .slice(0, 5);
+            const maxVal = top5.length > 0 ? Math.max(Number(top5[0][sortMetric] ?? 0), 1) : 1;
 
-            const rowsHtml = top3.map((v, idx) => `
-                <button type="button" data-panel-select-kode="${escapeHtml(v.kode_desa)}"
-                    class="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-teal-50 border border-slate-100 hover:border-teal-200 transition-colors text-left">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <span class="w-6 h-6 rounded-lg bg-teal-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">#${idx + 1}</span>
-                        <span class="text-xs font-bold text-slate-800 truncate">${escapeHtml(v.nama_desa)}</span>
-                    </div>
-                    <span class="text-[11px] font-black text-teal-700 whitespace-nowrap">${escapeHtml(sortDef.formatFull(v[sortMetric]))}</span>
-                </button>
-            `).join('');
+            const rowsHtml = top5.map((v, idx) => {
+                const val = Number(v[sortMetric] ?? 0);
+                const pct = clampPct((val / maxVal) * 100);
+                return `
+                    <button type="button" data-panel-select-kode="${escapeHtml(v.kode_desa)}"
+                        class="w-full text-left py-2 px-2 rounded-md hover:bg-slate-50 transition-colors border-b border-slate-100 last:border-b-0">
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <span class="flex items-center gap-2 min-w-0">
+                                <span class="text-[10px] font-extrabold text-slate-400 w-4 bs-num">#${idx + 1}</span>
+                                <span class="text-xs font-bold text-slate-800 truncate">${escapeHtml(v.nama_desa)}</span>
+                            </span>
+                            <span class="text-xs font-extrabold text-teal-800 whitespace-nowrap bs-num">${escapeHtml(sortDef.formatFull(val))}</span>
+                        </div>
+                        <div class="h-1 w-full bg-slate-100 rounded-full overflow-hidden ml-6" style="width:calc(100% - 1.5rem);">
+                            <div class="h-full bg-teal-600/80 rounded-full" style="width:${pct}%;"></div>
+                        </div>
+                    </button>
+                `;
+            }).join('');
 
             panelEl.innerHTML = `
-                <div class="p-5 space-y-5">
-                    <div>
-                        <span class="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-teal-700 bg-teal-50 px-2.5 py-1 rounded-full mb-2">
-                            <i class="fas fa-compass"></i> Ringkasan Wilayah
-                        </span>
-                        <h3 class="text-lg font-black text-slate-900 leading-tight">${escapeHtml(config.full_region_name || config.region_name || 'Wilayah')}</h3>
-                        <p class="text-xs text-slate-500 mt-1 leading-relaxed">Klik area desa di peta untuk melihat profil lengkap, peringkat kecamatan, dan tautan portal resmi.</p>
+                <div class="bs-inspector-head">
+                    <div class="min-w-0">
+                        <div class="text-[10px] font-extrabold uppercase tracking-[0.07em] text-teal-700 mb-0.5">Ringkasan Wilayah</div>
+                        <h3 class="text-base font-extrabold text-slate-900 leading-tight tracking-tight">${escapeHtml(config.full_region_name || config.region_name || 'Wilayah')}</h3>
                     </div>
+                </div>
+                <div class="bs-inspector-body">
+                    <p class="text-xs text-slate-500 leading-relaxed m-0">Pilih area desa pada peta untuk melihat profil lengkap, peringkat, dan tautan portal resmi desa.</p>
 
-                    <div class="grid grid-cols-2 gap-2.5">
-                        <div class="rounded-2xl bg-slate-50 border border-slate-100 p-3">
-                            <div class="text-[10px] font-bold uppercase text-slate-400">Total Desa</div>
-                            <div class="text-lg font-black text-slate-800">${NUM_ID.format(summary.total_villages || 0)}</div>
+                    <div class="bs-summary-grid">
+                        <div class="bs-summary-cell">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Desa</div>
+                            <div class="text-lg font-extrabold text-slate-900 bs-num mt-0.5">${NUM_ID.format(summary.total_villages || 0)}</div>
                         </div>
-                        <div class="rounded-2xl bg-slate-50 border border-slate-100 p-3">
-                            <div class="text-[10px] font-bold uppercase text-slate-400">Luas Wilayah</div>
-                            <div class="text-lg font-black text-slate-800">${DEC2_ID.format(summary.total_luas_km2 || 0)} <span class="text-[10px] font-bold text-slate-400">km²</span></div>
+                        <div class="bs-summary-cell">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Luas Wilayah</div>
+                            <div class="text-lg font-extrabold text-slate-900 bs-num mt-0.5">${DEC2_ID.format(summary.total_luas_km2 || 0)} <span class="text-[11px] font-semibold text-slate-400">km²</span></div>
                         </div>
-                        <div class="rounded-2xl bg-slate-50 border border-slate-100 p-3">
-                            <div class="text-[10px] font-bold uppercase text-slate-400">Penduduk</div>
-                            <div class="text-lg font-black text-slate-800">${NUM_ID.format(summary.total_penduduk || 0)}</div>
+                        <div class="bs-summary-cell">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Penduduk</div>
+                            <div class="text-lg font-extrabold text-slate-900 bs-num mt-0.5">${NUM_ID.format(summary.total_penduduk || 0)}</div>
                         </div>
-                        <div class="rounded-2xl bg-slate-50 border border-slate-100 p-3">
-                            <div class="text-[10px] font-bold uppercase text-slate-400">Kepadatan</div>
-                            <div class="text-lg font-black text-teal-700">${NUM_ID.format(summary.avg_kepadatan || 0)} <span class="text-[9px] font-bold text-slate-400">/km²</span></div>
-                        </div>
-                        <div class="rounded-2xl bg-slate-50 border border-slate-100 p-3">
-                            <div class="text-[10px] font-bold uppercase text-slate-400">Total KK</div>
-                            <div class="text-base font-black text-slate-800">${NUM_ID.format(summary.total_kk || 0)}</div>
-                        </div>
-                        <div class="rounded-2xl bg-rose-50/70 border border-rose-100 p-3">
-                            <div class="text-[10px] font-bold uppercase text-rose-500">Desil 1</div>
-                            <div class="text-base font-black text-rose-700">${NUM_ID.format(summary.total_desil1 || 0)} <span class="text-[10px] font-bold">(${DEC1_ID.format(summary.avg_rasio_desil1 || 0)}%)</span></div>
+                        <div class="bs-summary-cell">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Kepadatan</div>
+                            <div class="text-lg font-extrabold text-teal-700 bs-num mt-0.5">${NUM_ID.format(summary.avg_kepadatan || 0)} <span class="text-[10px] font-semibold text-slate-400">/km²</span></div>
                         </div>
                     </div>
 
+                    <div class="flex items-center justify-between text-[11px] text-slate-600 px-2.5 py-2 rounded-md bg-slate-50 border border-slate-200/80 bs-num">
+                        <span>Total KK: <strong class="text-slate-900">${NUM_ID.format(summary.total_kk || 0)}</strong></span>
+                        <span>Desil 1: <strong class="text-slate-900">${NUM_ID.format(summary.total_desil1 || 0)}</strong> (${DEC1_ID.format(summary.avg_rasio_desil1 || 0)}%)</span>
+                    </div>
+
                     <div>
-                        <div class="flex items-center justify-between mb-2.5">
-                            <span class="text-[11px] font-black uppercase tracking-wider text-slate-600">Top 3 &middot; ${escapeHtml(sortDef.label)}</span>
-                            <span class="text-[10px] font-semibold text-slate-400">${escapeHtml(def.label)}</span>
+                        <div class="flex items-center justify-between mb-1.5 px-1">
+                            <span class="text-[10px] font-extrabold uppercase tracking-[0.07em] text-slate-600">Top 5 &middot; ${escapeHtml(sortDef.label)}</span>
+                            <span class="text-[10px] font-medium text-slate-400">Klik untuk fokus</span>
                         </div>
-                        <div class="space-y-2">${rowsHtml || '<p class="text-xs text-slate-400">Belum ada data desa.</p>'}</div>
+                        <div>${rowsHtml || '<p class="text-xs text-slate-400 px-2 py-3">Belum ada data desa.</p>'}</div>
                     </div>
                 </div>
             `;
@@ -561,116 +632,175 @@
             });
         };
 
+        const buildMetricContext = (village, metricKey) => {
+            const val = Number(village[metricKey] ?? 0);
+            if (metricKey === 'kepadatan') {
+                const avg = Number(summary.avg_kepadatan || 0);
+                if (avg <= 0) return '';
+                const pctDiff = Math.round(((val - avg) / avg) * 100);
+                return pctDiff === 0 ? 'Sama dgn rata-rata' : `${pctDiff > 0 ? '+' : ''}${pctDiff}% vs rata-rata`;
+            }
+            if (metricKey === 'rasio_desil1') {
+                const avg = Number(summary.avg_rasio_desil1 || 0);
+                const diff = val - avg;
+                return Math.abs(diff) < 0.05 ? 'Sama dgn rata-rata' : `${diff > 0 ? '+' : ''}${DEC1_ID.format(diff)} pp vs rata-rata`;
+            }
+            const totalMap = {
+                penduduk: Number(summary.total_penduduk || 0),
+                luas_wilayah: Number(summary.total_luas_km2 || 0),
+                desil1: Number(summary.total_desil1 || 0),
+            };
+            const total = totalMap[metricKey] || 0;
+            if (total <= 0) return '';
+            return `${DEC1_ID.format((val / total) * 100)}% dari total`;
+        };
+
         const renderInspectorPanel = (village, feature) => {
             const totalDesa = summary.total_villages || villages.length;
-            const activeMetric = state.metric === 'batas' ? 'kepadatan' : state.metric;
-            const activeDef = METRIC_DEFS[activeMetric];
-            const activeRank = village.ranks?.[activeMetric] || '-';
-            const activeValText = activeDef.formatFull(village[activeMetric]);
+            const isChoropleth = state.metric !== 'batas';
+            const activeDef = isChoropleth ? METRIC_DEFS[state.metric] : null;
+            const activeRank = isChoropleth ? (village.ranks?.[state.metric] || '-') : null;
+            const activeValText = isChoropleth ? activeDef.formatFull(village[state.metric]) : '';
+            const activeContext = isChoropleth ? buildMetricContext(village, state.metric) : '';
 
-            const genderTotal = (village.laki + village.perempuan) || 1;
-            const lakiPct = Math.round((village.laki / genderTotal) * 1000) / 10;
-            const perempuanPct = Math.round((village.perempuan / genderTotal) * 1000) / 10;
+            const genderTotal = (village.laki + village.perempuan) || 0;
+            const lakiPct = genderTotal > 0 ? clampPct(Math.round((village.laki / genderTotal) * 1000) / 10) : 0;
+            const perempuanPct = genderTotal > 0 ? clampPct(Math.round((100 - lakiPct) * 10) / 10) : 0;
 
-            const hasTableRow = enableTableSync && Boolean(document.querySelector(`tr[data-map-desa-row][data-desa-kode="${CSS.escape(village.kode_desa)}"]`));
+            const hasTableRow = enableTableSync && Boolean(document.querySelector(`tr[data-map-desa-row][data-desa-kode="${cssEscape(village.kode_desa)}"]`));
 
-            const portalBtn = isSafeHttpUrl(village.website)
-                ? `<a href="${escapeHtml(village.website)}" target="_blank" rel="noopener noreferrer"
-                    class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black transition-colors shadow-sm">
-                    <i class="fas fa-arrow-up-right-from-square"></i> Buka Portal Desa
+            const portalBlock = isSafeHttpUrl(village.website)
+                ? `<a href="${escapeHtml(village.website)}" target="_blank" rel="noopener noreferrer" class="bs-portal-cta">
+                        <div class="min-w-0">
+                            <div class="bs-portal-cta-label">Buka Portal Desa</div>
+                            <div class="bs-portal-cta-host">${escapeHtml(formatDisplayHost(village.website))}</div>
+                        </div>
+                        <i class="fas fa-arrow-up-right-from-square text-xs shrink-0" aria-hidden="true"></i>
                    </a>`
+                : `<div class="bs-portal-empty">
+                        <i class="fas fa-globe text-slate-400" aria-hidden="true"></i>
+                        <span>Portal desa belum terdaftar</span>
+                   </div>`;
+
+            const calloutBlock = isChoropleth
+                ? `<div class="bs-metric-callout">
+                        <div class="min-w-0">
+                            <div class="bs-metric-callout-label">${escapeHtml(activeDef.label)}</div>
+                            <div class="bs-metric-callout-value bs-num">${escapeHtml(activeValText)}</div>
+                        </div>
+                        <div class="bs-metric-callout-meta bs-num">
+                            <div>Rank #${escapeHtml(activeRank)}/${totalDesa}</div>
+                            ${activeContext ? `<div style="color:#0f766e;">${escapeHtml(activeContext)}</div>` : ''}
+                        </div>
+                   </div>`
                 : '';
 
+            const kvRows = [
+                {
+                    key: 'penduduk',
+                    label: 'Penduduk',
+                    val: `${NUM_ID.format(village.penduduk)} jiwa`,
+                    rank: village.ranks?.penduduk,
+                },
+                {
+                    key: 'luas_wilayah',
+                    label: 'Luas Wilayah',
+                    val: `${DEC2_ID.format(village.luas_wilayah)} km²`,
+                    rank: village.ranks?.luas_wilayah,
+                },
+                {
+                    key: 'kepadatan',
+                    label: 'Kepadatan',
+                    val: `${NUM_ID.format(village.kepadatan)} /km²`,
+                    rank: village.ranks?.kepadatan,
+                },
+                {
+                    key: 'kk',
+                    label: 'Jumlah KK',
+                    sub: village.kk > 0 ? `${DEC1_ID.format(village.penduduk / village.kk)} jiwa/KK` : '',
+                    val: `${NUM_ID.format(village.kk)} KK`,
+                    rank: null,
+                },
+                {
+                    key: 'desil1',
+                    label: village.desil_year ? `Desil 1 (${village.desil_year})` : 'Desil 1',
+                    val: `${NUM_ID.format(village.desil1)} KK`,
+                    rank: village.ranks?.desil1,
+                },
+                {
+                    key: 'rasio_desil1',
+                    label: 'Rasio D1 / KK',
+                    val: `${DEC1_ID.format(village.rasio_desil1)}%`,
+                    rank: village.ranks?.rasio_desil1,
+                },
+            ];
+
+            if (village.stunting > 0) {
+                kvRows.push({
+                    key: 'stunting',
+                    label: 'Kasus Stunting',
+                    val: `${NUM_ID.format(village.stunting)} kasus`,
+                    rank: village.ranks?.stunting,
+                });
+            }
+
+            const kvHtml = kvRows.map((row) => `
+                <div class="bs-kv-row ${isChoropleth && state.metric === row.key ? 'is-active' : ''}">
+                    <span class="bs-kv-label">
+                        <span>${escapeHtml(row.label)}</span>
+                        ${row.sub ? `<span class="text-[10px] font-medium text-slate-400">(${escapeHtml(row.sub)})</span>` : ''}
+                    </span>
+                    <span class="bs-kv-right bs-num">
+                        <span class="bs-kv-val">${escapeHtml(row.val)}</span>
+                        ${row.rank ? `<span class="bs-kv-rank">#${escapeHtml(row.rank)}</span>` : '<span style="min-width:28px;"></span>'}
+                    </span>
+                </div>
+            `).join('');
+
             const tableJumpBtn = hasTableRow
-                ? `<button type="button" data-action="jump-table"
-                    class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors">
-                    <i class="fas fa-table-list"></i> Lihat di Tabel
+                ? `<button type="button" data-action="jump-table" class="bs-tool-btn flex-1">
+                        <i class="fas fa-table-list" aria-hidden="true"></i>
+                        <span>Lihat di Tabel</span>
                    </button>`
                 : '';
 
             panelEl.innerHTML = `
-                <div class="p-5 space-y-4">
-                    <div class="flex items-start justify-between gap-3">
-                        <div class="min-w-0">
-                            <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
-                                <span class="text-[10px] font-bold font-mono text-slate-400">${escapeHtml(village.kode_desa || '-')}</span>
-                                ${getGeometryBadge(feature)}
-                            </div>
-                            <h3 class="text-xl font-black text-slate-900 leading-tight break-words">${escapeHtml(village.nama_desa)}</h3>
+                <div class="bs-inspector-head">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                            <span class="text-[11px] font-bold font-mono text-slate-500">${escapeHtml(village.kode_desa || '-')}</span>
+                            ${getGeometryBadge(feature)}
                         </div>
-                        <button type="button" data-action="close-inspector" title="Kembali ke ringkasan"
-                            class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition-colors">
-                            <i class="fas fa-times text-xs"></i>
+                        <h3 class="text-lg font-extrabold text-slate-900 leading-tight tracking-tight break-words">${escapeHtml(village.nama_desa)}</h3>
+                    </div>
+                    <button type="button" data-action="close-inspector" class="bs-close-btn" title="Kembali ke ringkasan" aria-label="Kembali ke ringkasan">
+                        <i class="fas fa-times text-xs" aria-hidden="true"></i>
+                    </button>
+                </div>
+
+                <div class="bs-inspector-body">
+                    ${portalBlock}
+                    ${calloutBlock}
+
+                    <div class="bs-kv-list">${kvHtml}</div>
+
+                    <div class="pt-1">
+                        <div class="flex items-center justify-between text-[11px] font-bold mb-1.5 bs-num">
+                            <span class="text-slate-700"><span class="inline-block w-2 h-2 rounded-sm bg-blue-600 mr-1.5 align-middle"></span>L: ${NUM_ID.format(village.laki)} <span class="text-slate-400 font-semibold">(${DEC1_ID.format(lakiPct)}%)</span></span>
+                            <span class="text-slate-700">P: ${NUM_ID.format(village.perempuan)} <span class="text-slate-400 font-semibold">(${DEC1_ID.format(perempuanPct)}%)</span><span class="inline-block w-2 h-2 rounded-sm bg-rose-500 ml-1.5 align-middle"></span></span>
+                        </div>
+                        <div class="w-full h-1.5 rounded-full overflow-hidden flex bg-slate-200">
+                            <div class="bg-blue-600 h-full" style="width:${lakiPct}%;"></div>
+                            <div class="bg-rose-500 h-full" style="width:${perempuanPct}%;"></div>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2 pt-1">
+                        <button type="button" data-action="start-compare" class="bs-tool-btn flex-1">
+                            <i class="fas fa-code-compare" aria-hidden="true"></i>
+                            <span>Bandingkan</span>
                         </button>
-                    </div>
-
-                    <div class="rounded-2xl bg-gradient-to-br from-teal-700 to-emerald-800 text-white p-4 shadow-sm">
-                        <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-teal-100 mb-1">
-                            <span>${escapeHtml(activeDef.label)}</span>
-                            <span class="px-2 py-0.5 rounded-full bg-white/15">Peringkat #${escapeHtml(activeRank)}/${totalDesa}</span>
-                        </div>
-                        <div class="text-2xl font-black leading-none">${escapeHtml(activeValText)}</div>
-                    </div>
-
-                    <div class="grid grid-cols-2 gap-2.5 text-xs">
-                        <div class="rounded-xl bg-slate-50 border border-slate-100 p-3">
-                            <div class="text-[10px] font-bold text-slate-400 uppercase">Penduduk</div>
-                            <div class="font-black text-slate-800 text-sm mt-0.5">${NUM_ID.format(village.penduduk)}</div>
-                            <div class="text-[9px] text-slate-400 font-semibold">Rank #${escapeHtml(village.ranks?.penduduk || '-')}</div>
-                        </div>
-                        <div class="rounded-xl bg-slate-50 border border-slate-100 p-3">
-                            <div class="text-[10px] font-bold text-slate-400 uppercase">Luas Wilayah</div>
-                            <div class="font-black text-slate-800 text-sm mt-0.5">${DEC2_ID.format(village.luas_wilayah)} km²</div>
-                            <div class="text-[9px] text-slate-400 font-semibold">Rank #${escapeHtml(village.ranks?.luas_wilayah || '-')}</div>
-                        </div>
-                        <div class="rounded-xl bg-slate-50 border border-slate-100 p-3">
-                            <div class="text-[10px] font-bold text-slate-400 uppercase">Kepadatan</div>
-                            <div class="font-black text-teal-700 text-sm mt-0.5">${NUM_ID.format(village.kepadatan)}/km²</div>
-                            <div class="text-[9px] text-slate-400 font-semibold">Rank #${escapeHtml(village.ranks?.kepadatan || '-')}</div>
-                        </div>
-                        <div class="rounded-xl bg-slate-50 border border-slate-100 p-3">
-                            <div class="text-[10px] font-bold text-slate-400 uppercase">Jumlah KK</div>
-                            <div class="font-black text-slate-800 text-sm mt-0.5">${NUM_ID.format(village.kk)}</div>
-                            <div class="text-[9px] text-slate-400 font-semibold">${village.kk > 0 ? DEC1_ID.format(village.penduduk / village.kk) : '0'} jiwa/KK</div>
-                        </div>
-                        <div class="rounded-xl bg-rose-50/70 border border-rose-100 p-3">
-                            <div class="text-[10px] font-bold text-rose-500 uppercase">Desil 1 ${village.desil_year ? `(${escapeHtml(village.desil_year)})` : ''}</div>
-                            <div class="font-black text-rose-700 text-sm mt-0.5">${NUM_ID.format(village.desil1)} KK</div>
-                            <div class="text-[9px] text-rose-500 font-semibold">Rank #${escapeHtml(village.ranks?.desil1 || '-')}</div>
-                        </div>
-                        <div class="rounded-xl bg-fuchsia-50/70 border border-fuchsia-100 p-3">
-                            <div class="text-[10px] font-bold text-fuchsia-600 uppercase">Rasio D1 / KK</div>
-                            <div class="font-black text-fuchsia-800 text-sm mt-0.5">${DEC1_ID.format(village.rasio_desil1)}%</div>
-                            <div class="text-[9px] text-fuchsia-600 font-semibold">Rank #${escapeHtml(village.ranks?.rasio_desil1 || '-')}</div>
-                        </div>
-                    </div>
-
-                    ${village.stunting > 0 ? `
-                    <div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-100 text-xs">
-                        <span class="font-bold text-red-700"><i class="fas fa-heart-pulse mr-1.5"></i>Kasus Stunting</span>
-                        <span class="font-black text-red-800">${NUM_ID.format(village.stunting)} kasus</span>
-                    </div>` : ''}
-
-                    <div class="rounded-xl bg-slate-50 border border-slate-100 p-3">
-                        <div class="flex items-center justify-between text-[10px] font-bold text-slate-500 mb-1.5">
-                            <span class="text-blue-600"><i class="fas fa-mars mr-1"></i>L: ${NUM_ID.format(village.laki)} (${DEC1_ID.format(lakiPct)}%)</span>
-                            <span class="text-pink-600">P: ${NUM_ID.format(village.perempuan)} (${DEC1_ID.format(perempuanPct)}%) <i class="fas fa-venus ml-1"></i></span>
-                        </div>
-                        <div class="w-full h-2.5 rounded-full overflow-hidden flex bg-slate-200">
-                            <div class="bg-blue-500 h-full" style="width:${lakiPct}%"></div>
-                            <div class="bg-pink-500 h-full" style="width:${perempuanPct}%"></div>
-                        </div>
-                    </div>
-
-                    <div class="space-y-2 pt-1">
-                        ${portalBtn}
-                        <div class="flex items-center gap-2">
-                            <button type="button" data-action="start-compare"
-                                class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-bold transition-colors">
-                                <i class="fas fa-code-compare"></i> Bandingkan
-                            </button>
-                            ${tableJumpBtn}
-                        </div>
+                        ${tableJumpBtn}
                     </div>
                 </div>
             `;
@@ -693,7 +823,7 @@
             });
 
             panelEl.querySelector('[data-action="jump-table"]')?.addEventListener('click', () => {
-                const row = document.querySelector(`tr[data-map-desa-row][data-desa-kode="${CSS.escape(village.kode_desa)}"]`);
+                const row = document.querySelector(`tr[data-map-desa-row][data-desa-kode="${cssEscape(village.kode_desa)}"]`);
                 if (row) {
                     row.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     syncTableRows(village.kode_desa);
@@ -725,89 +855,98 @@
 
             let comparisonHtml = '';
             if (vA && vB) {
-                comparisonHtml = `<div class="space-y-3 mt-2">` + compareMetrics.map((m) => {
+                const portalLinks = [];
+                if (isSafeHttpUrl(vA.website)) {
+                    portalLinks.push(`<a href="${escapeHtml(vA.website)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-teal-700 hover:underline truncate"><i class="fas fa-arrow-up-right-from-square mr-1 text-[9px]" aria-hidden="true"></i>${escapeHtml(vA.nama_desa)}</a>`);
+                }
+                if (isSafeHttpUrl(vB.website)) {
+                    portalLinks.push(`<a href="${escapeHtml(vB.website)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-amber-700 hover:underline truncate"><i class="fas fa-arrow-up-right-from-square mr-1 text-[9px]" aria-hidden="true"></i>${escapeHtml(vB.nama_desa)}</a>`);
+                }
+
+                comparisonHtml = `<div class="bs-kv-list">` + compareMetrics.map((m) => {
                     const aVal = Number(vA[m.key] ?? 0);
                     const bVal = Number(vB[m.key] ?? 0);
                     const max = Math.max(aVal, bVal, 1);
-                    const aPct = Math.round((aVal / max) * 100);
-                    const bPct = Math.round((bVal / max) * 100);
+                    const aPct = clampPct(Math.round((aVal / max) * 100));
+                    const bPct = clampPct(Math.round((bVal / max) * 100));
                     const diff = aVal - bVal;
                     const diffLabel = diff === 0
                         ? 'Sama'
-                        : `${diff > 0 ? '+' : ''}${m.key === 'luas_wilayah' ? DEC2_ID.format(diff) : (m.key === 'rasio_desil1' ? `${DEC1_ID.format(diff)}%` : NUM_ID.format(Math.round(diff)))}`;
+                        : `${diff > 0 ? '+' : ''}${m.key === 'luas_wilayah' ? DEC2_ID.format(diff) : (m.key === 'rasio_desil1' ? `${DEC1_ID.format(diff)} pp` : NUM_ID.format(Math.round(diff)))}`;
                     return `
-                        <div class="rounded-xl bg-slate-50 border border-slate-100 p-3">
-                            <div class="flex items-center justify-between text-[10px] font-bold mb-1.5">
-                                <span class="text-slate-600 uppercase">${escapeHtml(m.label)}</span>
-                                <span class="text-slate-400">Selisih A−B: ${escapeHtml(diffLabel)}</span>
+                        <div class="py-2.5 border-b border-slate-100 last:border-b-0 bs-num">
+                            <div class="flex items-center justify-between text-[11px] mb-1.5">
+                                <span class="font-bold text-slate-700">${escapeHtml(m.label)}</span>
+                                <span class="text-[10px] font-bold text-slate-500">A−B: ${escapeHtml(diffLabel)}</span>
                             </div>
                             <div class="space-y-1.5">
                                 <div>
-                                    <div class="flex justify-between text-[10px] font-bold text-teal-700 mb-0.5">
-                                        <span>A: ${escapeHtml(vA.nama_desa)}</span>
-                                        <span>${escapeHtml(m.fmt(aVal))} ${escapeHtml(m.unit)}</span>
+                                    <div class="flex justify-between text-[11px] font-bold text-teal-800 mb-0.5">
+                                        <span class="truncate mr-2">A &middot; ${escapeHtml(vA.nama_desa)}</span>
+                                        <span class="whitespace-nowrap">${escapeHtml(m.fmt(aVal))} ${escapeHtml(m.unit)}</span>
                                     </div>
-                                    <div class="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
-                                        <div class="h-full bg-teal-600 rounded-full" style="width:${aPct}%"></div>
+                                    <div class="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                                        <div class="h-full bg-teal-600 rounded-full" style="width:${aPct}%;"></div>
                                     </div>
                                 </div>
                                 <div>
-                                    <div class="flex justify-between text-[10px] font-bold text-amber-700 mb-0.5">
-                                        <span>B: ${escapeHtml(vB.nama_desa)}</span>
-                                        <span>${escapeHtml(m.fmt(bVal))} ${escapeHtml(m.unit)}</span>
+                                    <div class="flex justify-between text-[11px] font-bold text-amber-800 mb-0.5">
+                                        <span class="truncate mr-2">B &middot; ${escapeHtml(vB.nama_desa)}</span>
+                                        <span class="whitespace-nowrap">${escapeHtml(m.fmt(bVal))} ${escapeHtml(m.unit)}</span>
                                     </div>
-                                    <div class="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
-                                        <div class="h-full bg-amber-500 rounded-full" style="width:${bPct}%"></div>
+                                    <div class="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                                        <div class="h-full bg-amber-600 rounded-full" style="width:${bPct}%;"></div>
                                     </div>
                                 </div>
                             </div>
                         </div>
                     `;
-                }).join('') + `</div>`;
+                }).join('') + `</div>` + (portalLinks.length > 0
+                    ? `<div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-3"><span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0">Portal</span><div class="flex items-center gap-3 min-w-0">${portalLinks.join('')}</div></div>`
+                    : '');
             } else {
+                const promptText = vA
+                    ? `Desa A dipilih (${vA.nama_desa}). Pilih 1 desa lagi di peta atau daftar B.`
+                    : 'Klik 2 area desa pada peta atau pilih melalui daftar di atas.';
                 comparisonHtml = `
-                    <div class="rounded-2xl bg-slate-50 border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
-                        <i class="fas fa-hand-pointer text-teal-600 text-base mb-1.5 block"></i>
-                        Klik 2 area desa pada peta atau pilih melalui dropdown di atas untuk membandingkan data secara berdampingan.
+                    <div class="rounded-md bg-slate-50 border border-dashed border-slate-300 p-4 text-center text-xs font-medium text-slate-600">
+                        ${escapeHtml(promptText)}
                     </div>
                 `;
             }
 
             panelEl.innerHTML = `
-                <div class="p-5 space-y-4">
-                    <div class="flex items-center justify-between gap-2">
-                        <div>
-                            <span class="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">
-                                <i class="fas fa-code-compare"></i> Mode Bandingkan
-                            </span>
-                            <h3 class="text-base font-black text-slate-900 mt-1">Perbandingan 2 Desa</h3>
-                        </div>
-                        <button type="button" data-action="exit-compare"
-                            class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600">
-                            Tutup
-                        </button>
+                <div class="bs-inspector-head">
+                    <div>
+                        <div class="text-[10px] font-extrabold uppercase tracking-[0.07em] text-amber-700 mb-0.5">Perbandingan</div>
+                        <h3 class="text-base font-extrabold text-slate-900 leading-tight">2 Desa Berdampingan</h3>
                     </div>
+                    <button type="button" data-action="exit-compare" class="bs-close-btn" title="Tutup mode bandingkan" aria-label="Tutup mode bandingkan">
+                        <i class="fas fa-times text-xs" aria-hidden="true"></i>
+                    </button>
+                </div>
 
-                    <div class="space-y-2">
+                <div class="bs-inspector-body">
+                    <div class="space-y-2.5">
                         <label class="block">
-                            <span class="text-[10px] font-black text-teal-700 uppercase flex items-center gap-1.5 mb-1">
+                            <span class="text-[10px] font-extrabold text-teal-700 uppercase tracking-wider flex items-center gap-1.5 mb-1">
                                 <span class="w-3 h-0.5 bg-teal-600 inline-block"></span> Desa A (garis solid)
                             </span>
-                            <select data-role="compare-select-a" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 focus:border-teal-500 focus:outline-none">
+                            <select data-role="compare-select-a" class="w-full h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-800">
                                 ${buildOptions(state.compareA)}
                             </select>
                         </label>
                         <label class="block">
-                            <span class="text-[10px] font-black text-amber-700 uppercase flex items-center gap-1.5 mb-1">
-                                <span class="w-3 h-0.5 border-t-2 border-dashed border-amber-500 inline-block"></span> Desa B (garis putus)
+                            <span class="text-[10px] font-extrabold text-amber-700 uppercase tracking-wider flex items-center gap-1.5 mb-1">
+                                <span class="w-3 h-0.5 border-t-2 border-dashed border-amber-600 inline-block"></span> Desa B (garis putus)
                             </span>
-                            <select data-role="compare-select-b" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 focus:border-amber-500 focus:outline-none">
+                            <select data-role="compare-select-b" class="w-full h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-800">
                                 ${buildOptions(state.compareB)}
                             </select>
                         </label>
-                        <button type="button" data-action="swap-compare"
-                            class="w-full py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-[11px] font-bold text-slate-600 transition-colors">
-                            <i class="fas fa-arrow-right-arrow-left mr-1"></i> Tukar Posisi A &harr; B
+                        <button type="button" data-action="swap-compare" class="bs-tool-btn w-full">
+                            <i class="fas fa-arrow-right-arrow-left" aria-hidden="true"></i>
+                            <span>Tukar A &harr; B</span>
                         </button>
                     </div>
 
@@ -860,16 +999,17 @@
             if (boundsList.length === 2) {
                 const combined = L.latLngBounds(boundsList[0]).extend(boundsList[1]);
                 if (combined.isValid()) {
-                    map.flyToBounds(combined, { padding: [48, 48], maxZoom: 14.25, duration: 0.8 });
+                    map.flyToBounds(combined, { padding: [48, 48], maxZoom: 14.25, duration: 0.7 });
                 }
             } else if (boundsList.length === 1 && boundsList[0].isValid()) {
-                map.flyToBounds(boundsList[0], { padding: [56, 56], maxZoom: 14.25, duration: 0.8 });
+                map.flyToBounds(boundsList[0], { padding: [56, 56], maxZoom: 14.25, duration: 0.7 });
             }
         };
 
         const updateCompareToggleUi = () => {
             if (!compareToggleBtn) return;
             compareToggleBtn.classList.toggle('is-active', state.compareMode);
+            compareToggleBtn.setAttribute('aria-pressed', state.compareMode ? 'true' : 'false');
         };
 
         const selectVillage = (kodeDesa, shouldFly = true) => {
@@ -899,7 +1039,7 @@
             if (shouldFly && state.layersByCode.has(code)) {
                 const bounds = state.layersByCode.get(code).layer.getBounds();
                 if (bounds && bounds.isValid()) {
-                    map.flyToBounds(bounds, { padding: [56, 56], maxZoom: 14.5, duration: 0.85 });
+                    map.flyToBounds(bounds, { padding: [56, 56], maxZoom: 14.5, duration: 0.75 });
                 }
             }
 
@@ -912,7 +1052,9 @@
             if (!METRIC_DEFS[metricKey]) return;
             state.metric = metricKey;
             rootEl.querySelectorAll('[data-metric]').forEach((btn) => {
-                btn.classList.toggle('is-active', btn.getAttribute('data-metric') === metricKey);
+                const active = btn.getAttribute('data-metric') === metricKey;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-pressed', active ? 'true' : 'false');
             });
             refreshPolygonStyles();
             renderLegend();
@@ -951,11 +1093,10 @@
                 <button type="button"
                     data-chip-kode="${escapeHtml(chip.kode_desa)}"
                     data-chip-metric="${escapeHtml(chip.metric)}"
-                    class="bs-chip-btn inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-300 text-[11px] font-bold text-slate-700 transition-all whitespace-nowrap">
-                    <span class="text-teal-600"><i class="fas fa-bolt text-[9px]"></i></span>
+                    class="bs-chip-btn">
                     <span>${escapeHtml(chip.label)}:</span>
-                    <span class="text-slate-900 font-black">${escapeHtml(chip.nama_desa)}</span>
-                    ${chip.value_label && chip.value_label !== chip.nama_desa ? `<span class="text-slate-400 font-semibold">(${escapeHtml(chip.value_label)})</span>` : ''}
+                    <span class="bs-chip-name">${escapeHtml(chip.nama_desa)}</span>
+                    ${chip.value_label && chip.value_label !== chip.nama_desa ? `<span class="bs-chip-val">${escapeHtml(chip.value_label)}</span>` : ''}
                 </button>
             `).join('');
 
@@ -977,12 +1118,16 @@
 
         // Wire toolbar controls
         rootEl.querySelectorAll('[data-metric]').forEach((btn) => {
-            btn.classList.toggle('is-active', btn.getAttribute('data-metric') === state.metric);
+            const active = btn.getAttribute('data-metric') === state.metric;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
             btn.addEventListener('click', () => setMetric(btn.getAttribute('data-metric')));
         });
 
         rootEl.querySelectorAll('[data-basemap]').forEach((btn) => {
-            btn.classList.toggle('is-active', btn.getAttribute('data-basemap') === state.basemap);
+            const active = btn.getAttribute('data-basemap') === state.basemap;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
             btn.addEventListener('click', () => setBasemap(btn.getAttribute('data-basemap')));
         });
 
@@ -1004,13 +1149,38 @@
             }
         });
 
-        // Search input + dropdown
+        // Search input + clear button + keyboard navigation
         if (searchInput && searchResults) {
+            let activeSearchIdx = -1;
+
+            const setSearchOpen = (open) => {
+                searchResults.classList.toggle('hidden', !open);
+                searchInput.setAttribute('aria-expanded', open ? 'true' : 'false');
+                if (!open) activeSearchIdx = -1;
+            };
+
+            const syncClearBtn = () => {
+                searchClearBtn?.classList.toggle('hidden', !searchInput.value);
+            };
+
+            const updateHighlighted = () => {
+                const options = searchResults.querySelectorAll('[data-search-kode]');
+                options.forEach((opt, i) => {
+                    const isHi = i === activeSearchIdx;
+                    opt.classList.toggle('is-highlighted', isHi);
+                    opt.setAttribute('aria-selected', isHi ? 'true' : 'false');
+                    if (isHi && opt.scrollIntoView) {
+                        opt.scrollIntoView({ block: 'nearest' });
+                    }
+                });
+            };
+
             const renderSearch = () => {
+                syncClearBtn();
                 const q = searchInput.value.trim().toLowerCase();
                 if (!q) {
-                    searchResults.classList.add('hidden');
                     searchResults.innerHTML = '';
+                    setSearchOpen(false);
                     return;
                 }
                 const matches = villages.filter((v) =>
@@ -1018,26 +1188,27 @@
                 ).slice(0, 8);
 
                 if (matches.length === 0) {
-                    searchResults.innerHTML = `<div class="px-3.5 py-2.5 text-xs text-slate-400">Desa tidak ditemukan.</div>`;
-                    searchResults.classList.remove('hidden');
+                    searchResults.innerHTML = `<div class="px-3 py-2.5 text-xs text-slate-500">Desa tidak ditemukan.</div>`;
+                    setSearchOpen(true);
                     return;
                 }
 
+                activeSearchIdx = -1;
                 searchResults.innerHTML = matches.map((v) => `
-                    <button type="button" data-search-kode="${escapeHtml(v.kode_desa)}"
-                        class="w-full px-3.5 py-2.5 text-left hover:bg-teal-50 flex items-center justify-between gap-2 border-b border-slate-50 last:border-b-0">
+                    <button type="button" role="option" aria-selected="false" data-search-kode="${escapeHtml(v.kode_desa)}" class="bs-search-option">
                         <span class="text-xs font-bold text-slate-800">${escapeHtml(v.nama_desa)}</span>
                         <span class="text-[10px] font-mono text-slate-400">${escapeHtml(v.kode_desa)}</span>
                     </button>
                 `).join('');
-                searchResults.classList.remove('hidden');
+                setSearchOpen(true);
 
                 searchResults.querySelectorAll('[data-search-kode]').forEach((btn) => {
                     btn.addEventListener('click', () => {
                         const kode = btn.getAttribute('data-search-kode');
                         const v = byCode.get(kode);
                         searchInput.value = v ? v.nama_desa : '';
-                        searchResults.classList.add('hidden');
+                        syncClearBtn();
+                        setSearchOpen(false);
                         selectVillage(kode, true);
                     });
                 });
@@ -1048,32 +1219,58 @@
                 if (searchInput.value.trim()) renderSearch();
             });
             searchInput.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
-                    const first = searchResults.querySelector('[data-search-kode]');
-                    if (first) {
-                        e.preventDefault();
-                        first.click();
-                    }
+                const options = searchResults.querySelectorAll('[data-search-kode]');
+                if (e.key === 'ArrowDown' && options.length > 0) {
+                    e.preventDefault();
+                    activeSearchIdx = (activeSearchIdx + 1) % options.length;
+                    updateHighlighted();
+                } else if (e.key === 'ArrowUp' && options.length > 0) {
+                    e.preventDefault();
+                    activeSearchIdx = activeSearchIdx <= 0 ? options.length - 1 : activeSearchIdx - 1;
+                    updateHighlighted();
+                } else if (e.key === 'Enter' && options.length > 0) {
+                    e.preventDefault();
+                    const pick = activeSearchIdx >= 0 ? options[activeSearchIdx] : options[0];
+                    pick?.click();
                 } else if (e.key === 'Escape') {
-                    searchResults.classList.add('hidden');
+                    setSearchOpen(false);
                 }
             });
+
+            searchClearBtn?.addEventListener('click', () => {
+                searchInput.value = '';
+                searchResults.innerHTML = '';
+                syncClearBtn();
+                setSearchOpen(false);
+                searchInput.focus();
+            });
+
             document.addEventListener('click', (e) => {
-                if (!searchInput.contains(e.target) && !searchResults.contains(e.target)) {
-                    searchResults.classList.add('hidden');
+                if (!searchInput.contains(e.target) && !searchResults.contains(e.target) && !searchClearBtn?.contains(e.target)) {
+                    setSearchOpen(false);
                 }
             });
         }
 
-        // Layer dropdown toggles
+        // Layer dropdown toggles + Escape support
         if (layerMenuBtn && layerMenuEl) {
+            const setLayerOpen = (open) => {
+                layerMenuEl.classList.toggle('hidden', !open);
+                layerMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            };
             layerMenuBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                layerMenuEl.classList.toggle('hidden');
+                setLayerOpen(layerMenuEl.classList.contains('hidden'));
             });
             document.addEventListener('click', (e) => {
                 if (!layerMenuEl.contains(e.target) && !layerMenuBtn.contains(e.target)) {
-                    layerMenuEl.classList.add('hidden');
+                    setLayerOpen(false);
+                }
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && !layerMenuEl.classList.contains('hidden')) {
+                    setLayerOpen(false);
+                    layerMenuBtn.focus();
                 }
             });
         }
@@ -1101,56 +1298,64 @@
             });
         });
 
-        // Fullscreen toggle
+        // Fullscreen toggle (with WebKit fallback)
         if (fullscreenBtn) {
-            const updateFsIcon = () => {
-                const isFs = document.fullscreenElement === rootEl;
-                fullscreenBtn.innerHTML = isFs
-                    ? '<i class="fas fa-compress"></i>'
-                    : '<i class="fas fa-expand"></i>';
-                fullscreenBtn.title = isFs ? 'Keluar Layar Penuh' : 'Layar Penuh';
-                setTimeout(() => map.invalidateSize(), 180);
-            };
-            fullscreenBtn.addEventListener('click', () => {
-                if (document.fullscreenElement === rootEl) {
-                    document.exitFullscreen?.();
-                } else {
-                    rootEl.requestFullscreen?.();
-                }
-            });
-            document.addEventListener('fullscreenchange', updateFsIcon);
+            const canFullscreen = Boolean(rootEl.requestFullscreen || rootEl.webkitRequestFullscreen);
+            if (!canFullscreen) {
+                fullscreenBtn.classList.add('hidden');
+            } else {
+                const getFsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+                const updateFsIcon = () => {
+                    const isFs = getFsEl() === rootEl;
+                    fullscreenBtn.innerHTML = isFs
+                        ? '<i class="fas fa-compress" aria-hidden="true"></i>'
+                        : '<i class="fas fa-expand" aria-hidden="true"></i>';
+                    fullscreenBtn.title = isFs ? 'Keluar Layar Penuh' : 'Layar Penuh';
+                    fullscreenBtn.setAttribute('aria-label', fullscreenBtn.title);
+                    setTimeout(() => map.invalidateSize(), 180);
+                };
+                fullscreenBtn.addEventListener('click', () => {
+                    if (getFsEl() === rootEl) {
+                        (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+                    } else {
+                        (rootEl.requestFullscreen || rootEl.webkitRequestFullscreen)?.call(rootEl);
+                    }
+                });
+                document.addEventListener('fullscreenchange', updateFsIcon);
+                document.addEventListener('webkitfullscreenchange', updateFsIcon);
+            }
         }
 
         // GPS Banner helper
         const showGpsBanner = (tone, html) => {
             if (!gpsBannerEl) return;
             const classes = {
-                info: 'bg-blue-50 text-blue-800 border-blue-200',
-                success: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-                warning: 'bg-amber-50 text-amber-800 border-amber-200',
-                error: 'bg-rose-50 text-rose-800 border-rose-200',
+                info: 'bg-blue-50 text-blue-900 border-blue-200',
+                success: 'bg-emerald-50 text-emerald-900 border-emerald-200',
+                warning: 'bg-amber-50 text-amber-900 border-amber-200',
+                error: 'bg-rose-50 text-rose-900 border-rose-200',
             };
-            gpsBannerEl.className = `px-4 py-2.5 text-xs font-semibold border-b flex items-center justify-between gap-3 ${classes[tone] || classes.info}`;
-            gpsBannerEl.innerHTML = `<div>${html}</div><button type="button" data-close-gps class="text-current opacity-60 hover:opacity-100"><i class="fas fa-times"></i></button>`;
+            gpsBannerEl.className = `px-3.5 py-2 text-xs font-semibold border-b flex items-center justify-between gap-3 ${classes[tone] || classes.info}`;
+            gpsBannerEl.innerHTML = `<div>${html}</div><button type="button" data-close-gps aria-label="Tutup pemberitahuan" class="text-current opacity-60 hover:opacity-100"><i class="fas fa-times" aria-hidden="true"></i></button>`;
             gpsBannerEl.classList.remove('hidden');
             gpsBannerEl.querySelector('[data-close-gps]')?.addEventListener('click', () => {
                 gpsBannerEl.classList.add('hidden');
             });
         };
 
-        // P2: "Cek Desa Saya" (100% Client-Side GPS Point-in-Polygon)
+        // 100% Client-Side GPS Point-in-Polygon
         gpsBtn?.addEventListener('click', () => {
             if (!navigator.geolocation) {
-                showGpsBanner('error', '<i class="fas fa-circle-exclamation mr-1.5"></i>Browser Anda tidak mendukung fitur geolokasi.');
+                showGpsBanner('error', '<i class="fas fa-circle-exclamation mr-1.5" aria-hidden="true"></i>Browser Anda tidak mendukung fitur geolokasi.');
                 return;
             }
             if (state.rawDesaFeatures.length === 0) {
-                showGpsBanner('warning', '<i class="fas fa-hourglass-half mr-1.5"></i>Batas desa masih dimuat, coba sesaat lagi.');
+                showGpsBanner('warning', '<i class="fas fa-hourglass-half mr-1.5" aria-hidden="true"></i>Batas desa masih dimuat, coba sesaat lagi.');
                 return;
             }
 
             gpsBtn.disabled = true;
-            showGpsBanner('info', '<i class="fas fa-spinner fa-spin mr-1.5"></i>Mencari koordinat GPS perangkat Anda secara lokal (tidak dikirim ke server)...');
+            showGpsBanner('info', '<i class="fas fa-spinner fa-spin mr-1.5" aria-hidden="true"></i>Mencari koordinat perangkat secara lokal (tidak dikirim ke server)...');
 
             navigator.geolocation.getCurrentPosition(
                 (pos) => {
@@ -1171,8 +1376,8 @@
                         icon: L.divIcon({
                             className: 'bs-user-gps-icon',
                             html: '<div class="bs-user-gps-dot"></div>',
-                            iconSize: [16, 16],
-                            iconAnchor: [8, 8],
+                            iconSize: [14, 14],
+                            iconAnchor: [7, 7],
                         }),
                     }).addTo(gpsGroup).bindPopup('<div class="p-3 text-xs font-bold text-slate-800">Lokasi Perangkat Anda</div>');
 
@@ -1189,7 +1394,7 @@
                         const displayName = matchedVillage?.nama_desa || getGeoName(matchedFeature.properties || {}) || 'Desa';
                         showGpsBanner(
                             'success',
-                            `<i class="fas fa-location-crosshairs mr-1.5"></i>Lokasi Anda terdeteksi di <strong>Desa ${escapeHtml(displayName)}</strong> (diproses lokal di browser).`
+                            `<i class="fas fa-location-crosshairs mr-1.5" aria-hidden="true"></i>Lokasi Anda berada di <strong>Desa ${escapeHtml(displayName)}</strong> (diproses lokal di browser).`
                         );
                         if (matchedVillage) {
                             if (state.compareMode) {
@@ -1198,14 +1403,14 @@
                             }
                             selectVillage(matchedVillage.kode_desa, true);
                         } else {
-                            map.flyTo([lat, lon], 15, { duration: 0.8 });
+                            map.flyTo([lat, lon], 15, { duration: 0.7 });
                         }
                     } else {
                         showGpsBanner(
                             'warning',
-                            `<i class="fas fa-map-pin mr-1.5"></i>Lokasi Anda berada di luar batas wilayah <strong>${escapeHtml(config.region_name || 'kecamatan')}</strong>.`
+                            `<i class="fas fa-map-pin mr-1.5" aria-hidden="true"></i>Lokasi Anda berada di luar batas wilayah <strong>${escapeHtml(config.region_name || 'kecamatan')}</strong>.`
                         );
-                        map.flyTo([lat, lon], 13, { duration: 0.8 });
+                        map.flyTo([lat, lon], 13, { duration: 0.7 });
                     }
                 },
                 (err) => {
@@ -1213,20 +1418,25 @@
                     const msg = err && err.code === 1
                         ? 'Izin lokasi ditolak. Aktifkan izin lokasi di browser untuk menggunakan fitur ini.'
                         : 'Tidak dapat memperoleh lokasi perangkat saat ini.';
-                    showGpsBanner('error', `<i class="fas fa-circle-exclamation mr-1.5"></i>${escapeHtml(msg)}`);
+                    showGpsBanner('error', `<i class="fas fa-circle-exclamation mr-1.5" aria-hidden="true"></i>${escapeHtml(msg)}`);
                 },
                 { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
             );
         });
 
-        // P2: Client-side CSV Export
+        // Client-side CSV Export (with formula-injection guard + website URL)
         csvBtn?.addEventListener('click', () => {
             if (villages.length === 0) return;
-            const headers = ['Kode Desa', 'Nama Desa', 'Penduduk', 'KK', 'Laki-Laki', 'Perempuan', 'Luas (km2)', 'Kepadatan (jiwa/km2)', 'Desil 1', 'Tahun Desil', 'Rasio Desil 1 (%)', 'Stunting'];
+            const headers = [
+                'Kode Desa', 'Nama Desa', 'Website Desa', 'Penduduk', 'KK', 'Laki-Laki',
+                'Perempuan', 'Luas (km2)', 'Kepadatan (jiwa/km2)', 'Desil 1', 'Tahun Desil',
+                'Rasio Desil 1 (%)', 'Stunting',
+            ];
             const lines = [headers.map(sanitizeCsvCell).join(',')];
             villages.forEach((v) => {
                 lines.push([
-                    v.kode_desa, v.nama_desa, v.penduduk, v.kk, v.laki, v.perempuan,
+                    v.kode_desa, v.nama_desa, isSafeHttpUrl(v.website) ? v.website : '',
+                    v.penduduk, v.kk, v.laki, v.perempuan,
                     v.luas_wilayah, v.kepadatan, v.desil1, v.desil_year ?? '', v.rasio_desil1, v.stunting,
                 ].map(sanitizeCsvCell).join(','));
             });
@@ -1243,39 +1453,35 @@
 
         // Two-way sync: table rows & jump buttons -> map
         if (enableTableSync) {
+            const jumpToMap = (kode) => {
+                if (!kode) return;
+                if (state.compareMode) {
+                    state.compareMode = false;
+                    updateCompareToggleUi();
+                }
+                rootEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                selectVillage(kode, true);
+            };
+
             document.querySelectorAll('tr[data-map-desa-row]').forEach((tr) => {
                 tr.addEventListener('click', (e) => {
                     const target = e.target;
                     if (target && target.closest && target.closest('a, button:not([data-map-jump-kode])')) {
                         return;
                     }
-                    const kode = tr.getAttribute('data-desa-kode');
-                    if (!kode) return;
-                    if (state.compareMode) {
-                        state.compareMode = false;
-                        updateCompareToggleUi();
-                    }
-                    rootEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    selectVillage(kode, true);
+                    jumpToMap(tr.getAttribute('data-desa-kode'));
                 });
             });
 
             document.querySelectorAll('[data-map-jump-kode]').forEach((btn) => {
                 btn.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    const kode = btn.getAttribute('data-map-jump-kode');
-                    if (!kode) return;
-                    if (state.compareMode) {
-                        state.compareMode = false;
-                        updateCompareToggleUi();
-                    }
-                    rootEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    selectVillage(kode, true);
+                    jumpToMap(btn.getAttribute('data-map-jump-kode'));
                 });
             });
         }
 
-        // Initial render of legend, chips, and overview panel
+        // Initial render
         renderLegend();
         renderChips();
         renderOverviewPanel();
@@ -1298,18 +1504,18 @@
                     const kecLayer = L.geoJSON(renderData, {
                         style: {
                             color: '#0f172a',
-                            weight: 3,
+                            weight: 2.6,
                             opacity: 0.72,
-                            dashArray: '4 8',
+                            dashArray: '5 7',
                             fill: false,
                             interactive: false,
                         },
                     });
                     kecLayer.addTo(kecamatanGroup);
                     const b = kecLayer.getBounds();
-                    if (b && b.isValid()) {
+                    if (!state.initialBounds && b && b.isValid()) {
                         state.initialBounds = b;
-                        map.fitBounds(b, { padding: [36, 36] });
+                        map.fitBounds(b, FIT_OPTIONS);
                     }
                 })
                 .catch(() => {});
@@ -1317,10 +1523,17 @@
 
         // 2. Village polygons
         if (layerUrls.desa) {
+            setMapStatus('loading', 'Memuat peta wilayah...');
             fetch(layerUrls.desa)
-                .then((res) => (res.ok ? res.json() : null))
+                .then((res) => {
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    return res.json();
+                })
                 .then((data) => {
-                    if (!data || !Array.isArray(data.features)) return;
+                    if (!data || !Array.isArray(data.features) || data.features.length === 0) {
+                        setMapStatus('error', 'Data batas desa belum tersedia.');
+                        return;
+                    }
                     state.rawDesaFeatures = data.features;
 
                     const geoLayer = L.geoJSON(data, {
@@ -1329,9 +1542,9 @@
                             const v = findVillage(feature.properties || {});
                             return {
                                 fillColor: getFillColor(v, idx),
-                                fillOpacity: state.metric === 'batas' ? 0.42 : 0.68,
+                                fillOpacity: state.metric === 'batas' ? 0.44 : 0.72,
                                 color: '#ffffff',
-                                weight: 1.5,
+                                weight: 1.4,
                                 opacity: 1,
                             };
                         },
@@ -1357,14 +1570,14 @@
                                     if (village) {
                                         selectVillage(village.kode_desa, true);
                                     } else {
-                                        map.flyToBounds(layer.getBounds(), { padding: [48, 48], duration: 0.8 });
+                                        map.flyToBounds(layer.getBounds(), { padding: [48, 48], duration: 0.7 });
                                     }
                                 },
                                 mouseover: () => {
                                     const isPinned = (!state.compareMode && state.selectedCode === code)
                                         || (state.compareMode && (state.compareA === code || state.compareB === code));
                                     if (!isPinned) {
-                                        layer.setStyle({ weight: 2.8, fillOpacity: 0.85, color: '#0f172a' });
+                                        layer.setStyle({ weight: 2.5, fillOpacity: 0.88, color: '#0f172a' });
                                         if (layer.bringToFront) layer.bringToFront();
                                     }
                                 },
@@ -1377,50 +1590,60 @@
 
                     geoLayer.addTo(desaGroup);
 
-                    if (!state.initialBounds && geoLayer.getBounds().isValid()) {
-                        state.initialBounds = geoLayer.getBounds();
-                        map.fitBounds(state.initialBounds, { padding: [36, 36] });
+                    const desaBounds = geoLayer.getBounds();
+                    if (desaBounds && desaBounds.isValid()) {
+                        state.initialBounds = desaBounds;
+                        map.fitBounds(desaBounds, FIT_OPTIONS);
                     }
 
                     renderChips();
                     refreshPolygonStyles();
                     updateZoomClass();
+                    setMapStatus('hidden');
                 })
-                .catch(() => {});
+                .catch(() => {
+                    setMapStatus('error', 'Gagal memuat batas desa. Silakan muat ulang halaman.');
+                });
+        } else {
+            setMapStatus('hidden');
         }
 
-        // 3. POI Layer (offices & facilities)
+        // 3. Compact POI Layer (offices & facilities — hover tooltip, no blocking banner)
         if (layerUrls.poi) {
             fetch(layerUrls.poi)
                 .then((res) => (res.ok ? res.json() : null))
                 .then((data) => {
                     if (!data || !Array.isArray(data.features)) return;
                     L.geoJSON(data, {
-                        pointToLayer: (feature, latlng) => {
-                            const name = escapeHtml(feature.properties?.name || 'Lokasi');
-                            return L.marker(latlng, {
-                                icon: L.divIcon({
-                                    className: 'poi-pulse-wrapper',
-                                    html: `<div class="pulse-ring"></div><div class="pulse-core shadow-lg"><i class="fas fa-university"></i></div><div class="poi-label">${name}</div>`,
-                                    iconSize: [40, 40],
-                                    iconAnchor: [20, 20],
-                                }),
-                            });
-                        },
+                        pointToLayer: (_feature, latlng) => L.marker(latlng, {
+                            icon: L.divIcon({
+                                className: 'bs-poi-pin-wrap',
+                                html: '<div class="bs-poi-pin"><i class="fas fa-landmark" aria-hidden="true"></i></div>',
+                                iconSize: [24, 24],
+                                iconAnchor: [12, 12],
+                            }),
+                            zIndexOffset: 200,
+                        }),
                         onEachFeature: (feature, layer) => {
                             const props = feature.properties || {};
-                            const name = escapeHtml(props.name || 'Lokasi');
-                            const role = escapeHtml(props.role === 'office' ? 'Kantor Pemerintahan' : (props.role || 'Fasilitas Publik'));
+                            const name = String(props.name || 'Lokasi');
+                            const role = props.role === 'office' ? 'Kantor Pemerintahan' : String(props.role || 'Fasilitas Publik');
                             const mapUrl = props.map_url || '';
                             const linkHtml = isSafeHttpUrl(mapUrl)
-                                ? `<a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex items-center justify-center gap-1.5 w-full px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold">
-                                    <i class="fas fa-diamond-turn-right"></i> Buka Google Maps
+                                ? `<a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" class="mt-2.5 inline-flex items-center justify-center gap-1.5 w-full px-3 py-1.5 rounded-md bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-bold">
+                                    <i class="fas fa-diamond-turn-right" aria-hidden="true"></i> Buka Google Maps
                                    </a>`
                                 : '';
+                            layer.bindTooltip(escapeHtml(name), {
+                                permanent: false,
+                                direction: 'top',
+                                offset: [0, -14],
+                                className: 'bs-poi-tooltip',
+                            });
                             layer.bindPopup(`
-                                <div class="p-3.5">
-                                    <div class="text-[9px] font-black uppercase tracking-wider text-teal-600 mb-0.5">${role}</div>
-                                    <div class="text-xs font-black text-slate-900">${name}</div>
+                                <div class="p-3">
+                                    <div class="text-[10px] font-bold uppercase tracking-wider text-teal-700 mb-0.5">${escapeHtml(role)}</div>
+                                    <div class="text-xs font-extrabold text-slate-900">${escapeHtml(name)}</div>
                                     ${linkHtml}
                                 </div>
                             `);
@@ -1430,9 +1653,11 @@
                 .catch(() => {});
         }
 
-        // 4. Village office coordinates from database
+        // 4. Village office coordinates from database (hide toggle if none present)
+        let villagePinCount = 0;
         villages.forEach((v) => {
             if (typeof v.latitude === 'number' && typeof v.longitude === 'number') {
+                villagePinCount++;
                 const marker = L.marker([v.latitude, v.longitude], {
                     icon: L.divIcon({
                         className: 'bs-village-dot-icon',
@@ -1450,7 +1675,11 @@
             }
         });
 
-        setTimeout(() => map.invalidateSize(), 350);
+        if (villagePinCount === 0) {
+            rootEl.querySelector('[data-layer-row="poi_village"]')?.classList.add('hidden');
+        }
+
+        setTimeout(() => map.invalidateSize(), 300);
 
         return { map, selectVillage, setMetric, setBasemap };
     }
