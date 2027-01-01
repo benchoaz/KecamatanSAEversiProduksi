@@ -68,9 +68,16 @@
                     @php
                         $stats = is_string($desa->stat_kesehatan) ? json_decode($desa->stat_kesehatan, true) : ($desa->stat_kesehatan ?? []);
                     @endphp
-                    <tr class="hover:bg-rose-50/50 transition-colors group bg-white">
+                    <tr data-map-desa-row
+                        data-desa-kode="{{ $desa->kode_desa }}"
+                        data-desa-nama="{{ $desa->nama_desa }}"
+                        title="Klik untuk menyorot Desa {{ $desa->nama_desa }} di peta"
+                        class="hover:bg-rose-50/50 transition-colors group bg-white cursor-pointer">
                         <td class="px-6 py-4 font-bold text-slate-700 sticky left-0 z-10 bg-white group-hover:bg-rose-50/50 border-r border-slate-100">
-                            {{ $desa->nama_desa }}
+                            <span class="inline-flex items-center gap-1.5">
+                                <i class="fas fa-location-dot text-[10px] text-rose-500/60 group-hover:text-rose-600 transition-colors"></i>
+                                <span>{{ $desa->nama_desa }}</span>
+                            </span>
                         </td>
                         @php
                             $totalBalita = (int) ($stats['totalTerdaftar'] ?? 0);

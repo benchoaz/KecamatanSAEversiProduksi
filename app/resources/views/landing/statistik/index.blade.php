@@ -291,7 +291,7 @@
     <div class="flex items-center gap-2 mb-4">
         <span class="w-2 h-5 bg-slate-700 rounded-full"></span>
         <h4 class="font-black text-slate-800 text-sm">Matriks Lengkap {{ count($desas) }} Desa</h4>
-        <span class="ml-auto text-[10px] text-slate-400">Klik kolom untuk navigasi ke topik tersebut</span>
+        <span class="ml-auto text-[10px] text-slate-400">Klik baris desa untuk menyorot lokasi di peta interaktif</span>
     </div>
     <div class="relative overflow-x-auto rounded-2xl border border-slate-100">
         <table class="w-full text-xs border-collapse">
@@ -312,16 +312,22 @@
                 @foreach($desas as $i => $desa)
                 @php
                     $h = $desa->stat_kesehatan ?? [];
-                    $d = $desa->stat_desil ?? [];
                     $stunt = $h['totalStunting'] ?? 0;
-                    $desilSatu = $d['totalDesil1'] ?? 0;
+                    $desilSatu = \App\Services\Geospatial\MapDatasetService::extractDesil1Count($desa->stat_desil);
                     $maxPop = $desas->max('jumlah_penduduk') ?: 1;
                     $barW = $desa->jumlah_penduduk ? ($desa->jumlah_penduduk/$maxPop*100) : 0;
                 @endphp
-                <tr class="hover:bg-slate-50 transition-colors group {{ $i % 2 == 0 ? 'bg-white' : 'bg-slate-50/40' }}">
-                    <td class="px-4 py-3 text-slate-300 font-bold sticky left-0 bg-inherit group-hover:bg-slate-50">{{ $i+1 }}</td>
-                    <td class="px-4 py-3 font-bold text-slate-700 sticky left-6 bg-inherit group-hover:bg-slate-50 border-r border-slate-100 min-w-[130px]">
-                        {{ $desa->nama_desa }}
+                <tr data-map-desa-row
+                    data-desa-kode="{{ $desa->kode_desa }}"
+                    data-desa-nama="{{ $desa->nama_desa }}"
+                    title="Klik untuk menyorot Desa {{ $desa->nama_desa }} di peta"
+                    class="hover:bg-teal-50/50 transition-colors group cursor-pointer {{ $i % 2 == 0 ? 'bg-white' : 'bg-slate-50/40' }}">
+                    <td class="px-4 py-3 text-slate-300 font-bold sticky left-0 bg-inherit group-hover:bg-teal-50/50">{{ $i+1 }}</td>
+                    <td class="px-4 py-3 font-bold text-slate-700 sticky left-6 bg-inherit group-hover:bg-teal-50/50 border-r border-slate-100 min-w-[130px]">
+                        <span class="inline-flex items-center gap-1.5">
+                            <i class="fas fa-location-dot text-[10px] text-teal-600/60 group-hover:text-teal-600 transition-colors"></i>
+                            <span>{{ $desa->nama_desa }}</span>
+                        </span>
                     </td>
                     <td class="px-4 py-3 text-center bg-indigo-50/40">
                         <div class="flex items-center gap-2 justify-end">

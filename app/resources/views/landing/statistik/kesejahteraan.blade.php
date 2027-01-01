@@ -55,16 +55,28 @@
                         $delta = $d1Prev > 0 ? $d1Now - $d1Prev : 0;
                         $percent = $d1Prev > 0 ? ($delta / $d1Prev) * 100 : 0;
                     @endphp
-                    <tr class="hover:bg-blue-50/50 transition-colors group bg-white">
+                    <tr data-map-desa-row
+                        data-desa-kode="{{ $desa->kode_desa }}"
+                        data-desa-nama="{{ $desa->nama_desa }}"
+                        class="hover:bg-blue-50/50 transition-colors group bg-white">
                         <td class="px-6 py-4 font-bold text-slate-700 sticky left-0 z-10 bg-white group-hover:bg-blue-50/50 border-r border-slate-100">
-                            <button type="button"
-                                    data-desa="{{ $desa->nama_desa }}"
-                                    data-desil="{{ $jsonRaw }}"
-                                    onclick="openDesilFromBtn(this)"
-                                    class="text-left hover:text-blue-600 transition-colors flex items-center gap-2 group/btn">
-                                <span>{{ $desa->nama_desa }}</span>
-                                <i class="fas fa-external-link-alt text-[8px] opacity-0 group-hover/btn:opacity-100 transition-opacity"></i>
-                            </button>
+                            <div class="flex items-center gap-2">
+                                <button type="button"
+                                        data-map-jump-kode="{{ $desa->kode_desa }}"
+                                        title="Sorot {{ $desa->nama_desa }} di peta"
+                                        aria-label="Sorot {{ $desa->nama_desa }} di peta"
+                                        class="w-6 h-6 rounded-lg bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white flex items-center justify-center transition-colors shrink-0">
+                                    <i class="fas fa-location-dot text-[10px]"></i>
+                                </button>
+                                <button type="button"
+                                        data-desa="{{ $desa->nama_desa }}"
+                                        data-desil="{{ $jsonRaw }}"
+                                        onclick="openDesilFromBtn(this)"
+                                        class="text-left hover:text-blue-600 transition-colors flex items-center gap-2 group/btn">
+                                    <span>{{ $desa->nama_desa }}</span>
+                                    <i class="fas fa-external-link-alt text-[8px] opacity-0 group-hover/btn:opacity-100 transition-opacity"></i>
+                                </button>
+                            </div>
                         </td>
                         <td class="px-6 py-4 text-center font-bold text-slate-500 bg-slate-50/50">
                             {{ $yearNow['tahun'] ?? ($stats['latestTahun'] ?? '-') }}

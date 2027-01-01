@@ -13,6 +13,7 @@ use App\Models\UmkmLocal;
 use App\Services\ApplicationProfileService;
 use App\Services\Economy\SembakoQueryService;
 use App\Services\Geospatial\GeoJsonLayerService;
+use App\Services\Geospatial\MapDatasetService;
 use App\Support\ModelCache;
 use Illuminate\Support\Facades\Cache;
 
@@ -160,7 +161,7 @@ class LandingController extends Controller
 
     public function statPendidikan()
     {
-        $common = $this->prepareStatistikData();
+        $common = $this->prepareStatistikData('penduduk');
         $statPendidikan = [];
         foreach ($common['desas'] as $desa) {
             $stats = $desa->stat_pendidikan ?? [];
@@ -179,7 +180,7 @@ class LandingController extends Controller
 
     public function statPekerjaan()
     {
-        $common = $this->prepareStatistikData();
+        $common = $this->prepareStatistikData('penduduk');
         $statPekerjaan = [];
         foreach ($common['desas'] as $desa) {
             $stats = $desa->stat_pekerjaan ?? [];
@@ -198,7 +199,7 @@ class LandingController extends Controller
 
     public function statAgama()
     {
-        $common = $this->prepareStatistikData();
+        $common = $this->prepareStatistikData('penduduk');
         $statAgama = [];
         foreach ($common['desas'] as $desa) {
             $stats = $desa->stat_agama ?? [];
@@ -217,7 +218,7 @@ class LandingController extends Controller
 
     public function statKesehatan()
     {
-        $common = $this->prepareStatistikData();
+        $common = $this->prepareStatistikData('penduduk');
 
         // Focus only on internal village-level health data
         return view('landing.statistik.kesehatan', $common);
@@ -225,7 +226,7 @@ class LandingController extends Controller
 
     public function statKesejahteraan()
     {
-        $common = $this->prepareStatistikData();
+        $common = $this->prepareStatistikData('rasio_desil1');
 
         return view('landing.statistik.kesejahteraan', $common);
     }
@@ -233,7 +234,7 @@ class LandingController extends Controller
     /**
      * Helper to prepare common data for all statistik pages
      */
-    private function prepareStatistikData()
+    private function prepareStatistikData(string $defaultMapMetric = 'kepadatan')
     {
         $desas = ModelCache::rememberCollection('landing_statistik_desas', 900, Desa::class, function () {
             return Desa::orderBy('nama_desa', 'asc')->get();
@@ -286,10 +287,14 @@ class LandingController extends Controller
                 ->get();
         });
 
+        $geoLayerService = app(GeoJsonLayerService::class);
+        $mapPayload = app(MapDatasetService::class)->buildPublicPayload($desas, $defaultMapMetric);
+
         return [
             'desas' => $desas,
             'demografiStats' => $demografiStats,
-            'geoLayerUrls' => app(GeoJsonLayerService::class)->getPublicLayerUrls(),
+            'geoLayerUrls' => $geoLayerService->getPublicLayerUrls(),
+            'mapPayload' => $mapPayload,
             'publicAnnouncements' => $publicAnnouncements,
             'heroBg' => $heroBg,
             'bgOpacity' => $bgOpacity,

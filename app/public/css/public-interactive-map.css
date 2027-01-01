@@ -1,0 +1,378 @@
+/* =====================================================================
+ * BesukSAE Interactive Public Map (Scoped under .bs-map-shell)
+ * Avoids collisions with DaisyUI 4.6 & Tailwind utilities.
+ * ===================================================================== */
+
+.bs-map-shell {
+    position: relative;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 1.75rem;
+    box-shadow: 0 20px 50px -20px rgba(15, 23, 42, 0.16);
+    overflow: hidden;
+}
+
+.bs-map-shell:fullscreen,
+.bs-map-shell:-webkit-full-screen {
+    border-radius: 0;
+    border: none;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: #f8fafc;
+}
+
+.bs-map-shell:fullscreen .bs-map-body,
+.bs-map-shell:-webkit-full-screen .bs-map-body {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.bs-map-shell:fullscreen .bs-map-canvas,
+.bs-map-shell:-webkit-full-screen .bs-map-canvas {
+    height: 100% !important;
+    min-height: 0;
+}
+
+.bs-map-canvas-wrap {
+    position: relative;
+    min-width: 0;
+    flex: 1 1 auto;
+    background: #e2e8f0;
+}
+
+.bs-map-canvas {
+    width: 100%;
+    height: 460px;
+    z-index: 1;
+}
+
+@media (min-width: 640px) {
+    .bs-map-canvas {
+        height: 540px;
+    }
+}
+
+@media (min-width: 1024px) {
+    .bs-map-canvas {
+        height: 640px;
+    }
+}
+
+/* Remove default browser focus outline on SVG polygons */
+.bs-map-canvas .leaflet-interactive:focus,
+.bs-map-canvas:focus {
+    outline: none;
+}
+
+/* Custom Leaflet zoom / reset controls inside shell */
+.bs-map-shell .leaflet-control-zoom {
+    border: none !important;
+    box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.25) !important;
+    border-radius: 0.75rem !important;
+    overflow: hidden;
+    margin-top: 12px !important;
+    margin-right: 12px !important;
+}
+
+.bs-map-shell .leaflet-control-zoom a {
+    width: 34px !important;
+    height: 34px !important;
+    line-height: 34px !important;
+    color: #0f172a !important;
+    background: rgba(255, 255, 255, 0.95) !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+    font-weight: 800;
+}
+
+.bs-map-shell .leaflet-control-zoom a:hover {
+    background: #f0fdfa !important;
+    color: #0f766e !important;
+}
+
+.bs-map-shell .leaflet-control-reset {
+    background: rgba(255, 255, 255, 0.95) !important;
+    width: 34px !important;
+    height: 34px !important;
+    line-height: 34px !important;
+    margin-right: 12px !important;
+    margin-top: 6px !important;
+    border-radius: 0.75rem !important;
+    border: 1px solid #e2e8f0 !important;
+    color: #0f766e !important;
+    box-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.25) !important;
+}
+
+.bs-map-shell .leaflet-control-reset:hover {
+    background: #0f766e !important;
+    color: #ffffff !important;
+}
+
+.bs-map-shell .leaflet-control-attribution {
+    background: rgba(255, 255, 255, 0.82) !important;
+    backdrop-filter: blur(6px);
+    font-size: 9px !important;
+    padding: 2px 8px !important;
+    border-radius: 0.5rem 0 0 0;
+    color: #475569 !important;
+}
+
+/* Zoom-aware permanent village labels */
+.bs-map-shell .leaflet-tooltip.bs-village-label {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+    pointer-events: none;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.bs-map-shell .leaflet-tooltip.bs-village-label::before {
+    display: none;
+}
+
+.bs-village-label-name {
+    display: block;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    text-transform: uppercase;
+    color: #0f172a;
+    text-shadow:
+        -1px -1px 0 rgba(255, 255, 255, 0.96),
+        1px -1px 0 rgba(255, 255, 255, 0.96),
+        -1px 1px 0 rgba(255, 255, 255, 0.96),
+        1px 1px 0 rgba(255, 255, 255, 0.96),
+        0 0 6px rgba(255, 255, 255, 0.9);
+    line-height: 1.1;
+}
+
+.bs-village-label-metric {
+    display: inline-block;
+    margin-top: 2px;
+    padding: 1px 5px;
+    border-radius: 9999px;
+    font-size: 9px;
+    font-weight: 800;
+    background: rgba(255, 255, 255, 0.9);
+    color: #0f766e;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14);
+}
+
+/* Satellite high-contrast labels */
+.bs-map-shell.bs-basemap-satellite .bs-village-label-name {
+    color: #f8fafc;
+    text-shadow:
+        -1px -1px 0 rgba(15, 23, 42, 0.92),
+        1px -1px 0 rgba(15, 23, 42, 0.92),
+        -1px 1px 0 rgba(15, 23, 42, 0.92),
+        1px 1px 0 rgba(15, 23, 42, 0.92),
+        0 1px 6px rgba(0, 0, 0, 0.85);
+}
+
+.bs-map-shell.bs-basemap-satellite .bs-village-label-metric {
+    background: rgba(15, 23, 42, 0.85);
+    color: #5eead4;
+}
+
+/* Zoom levels */
+.bs-map-shell.bs-zoom-low .bs-village-label-name {
+    font-size: 8px;
+}
+
+.bs-map-shell.bs-zoom-low .bs-village-label-metric {
+    display: none;
+}
+
+.bs-map-shell.bs-zoom-mid .bs-village-label-name {
+    font-size: 9px;
+}
+
+.bs-map-shell.bs-zoom-mid .bs-village-label-metric {
+    display: none;
+}
+
+.bs-map-shell.bs-zoom-high .bs-village-label-name {
+    font-size: 10px;
+}
+
+.bs-map-shell.bs-zoom-high .bs-village-label-metric {
+    display: inline-block;
+}
+
+/* Hide village labels when toggled off */
+.bs-map-shell.bs-hide-labels .leaflet-tooltip.bs-village-label {
+    opacity: 0 !important;
+    visibility: hidden !important;
+}
+
+/* Floating glass cards */
+.bs-map-glass {
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(226, 232, 240, 0.9);
+    box-shadow: 0 12px 30px -12px rgba(15, 23, 42, 0.25);
+}
+
+/* Choropleth & action pill active states */
+.bs-metric-btn.is-active {
+    background: #0f766e;
+    color: #ffffff;
+    border-color: #0f766e;
+    box-shadow: 0 6px 14px -6px rgba(15, 118, 110, 0.65);
+}
+
+.bs-basemap-btn.is-active {
+    background: #0f172a;
+    color: #ffffff;
+}
+
+.bs-chip-btn.is-active {
+    background: #0f766e;
+    color: #ffffff;
+    border-color: #0f766e;
+}
+
+.bs-action-toggle.is-active {
+    background: #0f172a;
+    color: #ffffff;
+    border-color: #0f172a;
+}
+
+/* Inspector & Compare panel */
+.bs-map-panel {
+    background: #ffffff;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+@media (min-width: 1024px) {
+    .bs-map-panel {
+        width: 360px;
+        flex: 0 0 360px;
+        border-top: none;
+        border-left: 1px solid #e2e8f0;
+        max-height: 640px;
+    }
+
+    .bs-map-shell:fullscreen .bs-map-panel,
+    .bs-map-shell:-webkit-full-screen .bs-map-panel {
+        max-height: 100%;
+    }
+}
+
+.bs-map-panel-scroll {
+    overflow-y: auto;
+    flex: 1 1 auto;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+}
+
+/* Scroll-guard hint toast */
+.bs-scroll-hint {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 23, 42, 0.36);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    z-index: 600;
+}
+
+.bs-scroll-hint.is-visible {
+    opacity: 1;
+}
+
+.bs-scroll-hint-pill {
+    background: rgba(15, 23, 42, 0.9);
+    color: #f8fafc;
+    padding: 0.65rem 1.15rem;
+    border-radius: 9999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3);
+}
+
+/* Office dot marker & user GPS marker */
+.bs-village-dot-icon {
+    background: transparent;
+    border: none;
+}
+
+.bs-village-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 9999px;
+    background: #0f766e;
+    border: 2px solid #ffffff;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.35);
+    transition: transform 0.15s ease;
+}
+
+.bs-village-dot:hover {
+    transform: scale(1.35);
+}
+
+.bs-user-gps-icon {
+    background: transparent;
+    border: none;
+}
+
+.bs-user-gps-dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 9999px;
+    background: #2563eb;
+    border: 3px solid #ffffff;
+    box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.28), 0 4px 12px rgba(15, 23, 42, 0.3);
+}
+
+/* Rich POI Popup */
+.bs-map-shell .leaflet-popup-content-wrapper {
+    border-radius: 1rem;
+    box-shadow: 0 16px 36px -12px rgba(15, 23, 42, 0.28);
+    padding: 0;
+    overflow: hidden;
+}
+
+.bs-map-shell .leaflet-popup-content {
+    margin: 0;
+    min-width: 210px;
+}
+
+/* Search dropdown */
+.bs-search-results {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 4px);
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 0.875rem;
+    box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.22);
+    max-height: 240px;
+    overflow-y: auto;
+    z-index: 900;
+}
+
+/* Two-way synced table row highlight */
+tr.bs-table-row-active,
+tr.bs-table-row-active > td {
+    background-color: #ccfbf1 !important;
+    transition: background-color 0.25s ease;
+}
+
+tr.bs-table-row-active > td:first-child {
+    box-shadow: inset 4px 0 0 #0f766e;
+}
+
+tr[data-map-desa-row] {
+    cursor: pointer;
+}
