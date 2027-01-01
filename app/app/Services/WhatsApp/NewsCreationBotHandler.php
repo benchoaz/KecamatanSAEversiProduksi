@@ -1019,25 +1019,13 @@ class NewsCreationBotHandler implements WaBotFlowInterface
                 $targetLines[] = '⏳ '.$log->target_name_snapshot.' (Sedang dikirim)';
             }
 
-            $tiktokClipNote = '';
             $hasTikTokTarget = ! empty($socialIds)
                 && SocialMediaAccount::whereIn('id', $socialIds)
                     ->whereRaw('LOWER(platform) = ?', ['tiktok'])
                     ->exists();
-            if ($hasTikTokTarget && $socialVideoPath) {
-                $ttLines = [];
-                $coverHook = trim((string) ($socialCaptions['video_cover_hook'] ?? ''));
-                $ttCap = trim((string) ($socialCaptions['tiktok'] ?? ''));
-                if ($coverHook !== '') {
-                    $ttLines[] = "Teks Sampul 3 Detik: {$coverHook}";
-                }
-                if ($ttCap !== '') {
-                    $ttLines[] = $ttCap;
-                }
-                if (! empty($ttLines)) {
-                    $tiktokClipNote = "\n\n*Caption TikTok (siap salin ke Draf):*\n".implode("\n", $ttLines);
-                }
-            }
+            $closingLine = $hasTikTokTarget
+                ? "\n\nHasil pengiriman ke setiap kanal akan dikabarkan lewat WhatsApp ini (caption siap salin TikTok dikirim terpisah setelah draf masuk)."
+                : "\n\nHasil pengiriman ke setiap kanal akan dikabarkan lewat WhatsApp ini.";
 
             if (! $publishInternalWeb) {
                 return $this->reply(
@@ -1046,8 +1034,7 @@ class NewsCreationBotHandler implements WaBotFlowInterface
                     ."_(Mode khusus media sosial — tidak ditampilkan di halaman berita website)_\n\n"
                     ."*Judul:* {$berita->judul}\n"
                     ."*Status Distribusi:*\n".implode("\n", $targetLines)
-                    .$tiktokClipNote
-                    ."\n\nHasil pengiriman ke setiap kanal akan dikabarkan lewat WhatsApp ini."
+                    .$closingLine
                 );
             }
 
@@ -1057,8 +1044,9 @@ class NewsCreationBotHandler implements WaBotFlowInterface
                 ."*Judul:* {$berita->judul}\n"
                 ."*Link:* {$publicUrl}\n\n"
                 ."*Status Distribusi:*\n".implode("\n", $targetLines)
-                .$tiktokClipNote
-                ."\n\nHasil pengiriman ke setiap portal/medsos akan dikabarkan lewat WhatsApp ini."
+                .($hasTikTokTarget
+                    ? "\n\nHasil pengiriman ke setiap portal/medsos akan dikabarkan lewat WhatsApp ini (caption siap salin TikTok dikirim terpisah setelah draf masuk)."
+                    : "\n\nHasil pengiriman ke setiap portal/medsos akan dikabarkan lewat WhatsApp ini.")
             );
         }
 

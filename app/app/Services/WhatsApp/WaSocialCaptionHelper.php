@@ -46,6 +46,33 @@ class WaSocialCaptionHelper
     }
 
     /**
+     * Ekstrak caption + tagar TikTok murni tanpa header/label agar mudah disalin 1x tekan tahan di HP.
+     *
+     * @param  array<string, mixed>  $captions
+     */
+    public function extractCopyableTikTokCaption(array $captions): string
+    {
+        return trim((string) ($captions['tiktok'] ?? ''));
+    }
+
+    /**
+     * Susun petunjuk singkat native WhatsApp untuk menyalin caption TikTok dari gelembung terpisah.
+     */
+    public function formatTikTokCopyHint(?string $coverHook = null, bool $hasCopyableCaption = true): string
+    {
+        $lines = [];
+        $cleanCoverHook = trim((string) $coverHook);
+        if ($cleanCoverHook !== '') {
+            $lines[] = "Teks Sampul 3 Detik: {$cleanCoverHook}";
+        }
+        if ($hasCopyableCaption) {
+            $lines[] = '👇 Pesan di bawah ini berisi *caption + tagar TikTok* murni (cukup tekan tahan -> Salin -> Tempel di TikTok).';
+        }
+
+        return implode("\n\n", $lines);
+    }
+
+    /**
      * Tampilkan teks lengkap caption FB, IG, dan TikTok dalam format asli WhatsApp.
      *
      * @param  array<string, mixed>  $captions
@@ -151,7 +178,7 @@ class WaSocialCaptionHelper
                 $mentions = [];
             }
 
-            $maxLen = $platform === 'tiktok' ? 220 : null;
+            $maxLen = $platform === 'tiktok' ? SocialHashtagEngine::TIKTOK_CAPTION_MAX_LENGTH : null;
             $updated[$platform] = $this->hashtagEngine->applyPlatformHashtags($currentCaption, $tags, $mentions, $maxLen);
         }
 

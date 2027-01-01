@@ -27,6 +27,8 @@ class SocialHashtagEngine
         'web' => 0,
     ];
 
+    public const TIKTOK_CAPTION_MAX_LENGTH = 400;
+
     public const BLACKLIST = [
         'fyp',
         'foryou',

@@ -145,6 +145,29 @@ class ProcessIncomingWhatsappMessage implements ShouldQueue
                         'error' => $sendResult['message'] ?? 'Unknown error',
                     ]);
                 }
+
+                $followUps = is_array($data['follow_up_messages'] ?? null) ? $data['follow_up_messages'] : [];
+                foreach ($followUps as $extraMsg) {
+                    $extraText = is_string($extraMsg) ? trim($extraMsg) : '';
+                    if ($extraText === '') {
+                        continue;
+                    }
+                    try {
+                        usleep(450000);
+                        $extraRes = WhatsAppManager::send($this->replyTarget, $extraText);
+                        if (! ($extraRes['success'] ?? false)) {
+                            Log::warning('[GOWA Webhook] Failed to send follow-up bubble', [
+                                'intent' => $intent,
+                                'error' => $extraRes['message'] ?? 'Unknown error',
+                            ]);
+                        }
+                    } catch (\Throwable $e) {
+                        Log::warning('[GOWA Webhook] Follow-up bubble exception', [
+                            'intent' => $intent,
+                            'error' => $e->getMessage(),
+                        ]);
+                    }
+                }
             }
         } catch (\Throwable $e) {
             try {

@@ -920,17 +920,20 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         if ($canAutoPublish) {
             if ($directApiPublish && ! $forceManualPack) {
                 $pubRes = $this->blastingService->publishCampaignNow($campaign->fresh(['umkm', 'product', 'targets']), null, $platforms);
-                $tiktokClip = '';
-                if (in_array('tiktok', $platforms, true) && $socialVideoPath !== null) {
-                    $ttLines = [];
-                    if (! empty($captions['_video_cover_hook'])) {
-                        $ttLines[] = 'Teks Sampul 3 Detik: '.$captions['_video_cover_hook'];
+                $tiktokHintSection = '';
+                $followUps = [];
+                if (in_array('tiktok', $platforms, true)) {
+                    $captionHelper = app(WaSocialCaptionHelper::class);
+                    $pureTikTokCaption = $captionHelper->extractCopyableTikTokCaption($captions);
+                    $hint = $captionHelper->formatTikTokCopyHint(
+                        (string) ($captions['_video_cover_hook'] ?? ''),
+                        $pureTikTokCaption !== ''
+                    );
+                    if ($hint !== '') {
+                        $tiktokHintSection = "\n\n{$hint}";
                     }
-                    if (! empty($captions['tiktok'])) {
-                        $ttLines[] = (string) $captions['tiktok'];
-                    }
-                    if (! empty($ttLines)) {
-                        $tiktokClip = "\n\n*Caption TikTok (siap salin ke Draf):*\n".implode("\n", $ttLines);
+                    if ($pureTikTokCaption !== '') {
+                        $followUps[] = $pureTikTokCaption;
                     }
                 }
 
@@ -942,7 +945,8 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
                         ."📦 *Produk:* {$product->nama_produk}\n"
                         ."🎯 *Target:* {$targetLabel}\n"
                         ."ℹ️ {$pubRes['message']}\n"
-                        ."🔗 *Smart Link Order:* {$smartUrl}{$tiktokClip}"
+                        ."🔗 *Smart Link Order:* {$smartUrl}{$tiktokHintSection}",
+                        $followUps
                     );
                 }
 
@@ -954,7 +958,8 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
                     .(($packRes['success'] ?? false)
                         ? 'Paket siap posting manual sudah dikirim ke chat ini sebagai cadangan.'
                         : 'Silakan tinjau kampanye di /kecamatan/umkm/blasting.')
-                    .$tiktokClip
+                    .$tiktokHintSection,
+                    $followUps
                 );
             }
 
@@ -1247,13 +1252,22 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         }
     }
 
-    protected function reply(string $intent, string $message): array
+    /**
+     * @param  array<int, string>  $followUpMessages
+     */
+    protected function reply(string $intent, string $message, array $followUpMessages = []): array
     {
-        return [
+        $payload = [
             'success' => true,
             'intent' => $intent,
             'reply' => $message,
             'state_update' => null,
         ];
+
+        if ($followUpMessages !== []) {
+            $payload['follow_up_messages'] = array_values($followUpMessages);
+        }
+
+        return $payload;
     }
 }

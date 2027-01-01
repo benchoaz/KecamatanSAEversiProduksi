@@ -147,7 +147,7 @@ class NewsSocialCopyService
 
         $facebook = $this->hashtagEngine->applyPlatformHashtags($rawFb, $fbBundle['hashtags']);
         $instagram = $this->hashtagEngine->applyPlatformHashtags($rawIg, $igBundle['hashtags'], $igBundle['mentions']);
-        $tiktok = $this->hashtagEngine->applyPlatformHashtags($rawTt, $ttBundle['hashtags'], $ttBundle['mentions'], 220);
+        $tiktok = $this->hashtagEngine->applyPlatformHashtags($rawTt, $ttBundle['hashtags'], $ttBundle['mentions'], SocialHashtagEngine::TIKTOK_CAPTION_MAX_LENGTH);
 
         return [
             'facebook' => $facebook,

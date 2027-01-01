@@ -6,6 +6,7 @@ use App\Models\Berita;
 use App\Models\NewsDistributionLog;
 use App\Models\SocialMediaAccount;
 use App\Services\News\NewsDistributionOrchestrator;
+use App\Services\WhatsApp\WaSocialCaptionHelper;
 use App\Services\WhatsApp\WhatsAppManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -91,9 +92,32 @@ class PublishNewsToTargetJob implements ShouldQueue
             $msg = $this->formatStatusMessage($log, $berita, $fallbackUrl);
 
             WhatsAppManager::send($phone, $msg);
+
+            if ($log->status === NewsDistributionLog::STATUS_PUBLISHED && $this->isTikTokTarget($log)) {
+                $copyableCaption = $this->extractCopyableTikTokCaption($berita);
+                if ($copyableCaption !== '') {
+                    usleep(450000);
+                    WhatsAppManager::send($phone, $copyableCaption);
+                }
+            }
         } catch (\Throwable $e) {
             Log::warning('[PublishNewsToTargetJob] Gagal kirim notifikasi WA', ['error' => $e->getMessage()]);
         }
+    }
+
+    public function isTikTokTarget(NewsDistributionLog $log): bool
+    {
+        return str_starts_with(strtoupper((string) $log->target_name_snapshot), 'TIKTOK');
+    }
+
+    /**
+     * Ekstrak caption + tagar TikTok murni tanpa header/label untuk gelembung WA terpisah (1x tekan tahan).
+     */
+    public function extractCopyableTikTokCaption(Berita $berita): string
+    {
+        $captions = is_array($berita->social_captions) ? $berita->social_captions : [];
+
+        return app(WaSocialCaptionHelper::class)->extractCopyableTikTokCaption($captions);
     }
 
     /**
@@ -108,7 +132,7 @@ class PublishNewsToTargetJob implements ShouldQueue
                 $resolvedUrl = trim($fallbackUrl);
             }
 
-            $isTikTok = str_starts_with(strtoupper((string) $target), 'TIKTOK');
+            $isTikTok = $this->isTikTokTarget($log);
             $extraInfo = '';
             if ($resolvedUrl !== '') {
                 $extraInfo .= "\nLink: {$resolvedUrl}";
@@ -117,15 +141,10 @@ class PublishNewsToTargetJob implements ShouldQueue
                 $extraInfo .= "\nCatatan: Draf telah dikirim ke Kotak Masuk aplikasi TikTok untuk ditinjau dan dipublikasikan.";
                 $captions = is_array($berita->social_captions) ? $berita->social_captions : [];
                 $coverHook = trim((string) ($captions['video_cover_hook'] ?? ''));
-                $ttCaption = trim((string) ($captions['tiktok'] ?? ''));
-                if ($coverHook !== '' || $ttCaption !== '') {
-                    $extraInfo .= "\n\n*Caption & Tagar TikTok (siap salin):*";
-                    if ($coverHook !== '') {
-                        $extraInfo .= "\nTeks Sampul 3 Detik: {$coverHook}";
-                    }
-                    if ($ttCaption !== '') {
-                        $extraInfo .= "\n{$ttCaption}";
-                    }
+                $ttCaption = app(WaSocialCaptionHelper::class)->extractCopyableTikTokCaption($captions);
+                $hint = app(WaSocialCaptionHelper::class)->formatTikTokCopyHint($coverHook, $ttCaption !== '');
+                if ($hint !== '') {
+                    $extraInfo .= "\n\n{$hint}";
                 }
             }
 

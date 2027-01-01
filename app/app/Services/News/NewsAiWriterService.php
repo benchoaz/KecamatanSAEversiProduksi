@@ -453,7 +453,7 @@ PROMPT;
             'social_captions' => [
                 'facebook' => $engine->applyPlatformHashtags($rawFb, $fbBundle['hashtags']),
                 'instagram' => $engine->applyPlatformHashtags($rawIg, $igBundle['hashtags'], $igBundle['mentions']),
-                'tiktok' => $engine->applyPlatformHashtags($rawTt, $ttBundle['hashtags'], $ttBundle['mentions'], 220),
+                'tiktok' => $engine->applyPlatformHashtags($rawTt, $ttBundle['hashtags'], $ttBundle['mentions'], SocialHashtagEngine::TIKTOK_CAPTION_MAX_LENGTH),
                 'tiktok_title' => $ttTitle,
                 'video_cover_hook' => $coverHook,
                 'copy_style' => $copyStyle,

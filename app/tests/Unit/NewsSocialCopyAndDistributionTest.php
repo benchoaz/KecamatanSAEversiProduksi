@@ -34,7 +34,7 @@ class NewsSocialCopyAndDistributionTest extends TestCase
         $this->assertSame('deterministic', $result['source']);
         $this->assertTrue($result['fb_first_comment']);
         $this->assertLessThanOrEqual(90, mb_strlen($result['tiktok_title']));
-        $this->assertLessThanOrEqual(220, mb_strlen($result['tiktok']));
+        $this->assertLessThanOrEqual(SocialHashtagEngine::TIKTOK_CAPTION_MAX_LENGTH, mb_strlen($result['tiktok']));
 
         $this->assertStringNotContainsString('https://', $result['facebook']);
         $this->assertStringContainsString('komentar pertama', strtolower($result['facebook']));
@@ -288,10 +288,17 @@ class NewsSocialCopyAndDistributionTest extends TestCase
         $ttMsg = $job->formatStatusMessage($ttLog, $berita);
         $this->assertStringContainsString('Link: https://www.tiktok.com/@kecamatancontoh', $ttMsg);
         $this->assertStringContainsString('Kotak Masuk aplikasi TikTok', $ttMsg);
-        $this->assertStringContainsString('*Caption & Tagar TikTok (siap salin):*', $ttMsg);
-        $this->assertStringContainsString('Patroli gabungan menjaga keamanan.', $ttMsg);
+        $this->assertStringContainsString('tekan tahan', $ttMsg);
+        $this->assertStringNotContainsString('*Caption & Tagar TikTok (siap salin):*', $ttMsg);
+        $this->assertStringNotContainsString('Patroli gabungan menjaga keamanan.', $ttMsg);
+        $this->assertStringNotContainsString('#Kamtibmas', $ttMsg);
         $this->assertStringNotContainsString('**', $ttMsg);
         $this->assertStringNotContainsString('###', $ttMsg);
+
+        $copyableCaption = $job->extractCopyableTikTokCaption($berita);
+        $this->assertSame("Patroli gabungan menjaga keamanan.\n\n#KecamatanContoh #Kamtibmas", $copyableCaption);
+        $this->assertStringNotContainsString('Caption', $copyableCaption);
+        $this->assertStringNotContainsString('Teks Sampul', $copyableCaption);
     }
 
     public function test_video_social_only_news_generates_cover_hook_and_tiktok_clip(): void
@@ -332,5 +339,38 @@ class NewsSocialCopyAndDistributionTest extends TestCase
         ]);
         $msg = $job->formatStatusMessage($ttLog, $berita);
         $this->assertStringContainsString('Teks Sampul 3 Detik: '.$result['video_cover_hook'], $msg);
+        $this->assertStringContainsString('tekan tahan', $msg);
+        $this->assertStringNotContainsString('*Caption & Tagar TikTok (siap salin):*', $msg);
+        $this->assertStringNotContainsString($result['tiktok'], $msg);
+        $this->assertSame(trim($result['tiktok']), $job->extractCopyableTikTokCaption($berita));
+    }
+
+    public function test_tiktok_limit_preserves_full_two_sentence_caption_and_pure_wa_helper(): void
+    {
+        $engine = new SocialHashtagEngine;
+        $caption = 'Tim KP3 Kecamatan Contoh turun langsung cek stok pupuk bersubsidi di kios. Apakah distribusi pupuk di daerah Anda sudah lancar?';
+        $tags = ['#ProbolinggoSAE', '#KecamatanContoh', '#KabupatenProbolinggo', '#PupukBersubsidi', '#PertanianProbolinggo'];
+
+        $applied = $engine->applyPlatformHashtags($caption, $tags, [], SocialHashtagEngine::TIKTOK_CAPTION_MAX_LENGTH);
+
+        $this->assertLessThanOrEqual(SocialHashtagEngine::TIKTOK_CAPTION_MAX_LENGTH, mb_strlen($applied));
+        $this->assertStringContainsString('Apakah distribusi pupuk di daerah Anda sudah lancar?', $applied);
+        $this->assertStringNotContainsString('…', $applied);
+        $this->assertStringContainsString('#PertanianProbolinggo', $applied);
+
+        $helper = new WaSocialCaptionHelper($engine);
+        $pure = $helper->extractCopyableTikTokCaption([
+            'tiktok' => "  {$applied}  ",
+            'video_cover_hook' => 'Sidak Pupuk Bersubsidi',
+        ]);
+        $this->assertSame($applied, $pure);
+        $this->assertStringNotContainsString('Teks Sampul', $pure);
+
+        $hint = $helper->formatTikTokCopyHint('Sidak Pupuk Bersubsidi', true);
+        $this->assertStringContainsString('Teks Sampul 3 Detik: Sidak Pupuk Bersubsidi', $hint);
+        $this->assertStringContainsString('*caption + tagar TikTok*', $hint);
+        $this->assertStringNotContainsString('**', $hint);
+        $this->assertStringNotContainsString('###', $hint);
+        $this->assertStringNotContainsString('](', $hint);
     }
 }

@@ -255,7 +255,7 @@ class UmkmMarketingAiService
 
         $cleanFb = $engine->applyPlatformHashtags(str_replace('*', '', (string) $parsed['facebook']), $fbBundle['hashtags'] ?? []);
         $cleanIg = $engine->applyPlatformHashtags(str_replace('*', '', (string) ($parsed['instagram'] ?? $parsed['facebook'])), $igBundle['hashtags'] ?? [], $igBundle['mentions'] ?? []);
-        $cleanTt = $engine->applyPlatformHashtags(str_replace('*', '', (string) $parsed['tiktok']), $ttBundle['hashtags'] ?? [], $ttBundle['mentions'] ?? [], 220);
+        $cleanTt = $engine->applyPlatformHashtags(str_replace('*', '', (string) $parsed['tiktok']), $ttBundle['hashtags'] ?? [], $ttBundle['mentions'] ?? [], SocialHashtagEngine::TIKTOK_CAPTION_MAX_LENGTH);
         $cleanWa = $engine->stripInlineHashtags((string) ($parsed['whatsapp'] ?? $parsed['facebook']));
 
         $videoCoverHook = $mediaType === AttractiveCopyStyleService::MEDIA_VIDEO
@@ -520,7 +520,7 @@ class UmkmMarketingAiService
                         'extracted' => $merged,
                         'facebook' => $engine->applyPlatformHashtags(str_replace('*', '', (string) ($ai['facebook'] ?? '')), $fbBundle['hashtags']),
                         'instagram' => $engine->applyPlatformHashtags(str_replace('*', '', (string) ($ai['instagram'] ?? ($ai['facebook'] ?? ''))), $igBundle['hashtags'], $igBundle['mentions']),
-                        'tiktok' => $engine->applyPlatformHashtags(str_replace('*', '', (string) ($ai['tiktok'] ?? '')), $ttBundle['hashtags'], $ttBundle['mentions'], 220),
+                        'tiktok' => $engine->applyPlatformHashtags(str_replace('*', '', (string) ($ai['tiktok'] ?? '')), $ttBundle['hashtags'], $ttBundle['mentions'], SocialHashtagEngine::TIKTOK_CAPTION_MAX_LENGTH),
                         'whatsapp' => $engine->stripInlineHashtags((string) ($ai['whatsapp'] ?? ($ai['facebook'] ?? ''))),
                         'tiktok_video_script' => (string) ($ai['tiktok_video_script'] ?? ''),
                         'video_cover_hook' => $videoCoverHook,

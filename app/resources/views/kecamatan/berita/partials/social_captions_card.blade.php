@@ -180,17 +180,17 @@
                 <div>
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <label for="caption-tiktok" class="form-label small fw-semibold text-slate-700 mb-0">
-                            Deskripsi &amp; Tagar TikTok (Maks 220 Karakter)
+                            Deskripsi &amp; Tagar TikTok (Maks 400 Karakter)
                         </label>
                         <div class="d-flex align-items-center gap-2">
-                            <span class="text-slate-500" id="counter-tt" style="font-size: 11px; font-variant-numeric: tabular-nums;">0/220 • 0 tagar (target 4–5)</span>
+                            <span class="text-slate-500" id="counter-tt" style="font-size: 11px; font-variant-numeric: tabular-nums;">0/400 • 0 tagar (target 4–5)</span>
                             <button type="button" onclick="copyCaptionField('caption-tiktok', this)"
                                 class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 11px;">
                                 <i class="far fa-copy me-1"></i>Salin
                             </button>
                         </div>
                     </div>
-                    <textarea name="social_captions[tiktok]" id="caption-tiktok" rows="3" maxlength="220"
+                    <textarea name="social_captions[tiktok]" id="caption-tiktok" rows="3" maxlength="400"
                         class="form-control form-control-sm bg-slate-50 border-slate-200"
                         placeholder="Caption ringkas bermuatan kata kunci lokal + 4–5 tagar..."
                         oninput="updateSocialCounters()">{{ $ttVal }}</textarea>
@@ -247,7 +247,7 @@
             const tags = countHashtagsInText(ttEl.value);
             const c = document.getElementById('counter-tt');
             const b = document.getElementById('badge-tag-tt');
-            if (c) c.textContent = `${ttEl.value.length}/220 • ${tags} tagar (target 4–5)`;
+            if (c) c.textContent = `${ttEl.value.length}/400 • ${tags} tagar (target 4–5)`;
             if (b) {
                 b.textContent = `${tags}/5`;
                 b.style.color = tags > 5 ? '#b91c1c' : '#64748b';

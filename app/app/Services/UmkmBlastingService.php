@@ -12,6 +12,7 @@ use App\Models\WahaN8nSetting;
 use App\Services\SocialMedia\AttractiveCopyStyleService;
 use App\Services\SocialMedia\MetaGraphService;
 use App\Services\SocialMedia\TikTokPostingService;
+use App\Services\WhatsApp\WaSocialCaptionHelper;
 use App\Services\WhatsApp\WhatsAppManager;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -233,6 +234,11 @@ class UmkmBlastingService
         $sqUrl = $campaign->poster_square_path ? $base.'/storage/'.$campaign->poster_square_path : '-';
         $vtUrl = $campaign->poster_vertical_path ? $base.'/storage/'.$campaign->poster_vertical_path : '-';
         $caps = $campaign->captions ?? [];
+        $captionHelper = app(WaSocialCaptionHelper::class);
+        $pureTikTok = $captionHelper->extractCopyableTikTokCaption(is_array($caps) ? $caps : []);
+        $tiktokCopyNote = $pureTikTok !== ''
+            ? "\n\n".$captionHelper->formatTikTokCopyHint(null, true)
+            : '';
 
         $msg = "📣 *PAKET SIAP POSTING UMKM (1-KLIK)*\n"
             ."Kampanye: *{$campaign->title}*\n"
@@ -243,12 +249,17 @@ class UmkmBlastingService
             ."━━━ *CAPTION INSTAGRAM* ━━━\n".($caps['instagram'] ?? '')."\n\n"
             ."━━━ *CAPTION FACEBOOK* ━━━\n".($caps['facebook'] ?? '')."\n\n"
             ."🎬 *SKRIP VIDEO 15 DETIK*\n".($campaign->tiktok_video_script ?? '')."\n\n"
-            .'_Setelah diunggah, klik "Tandai Tayang" di /kecamatan/umkm/blasting agar rotasi 17 desa berlanjut adil._';
+            .'_Setelah diunggah, klik "Tandai Tayang" di /kecamatan/umkm/blasting agar rotasi 17 desa berlanjut adil._'
+            .$tiktokCopyNote;
 
         $res = WhatsAppManager::send($phone, $msg);
         $ok = (bool) ($res['success'] ?? false);
 
         if ($ok) {
+            if ($pureTikTok !== '') {
+                usleep(450000);
+                WhatsAppManager::send($phone, $pureTikTok);
+            }
             $campaign->update(['status' => 'ready_manual']);
             $campaign->targets()->where('status', 'pending')->update(['status' => 'ready_manual']);
             $campaign->umkm?->update([
