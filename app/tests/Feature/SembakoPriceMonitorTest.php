@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Announcement;
 use App\Models\CommodityPrice;
+use App\Models\User;
 use App\Models\WhatsappSession;
 use App\Services\Economy\SembakoQueryService;
 use App\Services\Economy\SembakoSyncService;
@@ -272,5 +274,57 @@ class SembakoPriceMonitorTest extends TestCase
         $this->assertSame(CommodityPrice::TREND_UP, $items->get('bawang-merah')['trend']);
         $this->assertSame(65000, $items->get('cabe-rawit-merah')['price_today']);
         $this->assertSame(CommodityPrice::TREND_DOWN, $items->get('cabe-rawit-merah')['trend']);
+    }
+
+    public function test_landing_page_renders_split_one_live_info_and_two_column_sembako_summary(): void
+    {
+        Http::fake([
+            '*/harga/tabel' => Http::response('<input name="csrf_token" value="tok999">', 200),
+            '*/harga/tabel.nodesign' => Http::response($this->sampleHtml(), 200),
+        ]);
+
+        app(SembakoSyncService::class)->sync('2026-12-31', 0, 'siskaperbapo');
+        $author = User::create([
+            'nama_lengkap' => 'Operator Kecamatan',
+            'username' => 'operator_info_test',
+            'password' => 'secret123',
+            'status' => 'aktif',
+        ]);
+
+        Announcement::create([
+            'title' => 'Pemeliharaan Layanan Dukcapil Terpusat',
+            'content' => 'Layanan Dukcapil tutup sementara karena ada pemeliharaan sistem dari pusat.',
+            'target_type' => 'public',
+            'display_mode' => 'ticker',
+            'start_date' => now()->subDay()->toDateString(),
+            'end_date' => now()->addDays(5)->toDateString(),
+            'priority' => 'important',
+            'is_active' => true,
+            'created_by' => $author->id,
+        ]);
+
+        Announcement::create([
+            'title' => 'Jadwal Pelayanan Keliling Desa',
+            'content' => 'Hadir di balai desa pukul 08.30 WIB.',
+            'target_type' => 'service',
+            'display_mode' => 'ticker',
+            'start_date' => now()->subDay()->toDateString(),
+            'end_date' => now()->addDays(5)->toDateString(),
+            'priority' => 'normal',
+            'is_active' => true,
+            'created_by' => $author->id,
+        ]);
+
+        $response = $this->get('/');
+
+        $response->assertOk()
+            ->assertSee('Info Hari Ini')
+            ->assertSee('Pemeliharaan Layanan Dukcapil Terpusat')
+            ->assertSee('Semua Info (2)')
+            ->assertSee('Harga Bahan Pokok')
+            ->assertSee('Menampilkan', false)
+            ->assertSee('6 dari 14', false)
+            ->assertSee('Beras Medium')
+            ->assertSee('Lihat Semua');
     }
 }

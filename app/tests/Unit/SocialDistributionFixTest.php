@@ -181,6 +181,39 @@ class SocialDistributionFixTest extends TestCase
         $this->assertTrue($tiktok->refreshed);
     }
 
+    public function test_tiktok_inbox_uploads_fail_when_api_returns_http_200_with_error_code(): void
+    {
+        Storage::disk('public')->put('berita/wa/test.jpg', $this->makeTinyJpegBytes());
+
+        Http::fake([
+            'https://open.tiktokapis.com/v2/post/publish/content/init/' => Http::response([
+                'data' => [],
+                'error' => ['code' => 'url_ownership_unverified', 'message' => 'URL prefix not verified'],
+            ], 200),
+            'https://open.tiktokapis.com/v2/post/publish/inbox/video/init/' => Http::response([
+                'data' => [],
+                'error' => ['code' => 'spam_risk_too_many_pending_share', 'message' => 'Too many pending drafts'],
+            ], 200),
+        ]);
+
+        $ttAcc = new SocialMediaAccount([
+            'platform' => 'tiktok',
+            'access_token' => 'tok_tt_prod',
+            'audit_status' => 'inbox_draft',
+            'is_active' => true,
+            'token_expires_at' => now()->addHours(2),
+        ]);
+
+        $tiktok = app(TikTokPostingService::class);
+        $photoRes = $tiktok->uploadPhotoToInbox($ttAcc, ['/storage/berita/wa/test.jpg'], 'Judul');
+        $videoRes = $tiktok->uploadVideoToInbox($ttAcc, 'https://kecamatanbesuk.web.id/video/external.mp4', 'Judul');
+
+        $this->assertFalse($photoRes['success']);
+        $this->assertStringContainsString('URL prefix not verified', $photoRes['message']);
+        $this->assertFalse($videoRes['success']);
+        $this->assertStringContainsString('Too many pending drafts', $videoRes['message']);
+    }
+
     public function test_public_footer_and_legal_templates_expose_privacy_and_terms_links(): void
     {
         $footerBlade = (string) file_get_contents(resource_path('views/layouts/partials/public/footer.blade.php'));

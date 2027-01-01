@@ -288,6 +288,7 @@
                                                     $ttMeta = is_array($acc?->meta) ? $acc->meta : [];
                                                     $hasTtSecret = ! empty($ttMeta['client_secret_enc']);
                                                     $ttEnv = $tiktokClientEnv ?? 'unconfigured';
+                                                    $ttNeedsOauth = ($ttEnv === 'production' && empty($acc?->access_token));
                                                 @endphp
                                                 <div class="mb-2">
                                                     <div class="d-flex justify-content-between align-items-center mb-1">
@@ -301,12 +302,21 @@
                                                     <select name="accounts[tiktok][audit_status]" class="form-select form-select-sm">
                                                         <option value="manual_pack" {{ ($acc?->audit_status ?? 'manual_pack') === 'manual_pack' ? 'selected' : '' }}>Paket 1-Klik WA Admin</option>
                                                         <option value="inbox_draft" {{ ($acc?->audit_status ?? '') === 'inbox_draft' ? 'selected' : '' }}>Upload ke Draf TikTok (Inbox)</option>
-                                                        <option value="approved" {{ ($acc?->audit_status ?? '') === 'approved' ? 'selected' : '' }}>Direct Post (Lolos Audit)</option>
+                                                        <option value="approved" {{ ($acc?->audit_status ?? '') === 'approved' ? 'selected' : '' }}>Direct Post (Butuh Audit video.publish)</option>
                                                     </select>
                                                 </div>
-                                                <details class="border rounded-3 px-2 py-1 mb-2" style="border-color:#e2e8f0;background:#f8fafc;">
+                                                <details class="border rounded-3 px-2 py-1 mb-2" style="border-color:#e2e8f0;background:#f8fafc;" {{ ($ttEnv === 'sandbox' || $ttNeedsOauth) ? 'open' : '' }}>
                                                     <summary class="fw-semibold text-slate-700" style="font-size:0.72rem;cursor:pointer;">Pengaturan OAuth TikTok (Client Key &amp; Secret)</summary>
                                                     <div class="pt-2">
+                                                        @if($ttEnv === 'sandbox')
+                                                            <div class="rounded-2 px-2 py-1 mb-2" style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:0.68rem;line-height:1.35;">
+                                                                Masih memakai <strong>Sandbox Key</strong> (<code>sb...</code>). Jika app TikTok sudah <strong>Live</strong>, ganti Client Key &amp; Secret Production, klik <em>Simpan</em>, lalu hubungkan ulang via OAuth.
+                                                            </div>
+                                                        @elseif($ttNeedsOauth)
+                                                            <div class="rounded-2 px-2 py-1 mb-2" style="background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:0.68rem;line-height:1.35;">
+                                                                <strong>Production Key siap!</strong> Klik tombol di bawah untuk menyelesaikan otorisasi OAuth TikTok Live.
+                                                            </div>
+                                                        @endif
                                                         <div class="mb-2">
                                                             <label class="form-label mb-1 fw-semibold text-slate-600" style="font-size:0.71rem;">TikTok Client Key</label>
                                                             <input type="text"
@@ -329,7 +339,7 @@
                                                                    class="form-control form-control-sm">
                                                         </div>
                                                         <div class="mb-2 d-grid">
-                                                            <a href="{{ route('kecamatan.umkm.blasting.tiktok.connect') }}" class="btn btn-sm btn-outline-dark rounded-3 fw-semibold" style="font-size:0.72rem;">
+                                                            <a href="{{ route('kecamatan.umkm.blasting.tiktok.connect') }}" class="btn btn-sm {{ $ttNeedsOauth ? 'btn-dark' : 'btn-outline-dark' }} rounded-3 fw-semibold" style="font-size:0.72rem;">
                                                                 <i class="fab fa-tiktok me-1"></i> Hubungkan TikTok via OAuth
                                                             </a>
                                                         </div>

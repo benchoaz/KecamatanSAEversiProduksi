@@ -557,69 +557,8 @@
         </div>
     </div>
 
-    <!-- Section: Info Hari Ini (Restored & Spaced) -->
-    <div class="container mx-auto px-6 relative z-10 mt-12 mb-12">
-        <div
-            class="bg-white/80 backdrop-blur-md py-8 rounded-[2rem] shadow-[0_20px_50px_rgba(0,0,0,0.08)] border border-white/50">
-            <div class="px-6 md:px-10">
-                <div class="flex flex-col md:flex-row items-center justify-between mb-8 gap-4">
-                    <div class="flex items-center gap-4">
-                        <div
-                            class="w-12 h-12 bg-amber-100 text-amber-600 rounded-2xl flex items-center justify-center shadow-sm">
-                            <i class="fas fa-bolt text-xl"></i>
-                        </div>
-                        <div>
-                            <h2 class="text-xl font-black text-slate-800 leading-none">Info Hari Ini</h2>
-                            <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Update
-                                Terkini Kecamatan</p>
-                        </div>
-                    </div>
-                    <div class="h-px flex-grow bg-slate-100 mx-6 hidden md:block"></div>
-                    <div class="flex flex-wrap items-center gap-3">
-                        @if(($sembakoMonitor['enabled'] ?? false) && ($sembakoMonitor['has_data'] ?? false))
-                            <a href="#harga-pangan" class="inline-flex items-center gap-1.5 text-xs font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-3 py-1.5 rounded-lg transition-colors">
-                                <i class="fas fa-scale-balanced text-[11px]" aria-hidden="true"></i>
-                                <span>Harga Bahan Pokok Hari Ini</span>
-                                <span aria-hidden="true">&darr;</span>
-                            </a>
-                        @endif
-                        <a href="#pengumuman" class="text-xs font-bold text-teal-700 hover:text-teal-900">Lihat Semua Info</a>
-                    </div>
-                </div>
-
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    @php
-                        $combinedAnnouncements = $publicAnnouncements->merge($serviceAnnouncements)->sortByDesc('priority')->take(3);
-                    @endphp
-                    @forelse($combinedAnnouncements as $ann)
-                        <div
-                            class="bg-slate-50 p-5 rounded-2xl border border-slate-200/50 hover:bg-white hover:border-teal-200 transition-all flex flex-col h-full">
-                            <div class="flex justify-between items-start mb-3">
-                                <span
-                                    class="bg-amber-50 text-amber-700 text-[9px] font-black px-2 py-0.5 rounded uppercase tracking-tighter">Penting</span>
-                                <span
-                                    class="text-[10px] text-slate-400 font-bold tracking-tight">{{ $ann->created_at->diffForHumans() }}</span>
-                            </div>
-                            <h3 class="text-sm font-bold text-slate-800 mb-2 line-clamp-2">Agenda Kecamatan</h3>
-                            <p class="text-xs text-slate-500 leading-relaxed mb-4 flex-grow">
-                                {{ Str::limit($ann->content, 120) }}
-                            </p>
-                            <hr class="border-slate-100 mb-3">
-                            <button type="button" data-bot-query="{{ $ann->content }}"
-                                onclick="openBotWithQuery(this.dataset.botQuery)"
-                                class="text-xs font-black text-teal-600 hover:text-teal-700 flex items-center gap-2">
-                                Pelajari Selengkapnya <i class="fas fa-chevron-right text-[8px]"></i>
-                            </button>
-                        </div>
-                    @empty
-                        <div class="col-span-full py-8 text-center text-slate-400 italic">
-                            Belum ada pengumuman khusus hari ini.
-                        </div>
-                    @endforelse
-                </div>
-            </div>
-        </div>
-    </div>
+    <!-- Section: Info Hari Ini & Ringkasan Harga Bahan Pokok (Split 1 Info Live + Sembako 2 Kolom) -->
+    @include('landing.partials.info-sembako-split')
     <!-- Isolated Container: Low Z-Index, Relative Position, No Overlap with Global ID -->
     @auth
         @if(auth()->user()->hasRole('Operator Kecamatan') || auth()->user()->hasRole('Super Admin'))

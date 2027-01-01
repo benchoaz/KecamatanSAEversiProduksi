@@ -29,6 +29,7 @@ use App\Services\UmkmVoiceOverService;
 use App\Services\WhatsApp\AiManagerDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -705,6 +706,9 @@ class UmkmBlastingController extends Controller
             ],
         ];
 
+        $tiktokKeyChanged = false;
+        $tiktokMissingNewSecret = false;
+
         foreach ($defaults as $platform => $def) {
             if (! isset($validated['accounts'][$platform])) {
                 continue;
@@ -714,11 +718,28 @@ class UmkmBlastingController extends Controller
 
             $meta = array_merge($account->meta ?? [], ['url' => $account->meta['url'] ?? $def['url']]);
             if ($platform === 'tiktok') {
+                $oldCk = trim((string) ($meta['client_key'] ?? ''));
                 $ck = trim((string) ($input['client_key'] ?? ''));
+                $cs = trim((string) ($input['client_secret'] ?? ''));
+
+                if ($ck !== '' && $oldCk !== '' && $ck !== $oldCk) {
+                    $tiktokKeyChanged = true;
+                    if ($cs === '') {
+                        $tiktokMissingNewSecret = true;
+                    }
+                    // Reset stale OAuth tokens from previous Sandbox/Production app to prevent client mismatch
+                    $account->access_token = null;
+                    $account->refresh_token = null;
+                    $account->token_expires_at = null;
+                    unset($meta['open_id'], $meta['oauth_scope'], $meta['connected_at']);
+                    if ($account->id) {
+                        Cache::forget('tiktok_proactive_refresh_fail:'.$account->id);
+                    }
+                }
+
                 if ($ck !== '') {
                     $meta['client_key'] = $ck;
                 }
-                $cs = trim((string) ($input['client_secret'] ?? ''));
                 if ($cs !== '') {
                     $meta['client_secret_enc'] = Crypt::encryptString($cs);
                 }
@@ -740,7 +761,15 @@ class UmkmBlastingController extends Controller
             $account->save();
         }
 
-        return redirect()->back()->with('success', 'Konfigurasi akun media sosial resmi Kecamatan Besuk berhasil disimpan.');
+        if ($tiktokKeyChanged) {
+            $note = $tiktokMissingNewSecret
+                ? 'Client Key TikTok diperbarui & token OAuth lama direset. Pastikan Anda juga mengisi Client Secret pasangan barunya lalu klik "Hubungkan TikTok via OAuth".'
+                : 'Client Key & Secret TikTok diperbarui, token OAuth lama direset. Silakan klik "Hubungkan TikTok via OAuth" untuk mengaktifkan sesi Production.';
+
+            return redirect()->back()->with('success', $note);
+        }
+
+        return redirect()->back()->with('success', 'Konfigurasi akun media sosial resmi berhasil disimpan.');
     }
 
     public function testSocialAccount(

@@ -308,15 +308,22 @@ class TikTokPostingService
                     'media_type' => 'PHOTO',
                 ]);
 
-            if (! $resp->successful()) {
-                $err = $resp->json('error.message') ?? ('HTTP '.$resp->status());
+            $json = $resp->json() ?? [];
+            $errCode = (string) ($json['error']['code'] ?? '');
+            if (! $resp->successful() || ($errCode !== '' && $errCode !== 'ok')) {
+                $err = $json['error']['message'] ?? ('HTTP '.$resp->status());
 
                 return ['success' => false, 'message' => "TikTok Inbox Upload gagal: {$err}"];
             }
 
+            $publishId = (string) ($json['data']['publish_id'] ?? '');
+            if ($publishId === '') {
+                return ['success' => false, 'message' => 'TikTok tidak mengembalikan publish_id untuk unggahan foto.'];
+            }
+
             return [
                 'success' => true,
-                'external_post_id' => (string) ($resp->json('data.publish_id') ?? ''),
+                'external_post_id' => $publishId,
                 'message' => 'Draf foto berhasil dikirim ke Kotak Masuk TikTok! Buka aplikasi TikTok, pilih musik tren, lalu tekan Post.',
             ];
         } catch (\Throwable $e) {
@@ -366,15 +373,22 @@ class TikTokPostingService
                     ],
                 ]);
 
-            if (! $resp->successful()) {
-                $err = $resp->json('error.message') ?? ('HTTP '.$resp->status());
+            $json = $resp->json() ?? [];
+            $errCode = (string) ($json['error']['code'] ?? '');
+            if (! $resp->successful() || ($errCode !== '' && $errCode !== 'ok')) {
+                $err = $json['error']['message'] ?? ('HTTP '.$resp->status());
 
                 return ['success' => false, 'message' => "TikTok Video Inbox gagal: {$err}"];
             }
 
+            $publishId = (string) ($json['data']['publish_id'] ?? '');
+            if ($publishId === '') {
+                return ['success' => false, 'message' => 'TikTok tidak mengembalikan publish_id untuk unggahan video.'];
+            }
+
             return [
                 'success' => true,
-                'external_post_id' => (string) ($resp->json('data.publish_id') ?? ''),
+                'external_post_id' => $publishId,
                 'message' => 'Draf video berhasil dikirim ke Kotak Masuk TikTok! Buka aplikasi TikTok untuk meninjau dan mempublikasikan.',
             ];
         } catch (\Throwable $e) {
