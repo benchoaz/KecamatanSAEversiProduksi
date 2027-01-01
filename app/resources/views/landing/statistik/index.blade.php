@@ -291,7 +291,7 @@
     <div class="flex items-center gap-2 mb-4">
         <span class="w-2 h-5 bg-slate-700 rounded-full"></span>
         <h4 class="font-black text-slate-800 text-sm">Matriks Lengkap {{ count($desas) }} Desa</h4>
-        <span class="ml-auto text-[10px] text-slate-400">Klik baris desa untuk menyorot lokasi di peta interaktif</span>
+        <span class="ml-auto text-[10px] text-slate-400">Klik baris untuk sorot di peta &middot; klik Portal untuk buka website desa</span>
     </div>
     <div class="relative overflow-x-auto rounded-2xl border border-slate-100">
         <table class="w-full text-xs border-collapse tabular-nums">
@@ -336,8 +336,9 @@
                                    rel="noopener noreferrer"
                                    title="Buka portal {{ $desa->nama_desa }}"
                                    aria-label="Buka portal resmi {{ $desa->nama_desa }}"
-                                   class="inline-flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:text-teal-700 hover:bg-teal-100/70 transition-colors shrink-0">
-                                    <i class="fas fa-arrow-up-right-from-square text-[10px]" aria-hidden="true"></i>
+                                   class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold text-teal-700 bg-teal-50 border border-teal-200/80 hover:bg-teal-600 hover:text-white hover:border-teal-600 transition-colors shrink-0">
+                                    <span>Portal</span>
+                                    <i class="fas fa-arrow-up-right-from-square text-[9px]" aria-hidden="true"></i>
                                 </a>
                             @endif
                         </div>

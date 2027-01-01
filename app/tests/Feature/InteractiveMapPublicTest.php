@@ -115,12 +115,13 @@ class InteractiveMapPublicTest extends TestCase
         $response->assertOk()
             ->assertSee('data-interactive-map-root', false)
             ->assertSee('id="statistikInteractiveMap-data"', false)
-            ->assertSee('public-interactive-map.js?v=20270101.2', false)
-            ->assertSee('public-interactive-map.css?v=20270101.2', false)
+            ->assertSee('public-interactive-map.js?v=20270101.3', false)
+            ->assertSee('public-interactive-map.css?v=20270101.3', false)
             ->assertSee('data-map-desa-row', false)
             ->assertSee('data-desa-kode="35.13.13.2001"', false)
             ->assertSee('"default_metric":"kepadatan"', false)
             ->assertSee('https://desadua.example.test', false)
+            ->assertSee('<span>Portal</span>', false)
             ->assertSee('35.13.13.2001', false)
             ->assertSee('35.13.13.2002', false);
     }

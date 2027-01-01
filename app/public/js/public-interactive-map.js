@@ -264,6 +264,7 @@
 
         // DOM references
         const canvasEl = rootEl.querySelector('[data-role="canvas"]');
+        const panelContainer = rootEl.querySelector('.bs-map-panel');
         const panelEl = rootEl.querySelector('[data-role="panel-content"]');
         const searchInput = rootEl.querySelector('[data-role="search-input"]');
         const searchClearBtn = rootEl.querySelector('[data-role="search-clear"]');
@@ -363,10 +364,11 @@
                 btn.innerHTML = '<i class="fas fa-crosshairs" aria-hidden="true"></i>';
                 const doReset = (e) => {
                     L.DomEvent.stopPropagation(e);
+                    closeVillagePopup();
                     if (state.initialBounds && state.initialBounds.isValid()) {
-                        map.flyToBounds(state.initialBounds, { ...FIT_OPTIONS, duration: 0.7 });
+                        map.fitBounds(state.initialBounds, { ...FIT_OPTIONS, animate: true, duration: 0.35 });
                     } else {
-                        map.flyTo(center, 13, { duration: 0.7 });
+                        map.flyTo(center, 13, { duration: 0.35 });
                     }
                 };
                 L.DomEvent.on(btn, 'click', doReset);
@@ -391,6 +393,83 @@
         const poiOfficeGroup = L.layerGroup().addTo(map);
         const poiVillageGroup = L.layerGroup().addTo(map);
         const gpsGroup = L.layerGroup().addTo(map);
+
+        const villagePopup = L.popup({
+            className: 'bs-village-popup',
+            maxWidth: 260,
+            minWidth: 210,
+            closeButton: true,
+            autoPan: true,
+            autoPanPaddingTopLeft: [24, 64],
+            autoPanPaddingBottomRight: [24, 64],
+            offset: [0, -6],
+        });
+
+        const focusBounds = (bounds, maxZoom = 14.25) => {
+            if (!bounds || !bounds.isValid()) return;
+            map.fitBounds(bounds, {
+                padding: [56, 56],
+                maxZoom,
+                animate: true,
+                duration: 0.35,
+            });
+        };
+
+        const closeVillagePopup = () => {
+            if (map.hasLayer(villagePopup)) {
+                map.closePopup(villagePopup);
+            }
+        };
+
+        const openVillagePopup = (village, layer, anchorLatLng = null) => {
+            if (!village || !layer) return;
+            const anchor = anchorLatLng || layer.getBounds().getCenter();
+            const isChoropleth = state.metric !== 'batas';
+            const metricLine = isChoropleth
+                ? `${METRIC_DEFS[state.metric].label}: ${METRIC_DEFS[state.metric].formatFull(village[state.metric])}`
+                : `${NUM_ID.format(village.penduduk)} jiwa · ${DEC2_ID.format(village.luas_wilayah)} km²`;
+
+            const ctaHtml = isSafeHttpUrl(village.website)
+                ? `<a href="${escapeHtml(village.website)}" target="_blank" rel="noopener noreferrer" class="bs-map-popup-cta">
+                        <span class="min-w-0">
+                            <span class="bs-map-popup-cta-label">Buka Portal Desa</span>
+                            <span class="bs-map-popup-cta-host">${escapeHtml(formatDisplayHost(village.website))}</span>
+                        </span>
+                        <i class="fas fa-arrow-up-right-from-square text-[11px] shrink-0" aria-hidden="true"></i>
+                   </a>`
+                : `<div class="bs-map-popup-empty">Portal desa belum terdaftar</div>`;
+
+            const html = `
+                <div class="bs-village-popup-card">
+                    <div>
+                        <div class="bs-village-popup-eyebrow">Desa</div>
+                        <div class="bs-village-popup-title">${escapeHtml(village.nama_desa)}</div>
+                        <div class="bs-village-popup-metric">${escapeHtml(metricLine)}</div>
+                    </div>
+                    ${ctaHtml}
+                    <button type="button" data-popup-scroll-inspector class="bs-map-popup-detail-btn">
+                        <i class="fas fa-chart-simple text-[10px]" aria-hidden="true"></i>
+                        <span>Lihat Detail Statistik</span>
+                    </button>
+                </div>
+            `;
+
+            villagePopup.setLatLng(anchor).setContent(html).openOn(map);
+            const detailBtn = villagePopup.getElement()?.querySelector('[data-popup-scroll-inspector]');
+            if (detailBtn) {
+                detailBtn.addEventListener('click', (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    panelContainer?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                });
+            }
+        };
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && map.hasLayer(villagePopup)) {
+                closeVillagePopup();
+            }
+        });
 
         const setBasemap = (key) => {
             if (!basemapLayers[key] || state.basemap === key) return;
@@ -627,6 +706,7 @@
                 </div>
             `;
 
+            panelEl.scrollTop = 0;
             panelEl.querySelectorAll('[data-panel-select-kode]').forEach((btn) => {
                 btn.addEventListener('click', () => selectVillage(btn.getAttribute('data-panel-select-kode'), true));
             });
@@ -805,8 +885,10 @@
                 </div>
             `;
 
+            panelEl.scrollTop = 0;
             panelEl.querySelector('[data-action="close-inspector"]')?.addEventListener('click', () => {
                 state.selectedCode = null;
+                closeVillagePopup();
                 refreshPolygonStyles();
                 syncTableRows(null);
                 renderOverviewPanel();
@@ -817,6 +899,7 @@
                 state.compareMode = true;
                 state.compareA = village.kode_desa;
                 state.compareB = null;
+                closeVillagePopup();
                 updateCompareToggleUi();
                 refreshPolygonStyles();
                 renderComparePanel();
@@ -954,6 +1037,7 @@
                 </div>
             `;
 
+            panelEl.scrollTop = 0;
             const selA = panelEl.querySelector('[data-role="compare-select-a"]');
             const selB = panelEl.querySelector('[data-role="compare-select-b"]');
 
@@ -998,11 +1082,9 @@
             }
             if (boundsList.length === 2) {
                 const combined = L.latLngBounds(boundsList[0]).extend(boundsList[1]);
-                if (combined.isValid()) {
-                    map.flyToBounds(combined, { padding: [48, 48], maxZoom: 14.25, duration: 0.7 });
-                }
-            } else if (boundsList.length === 1 && boundsList[0].isValid()) {
-                map.flyToBounds(boundsList[0], { padding: [56, 56], maxZoom: 14.25, duration: 0.7 });
+                focusBounds(combined, 14.25);
+            } else if (boundsList.length === 1) {
+                focusBounds(boundsList[0], 14.25);
             }
         };
 
@@ -1012,13 +1094,14 @@
             compareToggleBtn.setAttribute('aria-pressed', state.compareMode ? 'true' : 'false');
         };
 
-        const selectVillage = (kodeDesa, shouldFly = true) => {
+        const selectVillage = (kodeDesa, shouldPan = true, anchorLatLng = null) => {
             if (!kodeDesa) return;
             const code = String(kodeDesa);
             const village = byCode.get(code);
             if (!village) return;
 
             if (state.compareMode) {
+                closeVillagePopup();
                 if (!state.compareA || (state.compareA && state.compareB)) {
                     state.compareA = code;
                     state.compareB = null;
@@ -1031,16 +1114,25 @@
                 return;
             }
 
+            const alreadySelected = state.selectedCode === code;
             state.selectedCode = code;
             refreshPolygonStyles();
             renderInspectorPanel(village, state.featuresByCode.get(code));
             syncTableRows(code);
 
-            if (shouldFly && state.layersByCode.has(code)) {
-                const bounds = state.layersByCode.get(code).layer.getBounds();
-                if (bounds && bounds.isValid()) {
-                    map.flyToBounds(bounds, { padding: [56, 56], maxZoom: 14.5, duration: 0.75 });
+            if (state.layersByCode.has(code)) {
+                const entry = state.layersByCode.get(code);
+                const bounds = entry.layer.getBounds();
+                if (shouldPan && !alreadySelected && bounds && bounds.isValid()) {
+                    if (anchorLatLng) {
+                        if (!map.getBounds().pad(-0.08).contains(bounds) || map.getZoom() < 12.25) {
+                            focusBounds(bounds, 14.25);
+                        }
+                    } else {
+                        focusBounds(bounds, 14.25);
+                    }
                 }
+                openVillagePopup(village, entry.layer, anchorLatLng);
             }
 
             window.dispatchEvent(new CustomEvent('besuk:map-select', {
@@ -1061,6 +1153,13 @@
             if (!state.compareMode) {
                 if (state.selectedCode && byCode.has(state.selectedCode)) {
                     renderInspectorPanel(byCode.get(state.selectedCode), state.featuresByCode.get(state.selectedCode));
+                    if (map.hasLayer(villagePopup) && state.layersByCode.has(state.selectedCode)) {
+                        openVillagePopup(
+                            byCode.get(state.selectedCode),
+                            state.layersByCode.get(state.selectedCode).layer,
+                            villagePopup.getLatLng()
+                        );
+                    }
                 } else {
                     renderOverviewPanel();
                 }
@@ -1137,6 +1236,7 @@
             if (state.compareMode) {
                 state.compareA = state.selectedCode || null;
                 state.compareB = null;
+                closeVillagePopup();
                 refreshPolygonStyles();
                 renderComparePanel();
             } else {
@@ -1568,9 +1668,15 @@
                                 click: (e) => {
                                     L.DomEvent.stopPropagation(e);
                                     if (village) {
-                                        selectVillage(village.kode_desa, true);
+                                        selectVillage(village.kode_desa, true, e.latlng);
                                     } else {
-                                        map.flyToBounds(layer.getBounds(), { padding: [48, 48], duration: 0.7 });
+                                        focusBounds(layer.getBounds(), 14.25);
+                                    }
+                                },
+                                dblclick: (e) => {
+                                    L.DomEvent.stopPropagation(e);
+                                    if (!state.compareMode && village && isSafeHttpUrl(village.website)) {
+                                        window.open(village.website, '_blank', 'noopener,noreferrer');
                                     }
                                 },
                                 mouseover: () => {
@@ -1669,7 +1775,7 @@
                 });
                 marker.on('click', (e) => {
                     L.DomEvent.stopPropagation(e);
-                    selectVillage(v.kode_desa, true);
+                    selectVillage(v.kode_desa, true, e.latlng);
                 });
                 marker.addTo(poiVillageGroup);
             }

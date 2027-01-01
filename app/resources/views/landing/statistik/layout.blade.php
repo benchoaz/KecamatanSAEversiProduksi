@@ -120,7 +120,7 @@
 @push('styles')
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <link rel="stylesheet" href="{{ asset('css/min/common-map.min.css?v=2.1') }}">
-<link rel="stylesheet" href="{{ asset('css/public-interactive-map.css?v=20270101.2') }}">
+<link rel="stylesheet" href="{{ asset('css/public-interactive-map.css?v=20270101.3') }}">
 <style>
     .scroll-mt-20 { scroll-margin-top: 5rem; }
 </style>
@@ -128,5 +128,5 @@
 
 @push('scripts')
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="{{ asset('js/public-interactive-map.js?v=20270101.2') }}" defer></script>
+<script src="{{ asset('js/public-interactive-map.js?v=20270101.3') }}" defer></script>
 @endpush
