@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Services\Economy\SembakoSyncService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
 
 class SyncSembakoPricesCommand extends Command
 {
@@ -39,6 +40,11 @@ class SyncSembakoPricesCommand extends Command
 
             return self::SUCCESS;
         } catch (\Throwable $e) {
+            Log::warning('SEMBAKO_SYNC_COMMAND_FAILED', [
+                'error' => $e->getMessage(),
+                'date' => $targetDate,
+                'source' => $sourceOverride,
+            ]);
             $this->error('✗ Gagal sinkronisasi harga bahan pokok: '.$e->getMessage());
 
             return self::FAILURE;

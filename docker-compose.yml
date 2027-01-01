@@ -357,7 +357,7 @@ services:
     environment:
       - FORENSIC_SERVICE_URL=${FORENSIC_SERVICE_URL:-http://forensic:8001}
       - REDIS_QUEUE_HOST=redis-queue
-    entrypoint: ["php", "artisan", "queue:work", "--queue=default", "--sleep=2", "--tries=2", "--timeout=120", "--max-time=3600"]
+    entrypoint: ["php", "artisan", "queue:work", "--queue=default", "--sleep=2", "--tries=2", "--timeout=240", "--max-time=3600"]
     volumes:
       - ./app/app:/var/www/app:ro
       - ./app/config:/var/www/config:ro

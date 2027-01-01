@@ -59,7 +59,7 @@ class BapanasFetcherService
 
     protected function timeout(): int
     {
-        return max(5, (int) config('services.bapanas.timeout', 12));
+        return max(5, (int) config('services.bapanas.timeout', 15));
     }
 
     /**
@@ -76,7 +76,8 @@ class BapanasFetcherService
         ];
 
         $response = Http::timeout($this->timeout())
-            ->connectTimeout(4)
+            ->connectTimeout(6)
+            ->retry(2, 1500, null, false)
             ->withOptions(['force_ip_resolve' => 'v4'])
             ->withHeaders(['Accept' => 'application/json'])
             ->get($this->baseUrl().'/api/front/harga-pangan-informasi', $query);
