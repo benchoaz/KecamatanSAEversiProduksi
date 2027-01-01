@@ -270,13 +270,16 @@
             // Village Metadata Mapping from Database
             const villageLookup = { byCode: {}, byName: {} };
             @foreach($desas as $desa)
-                {
-                    const meta = @json([
+                @php
+                    $desaMeta = [
                         'kode_desa' => (string) ($desa->kode_desa ?? ''),
                         'name' => (string) $desa->nama_desa,
                         'website' => (string) ($desa->website ?? ''),
                         'luas_wilayah' => (float) ($desa->luas_wilayah ?? 0),
-                    ]);
+                    ];
+                @endphp
+                {
+                    const meta = @json($desaMeta);
                     if (meta.kode_desa) villageLookup.byCode[meta.kode_desa] = meta;
                     villageLookup.byName[normalizeGeoKey(meta.name)] = meta;
                 }
