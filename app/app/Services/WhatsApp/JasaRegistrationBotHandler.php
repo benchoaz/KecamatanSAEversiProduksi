@@ -8,6 +8,7 @@ use App\Models\PublicService;
 use App\Models\WahaN8nSetting;
 use App\Models\WhatsappSession;
 use App\Models\WorkDirectory;
+use App\Services\Wilayah\DesaMatcherService;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -352,6 +353,30 @@ class JasaRegistrationBotHandler
                             ];
                         }
 
+                        $matcher = app(DesaMatcherService::class);
+                        $match = $matcher->match($desa);
+                        if ($match['matched'] && $match['desa'] !== null) {
+                            $desa = $match['desa']->nama_desa;
+                        } elseif ($matcher->hasKnownDesas()) {
+                            $existingTemp['pending_display_name'] = Str::limit($displayName, 100, '');
+                            $existingTemp['pending_draft_job_title'] = $jobTitle;
+                            $existingTemp['pending_draft_description'] = $description;
+                            $existingTemp['pending_draft_price'] = isset($ex['price']) && (float) $ex['price'] > 0 ? (float) $ex['price'] : null;
+                            $session->updateState(self::STATE_NAMA_DESA, $existingTemp);
+
+                            return [
+                                'success' => true,
+                                'intent' => 'jasa_reg_desa_outside',
+                                'reply' => $matcher->buildOutsideVillageRegistrationReply(
+                                    $match['cleaned_input'] ?: $desa,
+                                    'Direktori Jasa & Tenaga Ahli',
+                                    'Nama Anda - Nama Desa',
+                                    $match['suggested_names']
+                                ),
+                                'state_update' => self::STATE_NAMA_DESA,
+                            ];
+                        }
+
                         $price = isset($ex['price']) && (float) $ex['price'] > 0 ? (float) $ex['price'] : null;
                         [$category, $jobType] = $this->mapCategoryAndType($jobTitle.' '.$description);
 
@@ -405,6 +430,62 @@ class JasaRegistrationBotHandler
                 'reply' => "Nama *{$displayName}* sudah kami simpan. Sekarang cukup balas *nama desanya saja* (contoh: _Bago_ atau _Desa Besuk Agung_).\n\n".
                     '_Atau kirim ulang keduanya dengan format: '.$displayName.' - Nama Desa._',
                 'state_update' => self::STATE_NAMA_DESA,
+            ];
+        }
+
+        $matcher = app(DesaMatcherService::class);
+        $desaMatch = $matcher->match($desa);
+        if ($desaMatch['matched'] && $desaMatch['desa'] !== null) {
+            $desa = $desaMatch['desa']->nama_desa;
+        } elseif ($matcher->hasKnownDesas()) {
+            $existingTemp['pending_display_name'] = Str::limit($displayName, 100, '');
+            $session->updateState(self::STATE_NAMA_DESA, $existingTemp);
+
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_desa_outside',
+                'reply' => $matcher->buildOutsideVillageRegistrationReply(
+                    $desaMatch['cleaned_input'] ?: $desa,
+                    'Direktori Jasa & Tenaga Ahli',
+                    'Nama Anda - Nama Desa',
+                    $desaMatch['suggested_names']
+                ),
+                'state_update' => self::STATE_NAMA_DESA,
+            ];
+        }
+
+        $draftJobTitle = trim((string) ($existingTemp['pending_draft_job_title'] ?? ''));
+        if ($draftJobTitle !== '') {
+            $description = Str::limit((string) ($existingTemp['pending_draft_description'] ?? ''), 400, '');
+            $price = isset($existingTemp['pending_draft_price']) && (float) $existingTemp['pending_draft_price'] > 0
+                ? (float) $existingTemp['pending_draft_price']
+                : null;
+            [$category, $jobType] = $this->mapCategoryAndType($draftJobTitle.' '.$description);
+
+            $temp = [
+                'display_name' => Str::limit($displayName, 100, ''),
+                'service_area' => Str::limit($desa, 80, ''),
+                'job_title' => $draftJobTitle,
+                'job_category' => $category,
+                'job_type' => $jobType,
+                'price' => $price,
+                'short_description' => $description,
+            ];
+            $session->updateState(self::STATE_FOTO, $temp);
+            $priceLabel = $price !== null && $price > 0
+                ? 'Mulai Rp '.number_format($price, 0, ',', '.')
+                : 'Nego / Kesepakatan';
+
+            return [
+                'success' => true,
+                'intent' => 'jasa_reg_multislot_step3',
+                'reply' => "Tercatat lengkap Bapak/Ibu:\n".
+                    "• Nama: *{$temp['display_name']}* (Desa ".$this->cleanDesaLabel($temp['service_area']).")\n".
+                    "• Jasa: *{$temp['job_title']}* — *{$priceLabel}*\n".
+                    ($description !== '' ? "• Keterangan: {$description}\n" : '').
+                    "\n*Langkah 3/4 — Foto Kerja / Alat (Opsional)*\n".
+                    'Silakan kirim *1 foto kerja/alat* di chat ini, atau ketik *LEWATI* jika belum ada foto.',
+                'state_update' => self::STATE_FOTO,
             ];
         }
 
@@ -752,7 +833,8 @@ class JasaRegistrationBotHandler
             'image_path' => $imagePath,
         ]);
 
-        $desaRecord = Desa::where('nama_desa', 'like', "%{$serviceArea}%")->first();
+        $desaMatch = app(DesaMatcherService::class)->match($serviceArea);
+        $desaRecord = $desaMatch['matched'] ? $desaMatch['desa'] : null;
 
         PublicService::create([
             'uuid' => (string) Str::uuid(),
@@ -895,15 +977,12 @@ class JasaRegistrationBotHandler
             return [$name, $desa];
         }
 
-        $desaNames = Desa::pluck('nama_desa')->filter()->all();
-        foreach ($desaNames as $dName) {
-            $pattern = '/\b(?:desa\s+)?'.preg_quote($dName, '/').'\b/iu';
-            if (preg_match($pattern, $clean)) {
-                $name = trim(preg_replace($pattern, '', $clean), ' -–—,/');
-                if ($name !== '') {
-                    return [$name, $dName];
-                }
-            }
+        $extracted = app(DesaMatcherService::class)->extractFromQuery($clean);
+        if ($extracted['known_desa'] !== null && $extracted['keyword'] !== '') {
+            return [$extracted['keyword'], $extracted['known_desa']->nama_desa];
+        }
+        if ($extracted['outside_desa'] !== null && $extracted['keyword'] !== '') {
+            return [$extracted['keyword'], $extracted['outside_desa']];
         }
 
         return [$clean, ''];

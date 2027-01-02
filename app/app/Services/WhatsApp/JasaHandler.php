@@ -4,6 +4,7 @@ namespace App\Services\WhatsApp;
 
 use App\Models\UmkmLocal;
 use App\Models\WorkDirectory;
+use App\Services\Wilayah\DesaMatcherService;
 use Illuminate\Support\Facades\Cache;
 
 class JasaHandler
@@ -62,7 +63,7 @@ class JasaHandler
                     return [
                         'success' => true,
                         'intent' => 'jasa_rate_limited',
-                        'reply' => "Demi menjaga privasi nomor kontak warga, batas pencarian jasa adalah *".self::MAX_SEARCHES_PER_HOUR."× per jam*.\n\n".
+                        'reply' => 'Demi menjaga privasi nomor kontak warga, batas pencarian jasa adalah *'.self::MAX_SEARCHES_PER_HOUR."× per jam*.\n\n".
                             "Silakan lihat direktori web di {$this->getPublicUrl()}/ekonomi?tab=jasa atau coba lagi nanti.",
                         'state_update' => null,
                     ];
@@ -75,25 +76,11 @@ class JasaHandler
             }
         }
 
-        // Parse optional "desa <nama>" filter anywhere in query (e.g. "tukang desa bago" or "desa bago tukang")
-        $desaFilter = null;
-        $keyword = $cleanQuery;
-        $desaNames = \App\Models\Desa::pluck('nama_desa')->filter()->all();
-        usort($desaNames, fn ($a, $b) => mb_strlen($b) <=> mb_strlen($a));
-        foreach ($desaNames as $dName) {
-            $pattern = '/\b(?:desa\s+)?'.preg_quote($dName, '/').'\b/iu';
-            if (preg_match($pattern, $cleanQuery)) {
-                $desaFilter = $dName;
-                $keyword = trim(preg_replace($pattern, '', $cleanQuery));
-                $keyword = trim((string) preg_replace('/\s+/', ' ', $keyword), " -–—,/");
-                break;
-            }
-        }
-        if ($desaFilter === null && preg_match('/\bdesa\s+([a-zA-Z]+)\b/iu', $cleanQuery, $m)) {
-            $desaFilter = trim($m[1]);
-            $keyword = trim((string) preg_replace('/\bdesa\s+[a-zA-Z]+\b/iu', '', $cleanQuery));
-            $keyword = trim((string) preg_replace('/\s+/', ' ', $keyword), " -–—,/");
-        }
+        // Parse optional village filter anywhere in query (mendukung bentuk tanpa spasi & deteksi desa luar wilayah)
+        $matcher = app(DesaMatcherService::class);
+        $parsed = $matcher->extractFromQuery($cleanQuery);
+        $desaFilter = $parsed['known_desa']?->nama_desa ?? $parsed['outside_desa'];
+        $keyword = $parsed['keyword'];
 
         // 1. Primary source matching /ekonomi?tab=jasa (Open -> Verified -> Most recently updated)
         $workQuery = WorkDirectory::public();
@@ -149,6 +136,21 @@ class JasaHandler
         $total = $workItems->count() + $localItems->count();
         if ($total === 0) {
             $baseUrl = $this->getPublicUrl();
+
+            if ($parsed['outside_desa'] !== null && $matcher->hasKnownDesas()) {
+                return [
+                    'success' => true,
+                    'intent' => 'jasa_outside_village',
+                    'not_found' => true,
+                    'reply' => $matcher->buildOutsideVillageSearchReply(
+                        $parsed['outside_desa'],
+                        'Jasa & Tenaga Ahli',
+                        $baseUrl.'/ekonomi?tab=jasa',
+                        'tukang, ojek desa bago, atau service ac'
+                    ),
+                    'state_update' => 'MENU_JASA',
+                ];
+            }
 
             return [
                 'success' => true,

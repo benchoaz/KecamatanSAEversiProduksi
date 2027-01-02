@@ -2,8 +2,10 @@
 
 namespace App\Services\WhatsApp;
 
+use App\Models\AppProfile;
 use App\Models\Umkm;
 use App\Models\UmkmLocal;
+use App\Services\Wilayah\DesaMatcherService;
 
 class UmkmHandler
 {
@@ -77,26 +79,27 @@ class UmkmHandler
             return $this->browseFeatured();
         }
 
-        // Support village filter syntax like "desa bago"
-        $desaFilter = null;
-        if (preg_match('/^desa\s+(.+)$/iu', $cleanQuery, $m)) {
-            $desaFilter = trim($m[1]);
-        }
+        // Support village filter syntax like "desa bago", "desa besukagung", or "kerupuk sindetlami"
+        $matcher = app(DesaMatcherService::class);
+        $parsed = $matcher->extractFromQuery($cleanQuery);
+        $desaFilter = $parsed['known_desa']?->nama_desa ?? $parsed['outside_desa'];
+        $keyword = $parsed['keyword'];
 
         $umkmsQuery = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->limit(3)])
             ->where('status', Umkm::STATUS_AKTIF);
 
-        if ($desaFilter !== null) {
+        if ($desaFilter !== null && $desaFilter !== '') {
             $umkmsQuery->where('desa', 'LIKE', "%{$desaFilter}%");
-        } else {
-            $umkmsQuery->where(function ($q) use ($cleanQuery) {
-                $q->where('nama_usaha', 'LIKE', "%{$cleanQuery}%")
-                    ->orWhere('jenis_usaha', 'LIKE', "%{$cleanQuery}%")
-                    ->orWhere('desa', 'LIKE', "%{$cleanQuery}%")
-                    ->orWhere('deskripsi', 'LIKE', "%{$cleanQuery}%")
-                    ->orWhereHas('products', function ($pq) use ($cleanQuery) {
+        }
+        if ($keyword !== '') {
+            $umkmsQuery->where(function ($q) use ($keyword) {
+                $q->where('nama_usaha', 'LIKE', "%{$keyword}%")
+                    ->orWhere('jenis_usaha', 'LIKE', "%{$keyword}%")
+                    ->orWhere('desa', 'LIKE', "%{$keyword}%")
+                    ->orWhere('deskripsi', 'LIKE', "%{$keyword}%")
+                    ->orWhereHas('products', function ($pq) use ($keyword) {
                         $pq->where('is_available', true)
-                            ->where('nama_produk', 'LIKE', "%{$cleanQuery}%");
+                            ->where('nama_produk', 'LIKE', "%{$keyword}%");
                     });
             });
         }
@@ -106,17 +109,24 @@ class UmkmHandler
 
         $locals = collect();
         if ($umkms->count() < 5) {
-            $term = $desaFilter ?? $cleanQuery;
-            $locals = UmkmLocal::where('module', UmkmLocal::MODULE_UMKM)
+            $localQuery = UmkmLocal::where('module', UmkmLocal::MODULE_UMKM)
                 ->where('is_verified', true)
                 ->where('is_active', true)
-                ->where('is_flagged', false)
-                ->where(function ($q) use ($term) {
-                    $q->where('name', 'LIKE', "%{$term}%")
-                        ->orWhere('product', 'LIKE', "%{$term}%")
-                        ->orWhere('address', 'LIKE', "%{$term}%")
-                        ->orWhere('description', 'LIKE', "%{$term}%");
-                })
+                ->where('is_flagged', false);
+
+            if ($desaFilter !== null && $desaFilter !== '') {
+                $localQuery->where('address', 'LIKE', "%{$desaFilter}%");
+            }
+            if ($keyword !== '') {
+                $localQuery->where(function ($q) use ($keyword) {
+                    $q->where('name', 'LIKE', "%{$keyword}%")
+                        ->orWhere('product', 'LIKE', "%{$keyword}%")
+                        ->orWhere('address', 'LIKE', "%{$keyword}%")
+                        ->orWhere('description', 'LIKE', "%{$keyword}%");
+                });
+            }
+
+            $locals = $localQuery
                 ->limit(5 - $umkms->count())
                 ->get()
                 ->filter(fn ($l) => ! in_array(strtolower(trim($l->name)), $existingNames, true));
@@ -124,6 +134,21 @@ class UmkmHandler
 
         $total = $umkms->count() + $locals->count();
         if ($total === 0) {
+            if ($parsed['outside_desa'] !== null && $matcher->hasKnownDesas()) {
+                return [
+                    'success' => true,
+                    'intent' => 'umkm_outside_village',
+                    'not_found' => true,
+                    'reply' => $matcher->buildOutsideVillageSearchReply(
+                        $parsed['outside_desa'],
+                        'UMKM',
+                        $this->getPublicUrl().'/ekonomi?tab=produk',
+                        'madu, bakso, kerupuk, atau desa bago'
+                    ),
+                    'state_update' => 'WAITING_UMKM_SEARCH',
+                ];
+            }
+
             return [
                 'success' => true,
                 'intent' => 'umkm',
@@ -211,7 +236,7 @@ class UmkmHandler
 
     protected function getPublicUrl(): string
     {
-        $profile = \App\Models\AppProfile::first();
+        $profile = AppProfile::first();
         if ($profile && ! empty($profile->public_url)) {
             return rtrim($profile->public_url, '/');
         }

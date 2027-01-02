@@ -4,7 +4,6 @@ namespace App\Services\WhatsApp;
 
 use App\Models\AiMemory;
 use App\Models\AppProfile;
-use App\Models\Desa;
 use App\Models\PublicService;
 use App\Models\Umkm;
 use App\Models\UmkmAdminLog;
@@ -15,6 +14,7 @@ use App\Services\UmkmBlastingService;
 use App\Services\UmkmPhotoStudioService;
 use App\Services\UmkmTakedownService;
 use App\Services\UmkmVideoRenderService;
+use App\Services\Wilayah\DesaMatcherService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -577,7 +577,31 @@ class UmkmPromoRegistrationHandler
 
                     // Multi-slot jump: citizen gave Usaha + Desa + Produk all in 1 natural message!
                     if ($namaUsaha !== '' && $desa !== '' && ! empty($ex['nama_produk'])) {
-                        unset($temp['pending_nama_usaha']);
+                        $matcher = app(DesaMatcherService::class);
+                        $match = $matcher->match($desa);
+                        if ($match['matched'] && $match['desa'] !== null) {
+                            $desa = $match['desa']->nama_desa;
+                        } elseif ($matcher->hasKnownDesas()) {
+                            $temp['pending_nama_usaha'] = Str::limit($namaUsaha, 120, '');
+                            $temp['pending_draft_produk'] = Str::limit((string) $ex['nama_produk'], 120, '');
+                            $temp['pending_draft_harga'] = isset($ex['harga']) ? max(0, (float) $ex['harga']) : 0;
+                            $temp['pending_draft_deskripsi'] = Str::limit((string) ($ex['deskripsi'] ?? ''), 500, '');
+                            $session->updateState(self::STATE_NAMA_DESA, $temp);
+
+                            return [
+                                'success' => true,
+                                'intent' => 'umkm_promo_desa_outside',
+                                'reply' => $matcher->buildOutsideVillageRegistrationReply(
+                                    $match['cleaned_input'] ?: $desa,
+                                    'Promosi UMKM',
+                                    'Nama Usaha - Nama Desa',
+                                    $match['suggested_names']
+                                ),
+                                'state_update' => self::STATE_NAMA_DESA,
+                            ];
+                        }
+
+                        unset($temp['pending_nama_usaha'], $temp['pending_draft_produk'], $temp['pending_draft_harga'], $temp['pending_draft_deskripsi']);
                         $temp['nama_usaha'] = Str::limit($namaUsaha, 120, '');
                         $temp['desa'] = Str::limit($desa, 80, '');
                         if (empty($temp['nama_pemilik'])) {
@@ -618,7 +642,7 @@ class UmkmPromoRegistrationHandler
             return [
                 'success' => true,
                 'intent' => 'umkm_promo_nama_retry',
-                'reply' => "Nama usaha terlalu pendek. Mohon kirim dengan format:\n`Nama Usaha - Nama Desa`\n\nContoh:\n_Warung Kopi Barokah - Desa Sindetanyar_",
+                'reply' => "Nama usaha terlalu pendek. Mohon kirim dengan format:\n`Nama Usaha - Nama Desa`\n\nContoh:\n_Warung Kopi Barokah - Desa Sindet Anyar_",
                 'state_update' => self::STATE_NAMA_DESA,
             ];
         }
@@ -636,11 +660,65 @@ class UmkmPromoRegistrationHandler
             ];
         }
 
-        unset($temp['pending_nama_usaha']);
+        $matcher = app(DesaMatcherService::class);
+        $desaMatch = $matcher->match($desa);
+        if ($desaMatch['matched'] && $desaMatch['desa'] !== null) {
+            $desa = $desaMatch['desa']->nama_desa;
+        } elseif ($matcher->hasKnownDesas()) {
+            $temp['pending_nama_usaha'] = Str::limit($namaUsaha, 120, '');
+            $session->updateState(self::STATE_NAMA_DESA, $temp);
+
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_desa_outside',
+                'reply' => $matcher->buildOutsideVillageRegistrationReply(
+                    $desaMatch['cleaned_input'] ?: $desa,
+                    'Promosi UMKM',
+                    'Nama Usaha - Nama Desa',
+                    $desaMatch['suggested_names']
+                ),
+                'state_update' => self::STATE_NAMA_DESA,
+            ];
+        }
+
+        $draftProduk = trim((string) ($temp['pending_draft_produk'] ?? ''));
+        $draftHarga = isset($temp['pending_draft_harga']) ? max(0, (float) $temp['pending_draft_harga']) : 0;
+        $draftDeskripsi = trim((string) ($temp['pending_draft_deskripsi'] ?? ''));
+
+        unset($temp['pending_nama_usaha'], $temp['pending_draft_produk'], $temp['pending_draft_harga'], $temp['pending_draft_deskripsi']);
         $temp['nama_usaha'] = Str::limit($namaUsaha, 120, '');
         $temp['desa'] = Str::limit($desa, 80, '');
         if (empty($temp['nama_pemilik'])) {
             $temp['nama_pemilik'] = 'Pemilik '.$temp['nama_usaha'];
+        }
+
+        // Jika sebelumnya sudah ada draft produk dari pesan multi-slot (saat warga memperbaiki desa typo), langsung lompat ke Langkah 3/4
+        if ($draftProduk !== '') {
+            $temp['nama_produk'] = Str::limit($draftProduk, 120, '');
+            $temp['harga'] = $draftHarga;
+            $temp['deskripsi'] = Str::limit($draftDeskripsi, 500, '');
+            if (empty($temp['jenis_usaha'])) {
+                $temp['jenis_usaha'] = $this->detectCategory(
+                    $temp['nama_usaha'].' '.$temp['nama_produk'].' '.$temp['deskripsi']
+                );
+            }
+            $session->updateState(self::STATE_FOTO, $temp);
+            $hargaLabel = $temp['harga'] > 0
+                ? 'Rp '.number_format($temp['harga'], 0, ',', '.')
+                : 'Menyesuaikan / Tanya Penjual';
+
+            return [
+                'success' => true,
+                'intent' => 'umkm_promo_multislot_step3',
+                'reply' => "Tercatat lengkap Bapak/Ibu:\n".
+                    "• Usaha: *{$temp['nama_usaha']}* (Desa {$temp['desa']})\n".
+                    "• Produk: *{$temp['nama_produk']}* — *{$hargaLabel}*\n".
+                    ($temp['deskripsi'] !== '' ? "• Keunggulan: {$temp['deskripsi']}\n" : '').
+                    "\n*Langkah 3/4 — Foto / Video Produk*\n".
+                    "Silakan kirim *1–5 foto produk* (atau 1 video pendek) langsung di chat ini.\n\n".
+                    '_Atau ketik LEWATI jika belum ada foto._',
+                'state_update' => self::STATE_FOTO,
+            ];
         }
 
         $session->updateState(self::STATE_PRODUK_HARGA, $temp);
@@ -1136,7 +1214,8 @@ class UmkmPromoRegistrationHandler
             Log::warning('[UmkmPromoWA] Auto draft campaign failed: '.$e->getMessage());
         }
 
-        $desaRecord = Desa::where('nama_desa', 'like', "%{$desaName}%")->first();
+        $desaMatch = app(DesaMatcherService::class)->match($desaName);
+        $desaRecord = $desaMatch['matched'] ? $desaMatch['desa'] : null;
 
         PublicService::create([
             'uuid' => (string) Str::uuid(),
@@ -1322,17 +1401,13 @@ class UmkmPromoRegistrationHandler
             return [$namaUsaha, $desa];
         }
 
-        // Try matching known village name from DB inside the sentence
-        $desaNames = Desa::pluck('nama_desa')->filter()->all();
-        foreach ($desaNames as $dName) {
-            $pattern = '/\b(?:desa\s+)?'.preg_quote($dName, '/').'\b/iu';
-            if (preg_match($pattern, $clean)) {
-                $namaUsaha = trim(preg_replace($pattern, '', $clean));
-                $namaUsaha = trim($namaUsaha, ' -–—,/');
-                if ($namaUsaha !== '') {
-                    return [$namaUsaha, $dName];
-                }
-            }
+        // Try matching known village name from DB inside the sentence (mendukung bentuk tanpa spasi)
+        $extracted = app(DesaMatcherService::class)->extractFromQuery($clean);
+        if ($extracted['known_desa'] !== null && $extracted['keyword'] !== '') {
+            return [$extracted['keyword'], $extracted['known_desa']->nama_desa];
+        }
+        if ($extracted['outside_desa'] !== null && $extracted['keyword'] !== '') {
+            return [$extracted['keyword'], $extracted['outside_desa']];
         }
 
         return [$clean, ''];

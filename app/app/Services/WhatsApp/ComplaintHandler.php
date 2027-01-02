@@ -2,10 +2,10 @@
 
 namespace App\Services\WhatsApp;
 
-use App\Models\Desa;
 use App\Models\PublicService;
 use App\Models\PublicServiceAttachment;
 use App\Models\WhatsappSession;
+use App\Services\Wilayah\DesaMatcherService;
 use App\Traits\HasWhatsAppNotifications;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -179,9 +179,14 @@ class ComplaintHandler
                     }
 
                     $hasDesa = false;
+                    $outsideDesaMatch = null;
                     if (! empty($ex['desa'])) {
-                        $this->storeResolvedDesa($session, (string) $ex['desa']);
-                        $hasDesa = true;
+                        $desaResult = $this->storeResolvedDesa($session, (string) $ex['desa']);
+                        if ($desaResult['resolved']) {
+                            $hasDesa = true;
+                        } else {
+                            $outsideDesaMatch = $desaResult;
+                        }
                     }
 
                     $hasUraian = false;
@@ -189,6 +194,20 @@ class ComplaintHandler
                         $session->setTempValue('complaint_draft_uraian', (string) $ex['uraian']);
                         $session->setTempValue('complaint_uraian', (string) $ex['uraian']);
                         $hasUraian = true;
+                    }
+
+                    // Jika AI mengekstrak nama desa di luar wilayah kecamatan, minta konfirmasi dulu
+                    if ($outsideDesaMatch !== null && $hasIdentity) {
+                        return [
+                            'success' => true,
+                            'intent' => 'complaint_desa_outside',
+                            'reply' => app(DesaMatcherService::class)->buildOutsideVillageComplaintConfirmReply(
+                                $outsideDesaMatch['cleaned_input'] ?: (string) $ex['desa'],
+                                false,
+                                $outsideDesaMatch['suggested_names']
+                            ),
+                            'state_update' => self::STATE_DESA,
+                        ];
                     }
 
                     // 1-Shot Jump: Name/Anonim + Desa + Uraian all provided in a single natural message!
@@ -203,7 +222,7 @@ class ComplaintHandler
                             'success' => true,
                             'intent' => 'complaint_multislot_ask_desa',
                             'reply' => "Baik, identitas (*{$pelapor}*) dan isi laporan Anda sudah kami catat.\n\n".
-                                "Tinggal 1 info lagi: kejadian ini berada di *Desa mana*? (atau ketik *LEWATI* jika umum/luar desa).",
+                                'Tinggal 1 info lagi: kejadian ini berada di *Desa mana*? (atau ketik *LEWATI* jika umum/luar desa).',
                             'state_update' => self::STATE_DESA,
                         ];
                     }
@@ -215,7 +234,7 @@ class ComplaintHandler
                             'success' => true,
                             'intent' => 'complaint_multislot_ask_content',
                             'reply' => "Identitas dan lokasi (*{$desaLabel}*) sudah tercatat.\n\n".
-                                "Langkah 3/3: Silakan tuliskan *isi pengaduan/laporan Anda* secara jelas (boleh disertai 1 foto bukti).",
+                                'Langkah 3/3: Silakan tuliskan *isi pengaduan/laporan Anda* secara jelas (boleh disertai 1 foto bukti).',
                             'state_update' => self::STATE_CONTENT,
                         ];
                     }
@@ -245,7 +264,7 @@ class ComplaintHandler
             'intent' => 'complaint_name_received',
             'reply' => ($isAnon ? "Baik, identitas Anda akan kami *rahasiakan (ANONIM)*.\n\n" : "Terima kasih Bapak/Ibu *{$messageTrim}*.\n\n").
                 "Langkah 2/3: Kejadian/aduan ini berada di *Desa mana*?\n".
-                "Ketik nama desanya (contoh: *Bago*, *Besuk Agung*, *Sindetlami*), atau ketik *LEWATI* jika umum/luar desa.\n\n".
+                "Ketik nama desanya (contoh: *Bago*, *Besuk Agung*, *Sindet Lami*), atau ketik *LEWATI* jika umum/luar desa.\n\n".
                 '_(Ketik BATAL untuk membatalkan)_',
             'state_update' => self::STATE_DESA,
         ];
@@ -295,19 +314,40 @@ class ComplaintHandler
 
         $desaId = null;
         $desaName = 'Umum / Kecamatan';
+        $hasPendingOutside = trim((string) ($session->getTempValue('pending_outside_desa') ?? '')) !== '';
 
-        $skipDesaPhrases = ['lewati', 'skip', '-', 'umum', 'tidak tahu', 'tidak tau', 'ga tau', 'gak tau', 'gk tau', 'nggak tau', 'kurang tahu', 'luar desa', 'kecamatan'];
+        $skipDesaPhrases = ['lewati', 'skip', '-', 'umum', 'lanjut umum', 'tidak tahu', 'tidak tau', 'ga tau', 'gak tau', 'gk tau', 'nggak tau', 'kurang tahu', 'luar desa', 'kecamatan'];
+        if ($hasPendingOutside) {
+            $skipDesaPhrases[] = 'lanjut';
+        }
+
         if (! in_array($messageLower, $skipDesaPhrases, true)) {
-            $cleanQuery = trim((string) preg_replace('/^desa\s+/iu', '', $messageTrim));
-            $desa = Desa::whereRaw('LOWER(nama_desa) LIKE ?', ['%'.strtolower($cleanQuery).'%'])->first();
-            if ($desa) {
-                $desaId = $desa->id;
-                $desaName = 'Desa '.$desa->nama_desa;
+            $matcher = app(DesaMatcherService::class);
+            $match = $matcher->match($messageTrim);
+
+            if ($match['matched'] && $match['desa'] !== null) {
+                $desaId = $match['desa']->id;
+                $desaName = 'Desa '.$match['desa']->nama_desa;
+            } elseif ($matcher->hasKnownDesas()) {
+                $candidate = $match['cleaned_input'] !== '' ? $match['cleaned_input'] : $messageTrim;
+                $session->setTempValue('pending_outside_desa', Str::limit($candidate, 80, ''));
+
+                return [
+                    'success' => true,
+                    'intent' => 'complaint_desa_outside',
+                    'reply' => $matcher->buildOutsideVillageComplaintConfirmReply(
+                        $candidate,
+                        false,
+                        $match['suggested_names']
+                    ),
+                    'state_update' => self::STATE_DESA,
+                ];
             } else {
                 $desaName = Str::limit($messageTrim, 80, '');
             }
         }
 
+        $session->setTempValue('pending_outside_desa', null);
         $session->setTempValue('complaint_desa_id', $desaId);
         $session->setTempValue('complaint_desa_label', $desaName);
 
@@ -514,7 +554,19 @@ class ComplaintHandler
                         $revised = true;
                     }
                     if (! empty($ex['desa'])) {
-                        $this->storeResolvedDesa($session, (string) $ex['desa']);
+                        $desaResult = $this->storeResolvedDesa($session, (string) $ex['desa']);
+                        if (! $desaResult['resolved']) {
+                            return [
+                                'success' => true,
+                                'intent' => 'complaint_desa_outside',
+                                'reply' => app(DesaMatcherService::class)->buildOutsideVillageComplaintConfirmReply(
+                                    $desaResult['cleaned_input'] ?: (string) $ex['desa'],
+                                    false,
+                                    $desaResult['suggested_names']
+                                ),
+                                'state_update' => self::STATE_DESA,
+                            ];
+                        }
                         $revised = true;
                     }
                     if (! empty($ex['uraian'])) {
@@ -541,7 +593,7 @@ class ComplaintHandler
         return [
             'success' => true,
             'intent' => 'complaint_confirm_retry',
-            'reply' => "Balas *YA* untuk mengirim pengaduan sekarang, kirim *foto bukti* jika ada, atau balas *BATAL* untuk membatalkan.",
+            'reply' => 'Balas *YA* untuk mengirim pengaduan sekarang, kirim *foto bukti* jika ada, atau balas *BATAL* untuk membatalkan.',
             'state_update' => self::STATE_CONFIRM,
         ];
     }
@@ -569,7 +621,7 @@ class ComplaintHandler
                 "• Isi Laporan: {$uraian}\n".
                 "• Foto Bukti: {$fotoLabel}\n\n".
                 "Jika sudah sesuai, balas *YA* untuk mengirim ke petugas.\n".
-                "_Anda juga bisa mengirim foto bukti / tambahan keterangan dulu, atau ketik BATAL untuk membatalkan._",
+                '_Anda juga bisa mengirim foto bukti / tambahan keterangan dulu, atau ketik BATAL untuk membatalkan._',
             'state_update' => self::STATE_CONFIRM,
         ];
     }
@@ -662,27 +714,45 @@ class ComplaintHandler
 
     /**
      * Resolve and store Desa ID & display label on the active complaint session.
+     *
+     * @return array{resolved: bool, cleaned_input: string, suggested_names: array<int, string>}
      */
-    protected function storeResolvedDesa(WhatsappSession $session, string $rawDesa): void
+    protected function storeResolvedDesa(WhatsappSession $session, string $rawDesa): array
     {
         $desaLower = mb_strtolower(trim($rawDesa));
         $desaId = null;
         $desaName = 'Umum / Kecamatan';
 
-        $skipDesaPhrases = ['lewati', 'skip', '-', 'umum', 'umum / kecamatan', 'tidak tahu', 'tidak tau', 'ga tau', 'gak tau', 'gk tau', 'nggak tau', 'kurang tahu', 'luar desa', 'kecamatan'];
+        $skipDesaPhrases = ['lewati', 'skip', '-', 'umum', 'lanjut umum', 'umum / kecamatan', 'tidak tahu', 'tidak tau', 'ga tau', 'gak tau', 'gk tau', 'nggak tau', 'kurang tahu', 'luar desa', 'kecamatan'];
         if (! in_array($desaLower, $skipDesaPhrases, true)) {
-            $cleanQuery = trim((string) preg_replace('/^desa\s+/iu', '', trim($rawDesa)));
-            $desa = Desa::whereRaw('LOWER(nama_desa) LIKE ?', ['%'.strtolower($cleanQuery).'%'])->first();
-            if ($desa) {
-                $desaId = $desa->id;
-                $desaName = 'Desa '.$desa->nama_desa;
+            $matcher = app(DesaMatcherService::class);
+            $match = $matcher->match($rawDesa);
+            if ($match['matched'] && $match['desa'] !== null) {
+                $desaId = $match['desa']->id;
+                $desaName = 'Desa '.$match['desa']->nama_desa;
+            } elseif ($matcher->hasKnownDesas()) {
+                $candidate = $match['cleaned_input'] !== '' ? $match['cleaned_input'] : trim($rawDesa);
+                $session->setTempValue('pending_outside_desa', Str::limit($candidate, 80, ''));
+
+                return [
+                    'resolved' => false,
+                    'cleaned_input' => $candidate,
+                    'suggested_names' => $match['suggested_names'],
+                ];
             } else {
                 $desaName = Str::limit(trim($rawDesa), 80, '');
             }
         }
 
+        $session->setTempValue('pending_outside_desa', null);
         $session->setTempValue('complaint_desa_id', $desaId);
         $session->setTempValue('complaint_desa_label', $desaName);
+
+        return [
+            'resolved' => true,
+            'cleaned_input' => '',
+            'suggested_names' => [],
+        ];
     }
 
     /**

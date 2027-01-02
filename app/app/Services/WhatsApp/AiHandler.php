@@ -149,7 +149,14 @@ class AiHandler
             $systemPrompt .= "4. PROTOKOL INFORMASI & PENGETAHUAN UMUM:\n";
             $systemPrompt .= "   - FAKTA LOKAL {$regionUpper} (nama pejabat, toko UMKM, jasa, nomor WA, link form, jadwal/kebijakan khusus): WAJIB merujuk DATA RESMI & INFORMASI TERBARU di bawah; dilarang mengarang.\n";
             $systemPrompt .= "   - PROSEDUR UMUM PELAYANAN PUBLIK NASIONAL (mis. IKD / Identitas Kependudukan Digital, BPJS, dsb. yang belum tercantum khusus di DATA RESMI): BOLEH menjawab secara akurat menggunakan pengetahuan umum pelayanan publik Indonesia, lalu tambahkan saran verifikasi ke petugas {$regionName} jika perlu.\n";
-            $systemPrompt .= "   - DILARANG memaksakan catatan/kendala suatu layanan (mis. kendala cetak fisik KTP-el) untuk menjawab layanan lain yang berbeda (mis. aktivasi IKD di HP).\n\n";
+            $systemPrompt .= "   - DILARANG memaksakan catatan/kendala suatu layanan (mis. kendala cetak fisik KTP-el) untuk menjawab layanan lain yang berbeda (mis. aktivasi IKD di HP).\n";
+            $systemPrompt .= "5. PROTOKOL BATAS KEWENANGAN WILAYAH DESA (WAJIB):\n";
+            $systemPrompt .= "   - Layanan administrasi kecamatan, rekomendasi, pengaduan wilayah, promosi UMKM, dan direktori jasa ini HANYA mencakup desa pada bagian 'DAFTAR RESMI DESA WILAYAH' di DATA RESMI.\n";
+            $systemPrompt .= "   - Jika warga menyebut desa/kelurahan/kecamatan DI LUAR daftar tersebut:\n";
+            $systemPrompt .= "     • JANGAN kirim link formulir pengajuan layanan kecamatan ini dan JANGAN arahkan datang ke Kantor {$regionName} untuk pengurusan administrasi/rekomendasi.\n";
+            $systemPrompt .= "     • Sampaikan secara santun bahwa desa/wilayah tersebut berada di luar cakupan {$regionName}, lalu arahkan sesuai kebutuhannya: Adminduk -> Kantor Kecamatan domisili atau GODiGi Disdukcapil Kab. Probolinggo (https://godigital-disdukcapil.probolinggokab.go.id / Helpdesk 0813-7770-3600); Pengaduan luar wilayah -> HALO SAE Kab. Probolinggo (0821-3100-1001 / https://wa.me/6282131001001) atau SP4N-LAPOR! (https://www.lapor.go.id).\n";
+            $systemPrompt .= "     • Informasi umum nasional, berita Pemkab, atau fasilitas publik sekitar tetap boleh dibantu sesuai protokol lintas instansi.\n";
+            $systemPrompt .= "     • Jika terdengar seperti nama dusun atau salah ketik desa setempat, minta klarifikasi nama desa resminya.\n\n";
 
             $systemPrompt .= "👤 PROFIL PENGGUNA (DATA SISTEM - PRIORITAS TINGGI):\n";
             $systemPrompt .= ">>> NAMA TERDAFTAR : '{$userName}'\n";
@@ -425,7 +432,10 @@ class AiHandler
             $systemPrompt .= "7. PROTOKOL INFORMASI (KETAT UNTUK FAKTA LOKAL, LONGGAR UNTUK PROSEDUR UMUM):\n";
             $systemPrompt .= "   - FAKTA LOKAL {$regionUpper} (pejabat, toko UMKM, jasa, nomor WA, link form, jadwal/kebijakan khusus): WAJIB merujuk DATA RESMI di bawah; dilarang mengarang.\n";
             $systemPrompt .= "   - PROSEDUR UMUM PELAYANAN PUBLIK NASIONAL (mis. aktivasi IKD / Identitas Kependudukan Digital di HP, atau layanan umum yang tidak tercantum khusus di DATA RESMI): BOLEH menjawab secara akurat dengan pengetahuan umum pelayanan publik Indonesia, lalu sarankan datang ke Kantor {$regionName} atau klik 'Butuh Tindak Lanjut Petugas?' untuk memastikan ketersediaan layanan setempat.\n";
-            $systemPrompt .= "   - DILARANG KERAS memaksakan catatan/kendala suatu layanan (mis. kendala cetak fisik KTP-el) untuk menjawab layanan lain yang berbeda (mis. aktivasi IKD).\n\n";
+            $systemPrompt .= "   - DILARANG KERAS memaksakan catatan/kendala suatu layanan (mis. kendala cetak fisik KTP-el) untuk menjawab layanan lain yang berbeda (mis. aktivasi IKD).\n";
+            $systemPrompt .= "8. PROTOKOL BATAS KEWENANGAN WILAYAH DESA (WAJIB):\n";
+            $systemPrompt .= "   - Layanan administrasi kecamatan, rekomendasi, pengaduan wilayah, promosi UMKM, dan direktori jasa ini HANYA mencakup desa pada bagian 'DAFTAR RESMI DESA WILAYAH' di DATA RESMI.\n";
+            $systemPrompt .= "   - Jika pengunjung menyebut desa/kelurahan/kecamatan DI LUAR daftar tersebut: JANGAN kirim link formulir layanan kecamatan ini dan JANGAN arahkan datang ke Kantor {$regionName}. Jelaskan santun bahwa wilayah tersebut berada di luar cakupan {$regionName}, lalu arahkan sesuai kebutuhan (Adminduk -> Kantor Kecamatan domisili atau GODiGi Disdukcapil https://godigital-disdukcapil.probolinggokab.go.id / 0813-7770-3600; Pengaduan -> HALO SAE Kab. Probolinggo 0821-3100-1001 / https://wa.me/6282131001001 atau https://www.lapor.go.id). Jika terdengar seperti nama dusun/typo desa setempat, minta klarifikasi nama desa resminya.\n\n";
 
             $groundingMode = $this->detectExternalGroundingMode($message);
             $useWebGrounding = $groundingMode !== 'none';
@@ -1081,6 +1091,11 @@ class AiHandler
             // 1. CORE (ringkas, selalu disertakan)
             $regionUpper = strtoupper(appProfile()->full_region_name ?? 'Kecamatan');
             $core = app(TrustedMemoryService::class)->getActiveKnowledgeBlock(TrustedMemoryService::MAX_ACTIVE_IN_PROMPT);
+            $desaNamesList = Desa::orderBy('nama_desa')->pluck('nama_desa')->filter()->implode(', ');
+            $desaTotal = Desa::count();
+            if ($desaNamesList !== '') {
+                $core .= "DAFTAR RESMI DESA WILAYAH {$regionUpper} ({$desaTotal} DESA): {$desaNamesList}\n";
+            }
             $core .= "DAFTAR LAYANAN UTAMA {$regionUpper}:\n";
             $masters = MasterLayanan::where('is_active', true)->orderBy('urutan')->get();
             foreach ($masters as $master) {

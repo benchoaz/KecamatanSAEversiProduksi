@@ -2,8 +2,8 @@
 
 namespace App\Services\WhatsApp;
 
-use App\Models\Desa;
 use App\Models\PublicService;
+use App\Services\Wilayah\DesaMatcherService;
 use App\Traits\HasWhatsAppNotifications;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -371,9 +371,10 @@ class WebChatFormHandler
             return $this->advanceComplaintState($cacheKey, $data);
         }
 
-        if ($step === 'ask_desa' && in_array($lower, ['lewati', 'skip', 'umum', 'tidak tahu', 'tidak tau', 'ga tau', 'gak tau', 'gk tau', 'luar desa', '-'], true)) {
+        if ($step === 'ask_desa' && (in_array($lower, ['lewati', 'skip', 'umum', 'lanjut umum', 'tidak tahu', 'tidak tau', 'ga tau', 'gak tau', 'gk tau', 'luar desa', '-'], true) || ($lower === 'lanjut' && ! empty($data['outside_desa_candidate'])))) {
             $data['desa_id'] = null;
             $data['desa_label'] = 'Umum / Kecamatan';
+            unset($data['outside_desa_candidate'], $data['outside_desa_suggestions']);
 
             return $this->advanceComplaintState($cacheKey, $data);
         }
@@ -436,6 +437,20 @@ class WebChatFormHandler
     {
         if (empty($data['nama'])) {
             $data['step'] = 'ask_name';
+        } elseif (empty($data['desa_label']) && ! empty($data['outside_desa_candidate'])) {
+            $data['step'] = 'ask_desa';
+            Cache::put($cacheKey, $data, now()->addMinutes(self::CACHE_TTL_MINUTES));
+            $header = $prefixNotice ? "{$prefixNotice}\n\n" : '';
+
+            return [
+                'reply' => $header.app(DesaMatcherService::class)->buildOutsideVillageComplaintConfirmReply(
+                    (string) $data['outside_desa_candidate'],
+                    true,
+                    (array) ($data['outside_desa_suggestions'] ?? [])
+                ),
+                'intent' => 'web_complaint_desa_outside',
+                'source_engine' => 'web_conversational_form',
+            ];
         } elseif (empty($data['desa_label'])) {
             $data['step'] = 'ask_desa';
         } elseif (empty($data['uraian'])) {
@@ -580,13 +595,36 @@ class WebChatFormHandler
         }
 
         $ex = $ai['extracted'];
+        $desaDisplay = null;
+        if (! empty($ex['desa'])) {
+            $matcher = app(DesaMatcherService::class);
+            if ($matcher->hasKnownDesas()) {
+                $match = $matcher->match((string) $ex['desa']);
+                if (! $match['matched'] || $match['desa'] === null) {
+                    return [
+                        'reply' => $matcher->buildOutsideVillageRegistrationReply(
+                            $match['cleaned_input'] ?: (string) $ex['desa'],
+                            'Promosi UMKM',
+                            'Nama Usaha - Nama Desa',
+                            $match['suggested_names']
+                        ),
+                        'intent' => 'web_umkm_outside_village',
+                        'source_engine' => 'web_conversational_form',
+                    ];
+                }
+                $desaDisplay = $match['desa']->nama_desa;
+            } else {
+                $desaDisplay = (string) $ex['desa'];
+            }
+        }
+
         $url = $this->getPublicUrl().'/umkm-rakyat/daftar';
         $lines = ['Baik Bapak/Ibu, informasi usaha Anda sudah kami rangkum:'];
         if (! empty($ex['nama_usaha'])) {
             $lines[] = '• Usaha: *'.$ex['nama_usaha'].'*';
         }
-        if (! empty($ex['desa'])) {
-            $lines[] = '• Desa: *Desa '.$ex['desa'].'*';
+        if ($desaDisplay !== null) {
+            $lines[] = '• Desa: *Desa '.$desaDisplay.'*';
         }
         if (! empty($ex['nama_produk'])) {
             $lines[] = '• Produk: *'.$ex['nama_produk'].'*';
@@ -625,13 +663,36 @@ class WebChatFormHandler
         }
 
         $ex = $ai['extracted'];
+        $desaDisplay = null;
+        if (! empty($ex['service_area'])) {
+            $matcher = app(DesaMatcherService::class);
+            if ($matcher->hasKnownDesas()) {
+                $match = $matcher->match((string) $ex['service_area']);
+                if (! $match['matched'] || $match['desa'] === null) {
+                    return [
+                        'reply' => $matcher->buildOutsideVillageRegistrationReply(
+                            $match['cleaned_input'] ?: (string) $ex['service_area'],
+                            'Direktori Jasa & Tenaga Ahli',
+                            'Nama Anda - Nama Desa',
+                            $match['suggested_names']
+                        ),
+                        'intent' => 'web_jasa_outside_village',
+                        'source_engine' => 'web_conversational_form',
+                    ];
+                }
+                $desaDisplay = $match['desa']->nama_desa;
+            } else {
+                $desaDisplay = (string) $ex['service_area'];
+            }
+        }
+
         $url = $this->getPublicUrl().'/ekonomi/daftar';
         $lines = ['Baik Bapak/Ibu, informasi layanan jasa Anda sudah kami rangkum:'];
         if (! empty($ex['display_name'])) {
             $lines[] = '• Nama: *'.$ex['display_name'].'*';
         }
-        if (! empty($ex['service_area'])) {
-            $lines[] = '• Desa: *Desa '.$ex['service_area'].'*';
+        if ($desaDisplay !== null) {
+            $lines[] = '• Desa: *Desa '.$desaDisplay.'*';
         }
         if (! empty($ex['job_title'])) {
             $lines[] = '• Jenis Jasa: *'.$ex['job_title'].'*';
@@ -673,22 +734,30 @@ class WebChatFormHandler
     protected function applyResolvedDesa(array &$data, string $rawDesa): void
     {
         $lower = mb_strtolower(trim($rawDesa));
-        $skip = ['lewati', 'skip', '-', 'umum', 'umum / kecamatan', 'tidak tahu', 'tidak tau', 'ga tau', 'gak tau', 'gk tau', 'luar desa', 'kecamatan'];
-        if (in_array($lower, $skip, true)) {
+        $skip = ['lewati', 'skip', '-', 'umum', 'lanjut umum', 'umum / kecamatan', 'tidak tahu', 'tidak tau', 'ga tau', 'gak tau', 'gk tau', 'luar desa', 'kecamatan'];
+        if (in_array($lower, $skip, true) || ($lower === 'lanjut' && ! empty($data['outside_desa_candidate']))) {
             $data['desa_id'] = null;
             $data['desa_label'] = 'Umum / Kecamatan';
+            unset($data['outside_desa_candidate'], $data['outside_desa_suggestions']);
 
             return;
         }
 
-        $clean = trim((string) preg_replace('/^desa\s+/iu', '', trim($rawDesa)));
-        $desa = Desa::whereRaw('LOWER(nama_desa) LIKE ?', ['%'.strtolower($clean).'%'])->first();
-        if ($desa) {
-            $data['desa_id'] = $desa->id;
-            $data['desa_label'] = 'Desa '.$desa->nama_desa;
+        $matcher = app(DesaMatcherService::class);
+        $match = $matcher->match($rawDesa);
+        if ($match['matched'] && $match['desa'] !== null) {
+            $data['desa_id'] = $match['desa']->id;
+            $data['desa_label'] = 'Desa '.$match['desa']->nama_desa;
+            unset($data['outside_desa_candidate'], $data['outside_desa_suggestions']);
+        } elseif ($matcher->hasKnownDesas()) {
+            $data['desa_id'] = null;
+            $data['desa_label'] = null;
+            $data['outside_desa_candidate'] = Str::limit($match['cleaned_input'] ?: trim($rawDesa), 80, '');
+            $data['outside_desa_suggestions'] = $match['suggested_names'];
         } else {
             $data['desa_id'] = null;
             $data['desa_label'] = Str::limit(trim($rawDesa), 80, '');
+            unset($data['outside_desa_candidate'], $data['outside_desa_suggestions']);
         }
     }
 
