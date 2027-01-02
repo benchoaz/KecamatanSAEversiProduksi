@@ -114,6 +114,7 @@ class UmkmCarouselPosterTest extends TestCase
         Storage::fake('public');
 
         $this->assertSame(Umkm::JENIS_JASA, Umkm::inferJenisUsaha('Ojek online pak sumaji', 'wilayah besuk'));
+        $this->assertSame(Umkm::JENIS_JASA, Umkm::inferJenisUsaha('Buruh tani'));
         $this->assertSame(Umkm::JENIS_JASA, Umkm::inferJenisUsaha('Tukang bangunan'));
         $this->assertSame(Umkm::JENIS_JASA, Umkm::inferJenisUsaha('Servis AC rumahan'));
         $this->assertSame(Umkm::JENIS_KULINER_LOKAL, Umkm::inferJenisUsaha('Kerupuk Udang Bu Siti'));

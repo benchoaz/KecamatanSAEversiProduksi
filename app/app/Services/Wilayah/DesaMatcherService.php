@@ -3,6 +3,8 @@
 namespace App\Services\Wilayah;
 
 use App\Models\Desa;
+use App\Support\ModelCache;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
@@ -14,7 +16,7 @@ use Illuminate\Support\Facades\Schema;
  */
 class DesaMatcherService
 {
-    public const CACHE_KEY = 'wilayah_desas_matcher_v1';
+    public const CACHE_KEY = 'wilayah_desas_matcher_v2';
 
     private const CACHE_TTL_SECONDS = 300;
 
@@ -34,9 +36,12 @@ class DesaMatcherService
             return $this->loadDesasFromDb();
         }
 
-        return Cache::remember(self::CACHE_KEY, self::CACHE_TTL_SECONDS, function () {
-            return $this->loadDesasFromDb();
-        });
+        return ModelCache::rememberCollection(
+            self::CACHE_KEY,
+            self::CACHE_TTL_SECONDS,
+            Desa::class,
+            fn () => $this->loadDesasFromDb()
+        );
     }
 
     public function clearCache(): void
@@ -429,12 +434,12 @@ class DesaMatcherService
     }
 
     /**
-     * @return Collection<int, Desa>
+     * @return EloquentCollection<int, Desa>
      */
-    private function loadDesasFromDb(): Collection
+    private function loadDesasFromDb(): EloquentCollection
     {
         if (! Schema::hasTable('desa')) {
-            return collect();
+            return new EloquentCollection;
         }
 
         return Desa::orderBy('nama_desa')->get(['id', 'nama_desa']);

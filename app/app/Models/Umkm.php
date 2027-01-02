@@ -43,7 +43,7 @@ class Umkm extends Model
         }
 
         return (bool) preg_match(
-            '/\b(jasa|ojek|ojol|kurir|antar\s*jemput|sopir|supir|driver|travel|rental|sewa|tukang|servis|service|bengkel|las|listrik|ac|pijat|urut|cukur|barber|salon|rias|laundry|londri|jahit|penjahit|fotografer|fotografi|dekorasi|les|privat|mc|sound\s*system|renovasi|bangunan|sedot\s*wc|cuci\s*motor|cuci\s*mobil)\b/iu',
+            '/\b(jasa|ojek|ojol|kurir|antar\s*jemput|sopir|supir|driver|travel|rental|sewa|tukang|servis|service|bengkel|las|listrik|ac|pijat|urut|cukur|barber|salon|rias|laundry|londri|jahit|penjahit|fotografer|fotografi|dekorasi|les|privat|mc|sound\s*system|renovasi|bangunan|sedot\s*wc|cuci\s*motor|cuci\s*mobil|buruh|kuli|tenaga\s*harian|art|asisten\s*rumah|pengasuh)\b/iu',
             $combined
         );
     }
