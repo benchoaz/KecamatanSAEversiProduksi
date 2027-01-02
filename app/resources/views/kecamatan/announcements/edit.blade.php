@@ -18,20 +18,31 @@
                         <h5 class="mb-0 fw-bold fs-6">Ubah Data Pengumuman</h5>
                     </div>
                     <div class="card-body p-4">
+                        @if($errors->any())
+                            <div class="alert alert-danger border-0 rounded-3 small mb-3">
+                                <ul class="mb-0 ps-3">
+                                    @foreach($errors->all() as $err)
+                                        <li>{{ $err }}</li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endif
                         <form action="{{ route('kecamatan.announcements.update', $announcement->id) }}" method="POST">
                             @csrf
                             @method('PUT')
                             <div class="row g-3">
                                 <div class="col-12">
                                     <label class="form-label small fw-bold text-slate-700">Judul Pengumuman</label>
-                                    <input type="text" name="title" class="form-control bg-slate-50 border-slate-200"
-                                        value="{{ $announcement->title }}" required>
+                                    <input type="text" name="title" class="form-control bg-slate-50 border-slate-200 @error('title') is-invalid @enderror"
+                                        value="{{ old('title', $announcement->title) }}" required>
+                                    @error('title')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                 </div>
 
                                 <div class="col-12">
                                     <label class="form-label small fw-bold text-slate-700">Isi Pengumuman</label>
-                                    <textarea name="content" class="form-control bg-slate-50 border-slate-200 h-32" required
-                                        maxlength="500">{{ $announcement->content }}</textarea>
+                                    <textarea name="content" class="form-control bg-slate-50 border-slate-200 h-32 @error('content') is-invalid @enderror" required
+                                        maxlength="500">{{ old('content', $announcement->content) }}</textarea>
+                                    @error('content')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                     <div class="text-[10px] text-slate-400 mt-1 italic">Maksimal 500 karakter. Gunakan
                                         bahasa formal pemerintahan.</div>
                                 </div>
@@ -64,14 +75,16 @@
 
                                 <div class="col-md-6">
                                     <label class="form-label small fw-bold text-slate-700">Tanggal Mulai</label>
-                                    <input type="date" name="start_date" class="form-control bg-slate-50 border-slate-200"
-                                        value="{{ $announcement->start_date->format('Y-m-d') }}" required>
+                                    <input type="date" name="start_date" class="form-control bg-slate-50 border-slate-200 @error('start_date') is-invalid @enderror"
+                                        value="{{ old('start_date', $announcement->start_date->format('Y-m-d')) }}" required>
+                                    @error('start_date')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                 </div>
 
                                 <div class="col-md-6">
                                     <label class="form-label small fw-bold text-slate-700">Tanggal Berakhir</label>
-                                    <input type="date" name="end_date" class="form-control bg-slate-50 border-slate-200"
-                                        value="{{ $announcement->end_date->format('Y-m-d') }}" required>
+                                    <input type="date" name="end_date" class="form-control bg-slate-50 border-slate-200 @error('end_date') is-invalid @enderror"
+                                        value="{{ old('end_date', $announcement->end_date->format('Y-m-d')) }}" required>
+                                    @error('end_date')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                 </div>
 
                                 <div class="col-md-4">

@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\ApiAccessLog;
+use App\Models\WebhookDelivery;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -22,7 +24,13 @@ Artisan::command('inspire', function () {
 // Auto-prune API access logs (>30d) & webhook delivery logs (>14d) daily
 Schedule::command('model:prune', [
     '--model' => [
-        \App\Models\ApiAccessLog::class,
-        \App\Models\WebhookDelivery::class,
+        ApiAccessLog::class,
+        WebhookDelivery::class,
     ],
 ])->daily();
+
+// Pengingat H-1 Peminjaman Fasilitas (08:00 WIB setiap hari)
+Schedule::command('facility:send-reminders')
+    ->dailyAt('08:00')
+    ->timezone('Asia/Jakarta')
+    ->withoutOverlapping();

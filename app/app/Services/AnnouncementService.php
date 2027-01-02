@@ -9,10 +9,21 @@ class AnnouncementService
 {
     public function getPublicAnnouncements()
     {
+        return ModelCache::rememberCollection('active_announcements_public_all', 300, Announcement::class, function () {
+            return Announcement::active()
+                ->where('target_type', 'public')
+                ->orderedByPriority()
+                ->get();
+        });
+    }
+
+    public function getPublicTickerAnnouncements()
+    {
         return ModelCache::rememberCollection('active_announcements_public', 300, Announcement::class, function () {
             return Announcement::active()
                 ->where('target_type', 'public')
                 ->where('display_mode', 'ticker')
+                ->orderedByPriority()
                 ->get();
         });
     }

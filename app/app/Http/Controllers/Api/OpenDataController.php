@@ -3,17 +3,22 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Agenda;
 use App\Models\Berita;
 use App\Models\Desa;
+use App\Models\Facility;
 use App\Models\Loker;
 use App\Models\MasterLayanan;
 use App\Models\PelayananFaq;
 use App\Models\UmkmLocal;
 use App\Services\Economy\SembakoQueryService;
+use App\Services\Facility\FacilityScheduleService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class OpenDataController extends Controller
@@ -430,6 +435,114 @@ class OpenDataController extends Controller
         return $this->envelope($payload, null, [
             'count' => count($payload['items'] ?? []),
             'effective_date' => $payload['effective_date'] ?? null,
+        ]);
+    }
+
+    /**
+     * GET /api/v1/open/agenda (Zero-PII Public Agendas)
+     */
+    public function agendaIndex(Request $request): JsonResponse
+    {
+        $days = max(1, min(30, (int) $request->query('days', 14)));
+        $cacheKey = 'open_api:agenda:'.$days;
+
+        $data = Cache::remember($cacheKey, self::CACHE_TTL_SECONDS, function () use ($days) {
+            if (! Schema::hasTable('agendas')) {
+                return [];
+            }
+
+            return Agenda::public()
+                ->activeSchedule()
+                ->upcoming($days)
+                ->ordered()
+                ->limit(50)
+                ->get()
+                ->map(fn (Agenda $ag) => [
+                    'id' => $ag->id,
+                    'title' => $ag->title,
+                    'category' => $ag->category,
+                    'category_label' => $ag->category_label,
+                    'date' => $ag->agenda_date?->toDateString(),
+                    'start_time' => substr((string) $ag->start_time, 0, 5),
+                    'end_time' => $ag->end_time ? substr((string) $ag->end_time, 0, 5) : null,
+                    'location' => $ag->location,
+                    'organizer' => $ag->organizer,
+                    'facility_slug' => $ag->facility_slug,
+                    'status' => $ag->status,
+                ])
+                ->values()
+                ->all();
+        });
+
+        return $this->envelope($data, null, ['count' => count($data), 'days' => $days]);
+    }
+
+    /**
+     * GET /api/v1/open/fasilitas (Zero-PII Facility Catalog)
+     */
+    public function fasilitasIndex(): JsonResponse
+    {
+        $data = Cache::remember('open_api:fasilitas:catalog', self::CACHE_TTL_SECONDS, function () {
+            if (! Schema::hasTable('facilities')) {
+                return [];
+            }
+
+            $base = $this->baseUrl();
+
+            return Facility::visiblePublic()
+                ->get()
+                ->map(fn (Facility $f) => [
+                    'id' => $f->id,
+                    'name' => $f->name,
+                    'slug' => $f->slug,
+                    'category' => $f->category,
+                    'category_label' => $f->category_label,
+                    'location_detail' => $f->location_detail,
+                    'capacity' => $f->capacity,
+                    'open_time' => substr((string) $f->open_time, 0, 5),
+                    'close_time' => substr((string) $f->close_time, 0, 5),
+                    'buffer_minutes' => $f->buffer_minutes,
+                    'min_lead_days' => $f->min_lead_days,
+                    'max_duration_days' => $f->max_duration_days,
+                    'require_letter' => (bool) $f->require_letter,
+                    'amenities' => $f->amenities ?? [],
+                    'status' => $f->status,
+                    'url' => "{$base}/fasilitas/{$f->slug}",
+                ])
+                ->values()
+                ->all();
+        });
+
+        return $this->envelope($data, null, ['count' => count($data)]);
+    }
+
+    /**
+     * GET /api/v1/open/fasilitas/jadwal (100% Zero-PII Public Schedule)
+     */
+    public function fasilitasJadwalIndex(Request $request, FacilityScheduleService $scheduleService): JsonResponse
+    {
+        if (! Schema::hasTable('facilities')) {
+            return $this->envelope([], null, ['count' => 0]);
+        }
+
+        $now = Carbon::now('Asia/Jakarta');
+        $slug = trim((string) $request->query('slug', ''));
+        $year = max(2025, min(2035, (int) $request->query('year', $now->year)));
+        $month = max(1, min(12, (int) $request->query('month', $now->month)));
+        $cacheKey = 'open_api:fasilitas:jadwal:'.md5("{$slug}|{$year}|{$month}");
+
+        $data = Cache::remember($cacheKey, self::CACHE_TTL_SECONDS, function () use ($scheduleService, $slug, $year, $month) {
+            $facilities = Facility::visiblePublic()
+                ->when($slug !== '', fn ($q) => $q->where('slug', $slug))
+                ->get();
+
+            return $facilities->map(fn (Facility $f) => $scheduleService->getPublicMonthCalendar($f, $year, $month))->values()->all();
+        });
+
+        return $this->envelope($data, null, [
+            'count' => count($data),
+            'year' => $year,
+            'month' => $month,
         ]);
     }
 }

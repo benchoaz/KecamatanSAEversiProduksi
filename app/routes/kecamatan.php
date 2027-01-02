@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ApiTokenController;
 use App\Http\Controllers\ApplicationProfileController;
+use App\Http\Controllers\Kecamatan\AgendaAdminController;
 use App\Http\Controllers\Kecamatan\AiManagerObservabilityController;
 use App\Http\Controllers\Kecamatan\AnnouncementController;
 use App\Http\Controllers\Kecamatan\AuditLogController;
@@ -15,6 +16,8 @@ use App\Http\Controllers\Kecamatan\DashboardController;
 // Removed RoleManagementController
 use App\Http\Controllers\Kecamatan\DocumentAuditController;
 use App\Http\Controllers\Kecamatan\EkbangController;
+use App\Http\Controllers\Kecamatan\FacilityAdminController;
+use App\Http\Controllers\Kecamatan\FacilityBookingAdminController;
 use App\Http\Controllers\Kecamatan\FileController;
 use App\Http\Controllers\Kecamatan\GeospasialWilayahController;
 use App\Http\Controllers\Kecamatan\KesraController;
@@ -435,6 +438,36 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
         Route::resource('announcements', AnnouncementController::class)
             ->except(['show'])
             ->middleware(['permission:view_announcements']);
+
+        // Agenda Kegiatan Kecamatan (Tahap 1: Info & Agenda Hari Ini)
+        Route::resource('agendas', AgendaAdminController::class)
+            ->except(['show'])
+            ->middleware(['permission:view_agendas|manage_agendas|view_announcements|view_layanan|view_seksi_pelayanan']);
+
+        // Modul Peminjaman Fasilitas Kecamatan (Tahap 2: Aula/Pendopo & Lapangan)
+        Route::middleware(['permission:view_fasilitas|manage_fasilitas|view_layanan|view_seksi_pelayanan'])
+            ->prefix('fasilitas')
+            ->name('fasilitas.')
+            ->group(function () {
+                Route::get('/', fn () => redirect()->route('kecamatan.fasilitas.bookings.index'))->name('index');
+                Route::get('/bookings', [FacilityBookingAdminController::class, 'index'])->name('bookings.index');
+                Route::get('/bookings/{booking}', [FacilityBookingAdminController::class, 'show'])->whereNumber('booking')->name('bookings.show');
+                Route::post('/bookings/{booking}/approve', [FacilityBookingAdminController::class, 'approve'])->whereNumber('booking')->name('bookings.approve');
+                Route::post('/bookings/{booking}/reject', [FacilityBookingAdminController::class, 'reject'])->whereNumber('booking')->name('bookings.reject');
+                Route::post('/bookings/{booking}/reschedule', [FacilityBookingAdminController::class, 'reschedule'])->whereNumber('booking')->name('bookings.reschedule');
+                Route::post('/bookings/{booking}/cancel', [FacilityBookingAdminController::class, 'cancel'])->whereNumber('booking')->name('bookings.cancel');
+                Route::post('/bookings/{booking}/outcome', [FacilityBookingAdminController::class, 'markOutcome'])->whereNumber('booking')->name('bookings.outcome');
+                Route::get('/bookings/{booking}/letter', [FacilityBookingAdminController::class, 'serveLetter'])->whereNumber('booking')->name('bookings.letter');
+                Route::get('/bookings/{booking}/pdf', [FacilityBookingAdminController::class, 'downloadPermit'])->whereNumber('booking')->name('bookings.pdf');
+                Route::post('/walk-in', [FacilityBookingAdminController::class, 'storeWalkIn'])->name('walk-in.store');
+                Route::post('/blocks', [FacilityBookingAdminController::class, 'storeInternalBlock'])->name('blocks.store');
+
+                Route::get('/master', [FacilityAdminController::class, 'index'])->name('master.index');
+                Route::post('/master', [FacilityAdminController::class, 'store'])->name('master.store');
+                Route::put('/master/{facility}', [FacilityAdminController::class, 'update'])->whereNumber('facility')->name('master.update');
+                Route::post('/settings', [FacilityAdminController::class, 'updateSettings'])->name('settings.update');
+                Route::get('/export', [FacilityAdminController::class, 'exportCsv'])->name('export');
+            });
 
         // Ekbang (Monitoring Side) (Akses: view_pembangunan atau fallback view_seksi_ekbang)
         Route::middleware(['permission:view_pembangunan|view_pembangunan_index|view_ssh|view_sbu|view_pencairan_dd|view_seksi_ekbang'])->prefix('ekbang')->name('ekbang.')->group(function () {

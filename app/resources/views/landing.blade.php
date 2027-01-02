@@ -585,44 +585,50 @@
             {{-- Removed redundant large announcement block --}}
             <div class="h-8"></div>
 
-            {{-- Tulisan Berjalan (Ticker) - Using Service Announcements if available, otherwise Public --}}
-            @if($serviceAnnouncements->isNotEmpty() || $publicAnnouncements->isNotEmpty())
-                @php
-                    $tickerAnnouncements = $serviceAnnouncements->isNotEmpty() ? $serviceAnnouncements : $publicAnnouncements;
-                    $serviceTickerSpeed = \App\Models\Announcement::resolveCollectionTickerSpeed($tickerAnnouncements);
-                    $serviceTickerSpeedLabel = \App\Models\Announcement::TICKER_SPEED_SHORT_LABELS[$serviceTickerSpeed] ?? 'Lambat';
-                    $serviceTickerDuration = \App\Models\Announcement::estimateTickerDurationSeconds(
-                        $tickerAnnouncements->pluck('content')->implode(' '),
-                        $serviceTickerSpeed,
-                        $tickerAnnouncements->count()
-                    );
-                @endphp
+            {{-- Tulisan Berjalan (Ticker) - Gabungan Pengumuman Service + Public + Agenda Hari Ini --}}
+            @php
+                $mergedTickerItems = $infoAgendaBundle['ticker_items'] ?? [];
+                $allTickerSource = collect($serviceAnnouncements ?? [])->merge(collect($publicAnnouncements ?? []))->unique('id');
+                $serviceTickerSpeed = \App\Models\Announcement::resolveCollectionTickerSpeed($allTickerSource);
+                $serviceTickerSpeedLabel = \App\Models\Announcement::TICKER_SPEED_SHORT_LABELS[$serviceTickerSpeed] ?? 'Lambat';
+                $combinedTickerText = collect($mergedTickerItems)->pluck('text')->implode(' ');
+                $serviceTickerDuration = \App\Models\Announcement::estimateTickerDurationSeconds(
+                    $combinedTickerText !== '' ? $combinedTickerText : 'Info Kecamatan',
+                    $serviceTickerSpeed,
+                    max(1, count($mergedTickerItems))
+                );
+            @endphp
+            @if(!empty($mergedTickerItems))
                 <div class="max-w-6xl mx-auto mb-16">
                     <div class="js-ticker-container bg-white border-2 border-teal-50 rounded-2xl p-2 flex items-center gap-4 shadow-sm overflow-hidden group">
                         <div class="bg-teal-600 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest shrink-0 shadow-lg z-10">
-                            <i class="fas fa-bullhorn animate-bounce-slow"></i> &nbsp; INFO LAYANAN
+                            <i class="fas fa-bullhorn animate-bounce-slow"></i> &nbsp; INFO &amp; AGENDA
                         </div>
                         <div class="relative flex-grow overflow-hidden h-8 flex items-center">
                             <div class="animate-ticker js-announcement-ticker"
                                 data-ticker-speed="{{ $serviceTickerSpeed }}"
                                 style="--ticker-duration: {{ $serviceTickerDuration }}s;">
                                 <div class="ticker-group gap-16">
-                                    @foreach($tickerAnnouncements as $ann)
-                                        <div class="flex items-center gap-3">
-                                            <div class="w-2 h-2 bg-teal-400 rounded-full shrink-0"></div>
+                                    @foreach($mergedTickerItems as $tItem)
+                                        <div class="flex items-center gap-2.5">
+                                            <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded {{ ($tItem['type'] ?? '') === 'agenda' ? 'bg-teal-50 text-teal-800 border border-teal-200' : 'bg-amber-50 text-amber-800 border border-amber-200' }} shrink-0">
+                                                {{ $tItem['badge'] ?? 'INFO' }}
+                                            </span>
                                             <span class="text-sm font-bold text-slate-800 tracking-tight">
-                                                {{ $ann->content }}
+                                                {{ $tItem['text'] }}
                                             </span>
                                         </div>
                                     @endforeach
                                 </div>
                                 {{-- Duplicate for seamless loop --}}
                                 <div class="ticker-group gap-16" aria-hidden="true">
-                                    @foreach($tickerAnnouncements as $ann)
-                                        <div class="flex items-center gap-3">
-                                            <div class="w-2 h-2 bg-teal-400 rounded-full shrink-0"></div>
+                                    @foreach($mergedTickerItems as $tItem)
+                                        <div class="flex items-center gap-2.5">
+                                            <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded {{ ($tItem['type'] ?? '') === 'agenda' ? 'bg-teal-50 text-teal-800 border border-teal-200' : 'bg-amber-50 text-amber-800 border border-amber-200' }} shrink-0">
+                                                {{ $tItem['badge'] ?? 'INFO' }}
+                                            </span>
                                             <span class="text-sm font-bold text-slate-800 tracking-tight">
-                                                {{ $ann->content }}
+                                                {{ $tItem['text'] }}
                                             </span>
                                         </div>
                                     @endforeach
@@ -1573,11 +1579,25 @@
                             <path d="M17 12H7" />
                         </svg>
                     </div>
+                    @php
+                        $wcAuthUser = auth()->user();
+                        $wcOperatorActive = $wcAuthUser && (
+                            $wcAuthUser->username === 'admin'
+                            || $wcAuthUser->hasRole('Super Admin')
+                            || $wcAuthUser->hasRole('super_admin_kabupaten')
+                            || $wcAuthUser->canAny(['manage_agendas', 'view_agendas', 'view_announcements', 'view_layanan', 'view_seksi_pelayanan'])
+                        );
+                    @endphp
                     <div>
                         <h3 class="font-bold text-base leading-tight">{{ $botDisplayName ?? (trim((string) (appProfile()->ai_bot_name ?? ''), " \t\n\r\0\x0B*") ?: 'Asisten Digital') }}</h3>
-                        <div class="flex items-center gap-1.5 mt-0.5">
+                        <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
                             <span class="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></span>
                             <p class="text-[10px] text-teal-100 font-medium">Aktif • Layanan Informasi Resmi</p>
+                            @if($wcOperatorActive)
+                                <span class="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-300 text-slate-900">
+                                    Mode Operator · {{ \Illuminate\Support\Str::limit($wcAuthUser->nama_lengkap ?? $wcAuthUser->name ?? $wcAuthUser->username, 18) }}
+                                </span>
+                            @endif
                         </div>
                     </div>
                 </div>
@@ -1613,6 +1633,8 @@
                                 class="btn btn-xs bg-white hover:bg-teal-50 text-teal-700 border-teal-200 rounded-full font-medium px-3 normal-case shadow-sm gap-1.5"><i class="fas fa-file-lines text-[10px]" aria-hidden="true"></i> Akta Lahir/Mati</button>
                             <button onclick="sendQuickChip('Jam Layanan')"
                                 class="btn btn-xs bg-white hover:bg-teal-50 text-teal-700 border-teal-200 rounded-full font-medium px-3 normal-case shadow-sm gap-1.5"><i class="fas fa-clock text-[10px]" aria-hidden="true"></i> Jam Layanan</button>
+                            <button onclick="sendQuickChip('Agenda hari ini')"
+                                class="btn btn-xs bg-white hover:bg-teal-50 text-teal-700 border-teal-200 rounded-full font-medium px-3 normal-case shadow-sm gap-1.5"><i class="fas fa-calendar-day text-[10px]" aria-hidden="true"></i> Agenda Hari Ini</button>
                         </div>
                     </div>
                 </div>
@@ -2312,13 +2334,28 @@
 
             try {
                 const channel = window.innerWidth < 768 ? 'web_mobile' : 'website';
-                const response = await fetch(`{{ route('api.web-chat.ask', [], false) }}`, {
+                const isOpLoggedIn = @js($wcOperatorActive ?? false);
+                const wantsOperatorCmd = isOpLoggedIn && (
+                    /^[#\/]agenda\b/i.test(inputVal)
+                    || window._webChatOpAwaitingConfirm === true
+                );
+
+                const targetEndpoint = wantsOperatorCmd
+                    ? `{{ route('kecamatan.web-chat.operator-ask', [], false) }}`
+                    : `{{ route('api.web-chat.ask', [], false) }}`;
+
+                const reqHeaders = {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                };
+                if (wantsOperatorCmd) {
+                    reqHeaders['X-CSRF-TOKEN'] = `{{ csrf_token() }}`;
+                }
+
+                const response = await fetch(targetEndpoint, {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Accept': 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest'
-                    },
+                    headers: reqHeaders,
                     body: JSON.stringify({
                         message: inputVal,
                         session_id: getWebChatSessionId(),
@@ -2334,6 +2371,9 @@
                 }
 
                 const data = await response.json();
+                if (wantsOperatorCmd) {
+                    window._webChatOpAwaitingConfirm = Boolean(data.awaiting_confirm);
+                }
 
                 if (data.multiple && Array.isArray(data.results) && data.results.length > 0) {
                     appendMessage('bot', data.reply || 'Beberapa topik ditemukan.', data.results);

@@ -13,8 +13,10 @@ use App\Models\ServiceNode;
 use App\Models\Umkm;
 use App\Models\WhatsappSession;
 use App\Models\WorkDirectory;
+use App\Services\Agenda\AgendaScheduleService;
 use App\Services\AI\AiRouterService;
 use App\Services\Economy\SembakoQueryService;
+use App\Services\Facility\FacilityScheduleService;
 use App\Services\ProbolinggoOfficialsService;
 use App\Services\PublicFeedsService;
 use App\Services\SpatialPoiService;
@@ -1050,8 +1052,10 @@ class AiHandler
             $selected[] = $blocks['weather'];
             $matchedSpecificTopic = true;
         }
-        if (preg_match('/\b(berita|kabar|info|kegiatan|acara|terbaru|agenda|banjir|lomba|musrenbang|vaksin|bantuan|sosialisasi|rapat|kunjungan|pemkab|probolinggo)\b/u', $q)) {
+        if (preg_match('/\b(berita|kabar|info|pengumuman|kegiatan|acara|terbaru|agenda|jadwal|tutup|buka|banjir|lomba|musrenbang|vaksin|bantuan|sosialisasi|rapat|kunjungan|pemkab|probolinggo|fasilitas|aula|pendopo|lapangan|pinjam|booking)\b/u', $q)) {
             $selected[] = $blocks['news'];
+            $selected[] = $blocks['agenda'] ?? '';
+            $selected[] = $blocks['facility'] ?? '';
             $pemkabNews = app(PublicFeedsService::class)->getPemkabNewsBlock();
             if ($pemkabNews !== '') {
                 $selected[] = $pemkabNews;
@@ -1091,6 +1095,13 @@ class AiHandler
             // 1. CORE (ringkas, selalu disertakan)
             $regionUpper = strtoupper(appProfile()->full_region_name ?? 'Kecamatan');
             $core = app(TrustedMemoryService::class)->getActiveKnowledgeBlock(TrustedMemoryService::MAX_ACTIVE_IN_PROMPT);
+            $agendaBlock = app(AgendaScheduleService::class)->buildAiKnowledgeBlock();
+            if ($agendaBlock !== '') {
+                $core .= "\n".$agendaBlock."\n";
+            }
+            $facilityBlock = class_exists(FacilityScheduleService::class)
+                ? app(FacilityScheduleService::class)->buildAiKnowledgeBlock()
+                : '';
             $desaNamesList = Desa::orderBy('nama_desa')->pluck('nama_desa')->filter()->implode(', ');
             $desaTotal = Desa::count();
             if ($desaNamesList !== '') {
@@ -1244,6 +1255,8 @@ class AiHandler
                 'core' => $core,
                 'services_detail' => $servicesDetail,
                 'news' => $newsBlock,
+                'agenda' => $agendaBlock,
+                'facility' => $facilityBlock,
                 'stats' => $stats,
                 'ekonomi' => $ekonomi,
                 'officials' => $officials,

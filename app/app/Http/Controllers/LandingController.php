@@ -10,6 +10,7 @@ use App\Models\PelayananFaq;
 use App\Models\PublicService;
 use App\Models\Umkm;
 use App\Models\UmkmLocal;
+use App\Services\Agenda\AgendaScheduleService;
 use App\Services\ApplicationProfileService;
 use App\Services\Economy\SembakoQueryService;
 use App\Services\Geospatial\GeoJsonLayerService;
@@ -26,15 +27,15 @@ class LandingController extends Controller
 
         $publicAnnouncements = Announcement::active()
             ->where('target_type', 'public')
-            ->orderBy('priority', 'desc')
-            ->orderBy('created_at', 'desc')
+            ->orderedByPriority()
             ->get();
 
         $serviceAnnouncements = Announcement::active()
             ->where('target_type', 'service')
-            ->orderBy('priority', 'desc')
-            ->orderBy('created_at', 'desc')
+            ->orderedByPriority()
             ->get();
+
+        $infoAgendaBundle = app(AgendaScheduleService::class)->getLandingInfoAndAgenda();
 
         $heroBg = $profileService->getHeroBg();
         $bgOpacity = $profileService->getHeroBgOpacity();
@@ -75,6 +76,7 @@ class LandingController extends Controller
         return view('landing', compact(
             'publicAnnouncements',
             'serviceAnnouncements',
+            'infoAgendaBundle',
             'latestBerita',
             'faqKeywords',
             'featuredLayanan',
@@ -282,8 +284,7 @@ class LandingController extends Controller
         $publicAnnouncements = ModelCache::rememberCollection('landing_stat_announcements', 300, Announcement::class, function () {
             return Announcement::active()
                 ->where('target_type', 'public')
-                ->orderBy('priority', 'desc')
-                ->orderBy('created_at', 'desc')
+                ->orderedByPriority()
                 ->get();
         });
 

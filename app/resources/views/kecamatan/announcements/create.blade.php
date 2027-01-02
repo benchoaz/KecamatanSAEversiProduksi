@@ -18,20 +18,32 @@
                         <h5 class="mb-0 fw-bold fs-6">Form Pengumuman Baru</h5>
                     </div>
                     <div class="card-body p-4">
+                        @if($errors->any())
+                            <div class="alert alert-danger border-0 rounded-3 small mb-3">
+                                <ul class="mb-0 ps-3">
+                                    @foreach($errors->all() as $err)
+                                        <li>{{ $err }}</li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endif
                         <form action="{{ route('kecamatan.announcements.store') }}" method="POST">
                             @csrf
                             <div class="row g-3">
                                 <div class="col-12">
                                     <label class="form-label small fw-bold text-slate-700">Judul Pengumuman</label>
-                                    <input type="text" name="title" class="form-control bg-slate-50 border-slate-200"
-                                        placeholder="Contoh: Imbauan Musdes APBDes 2026" required>
+                                    <input type="text" name="title" value="{{ old('title') }}"
+                                        class="form-control bg-slate-50 border-slate-200 @error('title') is-invalid @enderror"
+                                        placeholder="Contoh: Imbauan Musdes APBDes 2027" required>
+                                    @error('title')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                 </div>
 
                                 <div class="col-12">
                                     <label class="form-label small fw-bold text-slate-700">Isi Pengumuman</label>
-                                    <textarea name="content" class="form-control bg-slate-50 border-slate-200 h-32"
+                                    <textarea name="content" class="form-control bg-slate-50 border-slate-200 h-32 @error('content') is-invalid @enderror"
                                         placeholder="Tuliskan isi pengumuman secara singkat dan jelas..." required
-                                        maxlength="500"></textarea>
+                                        maxlength="500">{{ old('content') }}</textarea>
+                                    @error('content')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                     <div class="text-[10px] text-slate-400 mt-1 italic">Maksimal 500 karakter. Gunakan
                                         bahasa formal pemerintahan.</div>
                                 </div>
@@ -40,11 +52,11 @@
                                     <label class="form-label small fw-bold text-slate-700">Target Audiens</label>
                                     <select name="target_type" id="target_type"
                                         class="form-select bg-slate-50 border-slate-200" required>
-                                        <option value="public">Publik (Landing Page)</option>
-                                        <option value="service">Publik (Halaman Pelayanan)</option>
-                                        <option value="all_desa">Semua Desa (Dashboard Desa)</option>
-                                        <option value="specific_desa">Desa Tertentu</option>
-                                        <option value="internal">Internal Kecamatan Saja</option>
+                                        <option value="public" {{ old('target_type', 'public') === 'public' ? 'selected' : '' }}>Publik (Landing Page)</option>
+                                        <option value="service" {{ old('target_type') === 'service' ? 'selected' : '' }}>Publik (Halaman Pelayanan)</option>
+                                        <option value="all_desa" {{ old('target_type') === 'all_desa' ? 'selected' : '' }}>Semua Desa (Dashboard Desa)</option>
+                                        <option value="specific_desa" {{ old('target_type') === 'specific_desa' ? 'selected' : '' }}>Desa Tertentu</option>
+                                        <option value="internal" {{ old('target_type') === 'internal' ? 'selected' : '' }}>Internal Kecamatan Saja</option>
                                     </select>
                                 </div>
 
@@ -62,14 +74,16 @@
 
                                 <div class="col-md-6">
                                     <label class="form-label small fw-bold text-slate-700">Tanggal Mulai</label>
-                                    <input type="date" name="start_date" class="form-control bg-slate-50 border-slate-200"
-                                        value="{{ date('Y-m-d') }}" required>
+                                    <input type="date" name="start_date" class="form-control bg-slate-50 border-slate-200 @error('start_date') is-invalid @enderror"
+                                        value="{{ old('start_date', date('Y-m-d')) }}" required>
+                                    @error('start_date')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                 </div>
 
                                 <div class="col-md-6">
                                     <label class="form-label small fw-bold text-slate-700">Tanggal Berakhir</label>
-                                    <input type="date" name="end_date" class="form-control bg-slate-50 border-slate-200"
-                                        value="{{ date('Y-m-d', strtotime('+7 days')) }}" required>
+                                    <input type="date" name="end_date" class="form-control bg-slate-50 border-slate-200 @error('end_date') is-invalid @enderror"
+                                        value="{{ old('end_date', date('Y-m-d', strtotime('+7 days'))) }}" required>
+                                    @error('end_date')<div class="invalid-feedback">{{ $message }}</div>@enderror
                                 </div>
 
                                 <div class="col-md-4">

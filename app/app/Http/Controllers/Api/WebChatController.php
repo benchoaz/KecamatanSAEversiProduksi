@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\WebChatLog;
+use App\Services\Agenda\AgendaScheduleService;
 use App\Services\Economy\SembakoQueryService;
 use App\Services\FaqSearchService;
 use App\Services\WhatsApp\AiHandler;
@@ -46,6 +47,48 @@ class WebChatController extends Controller
         $channel = $validated['channel'] ?? WebChatLog::CHANNEL_WEBSITE;
         $ipHash = hash('sha256', (string) $request->ip().'|'.config('app.key'));
         $startedAt = microtime(true);
+
+        // 0-A. Blokir perintah mutasi admin (#agenda, #pengumuman, dll.) di endpoint publik tanpa autentikasi
+        if (preg_match('/^[#\/](agenda|pengumuman|banner|catat|hapus|update|perintah|server|keamanan)\b/iu', $message)) {
+            $loginUrl = rtrim((string) ($profile?->public_url ?: config('app.url')), '/').'/login';
+            $reply = "Perintah admin *{$message}* tidak dapat dijalankan di chat publik tanpa login.\n\n".
+                "Silakan login terlebih dahulu ke Portal Admin di {$loginUrl} untuk mengaktifkan *Mode Operator* di chat website, atau kirim perintah melalui nomor WhatsApp petugas yang terdaftar.";
+
+            return response()->json([
+                'success' => true,
+                'session_id' => $sessionId,
+                'channel' => $channel,
+                'source_engine' => 'operator_auth_guard',
+                'reply' => $reply,
+            ]);
+        }
+
+        // 0-B. Deterministik Info & Agenda Hari Ini (Zero-PII, 0 token AI, selalu akurat)
+        $agendaService = app(AgendaScheduleService::class);
+        if ($agendaService->isPublicAgendaQuery($message)) {
+            $agendaReply = $agendaService->getDeterministicPublicReply($message, 'website');
+            $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
+
+            $this->safeLog([
+                'session_id' => $sessionId,
+                'channel' => $channel,
+                'ip_hash' => $ipHash,
+                'message' => $message,
+                'response' => $agendaReply,
+                'source_engine' => 'agenda_local_db',
+                'intent' => 'public_agenda_lookup',
+                'latency_ms' => $latencyMs,
+                'success' => true,
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'session_id' => $sessionId,
+                'channel' => $channel,
+                'source_engine' => 'agenda_local_db',
+                'reply' => $agendaReply,
+            ]);
+        }
 
         // 0. Conversational Form Assistant di Chat Web (pengaduan langsung & rangkuman pendaftaran UMKM/Jasa -> form web)
         $formResult = $this->webChatFormHandler->tryHandle($sessionId, $message, $ipHash);

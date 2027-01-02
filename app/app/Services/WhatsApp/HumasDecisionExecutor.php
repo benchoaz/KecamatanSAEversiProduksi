@@ -300,19 +300,47 @@ class HumasDecisionExecutor
 
     public function formatAnnouncementsList(): string
     {
-        $items = Announcement::where('is_active', true)->orderByDesc('priority')->limit(10)->get();
+        $items = Announcement::active()->orderedByPriority()->limit(10)->get();
         if ($items->isEmpty()) {
-            return "*PENGUMUMAN AKTIF*\nTidak ada pengumuman ticker aktif saat ini.";
+            return "*PENGUMUMAN AKTIF*\nTidak ada pengumuman aktif saat ini.\n\nTambah pengumuman: ketik *#pengumuman tambah Judul | Isi pengumuman*";
         }
 
-        $lines = ['*PENGUMUMAN TICKER AKTIF*'];
+        $lines = ['*PENGUMUMAN AKTIF SAAT INI*'];
         foreach ($items as $item) {
-            $lines[] = "• ID *{$item->id}* — {$item->title}";
+            $exp = $item->end_date ? $item->end_date->translatedFormat('d M Y') : '-';
+            $lines[] = "• ID *{$item->id}* — {$item->title} (s.d. {$exp})";
         }
         $lines[] = '';
-        $lines[] = 'Nonaktifkan: ketik *NONAKTIFKAN PENGUMUMAN <ID>* (konfirmasi YA).';
+        $lines[] = 'Tambah: *#pengumuman tambah Judul | Isi* | Nonaktifkan: *NONAKTIFKAN PENGUMUMAN <ID>* (konfirmasi YA).';
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * @return array{success: bool, message: string}
+     */
+    public function executeCreateAnnouncement(AiTrustedNumber $trusted, string $title, string $content, int $days = 7, string $priority = 'important'): array
+    {
+        $actor = $trusted->user()->first();
+        $now = now('Asia/Jakarta');
+
+        $ann = Announcement::create([
+            'title' => mb_substr(trim($title), 0, 255),
+            'content' => mb_substr(trim($content), 0, 500),
+            'target_type' => 'public',
+            'display_mode' => 'ticker',
+            'ticker_speed' => Announcement::SPEED_SLOW,
+            'start_date' => $now->toDateString(),
+            'end_date' => $now->copy()->addDays(max(1, min(90, $days)))->toDateString(),
+            'priority' => in_array($priority, ['normal', 'important'], true) ? $priority : 'important',
+            'is_active' => true,
+            'created_by' => $actor?->id,
+        ]);
+
+        return [
+            'success' => true,
+            'message' => "Pengumuman *#{$ann->id}* (\"{$ann->title}\") resmi *DITERBITKAN* di Beranda, Ticker, & Asisten AI (berlaku s.d. {$ann->end_date->translatedFormat('d M Y')}).",
+        ];
     }
 
     /**

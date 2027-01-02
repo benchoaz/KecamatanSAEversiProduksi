@@ -44,7 +44,7 @@
         @endif
 
         {{-- 2. PELAYANAN PUBLIK --}}
-        @if($canAny(['view_inbox', 'view_pengaduan', 'view_layanan', 'view_faq', 'view_visitor', 'view_statistics', 'view_feedback', 'view_pelayanan_settings']))
+        @if($canAny(['view_inbox', 'view_pengaduan', 'view_layanan', 'view_fasilitas', 'manage_fasilitas', 'view_faq', 'view_visitor', 'view_statistics', 'view_feedback', 'view_pelayanan_settings']))
         <div class="nav-section">
             <span class="nav-section-title text-slate-500 fw-black opacity-100" style="letter-spacing: 1px;">PELAYANAN PUBLIK</span>
             <ul class="nav-menu">
@@ -76,6 +76,15 @@
                         <span class="nav-text">Daftar Layanan</span>
                     </a>
                 </li>
+                @if($canAny(['view_fasilitas', 'manage_fasilitas', 'view_layanan']))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.fasilitas.bookings.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/fasilitas*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-building-columns"></i></span>
+                        <span class="nav-text">Peminjaman Fasilitas</span>
+                    </a>
+                </li>
+                @endif
                 <li class="nav-item">
                     <a href="{{ route('kecamatan.pelayanan.operator-desa.index') }}"
                         class="nav-link {{ request()->is('kecamatan/pelayanan/operator-desa*') ? 'active' : '' }}">
@@ -250,7 +259,7 @@
         @endif
 
         {{-- 4. PUBLIKASI & EKONOMI WARGA --}}
-        @if($canAny(['view_umkm', 'view_berita', 'view_announcements']))
+        @if($canAny(['view_umkm', 'view_berita', 'view_announcements', 'view_agendas', 'manage_agendas']))
         <div class="nav-section">
             <span class="nav-section-title text-slate-500 fw-black opacity-100" style="letter-spacing: 1px;">PUBLIKASI & EKONOMI WARGA</span>
             <ul class="nav-menu">
@@ -294,6 +303,16 @@
                         class="nav-link {{ request()->is('kecamatan/announcements*') ? 'active' : '' }}">
                         <span class="nav-icon"><i class="fas fa-megaphone fa-bullhorn"></i></span>
                         <span class="nav-text">Pengumuman</span>
+                    </a>
+                </li>
+                @endif
+
+                @if($canAny(['view_agendas', 'manage_agendas', 'view_announcements', 'view_layanan']))
+                <li class="nav-item">
+                    <a href="{{ route('kecamatan.agendas.index') }}"
+                        class="nav-link {{ request()->is('kecamatan/agendas*') ? 'active' : '' }}">
+                        <span class="nav-icon"><i class="fas fa-calendar-check"></i></span>
+                        <span class="nav-text">Agenda Kegiatan</span>
                     </a>
                 </li>
                 @endif

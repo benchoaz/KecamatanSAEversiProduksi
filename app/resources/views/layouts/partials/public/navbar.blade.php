@@ -17,6 +17,10 @@
                 @if(appProfile()->is_menu_pelayanan_active)
                 <li><a href="{{ request()->is('/') ? '#layanan' : '/#layanan' }}" class="py-3 font-bold text-slate-600">Layanan</a></li>
                 @endif
+
+                @if(\Illuminate\Support\Facades\Route::has('public.fasilitas.index') && app(\App\Services\Facility\FacilityScheduleService::class)->isModuleActive())
+                <li><a href="{{ route('public.fasilitas.index') }}" class="py-3 font-bold {{ request()->is('fasilitas*') ? 'text-teal-600 bg-teal-50' : 'text-slate-600' }}">Fasilitas</a></li>
+                @endif
                 
                 @if(appProfile()->is_menu_umkm_active)
                 <li><a href="{{ route('economy.index') }}" class="py-3 font-bold {{ request()->is('ekonomi*') ? 'text-teal-600 bg-teal-50' : 'text-slate-600' }}">Pusat Ekonomi</a></li>
@@ -67,6 +71,12 @@
             @if(appProfile()->is_menu_pelayanan_active)
             <li><a href="{{ request()->is('/') ? '#layanan' : '/#layanan' }}"
                     class="text-sm font-medium text-gray-600 hover:text-teal-600 hover:bg-teal-50 rounded-lg">Layanan</a>
+            </li>
+            @endif
+
+            @if(\Illuminate\Support\Facades\Route::has('public.fasilitas.index') && app(\App\Services\Facility\FacilityScheduleService::class)->isModuleActive())
+            <li><a href="{{ route('public.fasilitas.index') }}"
+                    class="text-sm font-medium {{ request()->is('fasilitas*') ? 'text-teal-600 bg-teal-50' : 'text-gray-600 hover:text-teal-600 hover:bg-teal-50' }} rounded-lg">Fasilitas</a>
             </li>
             @endif
             

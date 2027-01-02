@@ -156,11 +156,8 @@ class ModuleSettingsService
         $targetType = $targetTypeMap[$module] ?? $module;
 
         return Announcement::where('target_type', $targetType)
-            ->where('is_active', true)
-            ->where('start_date', '<=', now()->toDateString())
-            ->where('end_date', '>=', now()->toDateString())
-            ->orderBy('priority', 'desc')
-            ->orderBy('created_at', 'desc')
+            ->active()
+            ->orderedByPriority()
             ->get();
     }
 

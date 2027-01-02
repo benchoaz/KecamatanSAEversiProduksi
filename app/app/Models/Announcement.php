@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Agenda\AgendaScheduleService;
 use App\Traits\Auditable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -124,9 +125,16 @@ class Announcement extends Model
     public static function clearCaches(): void
     {
         Cache::forget('public_announcements');
+        Cache::forget('public_ticker_announcements');
         Cache::forget('active_announcements_public');
+        Cache::forget('active_announcements_public_all');
         Cache::forget('landing_stat_announcements');
         Cache::forget('kecamatan_announcements');
+        Cache::forget('whatsapp_ai_knowledge_blocks_v2');
+
+        if (class_exists(AgendaScheduleService::class)) {
+            AgendaScheduleService::clearCaches();
+        }
 
         try {
             foreach (Desa::pluck('id') as $desaId) {
@@ -147,5 +155,50 @@ class Announcement extends Model
         return $query->where('is_active', true)
             ->where('start_date', '<=', now()->toDateString())
             ->where('end_date', '>=', now()->toDateString());
+    }
+
+    public function scopeOrderedByPriority($query)
+    {
+        return $query
+            ->orderByRaw("CASE LOWER(COALESCE(priority, 'normal')) WHEN 'urgent' THEN 3 WHEN 'important' THEN 2 WHEN 'high' THEN 2 ELSE 1 END DESC")
+            ->orderByDesc('updated_at')
+            ->orderByDesc('created_at');
+    }
+
+    public function getComputedStatusAttribute(): string
+    {
+        if (! $this->is_active) {
+            return 'NONAKTIF';
+        }
+
+        $today = now()->timezone('Asia/Jakarta')->toDateString();
+        $start = $this->start_date?->toDateString();
+        $end = $this->end_date?->toDateString();
+
+        if ($start && $start > $today) {
+            return 'TERJADWAL';
+        }
+
+        if ($end && $end < $today) {
+            return 'KEDALUWARSA';
+        }
+
+        return 'AKTIF';
+    }
+
+    public function getTargetLabelAttribute(): string
+    {
+        return match ($this->target_type) {
+            'service' => 'PELAYANAN',
+            'public' => 'LANDING PAGE',
+            'all_desa' => 'SEMUA DESA',
+            'specific_desa' => 'DESA TERPILIH',
+            'internal' => 'INTERNAL',
+            'trantibum' => 'TRANTIBUM',
+            'umkm' => 'UMKM',
+            'loker' => 'LOKER',
+            'pelayanan' => 'SEKSI PELAYANAN',
+            default => strtoupper((string) $this->target_type),
+        };
     }
 }

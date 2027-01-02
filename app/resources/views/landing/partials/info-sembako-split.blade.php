@@ -4,137 +4,219 @@
     $hasSembako = (bool) (($monitor['enabled'] ?? false) && ($monitor['has_data'] ?? false) && !empty($tabs));
     $defaultTabKey = $hasSembako ? ($monitor['default_tab'] ?? array_key_first($tabs)) : null;
 
-    $priorityRank = static function ($item): int {
-        $p = strtolower(trim((string) ($item->priority ?? 'normal')));
-        if ($p === 'urgent') {
-            return 30;
-        }
-        if ($p === 'important' || $p === 'high') {
-            return 20;
-        }
-        if (is_numeric($p)) {
-            return (int) $p;
-        }
-
-        return 10;
-    };
-
-    $allAnnouncements = collect($publicAnnouncements ?? [])
-        ->merge(collect($serviceAnnouncements ?? []))
-        ->unique('id')
-        ->sortByDesc(fn ($item) => sprintf('%05d-%010d', $priorityRank($item), (int) ($item->created_at?->timestamp ?? 0)))
-        ->values();
-
-    $topAnnouncement = $allAnnouncements->first();
+    $scheduleSvc = app(\App\Services\Agenda\AgendaScheduleService::class);
+    $bundle = $infoAgendaBundle ?? $scheduleSvc->getLandingInfoAndAgenda();
+    $allAnnouncements = collect($bundle['announcements'] ?? []);
+    $topAnnouncements = collect($bundle['top_announcements'] ?? $allAnnouncements->take(2));
+    $extraAnnouncementsCount = (int) ($bundle['extra_announcements_count'] ?? max(0, $allAnnouncements->count() - 2));
+    $panelAgendas = collect($bundle['panel_agendas'] ?? []);
+    $todayAgendasCount = collect($bundle['today_agendas'] ?? [])->count();
+    $todayLabel = $bundle['today_label'] ?? now('Asia/Jakarta')->translatedFormat('l, d F Y');
+    $facilitySummary = $bundle['facility_summary'] ?? [];
     $totalAnnouncements = $allAnnouncements->count();
     $rawSourceUrl = trim((string) ($monitor['source_url'] ?? ''));
     $safeSourceUrl = preg_match('#^https?://#i', $rawSourceUrl) === 1 ? $rawSourceUrl : '';
 @endphp
 
 <div id="pengumuman" class="container mx-auto px-4 sm:px-6 relative z-10 mt-6 sm:mt-10 mb-8 sm:mb-12">
-    <section aria-label="Informasi Terkini dan Pantauan Harga Bahan Pokok"
+    <section aria-label="Info dan Agenda Hari Ini serta Pantauan Harga Bahan Pokok"
         class="bg-white rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.05)] border border-slate-300/80 overflow-hidden">
         <div class="h-1 w-full bg-teal-700"></div>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80">
 
-            {{-- PANEL KIRI: 1 INFO LIVE (5 Kolom saat split, 12 Kolom jika sembako kosong/nonaktif) --}}
-            <div class="{{ $hasSembako ? 'lg:col-span-5' : 'lg:col-span-12' }} p-4 sm:p-7 flex flex-col justify-between bg-white">
-                <div>
-                    {{-- Header Info Hari Ini --}}
-                    <div class="flex items-center justify-between gap-2.5 mb-3.5 sm:mb-5">
-                        <div class="flex items-center gap-3">
-                            <div class="w-9 h-9 sm:w-11 sm:h-11 bg-teal-50 text-teal-700 rounded-xl flex items-center justify-center shrink-0 border border-teal-200/80">
-                                <i class="fas fa-bullhorn text-base sm:text-lg" aria-hidden="true"></i>
+            {{-- PANEL KIRI: TATA LETAK 1 (RINGKAS BERTUMPUK) — INFO PENTING + AGENDA HARI INI --}}
+            <div class="{{ $hasSembako ? 'lg:col-span-5' : 'lg:col-span-12' }} p-4 sm:p-6 flex flex-col justify-between bg-white">
+                <div class="space-y-4">
+                    {{-- Header Info & Agenda Hari Ini --}}
+                    <div class="flex items-center justify-between gap-2.5">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-9 h-9 sm:w-10 sm:h-10 bg-teal-50 text-teal-700 rounded-xl flex items-center justify-center shrink-0 border border-teal-200/80">
+                                <i class="fas fa-bullhorn text-sm sm:text-base" aria-hidden="true"></i>
                             </div>
-                            <div>
-                                <h2 class="text-base sm:text-xl font-bold text-slate-900 tracking-tight leading-tight">Info Hari Ini</h2>
-                                <p class="text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase tracking-wider mt-0.5">
-                                    Update Terkini Kecamatan
+                            <div class="min-w-0">
+                                <h2 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight leading-tight">
+                                    Info &amp; Agenda Hari Ini
+                                </h2>
+                                <p class="text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase tracking-wider mt-0.5 truncate">
+                                    Update Resmi · {{ $todayLabel }}
                                 </p>
                             </div>
                         </div>
 
-                        @if($totalAnnouncements > 1)
-                            <button type="button"
-                                onclick="document.getElementById('allAnnouncementsModal')?.showModal()"
-                                class="inline-flex items-center gap-1.5 text-xs font-bold text-teal-700 hover:text-teal-900 shrink-0 py-1.5 px-2.5 rounded-lg hover:bg-teal-50 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700"
-                                style="font-variant-numeric: tabular-nums;">
-                                <span>Semua Info ({{ $totalAnnouncements }})</span>
-                                <i class="fas fa-chevron-right text-[10px]" aria-hidden="true"></i>
-                            </button>
+                        <a href="{{ route('public.info-agenda') }}"
+                            class="inline-flex items-center gap-1 text-xs font-bold text-teal-700 hover:text-teal-900 shrink-0 py-1.5 px-2.5 rounded-lg hover:bg-teal-50 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">
+                            <span>Semua</span>
+                            <i class="fas fa-chevron-right text-[10px]" aria-hidden="true"></i>
+                        </a>
+                    </div>
+
+                    {{-- BLOK ATAS: PENGUMUMAN PENTING & LAYANAN (MAKS 2 KARTU) --}}
+                    <div class="space-y-2.5">
+                        @if($topAnnouncements->isNotEmpty())
+                            @foreach($topAnnouncements as $ann)
+                                @php
+                                    $p = strtolower(trim((string) ($ann->priority ?? 'normal')));
+                                    $isUrgent = $p === 'urgent';
+                                    $isImportant = $p === 'important' || $p === 'high';
+                                    $isServiceInfo = ($ann->target_type ?? '') === 'service';
+                                    $badgeLabel = $isUrgent ? 'Darurat' : ($isImportant ? 'Penting' : ($isServiceInfo ? 'Layanan' : 'Info'));
+                                    $badgeClasses = $isUrgent
+                                        ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                        : ($isImportant ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-teal-50 text-teal-800 border-teal-200');
+                                    $displayTitle = trim((string) ($ann->title ?? '')) !== '' ? $ann->title : 'Informasi Kecamatan';
+                                    $excerpt = $scheduleSvc->formatCardExcerpt((string) $ann->content, $topAnnouncements->count() > 1 ? 115 : 175);
+                                    $validUntilLabel = $ann->end_date ? 's.d. ' . $ann->end_date->translatedFormat('d M Y') : null;
+                                    $bulletsJson = $scheduleSvc->formatAnnouncementBullets((string) $ann->content);
+                                @endphp
+                                <article class="bg-slate-50/90 hover:bg-white p-3.5 rounded-xl border border-slate-200/80 hover:border-teal-300 transition-colors">
+                                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                                        <span class="{{ $badgeClasses }} border text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wide">
+                                            {{ $badgeLabel }}
+                                        </span>
+                                        @if($validUntilLabel)
+                                            <span class="text-[10px] sm:text-[11px] text-slate-500 font-semibold" style="font-variant-numeric: tabular-nums;">
+                                                {{ $validUntilLabel }}
+                                            </span>
+                                        @endif
+                                    </div>
+
+                                    <h3 class="text-xs sm:text-sm font-bold text-slate-900 mb-1 leading-snug">
+                                        {{ $displayTitle }}
+                                    </h3>
+
+                                    <p class="text-[11px] sm:text-xs text-slate-600 leading-relaxed mb-2">
+                                        {{ $excerpt }}
+                                    </p>
+
+                                    <div class="flex items-center justify-between gap-2">
+                                        <button type="button"
+                                            data-info-title="{{ $displayTitle }}"
+                                            data-info-badge="{{ $badgeLabel }}"
+                                            data-info-period="{{ $ann->start_date && $ann->end_date ? $ann->start_date->translatedFormat('d M Y') . ' – ' . $ann->end_date->translatedFormat('d M Y') : ($validUntilLabel ?? 'Berlaku saat ini') }}"
+                                            data-info-bullets='@json($bulletsJson)'
+                                            onclick="window.openInfoDetailModal(this)"
+                                            class="text-[11px] sm:text-xs font-bold text-teal-700 hover:text-teal-900 inline-flex items-center gap-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700 rounded">
+                                            <span>Baca Selengkapnya</span>
+                                            <i class="fas fa-chevron-right text-[9px]" aria-hidden="true"></i>
+                                        </button>
+                                    </div>
+                                </article>
+                            @endforeach
+
+                            @if($extraAnnouncementsCount > 0)
+                                <div class="flex justify-end">
+                                    <button type="button"
+                                        onclick="document.getElementById('allAnnouncementsModal')?.showModal()"
+                                        class="text-[11px] font-bold text-teal-700 hover:text-teal-900 bg-teal-50/70 hover:bg-teal-100/70 border border-teal-200/80 px-2.5 py-1 rounded-lg transition-colors">
+                                        +{{ $extraAnnouncementsCount }} info lainnya · Lihat semua &rarr;
+                                    </button>
+                                </div>
+                            @endif
                         @else
-                            <a href="#berita"
-                                class="inline-flex items-center gap-1.5 text-xs font-bold text-teal-700 hover:text-teal-900 shrink-0 py-1.5 px-2.5 rounded-lg hover:bg-teal-50 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">
-                                <span>Semua Info</span>
-                                <i class="fas fa-chevron-right text-[10px]" aria-hidden="true"></i>
-                            </a>
+                            <div class="bg-emerald-50/60 border border-emerald-200/80 rounded-xl px-3.5 py-2.5 flex items-center gap-2.5">
+                                <i class="fas fa-check-circle text-emerald-600 text-sm shrink-0" aria-hidden="true"></i>
+                                <p class="text-xs font-semibold text-emerald-900 leading-snug">
+                                    Seluruh layanan berjalan normal sesuai jam kerja.
+                                </p>
+                            </div>
                         @endif
                     </div>
 
-                    {{-- 1 Kartu Info Live Utama --}}
-                    @if($topAnnouncement)
-                        @php
-                            $isImportant = in_array(strtolower((string) ($topAnnouncement->priority ?? '')), ['important', 'urgent'], true)
-                                || (is_numeric($topAnnouncement->priority ?? null) && (int) $topAnnouncement->priority >= 5);
-                            $isServiceInfo = ($topAnnouncement->target_type ?? '') === 'service';
-                            $badgeLabel = $isImportant ? 'Penting' : ($isServiceInfo ? 'Layanan' : 'Info');
-                            $badgeClasses = $isImportant
-                                ? 'bg-amber-100 text-amber-800 border-amber-200'
-                                : 'bg-teal-50 text-teal-800 border-teal-200';
-                            $displayTitle = trim((string) ($topAnnouncement->title ?? '')) !== ''
-                                ? $topAnnouncement->title
-                                : 'Agenda Kecamatan';
-                        @endphp
-                        <article class="bg-slate-50 hover:bg-white p-3.5 sm:p-5 rounded-xl border border-slate-200/80 hover:border-teal-300 transition-colors">
+                    {{-- PEMISAH TIPIS EDITORIAL + BLOK BAWAH: AGENDA KEGIATAN --}}
+                    <div class="pt-3 border-t border-slate-200/80">
+                        <div class="flex items-center justify-between gap-2 mb-2.5">
+                            <span class="text-[10px] sm:text-[11px] font-extrabold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                                <i class="fas fa-calendar-day text-teal-700" aria-hidden="true"></i>
+                                <span>Agenda Kegiatan {{ $todayAgendasCount > 0 ? '(' . $todayAgendasCount . ' Hari Ini)' : 'Terdekat' }}</span>
+                            </span>
+                            <a href="{{ route('public.info-agenda', ['periode' => 'minggu']) }}"
+                                class="text-[11px] font-bold text-teal-700 hover:text-teal-900">
+                                Jadwal 7 Hari &rarr;
+                            </a>
+                        </div>
+
+                        @if($panelAgendas->isNotEmpty())
+                            <div class="divide-y divide-slate-100 border border-slate-200/80 rounded-xl bg-white overflow-hidden">
+                                @foreach($panelAgendas as $ag)
+                                    <button type="button"
+                                        data-agenda-title="{{ $ag->title }}"
+                                        data-agenda-date="{{ $ag->agenda_date?->translatedFormat('l, d F Y') ?? '-' }}"
+                                        data-agenda-time="{{ $ag->time_range_label }}"
+                                        data-agenda-location="{{ $ag->location }}"
+                                        data-agenda-category="{{ $ag->category_label }}"
+                                        data-agenda-organizer="{{ $ag->organizer ?? appProfile()->full_region_name }}"
+                                        data-agenda-facility="{{ $ag->facility_badge_label ?? '' }}"
+                                        data-agenda-description="{{ $ag->description ?? '' }}"
+                                        onclick="window.openAgendaDetailModal(this)"
+                                        class="w-full text-left px-3 py-2.5 hover:bg-slate-50 transition-colors flex items-start gap-3">
+                                        <div class="w-20 shrink-0 pt-0.5" style="font-variant-numeric: tabular-nums;">
+                                            <div class="text-[10px] font-extrabold {{ $ag->is_currently_ongoing ? 'text-emerald-700' : 'text-teal-800' }} uppercase tracking-tight">
+                                                {{ $ag->is_currently_ongoing ? 'Berlangsung' : $ag->relative_day_label }}
+                                            </div>
+                                            <div class="text-[11px] font-bold text-slate-700 leading-tight mt-0.5">
+                                                {{ substr((string) $ag->start_time, 0, 5) }}{{ $ag->end_time ? '–' . substr((string) $ag->end_time, 0, 5) : '' }}
+                                            </div>
+                                        </div>
+                                        <div class="min-w-0 flex-1">
+                                            <div class="text-xs font-bold text-slate-900 leading-snug line-clamp-1">
+                                                {{ $ag->title }}
+                                            </div>
+                                            <div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
+                                                <span class="truncate"><i class="fas fa-map-marker-alt text-teal-700/80 mr-1 text-[10px]" aria-hidden="true"></i>{{ $ag->location }}</span>
+                                                @if($ag->facility_badge_label)
+                                                    <span class="text-[9px] font-bold bg-teal-50 text-teal-800 border border-teal-200 px-1.5 py-0.5 rounded shrink-0">
+                                                        {{ $ag->facility_badge_label }}
+                                                    </span>
+                                                @endif
+                                            </div>
+                                        </div>
+                                        <i class="fas fa-chevron-right text-[10px] text-slate-300 mt-1.5 shrink-0" aria-hidden="true"></i>
+                                    </button>
+                                @endforeach
+                            </div>
+                        @else
+                            <div class="bg-slate-50/80 border border-slate-200/70 rounded-xl px-3.5 py-3 text-xs text-slate-500">
+                                Belum ada agenda kegiatan publik terjadwal dalam 7 hari ke depan.
+                            </div>
+                        @endif
+                    </div>
+
+                    {{-- STRIP RINGKAS STATUS FASILITAS HARI INI (AKTIF OTOMATIS DI TAHAP 2) --}}
+                    @if(!empty($facilitySummary))
+                        <div class="pt-3 border-t border-slate-200/80">
                             <div class="flex items-center justify-between gap-2 mb-2">
-                                <span class="{{ $badgeClasses }} border text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded uppercase tracking-wide">
-                                    {{ $badgeLabel }}
+                                <span class="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">
+                                    Status Fasilitas Hari Ini
                                 </span>
-                                @if($topAnnouncement->created_at)
-                                    <span class="text-[11px] sm:text-xs text-slate-500 font-semibold" style="font-variant-numeric: tabular-nums;">
-                                        {{ $topAnnouncement->created_at->diffForHumans() }}
-                                    </span>
+                                @if(\Illuminate\Support\Facades\Route::has('public.fasilitas.index'))
+                                    <a href="{{ route('public.fasilitas.index') }}" class="text-[11px] font-bold text-teal-700 hover:text-teal-900">
+                                        Cek &amp; Pinjam &rarr;
+                                    </a>
                                 @endif
                             </div>
-
-                            <h3 class="text-sm sm:text-base font-bold text-slate-900 mb-1.5 leading-snug">
-                                {{ $displayTitle }}
-                            </h3>
-
-                            <p class="text-xs text-slate-600 leading-relaxed mb-3.5 sm:mb-5 line-clamp-3 sm:line-clamp-none">
-                                {{ Str::limit($topAnnouncement->content, 240) }}
-                            </p>
-
-                            <div class="pt-2.5 sm:pt-3 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
-                                <button type="button"
-                                    data-bot-query="{{ $topAnnouncement->content }}"
-                                    onclick="if (typeof openBotWithQuery === 'function') { openBotWithQuery(this.dataset.botQuery); }"
-                                    class="text-xs font-bold text-teal-700 hover:text-teal-900 inline-flex items-center gap-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700 rounded">
-                                    <span>Pelajari Selengkapnya</span>
-                                    <i class="fas fa-chevron-right text-[9px]" aria-hidden="true"></i>
-                                </button>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                @foreach(array_slice($facilitySummary, 0, 2) as $fac)
+                                    <a href="{{ \Illuminate\Support\Facades\Route::has('public.fasilitas.show') ? route('public.fasilitas.show', $fac['slug']) : '#' }}"
+                                        class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200/80 bg-slate-50/70 hover:bg-white hover:border-teal-300 transition-colors text-[11px]">
+                                        <span class="font-bold text-slate-800 truncate">{{ $fac['name'] }}</span>
+                                        <span class="font-bold shrink-0 px-1.5 py-0.5 rounded text-[10px] {{ ($fac['is_busy_now'] ?? false) ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800' }}">
+                                            {{ $fac['status_label'] }}
+                                        </span>
+                                    </a>
+                                @endforeach
                             </div>
-                        </article>
-                    @else
-                        <div class="bg-slate-50/80 border border-slate-200/70 rounded-xl p-6 text-center">
-                            <p class="text-xs font-semibold text-slate-600">
-                                Belum ada pengumuman khusus hari ini.
-                            </p>
-                            <p class="text-[11px] text-slate-500 mt-1">
-                                Seluruh layanan tatap muka maupun daring berjalan normal sesuai jam kerja.
-                            </p>
                         </div>
                     @endif
                 </div>
 
-                {{-- Footer Bantuan Cepat Info --}}
-                <div class="mt-3.5 sm:mt-5 pt-3 sm:pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-500">
-                    <span>Ada kendala terkait layanan di atas?</span>
+                {{-- Footer Bantuan Cepat Info & Agenda --}}
+                <div class="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-500">
+                    <span>Butuh info layanan atau jadwal?</span>
                     <button type="button"
-                        onclick="if (typeof openBotWithQuery === 'function') { openBotWithQuery('Saya ingin bertanya mengenai informasi layanan kecamatan hari ini'); }"
+                        onclick="if (typeof openBotWithQuery === 'function') { openBotWithQuery('Info dan agenda kegiatan kecamatan hari ini'); }"
                         class="inline-flex items-center gap-1.5 font-bold text-teal-700 hover:text-teal-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700 rounded">
-                        <span>Tanya Petugas / AI</span>
+                        <span>Tanya Asisten AI</span>
                         <span aria-hidden="true">&rarr;</span>
                     </button>
                 </div>
@@ -309,6 +391,150 @@
     </section>
 </div>
 
+{{-- Modal Baca Detail Info Resmi (Anti-422 WebChat) --}}
+<dialog id="infoDetailModal" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box max-w-lg bg-white p-0 rounded-2xl overflow-hidden border border-slate-200">
+        <div class="h-1 w-full bg-teal-700"></div>
+        <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-start justify-between gap-3">
+            <div class="min-w-0">
+                <div class="flex items-center gap-2 mb-1">
+                    <span id="infoModalBadge" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">Info</span>
+                    <span id="infoModalPeriod" class="text-[11px] font-semibold text-slate-500"></span>
+                </div>
+                <h3 id="infoModalTitle" class="text-base font-bold text-slate-900 leading-snug"></h3>
+            </div>
+            <form method="dialog">
+                <button type="submit" aria-label="Tutup detail informasi"
+                    class="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 flex items-center justify-center">
+                    <i class="fas fa-times" aria-hidden="true"></i>
+                </button>
+            </form>
+        </div>
+        <div id="infoModalBody" class="p-5 text-sm text-slate-700 leading-relaxed max-h-[60vh] overflow-y-auto space-y-2"></div>
+        <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+            <a href="{{ route('public.info-agenda') }}" class="text-xs font-bold text-slate-600 hover:text-teal-700">
+                Semua Info &amp; Agenda
+            </a>
+            <button type="button" id="infoModalAskAiBtn"
+                class="inline-flex items-center gap-1.5 text-xs font-bold bg-teal-700 hover:bg-teal-800 text-white px-3.5 py-2 rounded-lg transition-colors">
+                <i class="fas fa-comments text-[11px]" aria-hidden="true"></i>
+                <span>Tanya Asisten AI</span>
+            </button>
+        </div>
+    </div>
+    <form method="dialog" class="modal-backdrop"><button type="submit">Tutup</button></form>
+</dialog>
+
+{{-- Modal Detail Agenda Kegiatan --}}
+<dialog id="agendaDetailModal" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box max-w-lg bg-white p-0 rounded-2xl overflow-hidden border border-slate-200">
+        <div class="h-1 w-full bg-teal-700"></div>
+        <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-start justify-between gap-3">
+            <div class="min-w-0">
+                <span id="agendaModalCategory" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">Agenda</span>
+                <h3 id="agendaModalTitle" class="text-base font-bold text-slate-900 leading-snug mt-1.5"></h3>
+            </div>
+            <form method="dialog">
+                <button type="submit" aria-label="Tutup detail agenda"
+                    class="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 flex items-center justify-center">
+                    <i class="fas fa-times" aria-hidden="true"></i>
+                </button>
+            </form>
+        </div>
+        <div class="p-5 space-y-2.5 text-xs sm:text-sm text-slate-700">
+            <div class="flex items-start gap-2.5"><i class="fas fa-calendar text-teal-700 mt-0.5 w-4" aria-hidden="true"></i><span id="agendaModalDate" class="font-semibold"></span></div>
+            <div class="flex items-start gap-2.5"><i class="fas fa-clock text-teal-700 mt-0.5 w-4" aria-hidden="true"></i><span id="agendaModalTime" class="font-semibold"></span></div>
+            <div class="flex items-start gap-2.5"><i class="fas fa-map-marker-alt text-teal-700 mt-0.5 w-4" aria-hidden="true"></i><span id="agendaModalLocation"></span></div>
+            <div class="flex items-start gap-2.5"><i class="fas fa-users text-teal-700 mt-0.5 w-4" aria-hidden="true"></i><span id="agendaModalOrganizer"></span></div>
+            <div id="agendaModalFacilityWrap" class="hidden flex items-start gap-2.5"><i class="fas fa-building text-teal-700 mt-0.5 w-4" aria-hidden="true"></i><span id="agendaModalFacility" class="font-semibold text-teal-800"></span></div>
+            <p id="agendaModalDescription" class="hidden pt-2 border-t border-slate-100 text-xs text-slate-600 leading-relaxed"></p>
+        </div>
+        <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+            <a href="{{ route('public.info-agenda') }}" class="text-xs font-bold text-teal-700 hover:text-teal-900">
+                Lihat Semua Jadwal &rarr;
+            </a>
+            <form method="dialog"><button type="submit" class="btn btn-xs btn-ghost">Tutup</button></form>
+        </div>
+    </div>
+    <form method="dialog" class="modal-backdrop"><button type="submit">Tutup</button></form>
+</dialog>
+
+<script>
+    window.openInfoDetailModal = function (btn) {
+        var title = btn.getAttribute('data-info-title') || 'Informasi Kecamatan';
+        var badge = btn.getAttribute('data-info-badge') || 'Info';
+        var period = btn.getAttribute('data-info-period') || '';
+        var bullets = [];
+        try { bullets = JSON.parse(btn.getAttribute('data-info-bullets') || '[]'); } catch (e) {}
+
+        var titleEl = document.getElementById('infoModalTitle');
+        var badgeEl = document.getElementById('infoModalBadge');
+        var periodEl = document.getElementById('infoModalPeriod');
+        var bodyEl = document.getElementById('infoModalBody');
+        var askBtn = document.getElementById('infoModalAskAiBtn');
+
+        if (titleEl) titleEl.textContent = title;
+        if (badgeEl) badgeEl.textContent = badge;
+        if (periodEl) periodEl.textContent = period;
+        if (bodyEl) {
+            bodyEl.innerHTML = '';
+            if (Array.isArray(bullets) && bullets.length > 1) {
+                var ul = document.createElement('ul');
+                ul.className = 'list-disc ps-5 space-y-1.5 text-xs sm:text-sm text-slate-700';
+                bullets.forEach(function (item) {
+                    var li = document.createElement('li');
+                    li.textContent = item;
+                    ul.appendChild(li);
+                });
+                bodyEl.appendChild(ul);
+            } else {
+                var p = document.createElement('p');
+                p.className = 'text-xs sm:text-sm text-slate-700 leading-relaxed';
+                p.textContent = (bullets && bullets[0]) ? bullets[0] : '';
+                bodyEl.appendChild(p);
+            }
+        }
+        if (askBtn) {
+            askBtn.onclick = function () {
+                document.getElementById('infoDetailModal')?.close();
+                if (typeof openBotWithQuery === 'function') {
+                    var safePrompt = ('Mohon penjelasan mengenai info: ' + title).slice(0, 140);
+                    openBotWithQuery(safePrompt);
+                }
+            };
+        }
+        document.getElementById('infoDetailModal')?.showModal();
+    };
+
+    window.openAgendaDetailModal = function (btn) {
+        var set = function (id, val) {
+            var el = document.getElementById(id);
+            if (el) el.textContent = val || '-';
+        };
+        set('agendaModalTitle', btn.getAttribute('data-agenda-title'));
+        set('agendaModalCategory', btn.getAttribute('data-agenda-category'));
+        set('agendaModalDate', btn.getAttribute('data-agenda-date'));
+        set('agendaModalTime', btn.getAttribute('data-agenda-time'));
+        set('agendaModalLocation', btn.getAttribute('data-agenda-location'));
+        set('agendaModalOrganizer', btn.getAttribute('data-agenda-organizer'));
+
+        var fac = btn.getAttribute('data-agenda-facility') || '';
+        var facWrap = document.getElementById('agendaModalFacilityWrap');
+        if (facWrap) {
+            facWrap.classList.toggle('hidden', fac === '');
+            set('agendaModalFacility', 'Fasilitas: ' + fac);
+        }
+
+        var desc = btn.getAttribute('data-agenda-description') || '';
+        var descEl = document.getElementById('agendaModalDescription');
+        if (descEl) {
+            descEl.classList.toggle('hidden', desc === '');
+            descEl.textContent = desc;
+        }
+        document.getElementById('agendaDetailModal')?.showModal();
+    };
+</script>
+
 {{-- Dialog Daftar Lengkap Pengumuman (Aktif bila terdapat > 1 Info Hari Ini) --}}
 @if($totalAnnouncements > 1)
     <dialog id="allAnnouncementsModal" class="modal modal-bottom sm:modal-middle">
@@ -357,9 +583,9 @@
                             @endif
                         </div>
                         <h4 class="text-sm font-bold text-slate-900 mb-1.5">{{ $annTitle }}</h4>
-                        <p class="text-xs text-slate-600 leading-relaxed mb-3">{{ $ann->content }}</p>
+                        <p class="text-xs text-slate-600 leading-relaxed mb-3">{{ $scheduleSvc->formatCardExcerpt((string) $ann->content, 300) }}</p>
                         <button type="button"
-                            data-bot-query="{{ $ann->content }}"
+                            data-bot-query="{{ \Illuminate\Support\Str::limit('Mohon penjelasan mengenai info: ' . $annTitle, 140, '') }}"
                             onclick="document.getElementById('allAnnouncementsModal')?.close(); if (typeof openBotWithQuery === 'function') { openBotWithQuery(this.dataset.botQuery); }"
                             class="text-xs font-bold text-teal-700 hover:text-teal-900 inline-flex items-center gap-1.5">
                             <span>Tanyakan Detail via Asisten</span>

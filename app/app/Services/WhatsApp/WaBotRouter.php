@@ -17,6 +17,8 @@ class WaBotRouter
         WaSocialVideoFlow::class,
         NewsCreationBotHandler::class,
         UmkmPromoBotHandler::class,
+        FacilityBookingBotHandler::class,
+        AgendaBotHandler::class,
         SembakoPriceBotHandler::class,
     ];
 

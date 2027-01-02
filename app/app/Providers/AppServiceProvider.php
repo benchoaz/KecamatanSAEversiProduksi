@@ -108,12 +108,15 @@ class AppServiceProvider extends ServiceProvider
         Aspek::observe(AspekObserver::class);
         Indikator::observe(IndikatorObserver::class);
 
-        // Site Wide Announcements (Public) - With Caching
+        // Site Wide Announcements (Public) - With Caching (does not overwrite controller-supplied collection)
         view()->composer('landing', function ($view) {
-            $announcements = ModelCache::rememberCollection('public_announcements', 1800, Announcement::class, function () {
-                return app(AnnouncementService::class)->getPublicAnnouncements();
-            });
-            $view->with('publicAnnouncements', $announcements);
+            $data = $view->getData();
+            if (! array_key_exists('publicAnnouncements', $data)) {
+                $announcements = ModelCache::rememberCollection('public_announcements', 1800, Announcement::class, function () {
+                    return app(AnnouncementService::class)->getPublicAnnouncements();
+                });
+                $view->with('publicAnnouncements', $announcements);
+            }
         });
 
         // Desa Module Composer - With Caching

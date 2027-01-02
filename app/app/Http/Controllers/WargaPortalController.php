@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\FacilityBooking;
 use App\Models\PortalLoginToken;
 use App\Models\PublicService;
 use App\Models\Umkm;
@@ -9,6 +10,7 @@ use App\Models\UmkmLocal;
 use App\Models\WorkDirectory;
 use App\Services\PortalService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class WargaPortalController extends Controller
 {
@@ -105,6 +107,14 @@ class WargaPortalController extends Controller
         $jasas = WorkDirectory::whereIn('contact_phone', $variants)->get();
         $umkmLocals = UmkmLocal::whereIn('contact_wa', $variants)->get();
         $services = PublicService::whereIn('whatsapp', $variants)->latest()->get();
+        $facilityBookings = Schema::hasTable('facility_bookings')
+            ? FacilityBooking::with('facility')
+                ->where('booking_type', FacilityBooking::TYPE_PUBLIC)
+                ->whereIn('applicant_phone', $variants)
+                ->latest('start_at')
+                ->limit(20)
+                ->get()
+            : collect();
 
         // Group UmkmLocal by phone number to handle shops with multiple products
         $consolidatedUmkmLocals = $umkmLocals->groupBy('contact_wa')->map(function ($group) {
@@ -228,6 +238,7 @@ class WargaPortalController extends Controller
             'jasas' => $jasas,
             'umkmLocals' => $umkmLocals,
             'services' => $services,
+            'facilityBookings' => $facilityBookings,
             'phone' => $phone,
             'primaryUmkm' => $primaryUmkm,
             'salesToday' => $salesToday,

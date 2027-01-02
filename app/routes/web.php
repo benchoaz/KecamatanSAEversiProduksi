@@ -13,8 +13,10 @@ use App\Http\Controllers\Hub\ExternalApiController;
 use App\Http\Controllers\Hub\WhatsAppController;
 use App\Http\Controllers\Kecamatan\PelayananController;
 use App\Http\Controllers\Kecamatan\ServiceNodeController;
+use App\Http\Controllers\Kecamatan\WebChatOperatorController;
 use App\Http\Controllers\LandingController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\Public\InfoAgendaPublicController;
 use App\Http\Controllers\PublicBeritaController;
 use App\Http\Controllers\PublicServiceController;
 use App\Http\Controllers\ReceiptController;
@@ -31,6 +33,12 @@ use Illuminate\Support\Facades\Route;
 
 // Root Landing Page
 Route::get('/', [LandingController::class, 'index'])->name('landing');
+Route::get('/info-agenda', [InfoAgendaPublicController::class, 'index'])->name('public.info-agenda');
+
+// Authenticated WebChat Operator Mode (web session + auth + CSRF + permission)
+Route::post('/kecamatan/web-chat/operator-ask', [WebChatOperatorController::class, 'ask'])
+    ->middleware(['auth', 'throttle:30,1'])
+    ->name('kecamatan.web-chat.operator-ask');
 
 // Public Visitor (Buku Tamu)
 Route::post('/public/visitor', [PelayananController::class, 'visitorStore'])
@@ -85,6 +93,7 @@ Route::middleware(['hub.ready'])->prefix('hub')->name('hub.')->group(function ()
 require __DIR__.'/public/layanan.php';
 require __DIR__.'/public/economy.php';
 require __DIR__.'/public/warga.php';
+require __DIR__.'/public/fasilitas.php';
 
 // Route Aliases for Landing Page compatibility
 Route::get('/tracking', [PublicServiceController::class, 'trackingPage'])->name('public.tracking');

@@ -2,11 +2,16 @@
 
 namespace App\Services\WhatsApp;
 
+use App\Models\Facility;
+use App\Models\FacilityBooking;
 use App\Models\PublicService;
+use App\Services\Facility\FacilityScheduleService;
 use App\Services\Wilayah\DesaMatcherService;
 use App\Traits\HasWhatsAppNotifications;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
@@ -60,9 +65,24 @@ class WebChatFormHandler
             return $this->handleActiveComplaint($cacheKey, $state, $trimmed);
         }
 
+        // 1b. Continue Anti-IDOR 4-digit WA verification challenge for Facility Booking tracking (PJM-...)
+        if (is_array($state) && ($state['flow'] ?? '') === 'facility_track_verify') {
+            return $this->handleFacilityTrackVerify($cacheKey, $state, $trimmed);
+        }
+
         // 2. Do NOT hijack normal info/FAQ/question queries (keep web info & web forms prioritized)
         $lower = mb_strtolower($trimmed);
         $wordCount = count(preg_split('/\s+/u', $lower) ?: []);
+
+        // 2-0a. Facility Booking Tracking Code Lookup (PJM-YYYYMMDD-XXXX -> wajib 4 digit WA anti-IDOR)
+        if (Schema::hasTable('facility_bookings') && preg_match('/\b(PJM-\d{8}-[A-Z0-9]{4,6})\b/iu', $trimmed, $fm)) {
+            return $this->initiateFacilityTrackVerify($cacheKey, strtoupper($fm[1]));
+        }
+
+        // 2-0b. Hybrid Facility Booking / Slot Check in WebChat -> real-time check + pre-fill redirect to /fasilitas/{slug}/ajukan
+        if (Schema::hasTable('facilities') && $this->looksLikeFacilityBookingOrCheck($lower)) {
+            return $this->handleHybridFacilityAssist($trimmed, $lower);
+        }
 
         // 2-0. Live Pelayanan / Berkas Tracking Code Lookup right inside Web Chat (UU PDP masked)
         $statusHandler = app(StatusHandler::class);
@@ -143,6 +163,194 @@ class WebChatFormHandler
     protected function sessionKey(string $sessionId): string
     {
         return 'web_chat_form:'.$sessionId;
+    }
+
+    protected function initiateFacilityTrackVerify(string $cacheKey, string $code): array
+    {
+        Cache::put($cacheKey, [
+            'flow' => 'facility_track_verify',
+            'booking_code' => $code,
+        ], now()->addMinutes(5));
+
+        return [
+            'reply' => "*VERIFIKASI LACAK PEMINJAMAN FASILITAS ({$code})*\n\nDemi keamanan privasi (UU PDP), silakan ketik *4 digit terakhir Nomor WhatsApp* pemohon yang didaftarkan (contoh: *7890*).\n\n_(Ketik BATAL untuk keluar)_",
+            'intent' => 'web_facility_track_challenge',
+            'source_engine' => 'facility_local_db',
+        ];
+    }
+
+    protected function handleFacilityTrackVerify(string $cacheKey, array $state, string $message): array
+    {
+        $lower = mb_strtolower(trim($message));
+        if (in_array($lower, ['batal', 'cancel', 'keluar', '0'], true)) {
+            Cache::forget($cacheKey);
+
+            return [
+                'reply' => 'Verifikasi lacak peminjaman fasilitas dibatalkan.',
+                'intent' => 'web_facility_track_cancelled',
+                'source_engine' => 'facility_local_db',
+            ];
+        }
+
+        $code = (string) ($state['booking_code'] ?? '');
+        $digits = preg_replace('/[^0-9]/', '', $message) ?? '';
+        if (strlen($digits) !== 4) {
+            return [
+                'reply' => "Mohon masukkan tepat *4 digit angka terakhir* nomor WhatsApp pemohon untuk kode *{$code}* (atau ketik *BATAL*).",
+                'intent' => 'web_facility_track_retry',
+                'source_engine' => 'facility_local_db',
+            ];
+        }
+
+        Cache::forget($cacheKey);
+        $booking = FacilityBooking::with('facility')
+            ->where('booking_code', $code)
+            ->where('booking_type', FacilityBooking::TYPE_PUBLIC)
+            ->first();
+
+        if (! $booking || ! $booking->matchesLastFourPhone($digits)) {
+            return [
+                'reply' => "Kode booking *{$code}* atau 4 digit terakhir nomor WA tidak cocok. Silakan periksa kembali.",
+                'intent' => 'web_facility_track_denied',
+                'source_engine' => 'facility_local_db',
+            ];
+        }
+
+        $url = $this->getPublicUrl();
+        $range = $booking->start_at->timezone('Asia/Jakarta')->translatedFormat('l, d M Y H:i')
+            .'–'.$booking->end_at->timezone('Asia/Jakarta')->format('H:i').' WIB';
+
+        $lines = [
+            "*STATUS PEMINJAMAN FASILITAS ({$booking->booking_code})*",
+            '• Fasilitas: *'.($booking->facility?->name ?? '-').'*',
+            "• Kegiatan: {$booking->event_title}",
+            "• Jadwal: {$range}",
+            "• Status: *{$booking->status_label}*",
+        ];
+        if ($booking->decision_note) {
+            $lines[] = "• Catatan Petugas: {$booking->decision_note}";
+        }
+        $lines[] = "\nKelola atau unduh Bukti Izin PDF di:\n{$url}/fasilitas/lacak?code={$booking->booking_code}";
+
+        return [
+            'reply' => implode("\n", $lines),
+            'intent' => 'web_facility_track_found',
+            'source_engine' => 'facility_local_db',
+        ];
+    }
+
+    protected function looksLikeFacilityBookingOrCheck(string $lower): bool
+    {
+        if (! preg_match('/\b(aula|pendopo|lapangan|fasilitas)\b/u', $lower)) {
+            return false;
+        }
+
+        return (bool) preg_match('/\b(pinjam|pesan|booking|sewa|ajukan|jadwal|kosong|dipakai|terpakai|tersedia|cek|penggunaan)\b/u', $lower);
+    }
+
+    protected function handleHybridFacilityAssist(string $message, string $lower): array
+    {
+        $scheduleSvc = app(FacilityScheduleService::class);
+        if (! $scheduleSvc->isModuleActive()) {
+            return [
+                'reply' => 'Layanan peminjaman fasilitas daring sedang dinonaktifkan sementara oleh admin.',
+                'intent' => 'web_facility_disabled',
+                'source_engine' => 'facility_local_db',
+            ];
+        }
+
+        $isBookingIntent = (bool) preg_match('/\b(pinjam|pesan|booking|sewa|ajukan)\b/u', $lower);
+        if (! $isBookingIntent) {
+            return [
+                'reply' => $scheduleSvc->formatPublicScheduleReply($message, 'website'),
+                'intent' => 'web_facility_schedule_lookup',
+                'source_engine' => 'facility_local_db',
+            ];
+        }
+
+        $facilities = Facility::bookable()->get();
+        $selected = null;
+        if (preg_match('/\b(pendopo|aula)\b/u', $lower)) {
+            $selected = $facilities->first(fn (Facility $f) => str_contains(mb_strtolower($f->slug.' '.$f->name), 'pendopo') || str_contains(mb_strtolower($f->slug.' '.$f->name), 'aula'));
+        } elseif (preg_match('/\blapangan\b/u', $lower)) {
+            $selected = $facilities->first(fn (Facility $f) => str_contains(mb_strtolower($f->slug.' '.$f->name), 'lapangan'));
+        }
+        $selected = $selected ?? $facilities->first();
+
+        $url = $this->getPublicUrl();
+        if (! $selected) {
+            return [
+                'reply' => "Saat ini belum ada fasilitas yang aktif untuk dipinjam.\nLihat informasi terbaru di {$url}/fasilitas",
+                'intent' => 'web_facility_none',
+                'source_engine' => 'facility_local_db',
+            ];
+        }
+
+        // Parse optional date & session for real-time check + pre-fill URL
+        $now = Carbon::now('Asia/Jakarta');
+        $date = null;
+        if (preg_match('/\b(\d{4}-\d{2}-\d{2})\b/', $message, $m)) {
+            $date = Carbon::parse($m[1], 'Asia/Jakarta')->startOfDay();
+        } elseif (preg_match('/\b(?:tgl|tanggal)?\s*(\d{1,2})\s+(jan(?:uari)?|feb(?:ruari)?|mar(?:et)?|apr(?:il)?|mei|jun(?:i)?|jul(?:i)?|agu(?:stus)?|ags|sep(?:tember)?|okt(?:ober)?|nov(?:ember)?|des(?:ember)?)(?:\s+(\d{4}))?\b/iu', $message, $m)) {
+            $months = ['jan' => 1, 'feb' => 2, 'mar' => 3, 'apr' => 4, 'mei' => 5, 'jun' => 6, 'jul' => 7, 'agu' => 8, 'ags' => 8, 'sep' => 9, 'okt' => 10, 'nov' => 11, 'des' => 12];
+            $mon = $months[mb_substr(mb_strtolower($m[2]), 0, 3)] ?? $now->month;
+            $yr = ! empty($m[3]) ? (int) $m[3] : (int) $now->year;
+            $date = Carbon::createFromDate($yr, $mon, (int) $m[1], 'Asia/Jakarta')->startOfDay();
+        } elseif (str_contains($lower, 'lusa')) {
+            $date = $now->copy()->addDays(2)->startOfDay();
+        } elseif (str_contains($lower, 'besok')) {
+            $date = $now->copy()->addDay()->startOfDay();
+        }
+
+        $sesi = 'pagi';
+        if (str_contains($lower, 'seharian')) {
+            $sesi = 'seharian';
+        } elseif (str_contains($lower, 'malam')) {
+            $sesi = 'malam';
+        } elseif (str_contains($lower, 'siang') || str_contains($lower, 'sore')) {
+            $sesi = 'siang';
+        }
+
+        $preset = FacilityScheduleService::SESSION_PRESETS[$sesi];
+        $queryParams = [];
+        $slotStatusNote = '';
+
+        if ($date !== null) {
+            $startAt = Carbon::parse($date->toDateString().' '.$preset['start'], 'Asia/Jakarta');
+            $endAt = Carbon::parse($date->toDateString().' '.$preset['end'], 'Asia/Jakarta');
+            $check = $scheduleSvc->checkSlotAvailability($selected, $startAt, $endAt);
+            $dateLabel = $date->translatedFormat('l, d F Y');
+
+            if ($check['hard_blocked']) {
+                return [
+                    'reply' => "*SLOT BELUM TERSEDIA — {$selected->name}*\n"
+                        ."Tanggal *{$dateLabel}* sesi *{$preset['label']}* belum dapat diajukan:\n"
+                        .'• '.implode("\n• ", $check['errors'])."\n\n"
+                        ."Silakan cek tanggal/jam lain yang masih kosong pada kalender resmi:\n{$url}/fasilitas/{$selected->slug}",
+                    'intent' => 'web_facility_slot_blocked',
+                    'source_engine' => 'facility_local_db',
+                ];
+            }
+
+            $queryParams = ['tanggal' => $date->toDateString(), 'sesi' => $sesi];
+            $slotStatusNote = "• Cek Slot *{$dateLabel}* ({$preset['label']}): *TERSEDIA*\n";
+            if (! empty($check['warnings'])) {
+                $slotStatusNote .= "• Catatan: {$check['warnings'][0]}\n";
+            }
+        }
+
+        $applyUrl = "{$url}/fasilitas/{$selected->slug}/ajukan".($queryParams !== [] ? '?'.http_build_query($queryParams) : '');
+        $letterReq = $selected->require_letter ? 'Wajib unggah surat permohonan (PDF/JPG/PNG maks 3 MB)' : 'Surat permohonan opsional';
+
+        return [
+            'reply' => "*PENGAJUAN PEMAKAIAN — {$selected->name}*\n"
+                .$slotStatusNote
+                ."• Jam Operasional: {$selected->operating_hours_label} (min. H-{$selected->min_lead_days})\n"
+                ."• Persyaratan: {$letterReq}\n\n"
+                ."Silakan lanjutkan pengisian formulir resmi (tanggal & sesi sudah kami siapkan otomatis) di:\n{$applyUrl}",
+            'intent' => 'web_facility_hybrid_prefill',
+            'source_engine' => 'facility_local_db',
+        ];
     }
 
     protected function getPublicUrl(): string

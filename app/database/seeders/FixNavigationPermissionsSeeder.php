@@ -3,8 +3,8 @@
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
-use Spatie\Permission\Models\Role;
 use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 
 class FixNavigationPermissionsSeeder extends Seeder
 {
@@ -14,7 +14,8 @@ class FixNavigationPermissionsSeeder extends Seeder
         $navPermissions = [
             'view_dashboard', 'view_inbox', 'view_inbox_pelayanan', 'view_inbox_ekonomi',
             'view_pengaduan', 'view_visitor', 'view_faq', 'view_layanan',
-            'view_statistics', 'view_announcements', 'view_pemerintahan',
+            'view_statistics', 'view_announcements', 'view_agendas', 'manage_agendas',
+            'view_fasilitas', 'manage_fasilitas', 'view_pemerintahan',
             'view_pemerintahan_index', 'view_pembangunan', 'view_pembangunan_index',
             'view_ssh', 'view_sbu', 'view_pencairan_dd', 'view_kesra',
             'view_trantibum', 'view_trantibum_index', 'view_trantibum_kejadian',
@@ -25,7 +26,7 @@ class FixNavigationPermissionsSeeder extends Seeder
             'view_desa_musdes', 'view_desa_perencanaan', 'view_desa_pembangunan_group',
             'view_desa_pagu', 'view_desa_fisik', 'view_desa_non_fisik', 'view_desa_blt',
             'view_desa_pencairan', 'view_desa_adm_kegiatan', 'view_desa_trantibum_group',
-            'view_desa_trantibum', 'view_desa_relawan', 'view_desa_submissions'
+            'view_desa_trantibum', 'view_desa_relawan', 'view_desa_submissions',
         ];
 
         // Ensure permissions exist
@@ -41,12 +42,12 @@ class FixNavigationPermissionsSeeder extends Seeder
                 $role->givePermissionTo($navPermissions);
             }
         }
-        
+
         // Assign Desa Permissions to Desa Roles
-        $desaPermissions = array_filter($navPermissions, function($p) {
+        $desaPermissions = array_filter($navPermissions, function ($p) {
             return str_starts_with($p, 'view_desa');
         });
-        
+
         $desaRoles = ['operator_desa', 'kepala_desa'];
         foreach ($desaRoles as $roleName) {
             $role = Role::where('name', $roleName)->first();

@@ -2,6 +2,7 @@
 
 namespace App\Services\WhatsApp;
 
+use App\Models\Agenda;
 use App\Models\AiTrustedNumber;
 use App\Models\Berita;
 use App\Models\PublicService;
@@ -10,6 +11,7 @@ use App\Models\Umkm;
 use App\Models\UmkmBlastCampaign;
 use App\Models\WaDecisionMessageLink;
 use App\Models\WhatsappSession;
+use App\Services\Agenda\AgendaCommandService;
 use App\Services\Pelayanan\WalkInLoketService;
 use App\Services\Security\SystemHealthService;
 use App\Services\Security\SystemSecurityExecutor;
@@ -258,6 +260,7 @@ class AiManagerRouter
             'umkm', 'work_directory', 'job_vacancy', 'umkm_blast_campaign' => app(EconomyDecisionExecutor::class)->stageCardReply($trusted, $link, $parsed, $session),
             'berita' => app(HumasDecisionExecutor::class)->stageCardReply($trusted, $link, $parsed, $session),
             'trantibum_kejadian', 'trantibum_relawan' => app(TrantibumDecisionExecutor::class)->stageCardReply($trusted, $link, $parsed, $session),
+            'facility_booking' => app(FacilityDecisionExecutor::class)->stageCardReply($trusted, $link, $parsed, $session),
             default => app(ServiceDecisionExecutor::class)->stageCardReply($trusted, $link, $parsed, $session, $mediaPath),
         };
     }
@@ -395,12 +398,48 @@ class AiManagerRouter
                     return $this->denyScope('humas_berita');
                 }
 
+                $arg = trim((string) ($parts[1] ?? ''));
+                if (preg_match('/^tambah\s+(.+)$/iu', $arg, $am)) {
+                    if (! $trusted->canExecuteMutation()) {
+                        return [
+                            'success' => false,
+                            'intent' => 'ai_manager_user_unlinked',
+                            'reply' => 'Akses ditolak: nomor WA Anda belum ditautkan ke akun pengguna aktif di Dashboard.',
+                            'state_update' => null,
+                        ];
+                    }
+
+                    $rawAnn = trim($am[1]);
+                    $annParts = array_map('trim', explode('|', $rawAnn, 2));
+                    $annTitle = $annParts[0] ?? '';
+                    $annContent = $annParts[1] ?? $annTitle;
+                    if (mb_strlen($annTitle) < 3) {
+                        return [
+                            'success' => false,
+                            'intent' => 'ai_manager_announcement_usage',
+                            'reply' => 'Format: *#pengumuman tambah Judul | Isi pengumuman*',
+                            'state_update' => null,
+                        ];
+                    }
+
+                    return $this->stageL2(
+                        $session,
+                        'create_announcement',
+                        ['title' => $annTitle, 'content' => $annContent],
+                        "Terbitkan pengumuman publik:\n• Judul: *{$annTitle}*\n• Isi: {$annContent}\n• Masa berlaku: 7 hari"
+                    );
+                }
+
                 return [
                     'success' => true,
                     'intent' => 'ai_manager_announcement_list',
                     'reply' => app(HumasDecisionExecutor::class)->formatAnnouncementsList(),
                     'state_update' => null,
                 ];
+            }
+
+            if ($cmd === 'agenda') {
+                return $this->handleAgendaCommand($trusted, trim((string) ($parts[1] ?? '')), $session);
             }
 
             if ($cmd === 'bmkg') {
@@ -631,8 +670,12 @@ class AiManagerRouter
             'economy_decision' => app(EconomyDecisionExecutor::class)->executeStagedDecision($actor, $pending),
             'humas_decision' => app(HumasDecisionExecutor::class)->executeStagedDecision($actor, $pending),
             'trantibum_decision' => app(TrantibumDecisionExecutor::class)->executeStagedDecision($actor, $pending),
+            'facility_decision' => app(FacilityDecisionExecutor::class)->executeStagedDecision($actor, $pending),
             'toggle_banner' => app(HumasDecisionExecutor::class)->executeToggleBanner($actor, (int) ($params['id'] ?? 0)),
             'deactivate_announcement' => app(HumasDecisionExecutor::class)->executeDeactivateAnnouncement($actor, (int) ($params['id'] ?? 0)),
+            'create_announcement' => app(HumasDecisionExecutor::class)->executeCreateAnnouncement($actor, (string) ($params['title'] ?? ''), (string) ($params['content'] ?? '')),
+            'agenda_create' => app(AgendaCommandService::class)->executeCreate((array) ($params['draft'] ?? []), $actor->user()->first(), Agenda::SOURCE_WHATSAPP),
+            'agenda_cancel' => app(AgendaCommandService::class)->executeCancel((int) ($params['id'] ?? 0), $actor->user()->first()),
             'toggle_bmkg_alert' => app(TrantibumDecisionExecutor::class)->executeToggleWeatherAlert($actor, (bool) ($params['enable'] ?? false)),
             'sync' => $this->securityExecutor->executeSyncKnowledge($actor, 'whatsapp'),
             'disable_webhook' => $this->securityExecutor->executeDisableWebhook($actor, (int) ($params['id'] ?? 0), 'whatsapp'),
@@ -738,7 +781,12 @@ class AiManagerRouter
         }
         if ($trusted->hasScope(AiTrustedNumber::SCOPE_HUMAS_BERITA) || $trusted->hasScope(AiTrustedNumber::SCOPE_CAMAT)) {
             $domainLines[] = '• #banner | TOGGLE BANNER <ID> — lihat & aktif/nonaktifkan 4 slot banner berita';
-            $domainLines[] = '• #pengumuman | NONAKTIFKAN PENGUMUMAN <ID> — lihat & matikan pengumuman ticker';
+            $domainLines[] = '• #pengumuman | #pengumuman tambah Judul | Isi | NONAKTIFKAN PENGUMUMAN <ID>';
+        }
+        if (app(AgendaBotHandler::class)->hasAgendaScope($trusted)) {
+            $domainLines[] = '• #agenda [hari ini|besok|minggu ini] — lihat jadwal agenda resmi kecamatan';
+            $domainLines[] = '• #agenda tambah <tanggal> <jam> <judul> di <lokasi> — tambah agenda cepat (atau ketik #agenda tambah untuk mode panduan)';
+            $domainLines[] = '• #agenda batal <ID> — batalkan agenda terjadwal (konfirmasi YA)';
         }
         if (
             $trusted->hasScope(AiTrustedNumber::SCOPE_TRANTIBUM)
@@ -1012,6 +1060,104 @@ class AiManagerRouter
             'success' => $res['success'],
             'intent' => 'ai_manager_loket_created',
             'reply' => $res['message'],
+            'state_update' => null,
+        ];
+    }
+
+    protected function handleAgendaCommand(AiTrustedNumber $trusted, string $rawArgs, WhatsappSession $session): ?array
+    {
+        if (! app(AgendaBotHandler::class)->hasAgendaScope($trusted)) {
+            return $this->denyScope('camat / humas_berita / pemerintahan / kesra / pelayanan_capil');
+        }
+
+        $arg = trim($rawArgs);
+        $argLower = mb_strtolower($arg);
+        $cmdService = app(AgendaCommandService::class);
+
+        // `#agenda tambah` tanpa argumen diteruskan ke Step 6 (AgendaBotHandler wizard)
+        if ($argLower === 'tambah') {
+            return null;
+        }
+
+        if ($arg === '' || in_array($argLower, ['hari ini', 'besok', 'minggu ini', 'daftar', 'list'], true)) {
+            return [
+                'success' => true,
+                'intent' => 'ai_manager_agenda_list',
+                'reply' => $cmdService->formatAdminList($argLower ?: 'upcoming'),
+                'state_update' => null,
+            ];
+        }
+
+        if (! $trusted->canExecuteMutation()) {
+            return [
+                'success' => false,
+                'intent' => 'ai_manager_user_unlinked',
+                'reply' => 'Akses ditolak: nomor WA Anda belum ditautkan ke akun pengguna aktif di Dashboard.',
+                'state_update' => null,
+            ];
+        }
+
+        if (preg_match('/^(?:batal|hapus)\s+#?(?:AGD-)?(\d+)$/iu', $arg, $m)) {
+            $id = (int) $m[1];
+            $agenda = Agenda::find($id);
+            if (! $agenda) {
+                return [
+                    'success' => false,
+                    'intent' => 'ai_manager_agenda_not_found',
+                    'reply' => "Agenda *#AGD-{$id}* tidak ditemukan.",
+                    'state_update' => null,
+                ];
+            }
+
+            return $this->stageL2(
+                $session,
+                'agenda_cancel',
+                ['id' => $agenda->id],
+                "Batalkan agenda *#AGD-{$agenda->id}* (\"{$agenda->title}\", ".$agenda->agenda_date?->translatedFormat('d M Y').').'
+            );
+        }
+
+        if (preg_match('/^tambah\s+(.+)$/iu', $arg, $m)) {
+            $parsed = $cmdService->parseNaturalAgendaInput(trim($m[1]));
+            if (! ($parsed['valid'] ?? false)) {
+                return [
+                    'success' => false,
+                    'intent' => 'ai_manager_agenda_parse_error',
+                    'reply' => (string) ($parsed['error'] ?? 'Format agenda tidak dikenali.'),
+                    'state_update' => null,
+                ];
+            }
+
+            $draft = $parsed['draft'];
+            $conflicts = $cmdService->detectFacilityConflicts($draft);
+            if ($conflicts !== []) {
+                return [
+                    'success' => false,
+                    'intent' => 'ai_manager_agenda_conflict',
+                    'reply' => $cmdService->formatConflictRejection($draft, $conflicts),
+                    'state_update' => null,
+                ];
+            }
+
+            $session->updateState(self::STATE_CONFIRM_L2, [
+                'action' => 'agenda_create',
+                'params' => ['draft' => $draft],
+                'summary' => "Tambah agenda {$draft['title']}",
+                'expires_at_ts' => now()->timestamp + self::CONFIRM_TTL_SECONDS,
+            ]);
+
+            return [
+                'success' => true,
+                'intent' => 'ai_manager_confirm_l2',
+                'reply' => $cmdService->formatConfirmationPreview($draft),
+                'state_update' => self::STATE_CONFIRM_L2,
+            ];
+        }
+
+        return [
+            'success' => true,
+            'intent' => 'ai_manager_agenda_usage',
+            'reply' => "Format perintah *#agenda*:\n• #agenda [hari ini|besok|minggu ini]\n• #agenda tambah <tanggal> <jam> <judul> di <lokasi>\n• #agenda tambah (mode panduan)\n• #agenda batal <ID>",
             'state_update' => null,
         ];
     }
