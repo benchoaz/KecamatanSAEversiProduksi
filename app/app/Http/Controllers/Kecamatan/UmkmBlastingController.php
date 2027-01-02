@@ -14,6 +14,7 @@ use App\Models\UmkmBlastCampaign;
 use App\Models\UmkmBlastClick;
 use App\Models\UmkmBlastTarget;
 use App\Models\UmkmProduct;
+use App\Models\WorkDirectory;
 use App\Services\ApplicationProfileService;
 use App\Services\ModuleSettingsService;
 use App\Services\SocialMedia\AttractiveCopyStyleService;
@@ -451,6 +452,25 @@ class UmkmBlastingController extends Controller
             'actor' => auth()->user()?->name ?? 'admin',
             'notes' => "Diaktifkan 1-klik dari kartu kampanye Blasting #{$campaign->id}.",
         ]);
+
+        // Sinkronkan juga baris direktori jasa (work_directory) yang menunggu verifikasi dengan nomor WA sama
+        if (Umkm::isServiceCategory($umkm->jenis_usaha, (string) $umkm->nama_usaha)) {
+            $cleanWa = preg_replace('/[^0-9]/', '', (string) $umkm->no_wa) ?? '';
+            if (strlen($cleanWa) >= 9) {
+                $suffix = substr($cleanWa, -10);
+                WorkDirectory::where('status', 'pending')
+                    ->get()
+                    ->filter(function (WorkDirectory $row) use ($suffix) {
+                        $digits = preg_replace('/[^0-9]/', '', (string) $row->contact_phone) ?? '';
+
+                        return strlen($digits) >= 9 && substr($digits, -10) === $suffix;
+                    })
+                    ->each(fn (WorkDirectory $row) => $row->update([
+                        'status' => 'active',
+                        'is_verified' => true,
+                    ]));
+            }
+        }
 
         return redirect()->back()->with('success', "UMKM \"{$umkm->nama_usaha}\" berhasil diaktifkan dan masuk antrean Giliran Adil.");
     }

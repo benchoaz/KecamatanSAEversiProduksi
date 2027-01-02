@@ -553,6 +553,15 @@ class UmkmBlastingService
             ];
         }
 
+        if ($campaign->umkm && $campaign->umkm->status !== Umkm::STATUS_AKTIF) {
+            return [
+                'success' => false,
+                'published' => [],
+                'errors' => ['Usaha/Jasa belum diverifikasi dan diaktifkan oleh Admin/Operator.'],
+                'message' => 'Promosi belum dapat dipublikasikan sebelum usaha/jasa diverifikasi dan diaktifkan oleh Admin/Operator.',
+            ];
+        }
+
         $baseUrl = rtrim((string) (AppProfile::first()?->public_url ?: config('app.url')), '/');
         $caps = is_array($campaign->captions) ? $campaign->captions : [];
         $sqRel = $campaign->poster_square_path ?: $campaign->poster_vertical_path;

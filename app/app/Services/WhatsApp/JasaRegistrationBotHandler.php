@@ -5,10 +5,16 @@ namespace App\Services\WhatsApp;
 use App\Models\Desa;
 use App\Models\DesaServiceOperator;
 use App\Models\PublicService;
+use App\Models\Umkm;
+use App\Models\UmkmAdminLog;
+use App\Models\UmkmBlastCampaign;
 use App\Models\WahaN8nSetting;
 use App\Models\WhatsappSession;
 use App\Models\WorkDirectory;
+use App\Services\UmkmBlastingService;
+use App\Services\UmkmPhotoStudioService;
 use App\Services\Wilayah\DesaMatcherService;
+use App\Support\PhoneNormalizer;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -233,15 +239,17 @@ class JasaRegistrationBotHandler
                 'status' => 'inactive',
                 'consent_public' => false,
             ]);
+            $this->withdrawLinkedJasaPromotions($session->phone);
         }
 
+        $regionLabel = appProfile()?->full_region_name ?: 'Kecamatan';
         $session->clear();
 
         return [
             'success' => true,
             'intent' => 'jasa_reg_deleted',
             'reply' => "✅ *DATA JASA DINONAKTIFKAN*\n\n".
-                "Persetujuan tampil publik Anda telah dicabut dan jasa Anda sudah tidak muncul lagi di pencarian WhatsApp maupun Website Kecamatan Besuk.\n\n".
+                "Persetujuan tampil publik Anda telah dicabut dan jasa Anda (beserta draf/jadwal promosi medsos terkait) sudah dinonaktifkan dari pencarian WhatsApp maupun Website {$regionLabel}.\n\n".
                 'Ketik *DAFTAR JASA* kapan saja bila ingin mendaftar ulang, atau *MENU* untuk layanan lain.',
             'state_update' => null,
         ];
@@ -696,8 +704,9 @@ class JasaRegistrationBotHandler
         $priceLabel = ! empty($temp['price']) && (float) $temp['price'] > 0
             ? 'Mulai Rp '.number_format((float) $temp['price'], 0, ',', '.')
             : 'Nego / Kesepakatan';
-        $fotoLabel = ! empty($temp['image_path']) ? 'Tersimpan' : 'Belum ada';
+        $fotoLabel = ! empty($temp['image_path']) ? 'Tersimpan' : 'Belum ada (Kartu Info Jasa dibuat otomatis bila ajukan promo)';
         $desk = ! empty($temp['short_description']) ? $temp['short_description'] : '-';
+        $regionLabel = appProfile()?->full_region_name ?: 'Kecamatan';
 
         return [
             'success' => true,
@@ -710,8 +719,10 @@ class JasaRegistrationBotHandler
                 "• Keterangan: {$desk}\n".
                 "• Foto: *{$fotoLabel}*\n".
                 "• Kontak WA: *{$session->phone}*\n\n".
-                "Apakah Anda *setuju* data dan nomor WhatsApp di atas ditampilkan untuk umum di Bot WhatsApp & Website Resmi Kecamatan Besuk (setelah diverifikasi Desa/Kecamatan)?\n\n".
-                "Balas *YA* untuk setuju & kirim, atau *BATAL* untuk membatalkan.\n".
+                "Apakah Anda *setuju* data dan nomor WhatsApp di atas ditampilkan untuk umum (setelah diverifikasi Admin/Operator {$regionLabel})?\n\n".
+                "• Balas *YA* — tampil di Bot WhatsApp & Website Resmi saja\n".
+                "• Balas *YA PROMO* — tampil di Bot WA, Website, sekaligus ajukan draf promosi FB, IG & TikTok resmi _(tetap wajib verifikasi Admin/Operator)_\n".
+                "• Balas *BATAL* — untuk membatalkan\n\n".
                 '_Anda dapat mencabut izin kapan saja dengan mengetik HAPUS JASA._',
             'state_update' => self::STATE_CONFIRM,
         ];
@@ -719,7 +730,9 @@ class JasaRegistrationBotHandler
 
     protected function handleConfirm(WhatsappSession $session, string $trimmed, string $lower): array
     {
-        if (! app(CancelIntentDetector::class)->isConfirm($trimmed, 'Pendaftaran Jasa - konfirmasi persetujuan tampil publik (UU PDP)')) {
+        $wantsSocialPromo = (bool) preg_match('/^(?:ya|iya|setuju|ok|oke)\s+(?:promo|promosi|medsos|blast)\b/iu', $trimmed);
+
+        if (! $wantsSocialPromo && ! app(CancelIntentDetector::class)->isConfirm($trimmed, 'Pendaftaran Jasa - konfirmasi persetujuan tampil publik (UU PDP)')) {
             $temp = $session->temp_data ?? [];
             $ai = app(ConversationalFormAssistant::class)->analyze(
                 ConversationalFormAssistant::FLOW_JASA,
@@ -753,7 +766,7 @@ class JasaRegistrationBotHandler
                     return [
                         'success' => true,
                         'intent' => 'jasa_reg_qa_confirm',
-                        'reply' => $ai['reply_to_question']."\n\nBalas *YA* untuk menyetujui & mengirim pendaftaran, atau *BATAL* untuk membatalkan.",
+                        'reply' => $ai['reply_to_question']."\n\nBalas *YA* (WA & Web saja), *YA PROMO* (termasuk ajukan draf medsos), atau *BATAL* untuk membatalkan.",
                         'state_update' => self::STATE_CONFIRM,
                     ];
                 }
@@ -791,7 +804,7 @@ class JasaRegistrationBotHandler
                     return [
                         'success' => true,
                         'intent' => 'jasa_reg_confirm_retry',
-                        'reply' => 'Balas *YA* untuk menyetujui & mengirim pendaftaran, ketik bagian yang ingin diubah jika ada koreksi, atau *BATAL* untuk membatalkan.',
+                        'reply' => 'Balas *YA* (WA & Web saja), *YA PROMO* (ajukan juga draf medsos), ketik bagian yang ingin diubah jika ada koreksi, atau *BATAL* untuk membatalkan.',
                         'state_update' => self::STATE_CONFIRM,
                     ];
                 }
@@ -799,7 +812,7 @@ class JasaRegistrationBotHandler
                 return [
                     'success' => true,
                     'intent' => 'jasa_reg_confirm_retry',
-                    'reply' => 'Balas *YA* untuk menyetujui & mengirim pendaftaran, atau *BATAL* untuk membatalkan.',
+                    'reply' => 'Balas *YA* (WA & Web saja), *YA PROMO* (ajukan juga draf medsos), atau *BATAL* untuk membatalkan.',
                     'state_update' => self::STATE_CONFIRM,
                 ];
             }
@@ -835,6 +848,26 @@ class JasaRegistrationBotHandler
 
         $desaMatch = app(DesaMatcherService::class)->match($serviceArea);
         $desaRecord = $desaMatch['matched'] ? $desaMatch['desa'] : null;
+        $cleanDesa = $desaRecord ? (string) $desaRecord->nama_desa : ($this->cleanDesaLabel($serviceArea) ?: 'Lokal');
+        $regionLabel = appProfile()?->full_region_name ?: 'Kecamatan';
+        $campaignId = null;
+
+        if ($wantsSocialPromo) {
+            $campaignId = $this->createPendingSocialPromoDraft(
+                $session->phone,
+                $displayName,
+                $jobTitle,
+                $jobCategory,
+                $cleanDesa,
+                $price,
+                $description,
+                $imagePath
+            );
+        }
+
+        $promoNote = $wantsSocialPromo
+            ? ($campaignId ? " Mengajukan promosi medsos (draf #{$campaignId}, wajib verifikasi Admin/Operator)." : ' Mengajukan promosi medsos (wajib verifikasi Admin/Operator).')
+            : '';
 
         PublicService::create([
             'uuid' => (string) Str::uuid(),
@@ -842,7 +875,7 @@ class JasaRegistrationBotHandler
             'nama_desa_manual' => $desaRecord ? null : $serviceArea,
             'nama_pemohon' => $displayName,
             'jenis_layanan' => 'Pendaftaran Jasa Warga',
-            'uraian' => "Pendaftaran jasa via WhatsApp: {$displayName} — {$jobTitle} ({$jobCategory}) di Desa ".$this->cleanDesaLabel($serviceArea).'. Menunggu verifikasi OLD/Admin.',
+            'uraian' => "Pendaftaran jasa via WhatsApp: {$displayName} — {$jobTitle} ({$jobCategory}) di Desa ".$this->cleanDesaLabel($serviceArea).'. Menunggu verifikasi OLD/Admin.'.$promoNote,
             'whatsapp' => $session->phone,
             'status' => PublicService::STATUS_MENUNGGU,
             'category' => PublicService::CATEGORY_UMKM,
@@ -854,16 +887,138 @@ class JasaRegistrationBotHandler
 
         $session->clear();
 
+        $promoReply = $wantsSocialPromo
+            ? "\n\n📣 *Usulan Promosi Medsos:* Draf promosi FB, IG & TikTok sudah disiapkan".($campaignId ? " (#{$campaignId})" : '').' dengan status *MENUNGGU VERIFIKASI*. Promosi baru akan tayang setelah diverifikasi dan disetujui Admin/Operator.'
+            : '';
+
         return [
             'success' => true,
             'intent' => 'jasa_reg_submitted',
             'reply' => "✅ *PENDAFTARAN JASA DITERIMA*\n\n".
-                "Terima kasih! Data jasa *{$work->display_name}* ({$work->job_title} — Desa ".$this->cleanDesaLabel($work->service_area).") sudah dikirim ke *Operator Layanan Desa (OLD)* & *Admin Kecamatan* untuk verifikasi.\n\n".
-                "Setelah disetujui, jasa Anda akan tampil di pencarian WhatsApp & Website resmi Kecamatan Besuk dengan tanda ✅ Terverifikasi.\n\n".
+                "Terima kasih! Data jasa *{$work->display_name}* ({$work->job_title} — Desa ".$this->cleanDesaLabel($work->service_area).") sudah dikirim ke *Operator Layanan Desa (OLD)* & *Admin {$regionLabel}* untuk verifikasi.\n\n".
+                "Setelah disetujui, jasa Anda akan tampil di pencarian WhatsApp & Website resmi {$regionLabel} dengan tanda ✅ Terverifikasi.{$promoReply}\n\n".
                 "💡 _Pintasan pemilik: ketik *LIBUR* / *BUKA* untuk ubah kesiapan kerja, atau *HAPUS JASA* untuk menarik data Anda._\n\n".
                 'Ketik *MENU* untuk layanan lainnya.',
             'state_update' => null,
         ];
+    }
+
+    protected function createPendingSocialPromoDraft(
+        string $phone,
+        string $displayName,
+        string $jobTitle,
+        string $jobCategory,
+        string $cleanDesa,
+        ?float $price,
+        ?string $description,
+        ?string $imagePath
+    ): ?int {
+        $normPhone = PhoneNormalizer::toIndonesian($phone) ?: $phone;
+        $namaUsaha = "{$jobTitle} — {$displayName}";
+        $desc = $description ?: "{$jobTitle} ({$jobCategory}) area Desa {$cleanDesa}.";
+
+        $umkm = Umkm::where('jenis_usaha', Umkm::JENIS_JASA)
+            ->where('no_wa', $normPhone)
+            ->first();
+
+        if (! $umkm) {
+            $umkm = Umkm::create([
+                'nama_usaha' => $namaUsaha,
+                'nama_pemilik' => $displayName,
+                'no_wa' => $normPhone,
+                'desa' => $cleanDesa,
+                'jenis_usaha' => Umkm::JENIS_JASA,
+                'deskripsi' => $desc,
+                'foto_usaha' => $imagePath,
+                'status' => Umkm::STATUS_PENDING,
+                'source' => Umkm::SOURCE_SELF,
+                'is_verified' => false,
+                'allow_social_promo' => true,
+            ]);
+        } else {
+            $update = [
+                'nama_usaha' => $namaUsaha,
+                'nama_pemilik' => $displayName,
+                'desa' => $cleanDesa,
+                'deskripsi' => $desc,
+                'status' => Umkm::STATUS_PENDING,
+                'is_verified' => false,
+                'allow_social_promo' => true,
+            ];
+            if ($imagePath !== null) {
+                $update['foto_usaha'] = $imagePath;
+            }
+            $umkm->update($update);
+        }
+
+        $product = $umkm->products()->create([
+            'nama_produk' => $jobTitle,
+            'harga' => $price !== null && $price > 0 ? $price : 0,
+            'deskripsi' => $desc,
+            'foto_produk' => $imagePath,
+            'is_available' => true,
+        ]);
+
+        $campaignId = null;
+        try {
+            $photoAbs = $imagePath ? Storage::disk('public')->path($imagePath) : null;
+            $campaign = app(UmkmBlastingService::class)->createDraftCampaign(
+                $umkm,
+                $product,
+                ['facebook', 'instagram', 'tiktok'],
+                UmkmPhotoStudioService::PRESET_ORIGINAL_RAW,
+                $photoAbs
+            );
+            $campaignId = (int) $campaign->id;
+        } catch (\Throwable $e) {
+            Log::warning('[JasaRegWA] Auto draft campaign failed', ['error' => $e->getMessage()]);
+        }
+
+        try {
+            UmkmAdminLog::create([
+                'umkm_id' => $umkm->id,
+                'action' => 'create',
+                'actor' => 'system',
+                'notes' => 'Usulan promosi jasa via WA (YA PROMO)'.($campaignId ? ", Campaign #{$campaignId}" : '').'. Menunggu verifikasi Admin/Operator.',
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('[JasaRegWA] Failed writing UmkmAdminLog', ['error' => $e->getMessage()]);
+        }
+
+        return $campaignId;
+    }
+
+    protected function withdrawLinkedJasaPromotions(string $phone): void
+    {
+        $clean = preg_replace('/[^0-9]/', '', $phone) ?? '';
+        if (strlen($clean) < 9) {
+            return;
+        }
+        $suffix = substr($clean, -10);
+
+        $umkms = Umkm::where('jenis_usaha', Umkm::JENIS_JASA)
+            ->get()
+            ->filter(function (Umkm $row) use ($suffix) {
+                $digits = preg_replace('/[^0-9]/', '', (string) $row->no_wa) ?? '';
+
+                return strlen($digits) >= 9 && substr($digits, -10) === $suffix;
+            });
+
+        foreach ($umkms as $umkm) {
+            $umkm->update([
+                'status' => Umkm::STATUS_NONAKTIF,
+                'allow_social_promo' => false,
+            ]);
+
+            UmkmBlastCampaign::where('umkm_id', $umkm->id)
+                ->whereIn('status', ['draft', 'scheduled'])
+                ->update([
+                    'status' => 'withdrawn',
+                    'withdrawn_at' => now(),
+                    'withdrawn_by' => 'warga_wa',
+                    'withdrawn_reason' => 'Pencabutan izin publik (UU PDP) via HAPUS JASA',
+                ]);
+        }
     }
 
     protected function notifyVillageOperators(?Desa $desa, WorkDirectory $work): void
