@@ -3,7 +3,7 @@
 @section('title', 'Lacak Peminjaman Fasilitas — ' . appProfile()->full_region_name)
 
 @section('content')
-<div class="max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+<div class="max-w-3xl mx-auto px-4 sm:px-6 pt-6 sm:pt-10 pb-24 lg:pb-12">
     <div class="mb-4">
         <a href="{{ route('public.fasilitas.index') }}" class="text-xs font-bold text-slate-500 hover:text-teal-700">&larr; Kembali ke Katalog Fasilitas</a>
     </div>
@@ -63,20 +63,20 @@
                 </div>
             @endif
 
-            <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-slate-100">
                 @if($booking->status === 'approved')
                     <a href="{{ route('public.fasilitas.download-pdf', ['code' => $booking->booking_code, 'last_four' => $lastFour]) }}"
-                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold">
+                        class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold transition-colors">
                         <i class="fas fa-file-pdf" aria-hidden="true"></i> Unduh Bukti Izin (PDF + QR)
                     </a>
                 @endif
 
                 @if(in_array($booking->status, ['pending', 'approved'], true))
-                    <form action="{{ route('public.fasilitas.self-cancel') }}" method="POST" onsubmit="return confirm('Yakin membatalkan pengajuan ini?')">
+                    <form action="{{ route('public.fasilitas.self-cancel') }}" method="POST" class="w-full sm:w-auto" onsubmit="return confirm('Yakin membatalkan pengajuan ini?')">
                         @csrf
                         <input type="hidden" name="code" value="{{ $booking->booking_code }}">
                         <input type="hidden" name="last_four" value="{{ $lastFour }}">
-                        <button type="submit" class="px-4 py-2.5 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold">
+                        <button type="submit" class="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold transition-colors">
                             Batalkan Pengajuan
                         </button>
                     </form>

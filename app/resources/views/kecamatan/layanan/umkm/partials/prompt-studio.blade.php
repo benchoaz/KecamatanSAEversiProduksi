@@ -541,7 +541,7 @@
     {{-- Mode Switcher: Prompt Cepat vs Paket 5-Angle (Video 15 Detik) --}}
     <div class="ps-mode-tabs" role="tablist" aria-label="Pilih mode Prompt Studio">
         <button type="button" class="ps-mode-tab is-active" id="psTabSingle" role="tab" aria-selected="true">
-            <i class="fas fa-bolt me-1"></i> Prompt Cepat (1 Klip)
+            <i class="fas fa-clapperboard me-1"></i> Prompt Cepat (1 Klip)
         </button>
         <button type="button" class="ps-mode-tab" id="psTabFiveAngle" role="tab" aria-selected="false">
             <i class="fas fa-layer-group me-1"></i> Paket 5-Angle (15 dtk)

@@ -3,7 +3,7 @@
 @section('title', 'Ajukan Peminjaman Fasilitas — ' . appProfile()->full_region_name)
 
 @section('content')
-<div class="max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+<div class="max-w-3xl mx-auto px-4 sm:px-6 pt-6 sm:pt-10 pb-24 lg:pb-12">
     <div class="mb-4">
         <a href="{{ route('public.fasilitas.index') }}" class="text-xs font-bold text-slate-500 hover:text-teal-700">
             &larr; Kembali ke Katalog Fasilitas
@@ -42,11 +42,11 @@
                 </div>
 
                 {{-- Preset Sesi Cepat --}}
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" style="font-variant-numeric: tabular-nums;">
                     @foreach(\App\Services\Facility\FacilityScheduleService::SESSION_PRESETS as $sKey => $sVal)
                         <button type="button"
-                            onclick="document.getElementById('start_time').value='{{ $sVal['start'] }}';document.getElementById('end_time').value='{{ $sVal['end'] }}';"
-                            class="text-[11px] font-bold px-2.5 py-2 rounded-xl border {{ $rawSesi === $sKey ? 'bg-teal-50 border-teal-600 text-teal-900' : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-teal-600' }}">
+                            onclick="document.getElementById('start_time').value='{{ $sVal['start'] }}';document.getElementById('end_time').value='{{ $sVal['end'] }}';document.querySelectorAll('.js-sesi-preset').forEach(function(b){b.classList.remove('bg-teal-50','border-teal-600','text-teal-900');b.classList.add('bg-slate-50','border-slate-200','text-slate-700');});this.classList.remove('bg-slate-50','border-slate-200','text-slate-700');this.classList.add('bg-teal-50','border-teal-600','text-teal-900');"
+                            class="js-sesi-preset text-[11px] font-bold px-2.5 py-2.5 rounded-xl border transition-colors {{ $rawSesi === $sKey ? 'bg-teal-50 border-teal-600 text-teal-900' : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-teal-600' }}">
                             {{ $sVal['label'] }}
                         </button>
                     @endforeach
@@ -132,7 +132,7 @@
                 </label>
 
                 <div class="pt-2 flex justify-end">
-                    <button type="submit" class="px-6 py-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold shadow-sm">
+                    <button type="submit" class="w-full sm:w-auto px-6 py-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold shadow-sm transition-colors">
                         Kirim Pengajuan Pemakaian
                     </button>
                 </div>

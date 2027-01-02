@@ -453,7 +453,11 @@
             <a href="{{ route('public.info-agenda') }}" class="text-xs font-bold text-teal-700 hover:text-teal-900">
                 Lihat Semua Jadwal &rarr;
             </a>
-            <form method="dialog"><button type="submit" class="btn btn-xs btn-ghost">Tutup</button></form>
+            <form method="dialog">
+                <button type="submit" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition-colors">
+                    Tutup
+                </button>
+            </form>
         </div>
     </div>
     <form method="dialog" class="modal-backdrop"><button type="submit">Tutup</button></form>

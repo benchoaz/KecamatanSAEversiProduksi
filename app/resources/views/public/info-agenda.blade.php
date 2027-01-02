@@ -3,7 +3,7 @@
 @section('title', 'Info & Agenda Resmi — ' . appProfile()->full_region_name)
 
 @section('content')
-<div class="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+<div class="max-w-6xl mx-auto px-4 sm:px-6 pt-6 sm:pt-10 pb-24 lg:pb-12">
     {{-- Header Editorial --}}
     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden mb-8">
         <div class="h-1 w-full bg-teal-700"></div>
@@ -113,10 +113,10 @@
                     <i class="fas fa-calendar-day text-teal-700" aria-hidden="true"></i>
                     <span>Agenda Kegiatan ({{ $agendas->count() }})</span>
                 </h2>
-                <div class="inline-flex bg-slate-100 p-1 rounded-xl gap-1">
+                <div class="grid grid-cols-3 sm:inline-flex bg-slate-100 p-1 rounded-xl gap-1 w-full sm:w-auto text-center">
                     @foreach(['hari_ini' => 'Hari Ini', 'minggu' => '7 Hari', 'bulan' => '30 Hari'] as $pKey => $pLbl)
                         <a href="{{ route('public.info-agenda', ['periode' => $pKey, 'q' => $search]) }}"
-                            class="px-3 py-1.5 rounded-lg text-xs font-bold transition-colors {{ $period === $pKey ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-600 hover:text-slate-900' }}">
+                            class="px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap {{ $period === $pKey ? 'bg-white text-teal-800 shadow-sm' : 'text-slate-600 hover:text-slate-900' }}">
                             {{ $pLbl }}
                         </a>
                     @endforeach

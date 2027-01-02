@@ -3,13 +3,13 @@
 @section('title', 'Peminjaman Fasilitas Kecamatan')
 
 @section('content')
-<div class="container-fluid px-4 py-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-        <div>
+<div class="container-fluid px-3 px-md-4 py-4">
+    <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3 mb-4">
+        <div style="max-width: 620px;">
             <h1 class="text-slate-900 fw-bold fs-3 mb-1">Peminjaman Fasilitas Publik</h1>
             <p class="text-slate-500 small mb-0">Kelola antrean verifikasi Aula/Pendopo Kantor &amp; Lapangan, loket cepat walk-in, dan blokir jadwal dinas.</p>
         </div>
-        <div class="d-flex flex-wrap gap-2">
+        <div class="d-flex flex-wrap gap-2 flex-shrink-0">
             <a href="{{ route('kecamatan.fasilitas.master.index') }}" class="btn btn-light border fw-bold btn-sm px-3">
                 <i class="fas fa-sliders-h me-1"></i> Master &amp; Pengaturan
             </a>
@@ -33,7 +33,7 @@
     @endif
 
     {{-- KPI Cards --}}
-    <div class="row g-3 mb-4">
+    <div class="row g-3 mb-4" style="font-variant-numeric: tabular-nums;">
         <div class="col-6 col-md-3">
             <div class="card border-0 shadow-sm rounded-4 p-3">
                 <div class="text-muted small fw-bold">Menunggu Verifikasi</div>

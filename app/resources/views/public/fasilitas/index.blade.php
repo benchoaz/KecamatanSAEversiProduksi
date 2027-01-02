@@ -3,7 +3,7 @@
 @section('title', 'Peminjaman Fasilitas Publik — ' . appProfile()->full_region_name)
 
 @section('content')
-<div class="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+<div class="max-w-6xl mx-auto px-4 sm:px-6 pt-6 sm:pt-10 pb-24 lg:pb-12">
     <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden mb-8">
         <div class="h-1 w-full bg-teal-700"></div>
         <div class="p-6 sm:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
@@ -21,7 +21,7 @@
             </div>
 
             <a href="{{ route('public.fasilitas.track') }}"
-                class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold transition-colors shrink-0">
+                class="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold transition-colors shrink-0">
                 <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
                 <span>Lacak Kode Booking (PJM-...)</span>
             </a>
@@ -81,15 +81,17 @@
                     </div>
                 </div>
 
-                <div class="px-5 py-4 sm:px-6 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
+                <div class="px-5 py-4 sm:px-6 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3">
                     <a href="{{ route('public.fasilitas.show', $fac->slug) }}"
-                        class="flex-1 text-center py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:border-teal-700 hover:text-teal-800 text-xs sm:text-sm font-bold text-slate-800 transition-colors">
-                        <i class="fas fa-calendar-alt mr-1.5" aria-hidden="true"></i>Cek Jadwal
+                        class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:border-teal-700 hover:text-teal-800 text-xs sm:text-sm font-bold text-slate-800 transition-colors">
+                        <i class="fas fa-calendar-alt" aria-hidden="true"></i>
+                        <span>Cek Jadwal</span>
                     </a>
                     @if(! $isMaintenance)
                         <a href="{{ route('public.fasilitas.apply', $fac->slug) }}"
-                            class="flex-1 text-center py-2.5 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-bold transition-colors">
-                            <i class="fas fa-paper-plane mr-1.5" aria-hidden="true"></i>Ajukan Pemakaian
+                            class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-bold transition-colors">
+                            <i class="fas fa-calendar-plus" aria-hidden="true"></i>
+                            <span>Ajukan Pemakaian</span>
                         </a>
                     @else
                         <span class="flex-1 text-center py-2.5 px-4 rounded-xl bg-slate-200 text-slate-500 text-xs sm:text-sm font-bold cursor-not-allowed">

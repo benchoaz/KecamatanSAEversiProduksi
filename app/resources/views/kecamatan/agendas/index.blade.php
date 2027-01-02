@@ -3,17 +3,17 @@
 @section('title', 'Agenda Kegiatan Kecamatan')
 
 @section('content')
-<div class="container-fluid px-4 py-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 pb-2">
-        <div>
+<div class="container-fluid px-3 px-md-4 py-4">
+    <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4 pb-2">
+        <div style="max-width: 660px;">
             <h1 class="text-slate-900 fw-bold fs-3 mb-1">Agenda Kegiatan Resmi</h1>
             <p class="text-slate-500 small mb-0">Kelola jadwal kegiatan kecamatan yang tampil di Beranda, Bot WhatsApp, dan WebChat. Anda juga dapat menambahkan lewat WA dengan <code>#agenda tambah ...</code>.</p>
         </div>
-        <div class="d-flex gap-2">
-            <button type="button" class="btn btn-outline-primary rounded-3 px-3 fw-bold" data-bs-toggle="modal" data-bs-target="#quickAddAgendaModal">
-                <i class="fas fa-bolt me-1"></i> Tambah Cepat
+        <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+            <button type="button" class="btn btn-outline-primary rounded-3 px-3 fw-semibold" data-bs-toggle="modal" data-bs-target="#quickAddAgendaModal">
+                <i class="fas fa-calendar-plus me-1"></i> Input Cepat
             </button>
-            <a href="{{ route('kecamatan.agendas.create') }}" class="btn btn-primary rounded-3 px-4 fw-bold shadow-sm">
+            <a href="{{ route('kecamatan.agendas.create') }}" class="btn btn-primary rounded-3 px-4 fw-semibold shadow-sm">
                 <i class="fas fa-plus me-2"></i> Buat Agenda
             </a>
         </div>
@@ -32,11 +32,11 @@
 
     {{-- Filter & Pencarian --}}
     <div class="card border-0 shadow-sm rounded-4 mb-4">
-        <div class="card-body p-3 d-flex flex-wrap justify-content-between align-items-center gap-3">
-            <div class="btn-group" role="group">
+        <div class="card-body p-3 d-flex flex-column flex-md-row justify-content-between align-items-stretch align-items-md-center gap-3">
+            <div class="d-flex flex-wrap gap-2" role="group" aria-label="Filter status agenda">
                 @foreach(['today' => 'Hari Ini', 'upcoming' => 'Mendatang', 'completed' => 'Selesai', 'cancelled' => 'Dibatalkan', 'all' => 'Semua'] as $fKey => $fLbl)
                     <a href="{{ route('kecamatan.agendas.index', ['filter' => $fKey, 'q' => $search]) }}"
-                        class="btn btn-sm {{ $filter === $fKey ? 'btn-primary fw-bold' : 'btn-light border text-slate-600' }}">
+                        class="btn btn-sm rounded-2 {{ $filter === $fKey ? 'btn-primary fw-semibold' : 'btn-light border text-slate-600' }}">
                         {{ $fLbl }}
                     </a>
                 @endforeach
@@ -44,7 +44,7 @@
             <form method="GET" action="{{ route('kecamatan.agendas.index') }}" class="d-flex gap-2">
                 <input type="hidden" name="filter" value="{{ $filter }}">
                 <input type="search" name="q" value="{{ $search }}" class="form-control form-control-sm" placeholder="Cari judul / lokasi...">
-                <button type="submit" class="btn btn-sm btn-primary px-3">Cari</button>
+                <button type="submit" class="btn btn-sm btn-primary px-3 flex-shrink-0">Cari</button>
             </form>
         </div>
     </div>
@@ -64,7 +64,7 @@
                 <tbody>
                     @forelse($agendas as $item)
                         <tr>
-                            <td class="ps-4 py-3" style="white-space: nowrap;">
+                            <td class="ps-4 py-3" style="white-space: nowrap; font-variant-numeric: tabular-nums;">
                                 <div class="fw-bold text-slate-800 small">{{ $item->agenda_date?->translatedFormat('D, d M Y') }}</div>
                                 <div class="text-slate-500 text-[11px]">{{ $item->time_range_label }}</div>
                             </td>
@@ -132,7 +132,7 @@
         <form action="{{ route('kecamatan.agendas.store') }}" method="POST" class="modal-content rounded-4 border-0 shadow">
             @csrf
             <div class="modal-header border-bottom">
-                <h5 class="modal-title fw-bold fs-6"><i class="fas fa-bolt text-primary me-2"></i>Tambah Agenda Cepat</h5>
+                <h5 class="modal-title fw-bold fs-6"><i class="fas fa-calendar-plus text-primary me-2"></i>Input Cepat Agenda Kegiatan</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body p-4">
