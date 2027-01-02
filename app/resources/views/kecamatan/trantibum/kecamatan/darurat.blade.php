@@ -1,4 +1,4 @@
-@extends('layouts.trantibum')
+@extends('layouts.kecamatan')
 
 @section('title', 'Pusat Nomor Darurat')
 
@@ -20,8 +20,8 @@
                     <div class="p-4 bg-white flex-grow-1">
                         <h5 class="fw-bold text-slate-900 mb-1">PROTOKOL TANGGAP DARURAT</h5>
                         <p class="mb-0 text-slate-500 small">Gunakan nomor-nomor di bawah ini hanya untuk situasi yang
-                            benar-benar memerlukan penanganan segera. Pastikan Anda menyebutkan **Lokasi Kejadian** dan
-                            **Jenis Kondisi** dengan jelas saat melapor.</p>
+                            benar-benar memerlukan penanganan segera. Pastikan Anda menyebutkan <strong>Lokasi Kejadian</strong> dan
+                            <strong>Jenis Kondisi</strong> dengan jelas saat melapor.</p>
                     </div>
                 </div>
             </div>

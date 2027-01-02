@@ -154,8 +154,12 @@
         </div>
         @endif
 
-        {{-- 3. BIDANG PENGAWASAN --}}
-        @if($canAny(['view_pemerintahan', 'view_pembangunan', 'view_kesra', 'view_trantibum', 'view_laporan']))
+                {{-- 3. BIDANG PENGAWASAN --}}
+        @php
+            $canTrantibum = $canAny(['view_trantibum', 'view_trantibum_index', 'view_trantibum_kejadian', 'view_trantibum_relawan', 'view_seksi_trantibum'])
+                || ($user && $user->hasRole(\App\Models\User::ROLE_TRANTIBUM_ADMIN));
+        @endphp
+        @if($canAny(['view_pemerintahan', 'view_pembangunan', 'view_kesra', 'view_laporan']) || $canTrantibum)
         <div class="nav-section">
             <span class="nav-section-title text-slate-500 fw-black opacity-100" style="letter-spacing: 1px;">BIDANG PENGAWASAN</span>
             <ul class="nav-menu">
@@ -215,10 +219,10 @@
                 </li>
                 @endif
 
-                @if($can('view_trantibum'))
+                @if($canTrantibum)
                 <li class="nav-item has-submenu {{ request()->is('kecamatan/trantibum*') ? 'open' : '' }}">
                     <a href="javascript:void(0)" class="nav-link submenu-toggle {{ request()->is('kecamatan/trantibum*') ? 'active' : '' }}">
-                        <span class="nav-icon"><i class="fas fa-masks-theater"></i></span>
+                        <span class="nav-icon"><i class="fas fa-user-shield"></i></span>
                         <span class="nav-text">Trantibum & Linmas</span>
                         <span class="ms-auto small"><i class="fas fa-chevron-right nav-arrow"></i></span>
                     </a>
@@ -239,6 +243,18 @@
                             <a href="{{ route('kecamatan.trantibum.relawan') }}"
                                 class="nav-sublink {{ request()->is('kecamatan/trantibum/relawan*') ? 'active' : '' }}">
                                 <i class="fas fa-dot-circle me-2 small"></i> Relawan Tangguh
+                            </a>
+                        </li>
+                        <li class="nav-submenu-item">
+                            <a href="{{ route('kecamatan.trantibum.tagana.index') }}"
+                                class="nav-sublink {{ request()->is('kecamatan/trantibum/tagana*') ? 'active' : '' }}">
+                                <i class="fas fa-dot-circle me-2 small"></i> Data TAGANA
+                            </a>
+                        </li>
+                        <li class="nav-submenu-item">
+                            <a href="{{ route('kecamatan.trantibum.emergency.index') }}"
+                                class="nav-sublink {{ request()->is('kecamatan/trantibum/emergency*') ? 'active' : '' }}">
+                                <i class="fas fa-dot-circle me-2 small"></i> Darurat & Tanggap
                             </a>
                         </li>
                     </ul>

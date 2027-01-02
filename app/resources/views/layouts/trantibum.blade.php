@@ -167,8 +167,9 @@
         }
         
         .user-name {
-            font-weight: 600;
+            font-weight: 700;
             font-size: 0.875rem;
+            color: #1e293b !important;
         }
         
         .user-role {
@@ -202,6 +203,8 @@
         
         .page-content {
             padding: 1.5rem;
+            animation: none !important;
+            transform: none !important;
         }
         
         /* Modern Cards */
@@ -392,6 +395,14 @@
     <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="{{ asset('js/dashboard.js?v=2.1') }}"></script>
+    <script>
+        document.addEventListener('show.bs.modal', function (event) {
+            var modalEl = event.target;
+            if (modalEl && modalEl.parentNode !== document.body && !modalEl.closest('form')) {
+                document.body.appendChild(modalEl);
+            }
+        });
+    </script>
     @stack('scripts')
 
     {{-- Modal Section - Rendered outside of stacked context --}}

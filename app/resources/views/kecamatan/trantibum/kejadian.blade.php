@@ -1,4 +1,6 @@
-@extends('layouts.trantibum')
+@extends('layouts.kecamatan')
+
+@section('title', 'Data Laporan Kejadian')
 
 @section('content')
     <div class="row">

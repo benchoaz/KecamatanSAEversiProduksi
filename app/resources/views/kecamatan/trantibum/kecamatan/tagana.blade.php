@@ -1,4 +1,4 @@
-@extends('layouts.trantibum')
+@extends('layouts.kecamatan')
 
 @section('title', 'Data TAGANA Desa')
 
