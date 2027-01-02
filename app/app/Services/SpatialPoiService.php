@@ -21,8 +21,8 @@ class SpatialPoiService
         $profile = appProfile();
         $regionFull = $profile->full_region_name ?: 'Kecamatan Besuk';
         $regionShort = trim(preg_replace('/^kecamatan\s+/i', '', $regionFull)) ?: 'Besuk';
-        $lat = is_numeric($profile->map_latitude ?? null) ? (float) $profile->map_latitude : -7.7689;
-        $lon = is_numeric($profile->map_longitude ?? null) ? (float) $profile->map_longitude : 113.4550;
+        $lat = $profile->getResolvedMapLatitude();
+        $lon = $profile->getResolvedMapLongitude();
 
         $cleanTerm = $this->extractPlaceKeyword($rawQuery);
         $mapsQuery = trim($cleanTerm.' '.$regionFull.' Probolinggo');

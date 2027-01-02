@@ -275,11 +275,17 @@
                                     <div class="row g-3">
                                         <div class="col-md-6">
                                             <label class="form-label small fw-semibold">Latitude Pusat Peta</label>
-                                            <input type="number" step="any" name="map_latitude" value="{{ old('map_latitude', $profile->map_latitude ?? -7.78) }}" class="form-control form-control-sm">
+                                            <input type="number" step="any" name="map_latitude" value="{{ old('map_latitude', $profile->map_latitude ?? \App\Models\AppProfile::DEFAULT_MAP_LATITUDE) }}" class="form-control form-control-sm">
                                         </div>
                                         <div class="col-md-6">
                                             <label class="form-label small fw-semibold">Longitude Pusat Peta</label>
-                                            <input type="number" step="any" name="map_longitude" value="{{ old('map_longitude', $profile->map_longitude ?? 113.47) }}" class="form-control form-control-sm">
+                                            <input type="number" step="any" name="map_longitude" value="{{ old('map_longitude', $profile->map_longitude ?? \App\Models\AppProfile::DEFAULT_MAP_LONGITUDE) }}" class="form-control form-control-sm">
+                                        </div>
+                                        <div class="col-12">
+                                            <div class="form-text small text-muted mt-0">
+                                                <i class="fas fa-circle-info me-1"></i>
+                                                Klik kanan langsung pada titik bangunan kantor di Google Maps untuk menyalin koordinat tepat (hindari menyalin <code>@lat,lng</code> dari address bar URL). Koordinat ini otomatis menyinkronkan pin Kantor pada peta wilayah.
+                                            </div>
                                         </div>
                                     </div>
                                 </div>

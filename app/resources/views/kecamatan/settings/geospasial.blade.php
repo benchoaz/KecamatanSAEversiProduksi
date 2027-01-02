@@ -340,7 +340,7 @@
             const palette = ['#0f766e', '#0369a1', '#1d4ed8', '#4338ca', '#6d28d9', '#a21caf', '#be185d', '#c2410c', '#b45309', '#4d7c0f', '#15803d', '#115e59'];
 
             const map = L.map(mapEl, {
-                center: [{{ appProfile()->map_latitude ?? -7.78 }}, {{ appProfile()->map_longitude ?? 113.47 }}],
+                center: [{{ appProfile()->getResolvedMapLatitude() }}, {{ appProfile()->getResolvedMapLongitude() }}],
                 zoom: 12,
                 scrollWheelZoom: false
             });
@@ -398,17 +398,46 @@
                     }).catch(() => {});
             }
 
+            @php
+                $profileOfficePin = [
+                    'name' => 'Kantor '.(appProfile()->full_region_name ?: appProfile()->region_name ?: 'Kecamatan'),
+                    'lat' => appProfile()->getResolvedMapLatitude(),
+                    'lng' => appProfile()->getResolvedMapLongitude(),
+                    'fromProfile' => appProfile()->hasCustomMapCoordinates(),
+                ];
+            @endphp
+            const profileOfficePin = @json($profileOfficePin);
+
             if (layerUrls.poi) {
                 fetch(layerUrls.poi)
                     .then((r) => r.ok ? r.json() : null)
                     .then((data) => {
-                        if (!data) return;
-                        L.geoJSON(data, {
-                            onEachFeature: (feature, layer) => {
-                                const nama = getGeoName(feature.properties || {}) || 'POI';
-                                layer.bindTooltip(escapeHtml(nama));
+                        let syncedPrimaryOffice = false;
+                        const features = data && Array.isArray(data.features) ? data.features : [];
+
+                        features.forEach((feature) => {
+                            if (feature?.geometry?.type !== 'Point' || !Array.isArray(feature.geometry.coordinates) || feature.geometry.coordinates.length < 2) {
+                                return;
                             }
-                        }).addTo(map);
+                            const lng = Number(feature.geometry.coordinates[0]);
+                            const lat = Number(feature.geometry.coordinates[1]);
+                            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+                            let latlng = L.latLng(lat, lng);
+                            const props = feature.properties || {};
+                            if (!syncedPrimaryOffice && props.role === 'office' && profileOfficePin.fromProfile) {
+                                latlng = L.latLng(profileOfficePin.lat, profileOfficePin.lng);
+                                syncedPrimaryOffice = true;
+                            }
+                            const nama = getGeoName(props) || 'POI';
+                            L.marker(latlng).bindTooltip(escapeHtml(nama)).addTo(map);
+                        });
+
+                        if (!syncedPrimaryOffice && profileOfficePin.fromProfile) {
+                            L.marker(L.latLng(profileOfficePin.lat, profileOfficePin.lng))
+                                .bindTooltip(escapeHtml(profileOfficePin.name))
+                                .addTo(map);
+                        }
                     }).catch(() => {});
             }
         });

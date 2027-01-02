@@ -2,6 +2,8 @@
 
 namespace Tests\Unit;
 
+use App\Models\AppProfile;
+use App\Services\ApplicationProfileService;
 use App\Services\Geospatial\MapDatasetService;
 use Tests\TestCase;
 
@@ -177,6 +179,48 @@ class MapDatasetServiceTest extends TestCase
 
         foreach ($unsafeInputs as $unsafe) {
             $this->assertNull(MapDatasetService::sanitizeHttpUrl($unsafe), 'Expected null for: '.var_export($unsafe, true));
+        }
+    }
+
+    public function test_config_center_and_office_pin_respect_profile_coordinates_and_defaults(): void
+    {
+        $service = app(MapDatasetService::class);
+        $originalService = app(ApplicationProfileService::class);
+
+        try {
+            $defaultStub = $this->createMock(ApplicationProfileService::class);
+            $defaultStub->method('getProfile')->willReturn(new AppProfile([
+                'region_name' => 'Wilayah Uji',
+                'region_level' => 'kecamatan',
+            ]));
+            $this->app->instance(ApplicationProfileService::class, $defaultStub);
+
+            $defaultPayload = $service->buildPublicPayload(collect());
+            $this->assertSame(
+                [AppProfile::DEFAULT_MAP_LATITUDE, AppProfile::DEFAULT_MAP_LONGITUDE],
+                $defaultPayload['config']['center']
+            );
+            $this->assertFalse($defaultPayload['config']['office_pin']['from_profile']);
+            $this->assertSame(AppProfile::DEFAULT_MAP_LATITUDE, $defaultPayload['config']['office_pin']['lat']);
+            $this->assertSame(AppProfile::DEFAULT_MAP_LONGITUDE, $defaultPayload['config']['office_pin']['lng']);
+
+            $customStub = $this->createMock(ApplicationProfileService::class);
+            $customStub->method('getProfile')->willReturn(new AppProfile([
+                'region_name' => 'Wilayah Uji',
+                'region_level' => 'kecamatan',
+                'map_latitude' => -7.7812345,
+                'map_longitude' => 113.4798765,
+            ]));
+            $this->app->instance(ApplicationProfileService::class, $customStub);
+
+            $customPayload = $service->buildPublicPayload(collect());
+            $this->assertSame([-7.7812345, 113.4798765], $customPayload['config']['center']);
+            $this->assertTrue($customPayload['config']['office_pin']['from_profile']);
+            $this->assertSame(-7.7812345, $customPayload['config']['office_pin']['lat']);
+            $this->assertSame(113.4798765, $customPayload['config']['office_pin']['lng']);
+            $this->assertStringContainsString('-7.7812345,113.4798765', $customPayload['config']['office_pin']['map_url']);
+        } finally {
+            $this->app->instance(ApplicationProfileService::class, $originalService);
         }
     }
 }

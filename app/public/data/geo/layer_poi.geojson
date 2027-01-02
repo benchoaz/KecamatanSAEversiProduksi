@@ -8,14 +8,14 @@
                 "name": "Kantor Kecamatan Besuk",
                 "role": "office",
                 "aria_label": "Kantor Kecamatan Besuk Kabupaten Probolinggo",
-                "map_url": "https://maps.google.com/?q=Kantor+Kecamatan+Besuk",
+                "map_url": "https://www.google.com/maps/search/?api=1&query=-7.7806106,113.4765029",
                 "zoom_hint": 15
             },
             "geometry": {
                 "type": "Point",
                 "coordinates": [
-                    113.4835,
-                    -7.7895
+                    113.476503,
+                    -7.780611
                 ]
             }
         }

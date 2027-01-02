@@ -128,5 +128,5 @@
 
 @push('scripts')
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="{{ asset('js/public-interactive-map.js?v=20270101.3') }}" defer></script>
+<script src="{{ asset('js/public-interactive-map.js?v=20270102.1') }}" defer></script>
 @endpush

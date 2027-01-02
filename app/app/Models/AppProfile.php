@@ -9,6 +9,10 @@ class AppProfile extends Model
 {
     use HasFactory;
 
+    public const DEFAULT_MAP_LATITUDE = -7.7806106;
+
+    public const DEFAULT_MAP_LONGITUDE = 113.4765029;
+
     protected $fillable = [
         'app_name',
         'region_name',
@@ -167,6 +171,42 @@ class AppProfile extends Model
     public function editor()
     {
         return $this->belongsTo(User::class, 'updated_by');
+    }
+
+    public function hasCustomMapCoordinates(): bool
+    {
+        if (! is_numeric($this->map_latitude ?? null) || ! is_numeric($this->map_longitude ?? null)) {
+            return false;
+        }
+
+        $lat = (float) $this->map_latitude;
+        $lng = (float) $this->map_longitude;
+
+        return $lat >= -90.0 && $lat <= 90.0 && $lng >= -180.0 && $lng <= 180.0;
+    }
+
+    public function getResolvedMapLatitude(): float
+    {
+        if (is_numeric($this->map_latitude ?? null)) {
+            $lat = (float) $this->map_latitude;
+            if ($lat >= -90.0 && $lat <= 90.0) {
+                return $lat;
+            }
+        }
+
+        return self::DEFAULT_MAP_LATITUDE;
+    }
+
+    public function getResolvedMapLongitude(): float
+    {
+        if (is_numeric($this->map_longitude ?? null)) {
+            $lng = (float) $this->map_longitude;
+            if ($lng >= -180.0 && $lng <= 180.0) {
+                return $lng;
+            }
+        }
+
+        return self::DEFAULT_MAP_LONGITUDE;
     }
 
     /**

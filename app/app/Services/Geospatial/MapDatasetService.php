@@ -111,14 +111,24 @@ class MapDatasetService
 
         $regionName = (string) ($profile->region_name ?? 'Kecamatan');
         $fullRegionName = (string) ($profile->full_region_name ?? $regionName);
+        $centerLat = $profile->getResolvedMapLatitude();
+        $centerLng = $profile->getResolvedMapLongitude();
+        $hasProfileCoords = $profile->hasCustomMapCoordinates();
 
         return [
             'config' => [
                 'region_name' => $regionName,
                 'full_region_name' => $fullRegionName,
                 'center' => [
-                    is_numeric($profile->map_latitude ?? null) ? (float) $profile->map_latitude : -7.78,
-                    is_numeric($profile->map_longitude ?? null) ? (float) $profile->map_longitude : 113.47,
+                    $centerLat,
+                    $centerLng,
+                ],
+                'office_pin' => [
+                    'name' => 'Kantor '.$fullRegionName,
+                    'lat' => $centerLat,
+                    'lng' => $centerLng,
+                    'from_profile' => $hasProfileCoords,
+                    'map_url' => sprintf('https://www.google.com/maps/search/?api=1&query=%s,%s', $centerLat, $centerLng),
                 ],
                 'default_metric' => $metric,
                 'layer_urls' => $this->geoJsonLayerService->getPublicLayerUrls(),

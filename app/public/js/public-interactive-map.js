@@ -338,7 +338,19 @@
         // Initialize Leaflet Map
         const center = Array.isArray(config.center) && config.center.length === 2
             ? [Number(config.center[0]), Number(config.center[1])]
-            : [-7.78, 113.47];
+            : [-7.7806106, 113.4765029];
+
+        const officePin = config.office_pin
+            && Number.isFinite(Number(config.office_pin.lat))
+            && Number.isFinite(Number(config.office_pin.lng))
+            ? {
+                name: String(config.office_pin.name || 'Kantor Pemerintahan'),
+                lat: Number(config.office_pin.lat),
+                lng: Number(config.office_pin.lng),
+                fromProfile: Boolean(config.office_pin.from_profile),
+                mapUrl: String(config.office_pin.map_url || ''),
+            }
+            : null;
 
         const map = L.map(canvasEl, {
             center,
@@ -1715,48 +1727,93 @@
         }
 
         // 3. Compact POI Layer (offices & facilities — hover tooltip, no blocking banner)
+        const renderPoiMarker = (latlng, props = {}) => {
+            const name = String(props.name || 'Lokasi');
+            const role = props.role === 'office' ? 'Kantor Pemerintahan' : String(props.role || 'Fasilitas Publik');
+            const mapUrl = props.map_url || '';
+            const linkHtml = isSafeHttpUrl(mapUrl)
+                ? `<a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" class="mt-2.5 inline-flex items-center justify-center gap-1.5 w-full px-3 py-1.5 rounded-md bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-bold">
+                    <i class="fas fa-diamond-turn-right" aria-hidden="true"></i> Buka Google Maps
+                   </a>`
+                : '';
+
+            const marker = L.marker(latlng, {
+                icon: L.divIcon({
+                    className: 'bs-poi-pin-wrap',
+                    html: '<div class="bs-poi-pin"><i class="fas fa-landmark" aria-hidden="true"></i></div>',
+                    iconSize: [24, 24],
+                    iconAnchor: [12, 12],
+                }),
+                zIndexOffset: 200,
+            });
+
+            marker.bindTooltip(escapeHtml(name), {
+                permanent: false,
+                direction: 'top',
+                offset: [0, -14],
+                className: 'bs-poi-tooltip',
+            });
+            marker.bindPopup(`
+                <div class="p-3">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-teal-700 mb-0.5">${escapeHtml(role)}</div>
+                    <div class="text-xs font-extrabold text-slate-900">${escapeHtml(name)}</div>
+                    ${linkHtml}
+                </div>
+            `);
+            marker.addTo(poiOfficeGroup);
+        };
+
         if (layerUrls.poi) {
             fetch(layerUrls.poi)
                 .then((res) => (res.ok ? res.json() : null))
                 .then((data) => {
-                    if (!data || !Array.isArray(data.features)) return;
-                    L.geoJSON(data, {
-                        pointToLayer: (_feature, latlng) => L.marker(latlng, {
-                            icon: L.divIcon({
-                                className: 'bs-poi-pin-wrap',
-                                html: '<div class="bs-poi-pin"><i class="fas fa-landmark" aria-hidden="true"></i></div>',
-                                iconSize: [24, 24],
-                                iconAnchor: [12, 12],
-                            }),
-                            zIndexOffset: 200,
-                        }),
-                        onEachFeature: (feature, layer) => {
-                            const props = feature.properties || {};
-                            const name = String(props.name || 'Lokasi');
-                            const role = props.role === 'office' ? 'Kantor Pemerintahan' : String(props.role || 'Fasilitas Publik');
-                            const mapUrl = props.map_url || '';
-                            const linkHtml = isSafeHttpUrl(mapUrl)
-                                ? `<a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" class="mt-2.5 inline-flex items-center justify-center gap-1.5 w-full px-3 py-1.5 rounded-md bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-bold">
-                                    <i class="fas fa-diamond-turn-right" aria-hidden="true"></i> Buka Google Maps
-                                   </a>`
-                                : '';
-                            layer.bindTooltip(escapeHtml(name), {
-                                permanent: false,
-                                direction: 'top',
-                                offset: [0, -14],
-                                className: 'bs-poi-tooltip',
-                            });
-                            layer.bindPopup(`
-                                <div class="p-3">
-                                    <div class="text-[10px] font-bold uppercase tracking-wider text-teal-700 mb-0.5">${escapeHtml(role)}</div>
-                                    <div class="text-xs font-extrabold text-slate-900">${escapeHtml(name)}</div>
-                                    ${linkHtml}
-                                </div>
-                            `);
-                        },
-                    }).addTo(poiOfficeGroup);
+                    let syncedPrimaryOffice = false;
+                    const features = data && Array.isArray(data.features) ? data.features : [];
+
+                    features.forEach((feature) => {
+                        if (feature?.geometry?.type !== 'Point' || !Array.isArray(feature.geometry.coordinates) || feature.geometry.coordinates.length < 2) {
+                            return;
+                        }
+                        const coords = feature.geometry.coordinates;
+                        const lng = Number(coords[0]);
+                        const lat = Number(coords[1]);
+                        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+                        let latlng = L.latLng(lat, lng);
+                        const props = { ...(feature.properties || {}) };
+
+                        if (!syncedPrimaryOffice && props.role === 'office' && officePin && officePin.fromProfile) {
+                            latlng = L.latLng(officePin.lat, officePin.lng);
+                            props.map_url = officePin.mapUrl || props.map_url;
+                            syncedPrimaryOffice = true;
+                        }
+
+                        renderPoiMarker(latlng, props);
+                    });
+
+                    if (!syncedPrimaryOffice && officePin && officePin.fromProfile) {
+                        renderPoiMarker(L.latLng(officePin.lat, officePin.lng), {
+                            name: officePin.name,
+                            role: 'office',
+                            map_url: officePin.mapUrl,
+                        });
+                    }
                 })
-                .catch(() => {});
+                .catch(() => {
+                    if (officePin && officePin.fromProfile) {
+                        renderPoiMarker(L.latLng(officePin.lat, officePin.lng), {
+                            name: officePin.name,
+                            role: 'office',
+                            map_url: officePin.mapUrl,
+                        });
+                    }
+                });
+        } else if (officePin) {
+            renderPoiMarker(L.latLng(officePin.lat, officePin.lng), {
+                name: officePin.name,
+                role: 'office',
+                map_url: officePin.mapUrl,
+            });
         }
 
         // 4. Village office coordinates from database (hide toggle if none present)

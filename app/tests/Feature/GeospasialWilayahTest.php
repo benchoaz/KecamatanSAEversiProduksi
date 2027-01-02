@@ -195,6 +195,13 @@ class GeospasialWilayahTest extends TestCase
         $this->assertSame('MultiPolygon', $sindetlami['geometry']['type']);
         $this->assertSame(2.88, (float) $sindetlami['properties']['luaskm2']);
         $this->assertEqualsWithDelta(36.80, $totalArea, 0.01);
+
+        $poiPath = public_path('data/geo/layer_poi.geojson');
+        $this->assertFileExists($poiPath);
+        $poi = json_decode((string) file_get_contents($poiPath), true);
+        $this->assertSame('FeatureCollection', $poi['type']);
+        $this->assertSame('Point', $poi['features'][0]['geometry']['type']);
+        $this->assertSame([113.476503, -7.780611], $poi['features'][0]['geometry']['coordinates']);
     }
 
     public function test_populate_desa_luas_wilayah_migration_sets_36_80_km2_total(): void

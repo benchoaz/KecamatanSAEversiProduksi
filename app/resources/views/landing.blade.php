@@ -43,8 +43,8 @@
     <meta name="geo.region" content="ID-JI">
     <meta name="geo.placename" content="{{ appProfile()->full_region_name }}">
     <meta name="geo.position"
-        content="{{ appProfile()->map_latitude ?? -7.8 }};{{ appProfile()->map_longitude ?? 113.3 }}">
-    <meta name="ICBM" content="{{ appProfile()->map_latitude ?? -7.8 }}, {{ appProfile()->map_longitude ?? 113.3 }}">
+        content="{{ appProfile()->getResolvedMapLatitude() }};{{ appProfile()->getResolvedMapLongitude() }}">
+    <meta name="ICBM" content="{{ appProfile()->getResolvedMapLatitude() }}, {{ appProfile()->getResolvedMapLongitude() }}">
 
     @if(appProfile()->logo_path)
         <link rel="icon" href="{{ asset('storage/' . appProfile()->logo_path) }}" type="image/png">
@@ -157,8 +157,8 @@
       },
       "geo": {
         "@type": "GeoCoordinates",
-        "latitude": "{{ appProfile()->map_latitude ?? -7.8 }}",
-        "longitude": "{{ appProfile()->map_longitude ?? 113.3 }}"
+        "latitude": "{{ appProfile()->getResolvedMapLatitude() }}",
+        "longitude": "{{ appProfile()->getResolvedMapLongitude() }}"
       },
       "areaServed": {
         "@type": "AdministrativeArea",
@@ -3299,7 +3299,7 @@
 
             // Initialize Map
             const map = L.map('mapContainer', {
-                center: [{{ appProfile()->map_latitude ?? -7.78 }}, {{ appProfile()->map_longitude ?? 113.47 }}],
+                center: [{{ appProfile()->getResolvedMapLatitude() }}, {{ appProfile()->getResolvedMapLongitude() }}],
                 zoom: 13,
                 scrollWheelZoom: false,
                 attributionControl: false,
@@ -3325,7 +3325,7 @@
                         if (initialBounds) {
                             map.flyToBounds(initialBounds, { padding: [100, 100], duration: 1.5 });
                         } else {
-                            map.flyTo([{{ appProfile()->map_latitude ?? -7.78 }}, {{ appProfile()->map_longitude ?? 113.47 }}], 13.5, { duration: 1.5 });
+                            map.flyTo([{{ appProfile()->getResolvedMapLatitude() }}, {{ appProfile()->getResolvedMapLongitude() }}], 13.5, { duration: 1.5 });
                         }
                     });
                     return container;
@@ -3455,24 +3455,81 @@
                     }).catch(() => {});
             }
 
+            @php
+                $profileOfficePin = [
+                    'name' => 'Kantor '.(appProfile()->full_region_name ?: appProfile()->region_name ?: 'Kecamatan'),
+                    'lat' => appProfile()->getResolvedMapLatitude(),
+                    'lng' => appProfile()->getResolvedMapLongitude(),
+                    'fromProfile' => appProfile()->hasCustomMapCoordinates(),
+                    'mapUrl' => sprintf('https://www.google.com/maps/search/?api=1&query=%s,%s', appProfile()->getResolvedMapLatitude(), appProfile()->getResolvedMapLongitude()),
+                ];
+            @endphp
+            const profileOfficePin = @json($profileOfficePin);
+
+            const renderOfficePoiMarker = (latlng, props = {}) => {
+                const poiName = escapeHtml(props.name || profileOfficePin.name || 'Lokasi');
+                const marker = L.marker(latlng, {
+                    icon: L.divIcon({
+                        className: 'poi-pulse-wrapper',
+                        html: `<div class="pulse-ring"></div><div class="pulse-core shadow-2xl"><i class="fas fa-university"></i></div><div class="poi-label">${poiName}</div>`,
+                        iconSize: [40, 40],
+                        iconAnchor: [20, 20],
+                    }),
+                });
+                const mapUrl = props.map_url || '';
+                if (isSafeHttpUrl(mapUrl)) {
+                    marker.on('click', () => window.open(mapUrl, '_blank', 'noopener,noreferrer'));
+                }
+                marker.addTo(map);
+            };
+
             if (geoLayerUrls.poi) {
                 fetch(geoLayerUrls.poi)
                     .then(res => res.ok ? res.json() : null)
                     .then(data => {
-                        if (!data || !Array.isArray(data.features)) return;
-                        L.geoJSON(data, {
-                            pointToLayer: (feature, latlng) => {
-                                const poiName = escapeHtml(feature.properties?.name || 'Lokasi');
-                                return L.marker(latlng, { icon: L.divIcon({ className: 'poi-pulse-wrapper', html: `<div class="pulse-ring"></div><div class="pulse-core shadow-2xl"><i class="fas fa-university"></i></div><div class="poi-label">${poiName}</div>`, iconSize: [40, 40], iconAnchor: [20, 20] }) });
-                            },
-                            onEachFeature: (feature, layer) => {
-                                const mapUrl = feature.properties?.map_url || '';
-                                if (isSafeHttpUrl(mapUrl)) {
-                                    layer.on('click', () => window.open(mapUrl, '_blank', 'noopener,noreferrer'));
-                                }
+                        let syncedPrimaryOffice = false;
+                        const features = data && Array.isArray(data.features) ? data.features : [];
+
+                        features.forEach(feature => {
+                            if (feature?.geometry?.type !== 'Point' || !Array.isArray(feature.geometry.coordinates) || feature.geometry.coordinates.length < 2) {
+                                return;
                             }
-                        }).addTo(map);
-                    }).catch(() => {});
+                            const lng = Number(feature.geometry.coordinates[0]);
+                            const lat = Number(feature.geometry.coordinates[1]);
+                            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+                            let latlng = L.latLng(lat, lng);
+                            const props = { ...(feature.properties || {}) };
+                            if (!syncedPrimaryOffice && props.role === 'office' && profileOfficePin.fromProfile) {
+                                latlng = L.latLng(profileOfficePin.lat, profileOfficePin.lng);
+                                props.map_url = profileOfficePin.mapUrl || props.map_url;
+                                syncedPrimaryOffice = true;
+                            }
+                            renderOfficePoiMarker(latlng, props);
+                        });
+
+                        if (!syncedPrimaryOffice && profileOfficePin.fromProfile) {
+                            renderOfficePoiMarker(L.latLng(profileOfficePin.lat, profileOfficePin.lng), {
+                                name: profileOfficePin.name,
+                                role: 'office',
+                                map_url: profileOfficePin.mapUrl,
+                            });
+                        }
+                    }).catch(() => {
+                        if (profileOfficePin.fromProfile) {
+                            renderOfficePoiMarker(L.latLng(profileOfficePin.lat, profileOfficePin.lng), {
+                                name: profileOfficePin.name,
+                                role: 'office',
+                                map_url: profileOfficePin.mapUrl,
+                            });
+                        }
+                    });
+            } else if (profileOfficePin.fromProfile) {
+                renderOfficePoiMarker(L.latLng(profileOfficePin.lat, profileOfficePin.lng), {
+                    name: profileOfficePin.name,
+                    role: 'office',
+                    map_url: profileOfficePin.mapUrl,
+                });
             }
         }); // End DOMContentLoaded wrapper
     </script>

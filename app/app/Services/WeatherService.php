@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AppProfile;
 use App\Models\BmkgAlertLog;
 use App\Models\WahaN8nSetting;
 use App\Services\Weather\CapPolygonVerifier;
@@ -111,10 +112,10 @@ class WeatherService
     public function getTargetCoordinates(?array $forecastMeta = null): array
     {
         $profile = appProfile();
-        if (is_numeric($profile->map_latitude ?? null) && is_numeric($profile->map_longitude ?? null)) {
+        if ($profile->hasCustomMapCoordinates()) {
             return [
-                'lat' => (float) $profile->map_latitude,
-                'lon' => (float) $profile->map_longitude,
+                'lat' => $profile->getResolvedMapLatitude(),
+                'lon' => $profile->getResolvedMapLongitude(),
             ];
         }
 
@@ -126,8 +127,8 @@ class WeatherService
         }
 
         return [
-            'lat' => -7.7926,
-            'lon' => 113.4948,
+            'lat' => AppProfile::DEFAULT_MAP_LATITUDE,
+            'lon' => AppProfile::DEFAULT_MAP_LONGITUDE,
         ];
     }
 
