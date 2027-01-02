@@ -102,6 +102,7 @@
     </div>
 
     @include('kecamatan.layanan.umkm.partials._blasting-status-bar')
+    @include('kecamatan.partials.social_studio._operator-guide-panel', ['guideId' => 'umkmOperatorGuide', 'guideContext' => 'umkm'])
     @include('kecamatan.layanan.umkm.partials._blasting-settings-drawer')
 
     <div class="row g-4">

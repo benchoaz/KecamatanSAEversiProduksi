@@ -7,6 +7,22 @@
     $latestRender = $isEdit ? $berita->latestVideoRender : null;
 @endphp
 
+<div class="border rounded-3 px-3 py-2 mb-3" style="background:#f8fafc;border-color:#e2e8f0;">
+    <div class="row g-2 small" style="color:#334155;">
+        @foreach([
+            ['01', 'Unggah Thumbnail + Galeri (2–12 foto) / Klip HP'],
+            ['02', $isEdit ? 'Klik Simpan jika baru menambah foto' : 'Simpan sebagai Draft dulu di bawah'],
+            ['03', 'Klik Buka Studio Video & Audio'],
+            ['04', 'Terbitkan atau Jadwalkan di Tab 3'],
+        ] as [$num, $label])
+            <div class="col-6 col-xl-3 d-flex align-items-center gap-2">
+                <span class="badge flex-shrink-0" style="background:#eef6f4;color:#0f5c4d;border:1px solid #cce3dd;font-variant-numeric:tabular-nums;font-size:0.68rem;">{{ $num }}</span>
+                <span style="font-size:0.74rem;line-height:1.3;">{{ $label }}</span>
+            </div>
+        @endforeach
+    </div>
+</div>
+
 <div class="row g-3">
     <div class="col-lg-4">
         <div class="border rounded-3 p-3 bg-white h-100" style="border-color:#e2e8f0;">

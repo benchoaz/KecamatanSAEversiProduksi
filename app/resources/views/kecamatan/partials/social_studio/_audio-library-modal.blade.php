@@ -13,6 +13,10 @@
             </div>
 
             <div class="modal-body p-4">
+                <div class="border rounded-3 px-3 py-2 mb-3 small" style="background:#f8fafc;border-color:#e2e8f0;border-left:3px solid #0f5c4d;color:#334155;">
+                    Alur singkat: Unggah lagu bebas hak cipta di tab <strong>Soundtrack</strong> atau atur gaya baca di tab <strong>Profil Suara</strong> &rarr; seluruh pilihan otomatis tersedia di Studio Video Berita &amp; UMKM.
+                </div>
+
                 <div id="almAlert" class="alert d-none py-2 px-3 small rounded-3 mb-3"></div>
 
                 <ul class="nav nav-pills gap-2 mb-3" role="tablist">

@@ -34,6 +34,10 @@
         </div>
 
         <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-outline-secondary btn-sm rounded-3 py-1 px-3 fw-semibold" type="button"
+                    data-bs-toggle="collapse" data-bs-target="#umkmOperatorGuide" aria-expanded="false" style="font-size:0.75rem;">
+                <i class="fas fa-book-open me-1"></i> Panduan
+            </button>
             <button class="btn btn-outline-secondary btn-sm rounded-3 py-1 px-3 fw-semibold" type="button" style="font-size:0.75rem;"
                     onclick="window.openAudioLibraryModal && window.openAudioLibraryModal()">
                 <i class="fas fa-music me-1"></i> Pustaka Musik &amp; Suara

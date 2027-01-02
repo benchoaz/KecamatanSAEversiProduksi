@@ -66,7 +66,10 @@
         if (!tray) return;
         if (cnt) cnt.textContent = `${state.media.length} media`;
         if (state.media.length === 0) {
-            tray.innerHTML = '<div class="small text-muted">Belum ada foto/klip pada item ini. Tambahkan foto di form Berita atau buat poster/upload di UMKM.</div>';
+            const emptyMsg = state.type === 'berita'
+                ? 'Belum ada foto/klip tersimpan. Tutup modal ini, unggah foto di Tab 2 (Media) lalu klik Simpan Perubahan, kemudian buka Studio lagi.'
+                : 'Belum ada foto/klip pada kampanye ini. Unggah foto produk saat membuat draf atau tambahkan foto di Etalase UMKM terlebih dahulu.';
+            tray.innerHTML = `<div class="small text-muted">${escHtml(emptyMsg)}</div>`;
             return;
         }
         tray.innerHTML = state.media.map((m, idx) => `

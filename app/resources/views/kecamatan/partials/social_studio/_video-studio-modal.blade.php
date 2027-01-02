@@ -19,6 +19,25 @@
             </div>
 
             <div class="modal-body p-4" style="background:#ffffff;">
+                <div class="row g-2 mb-3" aria-label="Urutan kerja studio video">
+                    @foreach([
+                        ['01', 'Bahan & Mode', 'Pilih A/B/C, atur urutan foto/klip'],
+                        ['02', 'Teks Layar', 'Klik Auto-Isi 1-Klik, sunting seperlunya'],
+                        ['03', 'Musik & Suara', 'Pilih BGM & opsional VO (AI/Mic/Upload)'],
+                        ['04', 'Render & Kirim', 'Klik Render, cek Safe-Zone, kirim WA'],
+                    ] as [$sNum, $sTitle, $sDesc])
+                        <div class="col-6 col-lg-3">
+                            <div class="h-100 border rounded-2 px-2 py-2" style="background:#f8fafc;border-color:#e2e8f0;">
+                                <div class="d-flex align-items-center gap-1 mb-0">
+                                    <span class="badge" style="background:#eef6f4;color:#0f5c4d;border:1px solid #cce3dd;font-variant-numeric:tabular-nums;font-size:0.66rem;">{{ $sNum }}</span>
+                                    <span class="fw-bold" style="color:#0f172a;font-size:0.73rem;">{{ $sTitle }}</span>
+                                </div>
+                                <div style="color:#475569;font-size:0.68rem;line-height:1.3;">{{ $sDesc }}</div>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+
                 <div id="uvsAlert" class="alert d-none py-2 px-3 small rounded-3 mb-3"></div>
 
                 <div class="row g-4">
@@ -35,7 +54,11 @@
                                 <video id="uvsVideoPreview" controls playsinline class="w-100 h-100 d-none" style="object-fit:cover;"></video>
                                 <div id="uvsVideoEmpty" class="text-center text-white-50 p-3 small">
                                     <i class="fas fa-photo-video fa-2x mb-2 opacity-50"></i>
-                                    <div>Susun bahan &amp; klik <strong>Render Video</strong> untuk melihat hasil MP4.</div>
+                                    <div class="text-start mx-auto" style="max-width:190px;font-size:0.72rem;line-height:1.5;">
+                                        <div>1. Pilih mode &amp; cek urutan bahan</div>
+                                        <div>2. Klik <strong>Auto-Isi 1-Klik</strong></div>
+                                        <div>3. Pilih musik/VO lalu klik <strong>Render Video 9:16</strong></div>
+                                    </div>
                                 </div>
                                 <div id="uvsSafeGuide" class="position-absolute top-0 start-0 w-100 h-100 pe-none d-none" style="border:2px dashed rgba(255,255,255,0.45);">
                                     <div style="position:absolute;top:0;left:0;right:0;height:14%;background:rgba(217,119,6,0.18);border-bottom:1px dashed rgba(255,255,255,0.5);"></div>
@@ -102,6 +125,9 @@
                                 </div>
                             </div>
                             <div id="uvsMediaTray" class="d-flex flex-wrap gap-2"></div>
+                            <div class="mt-2" style="color:#475569;font-size:0.71rem;">
+                                Tips: Gunakan panah <code>&lt;</code> <code>&gt;</code> untuk mengatur urutan tampil. Foto mendatar (landscape) otomatis diberi bingkai latar blur agar tidak terpotong.
+                            </div>
                         </div>
 
                         {{-- Langkah 2: Auto-Storyboard & Edit Teks --}}
@@ -231,6 +257,9 @@
                                     <input type="file" id="uvsVoFile" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm,.opus" class="form-control form-control-sm">
                                 </div>
                                 <audio id="uvsVoPlayer" class="w-100 d-none mt-2" controls style="height:32px;"></audio>
+                                <div class="mt-1" style="color:#475569;font-size:0.7rem;">
+                                    Jika AI Suara belum aktif, gunakan <strong>Rekam Mic</strong> atau <strong>Unggah Audio</strong> langsung.
+                                </div>
                                 <div class="form-check form-switch mt-2 mb-0">
                                     <input class="form-check-input" type="checkbox" id="uvsDucking" checked>
                                     <label class="form-check-label small" style="color:#475569;" for="uvsDucking">Auto-ducking (kecilkan musik otomatis saat VO berbicara)</label>
@@ -253,4 +282,4 @@
         </div>
     </div>
 </div>
-<script src="{{ asset('js/social-video-studio.js') }}?v=20270102.2" defer></script>
+<script src="{{ asset('js/social-video-studio.js') }}?v=20270102.3" defer></script>

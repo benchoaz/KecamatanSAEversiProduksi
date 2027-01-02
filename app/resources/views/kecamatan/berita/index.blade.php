@@ -15,6 +15,10 @@
         <div class="d-flex flex-wrap gap-2">
             @if($activeTab === 'news')
                 <button type="button" class="btn btn-outline-secondary btn-sm rounded-3 px-3 fw-semibold"
+                        data-bs-toggle="collapse" data-bs-target="#beritaOperatorGuide" aria-expanded="false">
+                    <i class="fas fa-book-open me-1"></i> Panduan
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm rounded-3 px-3 fw-semibold"
                         onclick="window.openAudioLibraryModal && window.openAudioLibraryModal()">
                     <i class="fas fa-music me-1"></i> Pustaka Musik &amp; Suara
                 </button>
@@ -54,6 +58,10 @@
         <div class="alert alert-danger border rounded-3 small mb-3">
             <i class="fas fa-exclamation-triangle me-2"></i> {{ session('error') }}
         </div>
+    @endif
+
+    @if($activeTab === 'news')
+        @include('kecamatan.partials.social_studio._operator-guide-panel', ['guideId' => 'beritaOperatorGuide', 'guideContext' => 'berita'])
     @endif
 
     {{-- Tab Utama + Filter Ringkas --}}
