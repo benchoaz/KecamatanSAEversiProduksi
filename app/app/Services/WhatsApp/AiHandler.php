@@ -49,7 +49,7 @@ class AiHandler
 
             // Per-phone AI quota guard (protects Gemini Free Tier RPM/RPD from single-number spam)
             if ($phone !== '' && ! WaRateLimiter::allowAi($phone)) {
-                $regionFallback = $profile->full_region_name ?? 'Kecamatan Besuk';
+                $regionFallback = $profile->full_region_name ?: 'Kecamatan';
 
                 return [
                     'success' => true,
@@ -80,7 +80,7 @@ class AiHandler
                 }
             }
 
-            $regionName = $profile->full_region_name ?? ucwords($profile->region_name ?? 'Kecamatan Besuk');
+            $regionName = $profile->full_region_name ?: ucwords((string) ($profile->region_name ?? 'Kecamatan'));
             $regionShort = trim(preg_replace('/^kecamatan\s+/i', '', $regionName)) ?: $regionName;
             $regionUpper = strtoupper($regionName);
             $officeAddress = $profile->address ?: "Kantor {$regionName}";
@@ -186,7 +186,8 @@ class AiHandler
             $systemPrompt .= '  • PRODUK/UMKM (barang fisik: makanan, kuliner, kerupuk, madu, kue, hasil tani, pakaian, kerajinan, oleh-oleh) → cari di '.$this->getPublicUrl().'/ekonomi?tab=produk | daftar promosi ketik DAFTAR PROMOSI (atau '.$this->getPublicUrl()."/umkm-rakyat/daftar).\n";
             $systemPrompt .= "  • JASA & TENAGA AHLI (keahlian/tenaga: tukang bangunan/kayu/las, servis AC/elektronik/montir, ojek/sopir, pijat, jahit, laundry, ART, buruh tani/harian) → cari ketik 'jasa <jenis> desa <nama>' atau ".$this->getPublicUrl().'/ekonomi?tab=jasa | daftar jasa ketik DAFTAR JASA (atau '.$this->getPublicUrl()."/ekonomi/daftar).\n";
             $systemPrompt .= '- Jika pelaku usaha/warga INGIN MEMPROMOSIKAN atau MENDAFTARKAN produk/usahanya: Jelaskan bahwa bisa LANGSUNG daftar lewat chat WhatsApp ini tanpa buka website dengan mengetik DAFTAR PROMOSI (4 langkah singkat + kirim foto produk), atau melalui formulir web di: '.$this->getPublicUrl()."/umkm-rakyat/daftar\n";
-            $systemPrompt .= "- Jika penyedia jasa (tukang, ojek, servis, ART, harian) INGIN MENDAFTARKAN jasanya: Arahkan ketik DAFTAR JASA langsung di chat WA ini (4 langkah singkat, diverifikasi Desa/Kecamatan). Jika warga mencari jasa tertentu, sarankan ketik jasa <jenis> desa <nama> (contoh: jasa tukang desa bago).\n";
+            $sampleDesaLower = mb_strtolower($profile->sampleDesaNames(1)[0] ?? 'sukamaju');
+            $systemPrompt .= "- Jika penyedia jasa (tukang, ojek, servis, ART, harian) INGIN MENDAFTARKAN jasanya: Arahkan ketik DAFTAR JASA langsung di chat WA ini (4 langkah singkat, diverifikasi Desa/Kecamatan). Jika warga mencari jasa tertentu, sarankan ketik jasa <jenis> desa <nama> (contoh: jasa tukang desa {$sampleDesaLower}).\n";
             $systemPrompt .= "- SOP RESMI ADMINDUK DISDUKCAPIL KAB. PROBOLINGGO (GODiGi — https://godigital-disdukcapil.probolinggokab.go.id ):\n";
             $systemPrompt .= "  1. Pengurusan KTP-el dan Kartu Keluarga (KK) TIDAK memerlukan Surat Pengantar RT/RW dan KK TIDAK memerlukan Foto 3x4.\n";
             $systemPrompt .= "  2. Semua berkas unggahan Adminduk wajib berupa foto/scan dokumen ASLI yang jelas dengan ukuran maksimal 2MB.\n";
@@ -388,7 +389,7 @@ class AiHandler
                 $history = [];
             }
 
-            $regionName = $profile->full_region_name ?? ucwords($profile->region_name ?? 'Kecamatan Besuk');
+            $regionName = $profile->full_region_name ?: ucwords((string) ($profile->region_name ?? 'Kecamatan'));
             $regionShort = trim(preg_replace('/^kecamatan\s+/i', '', $regionName)) ?: $regionName;
             $regionUpper = strtoupper($regionName);
             $officeAddress = $profile->address ?: "Kantor {$regionName}";

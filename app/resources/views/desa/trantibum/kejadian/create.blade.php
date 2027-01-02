@@ -60,12 +60,12 @@
                                             <div class="form-group mb-3">
                                                 <label class="form-label">Deskripsi Lokasi</label>
                                                 <textarea name="lokasi_deskripsi" class="form-control" rows="2"
-                                                    placeholder="Contoh: Desa Sindetlami, Dusun Krajan RT 01 RW 02"></textarea>
+                                                    placeholder="Contoh: Desa {{ appProfile()->sampleDesaNames(1)[0] ?? 'Sukamaju' }}, Dusun Krajan RT 01 RW 02"></textarea>
                                             </div>
                                             <div class="form-group mb-0">
                                                 <label class="form-label">Koordinat (Opsional)</label>
                                                 <input type="text" name="lokasi_koordinat" class="form-control"
-                                                    placeholder="Contoh: -7.788034, 113.492597">
+                                                    placeholder="Contoh: {{ number_format(appProfile()->getResolvedMapLatitude(), 6, '.', '') }}, {{ number_format(appProfile()->getResolvedMapLongitude(), 6, '.', '') }}">
                                                 <small class="text-muted">Format: Latitude, Longitude</small>
                                             </div>
                                         </div>

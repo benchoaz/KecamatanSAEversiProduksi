@@ -272,7 +272,7 @@ class JasaRegistrationBotHandler
             return [
                 'success' => true,
                 'intent' => 'jasa_reg_blocked',
-                'reply' => 'Maaf, teks yang dikirim mengandung kata yang tidak diizinkan dalam direktori layanan resmi Kecamatan Besuk. Pendaftaran dibatalkan.',
+                'reply' => 'Maaf, teks yang dikirim mengandung kata yang tidak diizinkan dalam direktori layanan resmi '.(appProfile()->full_region_name ?: 'Kecamatan').'. Pendaftaran dibatalkan.',
                 'state_update' => null,
             ];
         }
@@ -356,7 +356,7 @@ class JasaRegistrationBotHandler
                             return [
                                 'success' => true,
                                 'intent' => 'jasa_reg_blocked',
-                                'reply' => 'Maaf, jenis jasa tersebut melanggar ketentuan direktori layanan resmi Pemerintah Kecamatan Besuk. Pendaftaran dibatalkan.',
+                                'reply' => 'Maaf, jenis jasa tersebut melanggar ketentuan direktori layanan resmi Pemerintah '.(appProfile()->full_region_name ?: 'Kecamatan').'. Pendaftaran dibatalkan.',
                                 'state_update' => null,
                             ];
                         }
@@ -432,10 +432,14 @@ class JasaRegistrationBotHandler
             $existingTemp['pending_display_name'] = Str::limit($displayName, 100, '');
             $session->updateState(self::STATE_NAMA_DESA, $existingTemp);
 
+            $samples = appProfile()->sampleDesaNames(2);
+            $sampleA = $samples[0] ?? 'Sukamaju';
+            $sampleB = $samples[1] ?? 'Mekarjaya';
+
             return [
                 'success' => true,
                 'intent' => 'jasa_reg_desa_retry',
-                'reply' => "Nama *{$displayName}* sudah kami simpan. Sekarang cukup balas *nama desanya saja* (contoh: _Bago_ atau _Desa Besuk Agung_).\n\n".
+                'reply' => "Nama *{$displayName}* sudah kami simpan. Sekarang cukup balas *nama desanya saja* (contoh: _{$sampleA}_ atau _Desa {$sampleB}_).\n\n".
                     '_Atau kirim ulang keduanya dengan format: '.$displayName.' - Nama Desa._',
                 'state_update' => self::STATE_NAMA_DESA,
             ];
@@ -534,7 +538,7 @@ class JasaRegistrationBotHandler
             return [
                 'success' => true,
                 'intent' => 'jasa_reg_blocked',
-                'reply' => 'Maaf, jenis jasa tersebut melanggar ketentuan direktori layanan resmi Pemerintah Kecamatan Besuk. Pendaftaran dibatalkan.',
+                'reply' => 'Maaf, jenis jasa tersebut melanggar ketentuan direktori layanan resmi Pemerintah '.(appProfile()->full_region_name ?: 'Kecamatan').'. Pendaftaran dibatalkan.',
                 'state_update' => null,
             ];
         }
@@ -618,7 +622,7 @@ class JasaRegistrationBotHandler
             return [
                 'success' => true,
                 'intent' => 'jasa_reg_blocked',
-                'reply' => 'Maaf, jenis jasa tersebut melanggar ketentuan direktori layanan resmi Pemerintah Kecamatan Besuk. Pendaftaran dibatalkan.',
+                'reply' => 'Maaf, jenis jasa tersebut melanggar ketentuan direktori layanan resmi Pemerintah '.(appProfile()->full_region_name ?: 'Kecamatan').'. Pendaftaran dibatalkan.',
                 'state_update' => null,
             ];
         }
@@ -819,7 +823,7 @@ class JasaRegistrationBotHandler
         }
 
         $temp = $session->temp_data ?? [];
-        $serviceArea = (string) ($temp['service_area'] ?? 'Besuk');
+        $serviceArea = (string) ($temp['service_area'] ?? appProfile()->short_region_name);
         $displayName = (string) ($temp['display_name'] ?? 'Penyedia Jasa');
         $jobTitle = (string) ($temp['job_title'] ?? 'Jasa Umum');
         $jobCategory = (string) ($temp['job_category'] ?? 'Lainnya');

@@ -72,7 +72,7 @@ class OpenDataController extends Controller
     private function envelope(mixed $data, ?array $pagination = null, array $extraMeta = []): JsonResponse
     {
         $meta = array_merge([
-            'source' => 'BesukSAE - '.$this->regionName(),
+            'source' => (appProfile()->app_name ?: 'Kecamatan SAE').' - '.$this->regionName(),
             'version' => '1.0',
             'standard' => 'SPBE / Satu Data Indonesia (JSON)',
             'timestamp' => now()->toIso8601String(),
@@ -205,7 +205,8 @@ class OpenDataController extends Controller
                 return "<item><title>{$title}</title><link>{$link}</link><guid isPermaLink=\"true\">{$link}</guid><category>{$category}</category><pubDate>{$pubDate}</pubDate><description>{$desc}</description></item>";
             })->implode("\n");
 
-            $channelTitle = htmlspecialchars("Berita Resmi {$region} (BesukSAE)", ENT_XML1, 'UTF-8');
+            $appName = appProfile()->app_name ?: 'Kecamatan SAE';
+            $channelTitle = htmlspecialchars("Berita Resmi {$region} ({$appName})", ENT_XML1, 'UTF-8');
             $channelLink = htmlspecialchars($baseUrl, ENT_XML1, 'UTF-8');
             $channelDesc = htmlspecialchars("Feed berita dan pengumuman resmi {$region}.", ENT_XML1, 'UTF-8');
             $lastBuild = now()->toRssString();

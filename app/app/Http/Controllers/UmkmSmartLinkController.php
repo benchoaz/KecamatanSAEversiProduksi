@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Umkm;
 use App\Models\UmkmBlastCampaign;
 use App\Models\UmkmBlastClick;
+use App\Models\UmkmProduct;
 use Illuminate\Http\Request;
 
 class UmkmSmartLinkController extends Controller
@@ -23,7 +24,7 @@ class UmkmSmartLinkController extends Controller
         $campaign = $campaignId ? UmkmBlastCampaign::with('product')->where('umkm_id', $umkm->id)->find($campaignId) : null;
         $source = $this->normalizeSource((string) $request->query('src', 'direct'));
 
-        $region = appProfile()?->full_region_name ?? 'Kecamatan Besuk';
+        $region = appProfile()->full_region_name ?: 'Kecamatan';
         $product = $campaign?->product ?? $umkm->products->first();
         $isWithdrawn = $this->isPromotionUnavailable($umkm, $campaign, $product);
 
@@ -107,14 +108,14 @@ class UmkmSmartLinkController extends Controller
                 ->with('error', 'Nomor WhatsApp penjual belum tersedia.');
         }
 
-        $region = appProfile()?->full_region_name ?? 'Kecamatan Besuk';
+        $region = appProfile()->full_region_name ?: 'Kecamatan';
         $itemLabel = $campaign?->product?->nama_produk ?? $umkm->jenis_usaha;
         $msg = "Halo {$umkm->nama_usaha}, saya melihat promosi *{$itemLabel}* dari {$region}. Apakah masih tersedia?";
 
         return redirect()->away('https://wa.me/'.$digits.'?text='.urlencode($msg));
     }
 
-    protected function isPromotionUnavailable(Umkm $umkm, ?UmkmBlastCampaign $campaign, ?\App\Models\UmkmProduct $product): bool
+    protected function isPromotionUnavailable(Umkm $umkm, ?UmkmBlastCampaign $campaign, ?UmkmProduct $product): bool
     {
         if (! in_array($umkm->status, [Umkm::STATUS_AKTIF, Umkm::STATUS_PENDING], true)) {
             return true;

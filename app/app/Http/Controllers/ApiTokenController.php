@@ -242,7 +242,7 @@ class ApiTokenController extends Controller
                 'privacy_note' => 'Informasi publik terbuka (Standar Satu Data Indonesia).',
                 'sample_json' => json_encode([
                     'success' => true,
-                    'meta' => ['source' => 'BesukSAE', 'version' => '1.0', 'standard' => 'SPBE / Satu Data Indonesia (JSON)'],
+                    'meta' => ['source' => appProfile()->app_name ?: 'Kecamatan SAE', 'version' => '1.0', 'standard' => 'SPBE / Satu Data Indonesia (JSON)'],
                     'data' => [[
                         'id' => 1,
                         'judul' => 'Jadwal Pelayanan Keliling Bulan Ini',
@@ -266,7 +266,7 @@ class ApiTokenController extends Controller
                 'privacy_note' => 'Informasi publik murni, tanpa data pribadi.',
                 'sample_json' => json_encode([
                     'success' => true,
-                    'meta' => ['source' => 'BesukSAE', 'version' => '1.0'],
+                    'meta' => ['source' => appProfile()->app_name ?: 'Kecamatan SAE', 'version' => '1.0'],
                     'data' => [[
                         'nama_layanan' => 'Surat Pengantar KTP & KK',
                         'estimasi_waktu' => '1 Hari Kerja',
@@ -287,12 +287,12 @@ class ApiTokenController extends Controller
                 'privacy_note' => 'Nomor WA disamarkan (UU PDP) tanpa tautan wa.me mentah. Hanya menampilkan data terverifikasi.',
                 'sample_json' => json_encode([
                     'success' => true,
-                    'meta' => ['source' => 'BesukSAE', 'version' => '1.0'],
+                    'meta' => ['source' => appProfile()->app_name ?: 'Kecamatan SAE', 'version' => '1.0'],
                     'data' => [[
                         'jenis' => 'umkm',
-                        'nama_usaha' => 'Kopi Robusta Besuk',
+                        'nama_usaha' => 'Kopi Robusta '.appProfile()->short_region_name,
                         'produk_jasa' => 'Kopi Bubuk 250g',
-                        'alamat' => 'Desa Besuk Kidul',
+                        'alamat' => 'Desa '.(appProfile()->sampleDesaNames(1)[0] ?? 'Sukamaju'),
                         'kontak_wa_masked' => '0812xxxx890',
                         'tautan_portal' => $baseUrl.'/umkm',
                     ]],
@@ -310,11 +310,11 @@ class ApiTokenController extends Controller
                 'privacy_note' => 'Kontak disamarkan otomatis; bebas data pribadi perangkat desa.',
                 'sample_json' => json_encode([
                     'success' => true,
-                    'meta' => ['source' => 'BesukSAE', 'version' => '1.0'],
+                    'meta' => ['source' => appProfile()->app_name ?: 'Kecamatan SAE', 'version' => '1.0'],
                     'data' => [[
                         'judul' => 'Admin Toko & Gudang',
                         'kategori' => 'Administrasi',
-                        'lokasi' => 'Desa Besuk Agung',
+                        'lokasi' => 'Desa '.(appProfile()->sampleDesaNames(2)[1] ?? appProfile()->sampleDesaNames(1)[0] ?? 'Mekarjaya'),
                         'waktu_kerja' => 'Penuh Waktu',
                     ]],
                 ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
@@ -331,7 +331,7 @@ class ApiTokenController extends Controller
                 'privacy_note' => 'Hanya angka agregat. Tidak mengandung NIK, nama, atau nomor HP warga.',
                 'sample_json' => json_encode([
                     'success' => true,
-                    'meta' => ['source' => 'BesukSAE', 'privacy' => 'Agregat Non-PII (UU PDP)', 'periode' => '2026'],
+                    'meta' => ['source' => appProfile()->app_name ?: 'Kecamatan SAE', 'privacy' => 'Agregat Non-PII (UU PDP)', 'periode' => (string) date('Y')],
                     'data' => [
                         'ringkasan' => [
                             'total' => 148,

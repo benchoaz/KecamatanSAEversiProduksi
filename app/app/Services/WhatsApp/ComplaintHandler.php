@@ -5,6 +5,7 @@ namespace App\Services\WhatsApp;
 use App\Models\PublicService;
 use App\Models\PublicServiceAttachment;
 use App\Models\WhatsappSession;
+use App\Services\ApplicationProfileService;
 use App\Services\Wilayah\DesaMatcherService;
 use App\Traits\HasWhatsAppNotifications;
 use Illuminate\Support\Facades\Log;
@@ -264,7 +265,7 @@ class ComplaintHandler
             'intent' => 'complaint_name_received',
             'reply' => ($isAnon ? "Baik, identitas Anda akan kami *rahasiakan (ANONIM)*.\n\n" : "Terima kasih Bapak/Ibu *{$messageTrim}*.\n\n").
                 "Langkah 2/3: Kejadian/aduan ini berada di *Desa mana*?\n".
-                "Ketik nama desanya (contoh: *Bago*, *Besuk Agung*, *Sindet Lami*), atau ketik *LEWATI* jika umum/luar desa.\n\n".
+                'Ketik nama desanya (contoh: '.implode(', ', array_map(fn ($d) => "*{$d}*", appProfile()->sampleDesaNames(3)))."), atau ketik *LEWATI* jika umum/luar desa.\n\n".
                 '_(Ketik BATAL untuk membatalkan)_',
             'state_update' => self::STATE_DESA,
         ];
@@ -298,7 +299,7 @@ class ComplaintHandler
             return [
                 'success' => true,
                 'intent' => 'complaint_desa_retry',
-                'reply' => "Mohon ketik *nama desanya* (contoh: *Bago*, *Besuk Agung*), atau ketik *LEWATI* jika umum/luar desa.\n\n_(Ketik BATAL untuk membatalkan)_",
+                'reply' => 'Mohon ketik *nama desanya* (contoh: '.implode(', ', array_map(fn ($d) => "*{$d}*", appProfile()->sampleDesaNames(2)))."), atau ketik *LEWATI* jika umum/luar desa.\n\n_(Ketik BATAL untuk membatalkan)_",
                 'state_update' => self::STATE_DESA,
             ];
         }
@@ -677,7 +678,7 @@ class ComplaintHandler
             Log::warning('[ComplaintHandler] Gagal kirim notifikasi operator: '.$e->getMessage());
         }
 
-        $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+        $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
         $trackUrl = $baseUrl.'/layanan?q='.$service->tracking_code;
 
         if ($service->is_sensitive) {

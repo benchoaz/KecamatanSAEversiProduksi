@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AiMemory;
 use App\Models\AppProfile;
 use App\Models\Berita;
+use App\Models\Desa;
 use App\Models\JobVacancy;
 use App\Models\PublicService;
 use App\Models\Umkm;
@@ -36,16 +37,17 @@ class AiAssistantController extends Controller
             }
 
             // 2. Get Statistics (Aggregated from 17 Villages)
-            $desas = \App\Models\Desa::all();
+            $desas = Desa::all();
 
             $totalPenduduk = $desas->sum('jumlah_penduduk');
             $totalLaki = $desas->sum('jumlah_laki_laki');
             $totalPerempuan = $desas->sum('jumlah_perempuan');
             $totalKK = $desas->sum('jumlah_kk');
+            $villageCount = $desas->count();
             $villageNames = $desas->pluck('nama_desa')->join(', ');
 
-            $statsText = "STATISTIK WILAYAH (AGREGAT 17 DESA):\n";
-            $statsText .= "- Daftar 17 Desa: {$villageNames}\n";
+            $statsText = "STATISTIK WILAYAH (AGREGAT {$villageCount} DESA):\n";
+            $statsText .= "- Daftar {$villageCount} Desa: {$villageNames}\n";
             $statsText .= "- Total Penduduk: {$totalPenduduk} jiwa ({$totalLaki} Laki-laki, {$totalPerempuan} Perempuan)\n";
             $statsText .= "- Total Kepala Keluarga (KK): {$totalKK}\n";
 
@@ -79,7 +81,7 @@ class AiAssistantController extends Controller
             return response()->json(['reply' => 'Pesan kosong.'], 400);
         }
 
-        $profile = AppProfile::first();
+        $profile = appProfile();
         if (! $profile) {
             return response()->json(['reply' => 'Sistem belum dikonfigurasi.']);
         }
@@ -114,8 +116,9 @@ class AiAssistantController extends Controller
         $systemPrompt .= "- Wilayah Anda: {$regionName}\n";
         $systemPrompt .= "- Waktu Sekarang: {$timeNow} WIB (PENTING: Gunakan waktu ini sebagai satu-satunya acuan waktu saat ini)\n\n";
 
+        $regionShort = $profile->short_region_name;
         $systemPrompt .= "ATURAN MUTLAK:\n";
-        $systemPrompt .= "- DILARANG KERAS menyebut nama 'Besuk' dengan huruf kecil. Selalu gunakan 'Besuk'.\n";
+        $systemPrompt .= "- Selalu tulis nama wilayah '{$regionShort}' dengan huruf kapital awal yang benar ('{$regionShort}').\n";
         $systemPrompt .= "- Anda adalah asisten virtual resmi yang sangat ramah, hangat, dan penuh empati dari {$regionName}.\n\n";
 
         $systemPrompt .= "⏰ LOGIKA SALAM (WAJIB IKUTI):\n";
@@ -197,7 +200,7 @@ class AiAssistantController extends Controller
         if (empty($apiKey)) {
             throw new \Exception('API Key kosong.');
         }
-        $profile = \App\Models\AppProfile::first();
+        $profile = AppProfile::first();
         $baseUrl = $profile ? $profile->getGeminiBaseUrl() : 'https://generativelanguage.googleapis.com';
         $url = rtrim($baseUrl, '/').'/v1beta/models/gemini-2.5-flash:generateContent';
         $response = Http::timeout(15)

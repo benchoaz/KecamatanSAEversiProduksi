@@ -100,7 +100,8 @@ class UmkmHashtagService
         $category = app(UmkmPromptGeneratorService::class)->detectCategory($umkm, $product);
         $productLabel = trim((string) ($product?->nama_produk ?: $umkm->nama_usaha ?: 'produk lokal'));
 
-        $seoPhrase = "{$productLabel} asli Desa {$desaName}, Kecamatan {$region}, Kabupaten Probolinggo";
+        $parentRegion = appProfile()->parent_region_name;
+        $seoPhrase = "{$productLabel} asli Desa {$desaName}, Kecamatan {$region}, {$parentRegion}";
         $ctaSaveShare = "Simpan postingan ini untuk referensi belanja, atau bagikan ke keluarga dan tetangga yang sedang mencari {$productLabel}.";
 
         if ($limit === 0) {

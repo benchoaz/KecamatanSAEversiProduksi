@@ -1049,7 +1049,7 @@ class AiManagerRouter
             return [
                 'success' => false,
                 'intent' => 'ai_manager_loket_usage',
-                'reply' => "Format: *#loket <layanan> | <nama> | <desa> | [no_wa] | [selesai]*\nContoh: #loket nikah | Budi Santoso | Alastengah | 081234567890",
+                'reply' => "Format: *#loket <layanan> | <nama> | <desa> | [no_wa] | [selesai]*\nContoh: #loket nikah | Budi Santoso | ".(appProfile()->sampleDesaNames(1)[0] ?? 'Sukamaju').' | 081234567890',
                 'state_update' => null,
             ];
         }

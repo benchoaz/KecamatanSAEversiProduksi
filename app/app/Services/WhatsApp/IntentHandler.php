@@ -4,6 +4,7 @@ namespace App\Services\WhatsApp;
 
 use App\Models\AiMemory;
 use App\Models\WhatsappSession;
+use App\Services\ApplicationProfileService;
 use App\Services\FaqSearchService;
 
 class IntentHandler
@@ -587,7 +588,7 @@ class IntentHandler
 
     protected function getMainMenu(?string $phone = null): array
     {
-        $regionTitle = strtoupper(appProfile()->full_region_name ?? 'KECAMATAN BESUK');
+        $regionTitle = strtoupper(appProfile()->full_region_name ?: 'KECAMATAN');
         $activeMapping = $this->getActiveMenuMapping();
 
         return [
@@ -623,13 +624,13 @@ class IntentHandler
             return rtrim($profile->public_url, '/');
         }
 
-        return rtrim((string) (config('services.app_defaults.public_base_url') ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+        return rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
     }
 
     protected function handleHumanHandoffResponse(): array
     {
         $profile = appProfile();
-        $regionName = $profile->full_region_name ?: 'Kecamatan Besuk';
+        $regionName = $profile->full_region_name ?: 'Kecamatan';
         $address = $profile->address ?: "Kantor {$regionName}";
         $officePhone = $profile->phone ?: '-';
         $monThu = $profile->office_hours_mon_thu ?: '07.30 - 16.00 WIB';

@@ -51,7 +51,7 @@ class PemerintahanController extends Controller
             'F' => ['title' => 'Administrasi Inventaris', 'icon' => 'fa-boxes-stacked', 'route' => 'kecamatan.pemerintahan.detail.inventaris.index', 'desc' => 'Pendataan status administrasi aset barang & tanah milik desa.'],
             'G' => ['title' => 'Arsip Dokumen Perencanaan', 'icon' => 'fa-folder-open', 'route' => 'kecamatan.pemerintahan.detail.dokumen.index', 'desc' => 'Penyimpanan referensi dokumen RPJMDes & RKPDes (Tanpa APBDes).'],
             'H' => ['title' => 'Inventaris Peraturan Desa', 'icon' => 'fa-gavel', 'route' => 'kecamatan.pemerintahan.detail.peraturan.index', 'desc' => 'Daftar produk hukum & peraturan desa yang telah ditetapkan.'],
-            'I' => ['title' => 'Rekapitulasi Siltap 17 Desa', 'icon' => 'fa-file-invoice-dollar', 'route' => 'kecamatan.pemerintahan.detail.rekap-siltap.index', 'desc' => 'Konsolidasi data gaji perangkat desa & generate Surat Pengantar Camat.'],
+            'I' => ['title' => 'Rekapitulasi Siltap '.(appProfile()->desaCount() > 0 ? appProfile()->desaCount().' Desa' : 'Seluruh Desa'), 'icon' => 'fa-file-invoice-dollar', 'route' => 'kecamatan.pemerintahan.detail.rekap-siltap.index', 'desc' => 'Konsolidasi data gaji perangkat desa & generate Surat Pengantar Camat.'],
         ];
 
         $healthMetrics = $desa_id ? $this->calculateHealth($desa_id) : null;

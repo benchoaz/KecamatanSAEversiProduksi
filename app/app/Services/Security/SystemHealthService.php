@@ -115,8 +115,9 @@ class SystemHealthService
         $openaiUsage = (int) ($ai['openai_daily_wa'] ?? 0);
         $openaiLimit = (int) ($ai['openai_daily_limit'] ?? 40);
 
+        $appUpper = strtoupper((string) (appProfile()->app_name ?: 'KECAMATAN SAE'));
         $lines = [
-            '*KESEHATAN SERVER & GOWA BESUKSAE*',
+            "*KESEHATAN SERVER & GOWA {$appUpper}*",
             "Waktu Cek: {$data['checked_at']} — Status Umum: *{$overall}*",
             '',
             '*1. Kapasitas VPS*',
@@ -169,8 +170,10 @@ class SystemHealthService
         }
         $envStatus = empty($envNotes) ? 'Sehat (tidak ada temuan)' : implode('; ', $envNotes);
 
+        $appUpper = strtoupper((string) (appProfile()->app_name ?: 'KECAMATAN SAE'));
+
         return implode("\n", [
-            '*LAPORAN KEAMANAN BESUKSAE (24 JAM)*',
+            "*LAPORAN KEAMANAN {$appUpper} (24 JAM)*",
             'Waktu Cek: '.now('Asia/Jakarta')->format('d/m/Y H:i').' WIB',
             '',
             '• Mode Darurat Publik: '.($sec['public_lockdown'] ? '*AKTIF*' : 'OFF'),

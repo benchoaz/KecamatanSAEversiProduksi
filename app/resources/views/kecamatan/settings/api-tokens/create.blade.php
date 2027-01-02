@@ -93,7 +93,7 @@
                                 </label>
                                 <input type="text" class="form-control @error('name') is-invalid @enderror"
                                     id="name" name="name" value="{{ old('name') }}"
-                                    placeholder="Contoh: Website Desa Besuk Kidul" required>
+                                    placeholder="Contoh: Website Desa {{ appProfile()->sampleDesaNames(1)[0] ?? 'Sukamaju' }}" required>
                                 @error('name')
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror

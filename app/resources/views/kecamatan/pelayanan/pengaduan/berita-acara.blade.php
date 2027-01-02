@@ -35,7 +35,9 @@
 <body>
     @php
         $profile = appProfile();
-        $regionUpper = strtoupper($profile->full_region_name ?? 'KECAMATAN BESUK');
+        $regionFull = $profile->full_region_name ?: 'Kecamatan';
+        $regionUpper = strtoupper($regionFull);
+        $parentRegion = $profile->parent_region_name;
         $hideReporter = in_array($pengaduan->privacy_type, ['anonim', 'rahasia'], true) || $pengaduan->is_sensitive;
     @endphp
     <div class="toolbar">
@@ -45,9 +47,9 @@
 
     <div class="sheet">
         <div class="kop">
-            <h1>Pemerintah Kabupaten Probolinggo</h1>
+            <h1>Pemerintah {{ $parentRegion }}</h1>
             <h2>{{ $regionUpper }}</h2>
-            <p>{{ $profile->address ?? 'Kantor Kecamatan Besuk' }} · Telp: {{ $profile->phone ?? '-' }}</p>
+            <p>{{ $profile->address ?: 'Kantor '.$regionFull }} · Telp: {{ $profile->phone ?? '-' }}</p>
         </div>
 
         <div class="doc-title">

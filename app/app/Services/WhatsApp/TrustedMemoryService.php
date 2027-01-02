@@ -3,6 +3,7 @@
 namespace App\Services\WhatsApp;
 
 use App\Models\AiGlobalMemory;
+use App\Models\AiMemory;
 use App\Models\AiTrustedNumber;
 use App\Models\AppProfile;
 use Carbon\Carbon;
@@ -380,7 +381,7 @@ class TrustedMemoryService
     public function clearConversationHistory(): int
     {
         try {
-            return \App\Models\AiMemory::query()->whereNotNull('context')->update(['context' => null]);
+            return AiMemory::query()->whereNotNull('context')->update(['context' => null]);
         } catch (\Throwable $e) {
             Log::warning('[TrustedMemory] Gagal mengosongkan riwayat percakapan: '.$e->getMessage());
 
@@ -484,8 +485,9 @@ class TrustedMemoryService
             $activeList = "(belum ada memori aktif)\n";
         }
 
+        $regionFull = appProfile()->full_region_name ?: 'Kecamatan';
         $prompt = <<<PROMPT
-Anda adalah parser perintah admin untuk Bot WhatsApp Kecamatan Besuk.
+Anda adalah parser perintah admin untuk Bot WhatsApp {$regionFull}.
 Waktu server saat ini (WIB): {$nowStr}
 
 Daftar memori aktif saat ini:

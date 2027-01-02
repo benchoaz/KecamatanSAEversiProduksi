@@ -15,7 +15,7 @@ class UmkmHandler
     public function browseFeatured(): array
     {
         $baseUrl = $this->getPublicUrl();
-        $region = appProfile()?->full_region_name ?? 'Kecamatan Besuk';
+        $region = appProfile()?->full_region_name ?: 'Kecamatan';
 
         $umkms = Umkm::with(['products' => fn ($q) => $q->where('is_available', true)->limit(3)])
             ->where('status', Umkm::STATUS_AKTIF)
@@ -56,7 +56,8 @@ class UmkmHandler
         }
 
         $msg .= "━━━━━━━━━━━━━━━━━\n";
-        $msg .= "🔎 *Cari usaha atau desa lain:*\nKetik nama produk/usaha (contoh: *madu*, *bakso*, *kerupuk*) atau nama desa (contoh: *desa bago*).\n\n";
+        $sampleDesa = mb_strtolower(appProfile()->sampleDesaNames(1)[0] ?? 'sukamaju');
+        $msg .= "🔎 *Cari usaha atau desa lain:*\nKetik nama produk/usaha (contoh: *madu*, *bakso*, *kerupuk*) atau nama desa (contoh: *desa {$sampleDesa}*).\n\n";
         $msg .= "🌐 Direktori Promosi: {$baseUrl}/ekonomi?tab=produk\n";
         $msg .= "➕ _Punya usaha/produk lokal? Ketik *DAFTAR PROMOSI* (atau *MENU* → *5*) untuk dibantu promosi gratis di FB, IG & TikTok resmi {$region}._\n";
         $msg .= '_Ketik MENU atau 0 untuk kembali._';
@@ -143,7 +144,7 @@ class UmkmHandler
                         $parsed['outside_desa'],
                         'UMKM',
                         $this->getPublicUrl().'/ekonomi?tab=produk',
-                        'madu, bakso, kerupuk, atau desa bago'
+                        'madu, bakso, kerupuk, atau desa '.mb_strtolower(appProfile()->sampleDesaNames(1)[0] ?? 'sukamaju')
                     ),
                     'state_update' => 'WAITING_UMKM_SEARCH',
                 ];
@@ -154,7 +155,7 @@ class UmkmHandler
                 'intent' => 'umkm',
                 'not_found' => true,
                 'reply' => "😔 *Maaf*, belum ditemukan UMKM/produk dengan kata kunci \"*{$cleanQuery}*\".\n\n".
-                    "Silakan coba kata kunci lain (contoh: *madu*, *bakso*, *kerupuk*, atau *desa bago*).\n".
+                    'Silakan coba kata kunci lain (contoh: *madu*, *bakso*, *kerupuk*, atau *desa '.mb_strtolower(appProfile()->sampleDesaNames(1)[0] ?? 'sukamaju')."*).\n".
                     'Ketik *MENU* atau *0* untuk kembali.',
                 'state_update' => 'WAITING_UMKM_SEARCH',
             ];

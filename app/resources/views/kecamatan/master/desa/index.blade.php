@@ -16,7 +16,7 @@
                     @csrf
                     <button type="submit" class="btn btn-outline-success d-flex align-items-center gap-2">
                         <i class="fas fa-sync-alt"></i>
-                        <span>Sinkronkan Statistik 17 Desa</span>
+                        <span>Sinkronkan Statistik {{ ($stats['total'] ?? 0) > 0 ? $stats['total'].' Desa' : 'Seluruh Desa' }}</span>
                     </button>
                 </form>
                 <button type="button" class="btn btn-primary d-flex align-items-center gap-2" data-bs-toggle="modal"
@@ -224,7 +224,7 @@
                     <div class="modal-body p-4">
                         <div class="mb-3">
                             <label class="form-label fw-bold">Kode Desa (Kemendagri)</label>
-                            <input type="text" name="kode_desa" class="form-control" placeholder="Contoh: 35.13.13.2001"
+                            <input type="text" name="kode_desa" class="form-control" placeholder="Contoh: 35.xx.xx.2001"
                                 required>
                             <div class="form-text small">Kode desa dapat disesuaikan kembali jika terdapat kesalahan data.
                             </div>
@@ -242,7 +242,7 @@
                             </div>
                             <div class="col-6">
                                 <label class="form-label fw-bold">Kabupaten</label>
-                                <input type="text" name="kabupaten" class="form-control" value="Probolinggo" required>
+                                <input type="text" name="kabupaten" class="form-control" value="{{ appProfile()->short_parent_region_name }}" required>
                             </div>
                         </div>
                         <div class="mb-3">
@@ -253,7 +253,7 @@
                         <div class="mb-3">
                             <label class="form-label fw-bold text-primary">Domain TataDesa (Untuk Agregasi Berita)</label>
                             <input type="text" name="tatadesa_domain" class="form-control border-primary"
-                                placeholder="Contoh: alasnyiur.tatadesa.com">
+                                placeholder="Contoh: namadesa.tatadesa.com">
                             <div class="form-text small text-primary"><i class="fas fa-info-circle"></i> Jika diisi, berita dari website desa akan ditarik otomatis ke portal kecamatan.</div>
                         </div>
                         <input type="hidden" name="status" value="aktif">
@@ -283,7 +283,7 @@
                         <div class="mb-3">
                             <label class="form-label fw-bold">Kode Desa (Kemendagri)</label>
                             <input type="text" name="kode_desa" id="edit_kode_desa" class="form-control" required>
-                            <div class="form-text small">Gunakan kode resmi Kemendagri (contoh: 35.13.13.2001).
+                            <div class="form-text small">Gunakan kode resmi Kemendagri (contoh: 35.xx.xx.2001).
                             </div>
                         </div>
                         <div class="mb-3">
@@ -298,7 +298,7 @@
                         <div class="mb-3">
                             <label class="form-label fw-bold text-teal">Domain TataDesa (Untuk Agregasi Berita)</label>
                             <input type="text" name="tatadesa_domain" id="edit_tatadesa_domain" class="form-control border-teal"
-                                placeholder="Contoh: alasnyiur.tatadesa.com">
+                                placeholder="Contoh: namadesa.tatadesa.com">
                         </div>
                         <div class="mb-0">
                             <label class="form-label fw-bold">Status Referensi</label>

@@ -142,7 +142,7 @@
         @endif
 
         <div class="widget-footer">
-            <span>Sumber resmi: BesukSAE</span>
+            <span>Sumber resmi: {{ appProfile()->app_name ?: 'Kecamatan SAE' }}</span>
             <a href="{{ $moreUrl }}" target="_blank" rel="noopener noreferrer">Lihat selengkapnya &rarr;</a>
         </div>
     </div>

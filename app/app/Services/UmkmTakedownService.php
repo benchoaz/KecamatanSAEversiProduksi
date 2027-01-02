@@ -555,7 +555,7 @@ class UmkmTakedownService
                 ."Halo *{$umkm->nama_usaha}*,\n"
                 ."Promosi produk *{$campaign->title}* sudah ditarik sepenuhnya:\n"
                 ."• Tautan pesanan & tombol WhatsApp sudah nonaktif.\n"
-                ."• Postingan media sosial Kecamatan Besuk yang terkait telah diturunkan.\n\n"
+                .'• Postingan media sosial '.(appProfile()->full_region_name ?: 'Kecamatan')." yang terkait telah diturunkan.\n\n"
                 .'Jika suatu saat ingin mempromosikan produk lagi, cukup ketik *PROMOSI* di chat ini.';
 
             app(WhatsappService::class)->sendMessage((string) $umkm->no_wa, $msg);

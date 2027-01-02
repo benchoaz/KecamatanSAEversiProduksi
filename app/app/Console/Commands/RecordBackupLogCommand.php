@@ -115,7 +115,7 @@ class RecordBackupLogCommand extends Command
             $label = $log->status === BackupLog::STATUS_FAILED ? 'GAGAL' : 'PERINGATAN';
             $lines = [
                 "*[ALERT BACKUP DB — {$label}]*",
-                'Sistem: Kecamatan Besuk (BesukSAE)',
+                'Sistem: '.(appProfile()->full_region_name ?: 'Kecamatan').' ('.(appProfile()->app_name ?: 'Kecamatan SAE').')',
                 "Waktu: {$log->completed_at?->timezone('Asia/Jakarta')->format('d/m/Y H:i')} WIB",
                 "Pemicu: {$log->trigger_type}",
                 "Ukuran: {$log->formatted_size}",

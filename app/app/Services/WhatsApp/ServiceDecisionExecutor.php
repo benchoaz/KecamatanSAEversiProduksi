@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\WaComplaintMessageLink;
 use App\Models\WaDecisionMessageLink;
 use App\Models\WhatsappSession;
+use App\Services\ApplicationProfileService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -602,7 +603,7 @@ class ServiceDecisionExecutor
 
     protected function trackUrl(PublicService $service): string
     {
-        $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+        $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
 
         return "{$baseUrl}/layanan?q={$service->tracking_code}";
     }

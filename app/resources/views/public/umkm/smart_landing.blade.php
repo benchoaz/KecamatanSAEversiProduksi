@@ -59,7 +59,7 @@
                 <span class="badge rounded-pill" style="background:#e6f4f1;color:#0f5c4d;">
                     <i class="fas fa-check-circle me-1"></i>UMKM Terverifikasi {{ $region }}
                 </span>
-                <span class="small text-secondary"><i class="fas fa-map-marker-alt me-1"></i>Desa {{ $umkm->desa ?: 'Besuk' }}</span>
+                <span class="small text-secondary"><i class="fas fa-map-marker-alt me-1"></i>Desa {{ $umkm->desa ?: appProfile()->short_region_name }}</span>
             </div>
 
             <h1 class="h3 fw-bold mb-1">{{ $product?->nama_produk ?: $umkm->nama_usaha }}</h1>

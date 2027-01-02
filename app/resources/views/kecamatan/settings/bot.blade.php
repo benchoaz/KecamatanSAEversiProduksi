@@ -286,7 +286,7 @@
                                             <h6 class="mb-0 fw-bold text-slate-800">Broadcast &amp; Peringatan Dini Cuaca Ekstrem (BMKG)</h6>
                                             <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
                                                 <span class="badge rounded-pill" style="background:#e6f4f1;color:#0f5c4d;font-weight:600;">
-                                                    <i class="fas fa-map-marker-alt me-1"></i>Wilayah Pantau: Kec. {{ $targetRegion['kecamatan'] ?? 'Besuk' }}
+                                                    <i class="fas fa-map-marker-alt me-1"></i>Wilayah Pantau: Kec. {{ $targetRegion['kecamatan'] ?? $profile->short_region_name }}
                                                 </span>
                                                 <span class="text-slate-500 small">
                                                     Cek terakhir: {{ $settings->last_weather_alert_check ? $settings->last_weather_alert_check->timezone('Asia/Jakarta')->format('d M Y, H:i').' WIB' : 'Belum pernah' }}
@@ -309,22 +309,30 @@
                                 </div>
 
                                 <div class="row g-3 mb-4">
+                                    @php
+                                        $kecamatanLabel = $targetRegion['kecamatan'] ?? $profile->short_region_name;
+                                        $kabupatenLabel = $targetRegion['kabupaten'] ?? $profile->short_parent_region_name;
+                                        $firstPresetCode = array_key_first($adm4Presets) ?: '';
+                                        $activeAdm4 = old('bmkg_adm4_code', $profile->bmkg_adm4_code ?: $firstPresetCode);
+                                        $activeAdm4Desa = $adm4Presets[$activeAdm4] ?? ($adm4Presets[$firstPresetCode] ?? null);
+                                        $presetCount = count($adm4Presets);
+                                    @endphp
                                     <div class="col-md-6">
                                         <label class="form-label text-slate-700 fw-semibold small">Kode Wilayah BMKG (ADM4 Desa Acuan)</label>
                                         <input type="text"
                                             id="bmkg_adm4_code"
                                             name="bmkg_adm4_code"
                                             list="bmkg-adm4-presets"
-                                            value="{{ old('bmkg_adm4_code', $profile->bmkg_adm4_code ?? '35.13.13.2012') }}"
+                                            value="{{ $activeAdm4 }}"
                                             class="form-control bg-white border-slate-300 rounded-3"
-                                            placeholder="Contoh: 35.13.13.2012">
+                                            placeholder="{{ $firstPresetCode ? 'Contoh: '.$firstPresetCode : 'Contoh: 35.xx.xx.2001' }}">
                                         <datalist id="bmkg-adm4-presets">
                                             @foreach($adm4Presets as $code => $desaName)
-                                                <option value="{{ $code }}">{{ $desaName }} — Kec. Besuk</option>
+                                                <option value="{{ $code }}">{{ $desaName }} — Kec. {{ $kecamatanLabel }}</option>
                                             @endforeach
                                         </datalist>
                                         <div class="form-text text-slate-500 small">
-                                            Menentukan lokasi prakiraan cuaca real-time. Tersedia saran 17 desa Kec. Besuk (default <code>35.13.13.2012</code> — Sindetanyar).
+                                            Menentukan lokasi prakiraan cuaca real-time.@if($presetCount > 0) Tersedia saran {{ $presetCount }} desa Kec. {{ $kecamatanLabel }}@if($activeAdm4 && $activeAdm4Desa) (aktif: <code>{{ $activeAdm4 }}</code> — {{ $activeAdm4Desa }})@endif.@else Isi sesuai kode wilayah Kemendagri/BMKG (ADM4) desa acuan.@endif
                                         </div>
                                     </div>
 
@@ -332,10 +340,10 @@
                                         <label class="form-label text-slate-700 fw-semibold small">Cakupan Filter Wilayah Peringatan</label>
                                         <select name="weather_alert_scope" id="weather_alert_scope" class="form-select bg-white border-slate-300 rounded-3">
                                             <option value="kecamatan" {{ old('weather_alert_scope', $settings->weather_alert_scope ?? 'kecamatan') === 'kecamatan' ? 'selected' : '' }}>
-                                                Ketat — Khusus Kec. {{ $targetRegion['kecamatan'] ?? 'Besuk' }} (Direkomendasikan)
+                                                Ketat — Khusus Kec. {{ $kecamatanLabel }} (Direkomendasikan)
                                             </option>
                                             <option value="kabupaten" {{ old('weather_alert_scope', $settings->weather_alert_scope ?? 'kecamatan') === 'kabupaten' ? 'selected' : '' }}>
-                                                Luas — Seluruh Kab. {{ $targetRegion['kabupaten'] ?? 'Probolinggo' }}
+                                                Luas — Seluruh Kab. {{ $kabupatenLabel }}
                                             </option>
                                         </select>
                                         <div class="form-text text-slate-500 small">
@@ -378,7 +386,7 @@
                                         <div>
                                             <div class="fw-bold small text-slate-800"><i class="fas fa-house-damage me-1 text-danger"></i> Peringatan Gempa Bumi Dirasakan (BMKG TEWS)</div>
                                             <div class="text-slate-500" style="font-size:0.75rem;">
-                                                Menggunakan rumus jarak Haversine dari koordinat Kec. {{ $targetRegion['kecamatan'] ?? 'Besuk' }}.
+                                                Menggunakan rumus jarak Haversine dari koordinat Kec. {{ $targetRegion['kecamatan'] ?? $profile->short_region_name }}.
                                                 Cek terakhir: {{ $settings->last_earthquake_check ? $settings->last_earthquake_check->timezone('Asia/Jakarta')->format('d M Y, H:i').' WIB' : 'Belum pernah' }}
                                             </div>
                                         </div>
@@ -561,7 +569,7 @@
                                 <input type="text" name="public_url"
                                     value="{{ old('public_url', $profile->public_url) }}"
                                     class="form-control bg-white border-success border-opacity-25 rounded-3 @error('public_url') is-invalid @enderror"
-                                    placeholder="Contoh: https://kecamatanbesuk.my.id:8443">
+                                    placeholder="Contoh: https://portal.kecamatan-anda.web.id">
                                 @error('public_url')
                                     <div class="invalid-feedback">{{ $message }}</div>
                                 @enderror
@@ -707,33 +715,6 @@
                     </div>
                 </div>
 
-                {{-- Submenu Editor Modal --}}
-                <div class="modal fade" id="submenuModal" tabindex="-1" aria-labelledby="submenuModalLabel" aria-hidden="true">
-                    <div class="modal-dialog modal-lg modal-dialog-centered">
-                        <div class="modal-content border-0 shadow-lg rounded-4">
-                            <div class="modal-header border-light p-4">
-                                <h5 class="modal-title fw-bold" id="submenuModalLabel">Atur Sub-Menu</h5>
-                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                            </div>
-                            <div class="modal-body p-4 bg-slate-50">
-                                <p class="text-muted small mb-3">Tentukan pilihan yang muncul saat pengguna memilih menu ini di WhatsApp.</p>
-                                
-                                <div id="submenu-items-container">
-                                    {{-- Generated via JS --}}
-                                </div>
-
-                                <button type="button" onclick="addSubmenuRow()" class="btn btn-outline-success btn-sm w-100 mt-2 py-2 border-dashed">
-                                    <i class="fas fa-plus me-1"></i> Tambah Pilihan Baru
-                                </button>
-                            </div>
-                            <div class="modal-footer border-light p-3">
-                                <button type="button" class="btn btn-slate-200 text-slate-600 fw-bold px-4" data-bs-dismiss="modal">Batal</button>
-                                <button type="button" onclick="saveSubmenuChanges()" class="btn btn-success fw-bold px-4">Selesai & Simpan</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
         <!-- Preview Banner -->
         <div class="card border-0 shadow-sm rounded-4 mt-4">
             <div class="card-header bg-white py-3 px-4 border-bottom border-light">
@@ -787,6 +768,35 @@
     </div>
 @endsection
 
+@section('modal')
+    {{-- Submenu Editor Modal --}}
+    <div class="modal fade" id="submenuModal" tabindex="-1" aria-labelledby="submenuModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-light p-4">
+                    <h5 class="modal-title fw-bold" id="submenuModalLabel">Atur Sub-Menu</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-4 bg-slate-50">
+                    <p class="text-muted small mb-3">Tentukan pilihan yang muncul saat pengguna memilih menu ini di WhatsApp.</p>
+
+                    <div id="submenu-items-container">
+                        {{-- Generated via JS --}}
+                    </div>
+
+                    <button type="button" onclick="addSubmenuRow()" class="btn btn-outline-success btn-sm w-100 mt-2 py-2 border-dashed">
+                        <i class="fas fa-plus me-1"></i> Tambah Pilihan Baru
+                    </button>
+                </div>
+                <div class="modal-footer border-light p-3">
+                    <button type="button" class="btn btn-slate-200 text-slate-600 fw-bold px-4" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" onclick="saveSubmenuChanges()" class="btn btn-success fw-bold px-4">Selesai & Simpan</button>
+                </div>
+            </div>
+        </div>
+    </div>
+@endsection
+
 @push('scripts')
 <script>
 window.defaultBotMenu = window.defaultBotMenu || [
@@ -801,7 +811,7 @@ var defaultBotMenu = window.defaultBotMenu;
 var activeSubmenuInput = null;
 
 function updateBotPreview() {
-    const regionTitle = '{{ strtoupper($profile->full_region_name ?? 'KECAMATAN BESUK') }}';
+    const regionTitle = '{{ strtoupper($profile->full_region_name ?: 'KECAMATAN') }}';
     const rows = document.querySelectorAll('#bot-menu-container > .menu-item-row');
     let num = 1;
     let preview = `MENU LAYANAN ${regionTitle}\n\nSilakan pilih layanan (Ketik angka):\n\n`;

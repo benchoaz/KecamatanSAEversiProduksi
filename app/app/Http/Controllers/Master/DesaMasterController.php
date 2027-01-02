@@ -108,21 +108,24 @@ class DesaMasterController extends Controller
 
     public function syncDemografi()
     {
+        $desaCount = appProfile()->desaCount();
+        $desaLabel = $desaCount > 0 ? "{$desaCount} desa" : 'seluruh desa';
+
         $current = Cache::get('sync_desa_demografi_status');
         if (is_array($current) && ($current['state'] ?? '') === 'running') {
             return redirect()->route('kecamatan.master.desa.index')
-                ->with('success', 'Sinkronisasi statistik 17 desa sedang berjalan di latar belakang. Muat ulang halaman dalam 1 menit untuk melihat hasil terbaru.');
+                ->with('success', "Sinkronisasi statistik {$desaLabel} sedang berjalan di latar belakang. Muat ulang halaman dalam 1 menit untuk melihat hasil terbaru.");
         }
 
         Cache::put('sync_desa_demografi_status', [
             'state' => 'queued',
             'queued_at' => now()->toIso8601String(),
-            'message' => 'Sinkronisasi 17 desa masuk antrean latar belakang (diproses otomatis maksimal 1 menit).',
+            'message' => "Sinkronisasi {$desaLabel} masuk antrean latar belakang (diproses otomatis maksimal 1 menit).",
         ], 3600);
 
         SyncDesaDemografiJob::dispatch();
 
         return redirect()->route('kecamatan.master.desa.index')
-            ->with('success', 'Sinkronisasi statistik 17 desa dijadwalkan di latar belakang (anti-timeout). Muat ulang halaman 1–2 menit lagi untuk melihat hasil terbaru.');
+            ->with('success', "Sinkronisasi statistik {$desaLabel} dijadwalkan di latar belakang (anti-timeout). Muat ulang halaman 1–2 menit lagi untuk melihat hasil terbaru.");
     }
 }

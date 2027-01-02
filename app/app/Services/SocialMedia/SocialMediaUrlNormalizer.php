@@ -2,8 +2,8 @@
 
 namespace App\Services\SocialMedia;
 
-use App\Models\AppProfile;
 use App\Models\Berita;
+use App\Services\ApplicationProfileService;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
@@ -16,14 +16,14 @@ class SocialMediaUrlNormalizer
     {
         $raw = '';
         try {
-            $raw = trim((string) (AppProfile::first()?->public_url ?: config('app.url')));
+            $raw = trim((string) app(ApplicationProfileService::class)->getPublicUrl());
         } catch (\Throwable) {
-            $raw = trim((string) config('app.url'));
+            $raw = trim((string) config('app.url', ''));
         }
 
         $base = rtrim($raw, '/');
         if ($base === '' || $base === '/' || ! preg_match('#^https?://#i', $base)) {
-            $base = 'https://kecamatanbesuk.web.id';
+            $base = rtrim((string) (config('services.app_defaults.public_base_url') ?: config('app.url', '')), '/');
         }
 
         if (str_starts_with(strtolower($base), 'http://')
@@ -50,7 +50,8 @@ class SocialMediaUrlNormalizer
 
         if (preg_match('#^https?://#i', $trimmed)) {
             $host = strtolower((string) parse_url($trimmed, PHP_URL_HOST));
-            if (in_array($host, ['localhost', '127.0.0.1'], true)
+            if ($base !== ''
+                && in_array($host, ['localhost', '127.0.0.1'], true)
                 && ! str_contains(strtolower($base), 'localhost')
                 && ! str_contains($base, '127.0.0.1')) {
                 $path = (string) parse_url($trimmed, PHP_URL_PATH);
@@ -288,7 +289,9 @@ class SocialMediaUrlNormalizer
 
         try {
             $disk = Storage::disk('public');
-            $fallbackRel = 'social_jpg/default-berita-besuk.jpg';
+            $profile = appProfile();
+            $regionSlug = strtolower((string) preg_replace('/[^a-z0-9]+/i', '-', $profile->short_region_name)) ?: 'kecamatan';
+            $fallbackRel = "social_jpg/default-berita-{$regionSlug}.jpg";
 
             if (! $disk->exists($fallbackRel)) {
                 $canvas = imagecreatetruecolor(1080, 1080);
@@ -307,11 +310,7 @@ class SocialMediaUrlNormalizer
                 imagerectangle($canvas, 60, 60, 1020, 1020, $border);
 
                 // Overlay official logo in center if available on public disk
-                $logoRel = null;
-                try {
-                    $logoRel = AppProfile::first()?->logo_path;
-                } catch (\Throwable) {
-                }
+                $logoRel = $profile->logo_path ?? null;
                 if (! empty($logoRel) && $disk->exists($logoRel) && function_exists('imagecreatefromstring')) {
                     $logoImg = @imagecreatefromstring((string) $disk->get($logoRel));
                     if ($logoImg !== false) {
@@ -327,8 +326,8 @@ class SocialMediaUrlNormalizer
                     }
                 }
 
-                $title = 'INFORMASI RESMI PEMERINTAH KECAMATAN BESUK';
-                $sub = 'KABUPATEN PROBOLINGGO';
+                $title = 'INFORMASI RESMI PEMERINTAH '.strtoupper($profile->full_region_name ?: 'KECAMATAN');
+                $sub = strtoupper($profile->parent_region_name);
                 imagestring($canvas, 5, (int) max(60, (1080 - strlen($title) * 9) / 2), 660, $title, $text);
                 imagestring($canvas, 4, (int) max(60, (1080 - strlen($sub) * 8) / 2), 700, $sub, $text);
 

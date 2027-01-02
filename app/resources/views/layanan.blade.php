@@ -68,7 +68,7 @@
                     <div class="text-xl font-black text-slate-800 tracking-tight uppercase">
                         {{ appProfile()->full_region_name }}
                     </div>
-                    <div class="text-sm font-medium text-slate-500">{{ appProfile()->tagline ?? 'Besuk BERKARYA' }}
+                    <div class="text-sm font-medium text-slate-500">{{ appProfile()->tagline ?: 'Pelayanan Publik Terpadu' }}
                     </div>
                 </div>
             </a>

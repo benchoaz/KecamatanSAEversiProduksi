@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\AppProfile;
 use App\Models\Loker;
 use App\Models\PublicService;
 use App\Models\UmkmLocal;
@@ -19,7 +18,7 @@ class PartnerStatsController extends Controller
     private function regionName(): string
     {
         return Cache::remember('partner_api:region_name', 600, function () {
-            return AppProfile::first(['region_name'])?->region_name ?: 'Kecamatan Besuk';
+            return appProfile()->full_region_name ?: 'Kecamatan';
         });
     }
 
@@ -97,7 +96,7 @@ class PartnerStatsController extends Controller
         return response()->json([
             'success' => true,
             'meta' => [
-                'source' => 'BesukSAE - '.$this->regionName(),
+                'source' => (appProfile()->app_name ?: 'Kecamatan SAE').' - '.$this->regionName(),
                 'version' => '1.0',
                 'privacy' => 'Agregat Non-PII (UU PDP)',
                 'periode' => $bulan ? sprintf('%04d-%02d', $tahun, $bulan) : (string) $tahun,
@@ -162,7 +161,7 @@ class PartnerStatsController extends Controller
         return response()->json([
             'success' => true,
             'meta' => [
-                'source' => 'BesukSAE - '.$this->regionName(),
+                'source' => (appProfile()->app_name ?: 'Kecamatan SAE').' - '.$this->regionName(),
                 'version' => '1.0',
                 'privacy' => 'Agregat Non-PII (UU PDP)',
                 'periode' => (string) $tahun,
@@ -208,7 +207,7 @@ class PartnerStatsController extends Controller
         return response()->json([
             'success' => true,
             'meta' => [
-                'source' => 'BesukSAE - '.$this->regionName(),
+                'source' => (appProfile()->app_name ?: 'Kecamatan SAE').' - '.$this->regionName(),
                 'version' => '1.0',
                 'privacy' => 'Agregat Non-PII (UU PDP)',
                 'timestamp' => now()->toIso8601String(),

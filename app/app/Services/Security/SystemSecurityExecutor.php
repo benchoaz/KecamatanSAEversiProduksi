@@ -120,8 +120,9 @@ class SystemSecurityExecutor
 
         $this->log($actor, $lock ? 'KUNCI WEBHOOK GOWA' : 'BUKA WEBHOOK GOWA', 'security_gowa_lock', 'executed', $msg, $channel);
 
+        $appUpper = strtoupper((string) (appProfile()->app_name ?: 'KECAMATAN SAE'));
         $this->telegram->sendAlert(
-            "[KEAMANAN BESUKSAE]\n{$msg}\nEksekutor: {$actor->name} (via {$channel})",
+            "[KEAMANAN {$appUpper}]\n{$msg}\nEksekutor: {$actor->name} (via {$channel})",
             'gowa_lock_'.($lock ? 'on' : 'off'),
             60
         );

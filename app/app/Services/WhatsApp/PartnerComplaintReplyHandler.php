@@ -7,6 +7,7 @@ use App\Models\ComplaintPartner;
 use App\Models\PublicServiceAttachment;
 use App\Models\PublicServiceHistory;
 use App\Models\WaComplaintMessageLink;
+use App\Services\ApplicationProfileService;
 use App\Traits\HasWhatsAppNotifications;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -160,7 +161,7 @@ class PartnerComplaintReplyHandler
                 return;
             }
 
-            $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+            $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
             $detailUrl = "{$baseUrl}/kecamatan/pelayanan/pengaduan/{$service->id}";
 
             $msg = "*UPDATE DARI MITRA WILAYAH*\n";

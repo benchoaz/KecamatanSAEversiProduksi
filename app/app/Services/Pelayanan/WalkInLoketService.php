@@ -9,6 +9,7 @@ use App\Models\PengunjungKecamatan;
 use App\Models\PublicService;
 use App\Models\PublicServiceHistory;
 use App\Models\User;
+use App\Services\ApplicationProfileService;
 use App\Services\WhatsApp\AiManagerDispatcher;
 use App\Services\WhatsApp\WhatsAppManager;
 use App\Support\PhoneNormalizer;
@@ -209,8 +210,8 @@ class WalkInLoketService
     protected function sendCitizenReceipt(PublicService $service, string $phone, string $mode): void
     {
         try {
-            $regionName = appProfile()->full_region_name ?: 'Kecamatan Besuk';
-            $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+            $regionName = appProfile()->full_region_name ?: 'Kecamatan';
+            $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
             $trackUrl = "{$baseUrl}/layanan?q={$service->tracking_code}";
 
             if ($mode === 'selesai') {

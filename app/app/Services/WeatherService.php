@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AppProfile;
 use App\Models\BmkgAlertLog;
+use App\Models\Desa;
 use App\Models\WahaN8nSetting;
 use App\Services\Weather\CapPolygonVerifier;
 use App\Services\Weather\OpenMeteoClient;
@@ -15,9 +16,29 @@ use Illuminate\Support\Facades\Log;
 class WeatherService
 {
     /**
-     * Default ADM4 BMKG code (Sindetanyar, Kec. Besuk, Kab. Probolinggo)
+     * Resolve default ADM4 BMKG code dynamically from AppProfile or Desa master table.
      */
-    protected string $defaultAdm4 = '35.13.13.2012';
+    protected function resolveDefaultAdm4(): string
+    {
+        $configured = trim((string) (appProfile()->bmkg_adm4_code ?? ''));
+        if ($configured !== '') {
+            return $configured;
+        }
+
+        try {
+            $firstKode = trim((string) (Desa::whereNotNull('kode_desa')
+                ->where('kode_desa', '!=', '')
+                ->orderBy('kode_desa')
+                ->value('kode_desa') ?? ''));
+            if ($firstKode !== '') {
+                return $firstKode;
+            }
+        } catch (\Throwable) {
+            // Fallback when DB table is unavailable during early boot/test
+        }
+
+        return '';
+    }
 
     public const SOURCE_ATTRIBUTION = 'BMKG (Badan Meteorologi, Klimatologi, dan Geofisika)';
 
@@ -51,10 +72,15 @@ class WeatherService
      */
     public function getForecast(?string $adm4 = null, bool $forceRefresh = false): array
     {
-        $profile = appProfile();
-        $adm4 = trim((string) ($adm4 ?: ($profile->bmkg_adm4_code ?? $this->defaultAdm4)));
+        $adm4 = trim((string) ($adm4 ?: $this->resolveDefaultAdm4()));
         if ($adm4 === '') {
-            $adm4 = $this->defaultAdm4;
+            $coords = $this->getTargetCoordinates();
+            $fallback = $this->openMeteo->getForecast($coords['lat'], $coords['lon'], $forceRefresh);
+            if ($fallback['success'] ?? false) {
+                return $this->formatOpenMeteoFallback($fallback, '');
+            }
+
+            return ['success' => false, 'message' => 'Kode wilayah BMKG (ADM4) belum dikonfigurasi'];
         }
         $cacheKey = "weather_forecast_{$adm4}";
 
@@ -137,8 +163,10 @@ class WeatherService
      */
     public function clearCache(?string $adm4 = null): void
     {
-        $adm4 = trim((string) ($adm4 ?: (appProfile()->bmkg_adm4_code ?? $this->defaultAdm4)));
-        Cache::forget("weather_forecast_{$adm4}");
+        $adm4 = trim((string) ($adm4 ?: $this->resolveDefaultAdm4()));
+        if ($adm4 !== '') {
+            Cache::forget("weather_forecast_{$adm4}");
+        }
         Cache::forget('bmkg_active_alert_summary');
 
         $coords = $this->getTargetCoordinates();
@@ -151,8 +179,9 @@ class WeatherService
     protected function formatOpenMeteoFallback(array $fallback, string $adm4): array
     {
         $profile = appProfile();
-        $rawRegion = trim((string) ($profile->region_name ?? ''));
-        $kecamatan = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
+        $kecamatan = $profile->short_region_name;
+        $kotkab = $profile->short_parent_region_name;
+        $provinsi = (string) config('services.bapanas.default_province_name', 'Jawa Timur');
         $location = "Kec. {$kecamatan} (Koordinat GPS)";
         $sourceAttribution = OpenMeteoClient::SOURCE_ATTRIBUTION.' (cadangan saat BMKG tidak merespons)';
 
@@ -165,8 +194,8 @@ class WeatherService
             'success' => true,
             'is_fallback' => true,
             'adm4' => $adm4,
-            'provinsi' => 'Jawa Timur',
-            'kotkab' => 'Probolinggo',
+            'provinsi' => $provinsi,
+            'kotkab' => $kotkab,
             'kecamatan' => $kecamatan,
             'desa' => null,
             'lat' => $fallback['lat'] ?? null,
@@ -191,22 +220,22 @@ class WeatherService
     public function getTargetRegionContext(): array
     {
         $profile = appProfile();
-        $adm4 = trim((string) ($profile->bmkg_adm4_code ?? $this->defaultAdm4)) ?: $this->defaultAdm4;
+        $adm4 = $this->resolveDefaultAdm4();
         $rawRegion = trim((string) ($profile->region_name ?? ''));
         $adminKecamatan = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion));
 
-        $forecast = $this->getForecast($adm4);
+        $forecast = $adm4 !== '' ? $this->getForecast($adm4) : [];
         $meta = ($forecast['success'] ?? false) ? $forecast : [];
 
-        $kecamatan = $adminKecamatan !== '' ? $adminKecamatan : ($meta['kecamatan'] ?? 'Besuk');
-        $kabupaten = trim((string) preg_replace('/^(kabupaten|kab\.?|kota)\s+/iu', '', (string) ($meta['kotkab'] ?? 'Probolinggo')));
-        $provinsi = trim((string) ($meta['provinsi'] ?? 'Jawa Timur'));
+        $kecamatan = $adminKecamatan !== '' ? $adminKecamatan : (string) ($meta['kecamatan'] ?? $profile->short_region_name);
+        $kabupaten = trim((string) preg_replace('/^(kabupaten|kab\.?|kota)\s+/iu', '', (string) ($meta['kotkab'] ?? $profile->short_parent_region_name)));
+        $provinsi = trim((string) ($meta['provinsi'] ?? config('services.bapanas.default_province_name', 'Jawa Timur')));
         $desa = $meta['desa'] ?? null;
 
         return [
-            'kecamatan' => $kecamatan !== '' ? $kecamatan : 'Besuk',
-            'kabupaten' => $kabupaten !== '' ? $kabupaten : 'Probolinggo',
-            'provinsi' => $provinsi !== '' ? $provinsi : 'Jawa Timur',
+            'kecamatan' => $kecamatan !== '' ? $kecamatan : $profile->short_region_name,
+            'kabupaten' => $kabupaten !== '' ? $kabupaten : $profile->short_parent_region_name,
+            'provinsi' => $provinsi !== '' ? $provinsi : 'Indonesia',
             'desa' => $desa,
             'adm4' => $adm4,
         ];
@@ -217,10 +246,11 @@ class WeatherService
      */
     protected function parseBmkgData(array $data, string $requestedAdm4): array
     {
+        $profile = appProfile();
         $lokasi = $data['lokasi'] ?? ($data['data'][0]['lokasi'] ?? []);
-        $kecamatan = $lokasi['kecamatan'] ?? ($lokasi['nama'] ?? 'Besuk');
-        $kotkab = $lokasi['kotkab'] ?? 'Probolinggo';
-        $provinsi = $lokasi['provinsi'] ?? 'Jawa Timur';
+        $kecamatan = $lokasi['kecamatan'] ?? ($lokasi['nama'] ?? $profile->short_region_name);
+        $kotkab = $lokasi['kotkab'] ?? $profile->short_parent_region_name;
+        $provinsi = $lokasi['provinsi'] ?? (string) config('services.bapanas.default_province_name', 'Jawa Timur');
         $desa = $lokasi['desa'] ?? null;
         $adm4 = $lokasi['adm4'] ?? $requestedAdm4;
 

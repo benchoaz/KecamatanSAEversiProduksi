@@ -269,10 +269,10 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
     protected function guidedQuestion(string $step): string
     {
         return match ($step) {
-            'usaha_desa' => "(1/5) Apa *Nama Usaha & Desa*-nya?\nFormat: *Nama Usaha - Nama Desa*\nContoh: _Kerupuk Bu Siti - Desa Bago_",
+            'usaha_desa' => "(1/5) Apa *Nama Usaha & Desa*-nya?\nFormat: *Nama Usaha - Nama Desa*\nContoh: _Kerupuk Bu Siti - Desa ".(appProfile()->sampleDesaNames(1)[0] ?? 'Sukamaju').'_',
             'produk_harga' => "(2/5) Apa *Nama Produk/Jasa & Harga/Tarif*-nya?\nFormat: *Nama Produk - Harga*\nContoh: _Kerupuk Udang 250gr - 15000_ atau _Ojek Lokal - 10000_ (tulis *-* jika tanya WA)",
             'wa_penjual' => "(3/5) Berapa *Nomor WhatsApp Penjual* untuk tombol order?\nContoh: _081234567890_ atau kirim *Kartu Kontak WA* (ketik *-* jika belum ada)",
-            'keunggulan' => "(4/5) Apa *keunggulan produk/jasa / info promo*-nya?\nContoh: _Respon cepat area Besuk, siap panggil_ (ketik *-* untuk lewati)",
+            'keunggulan' => "(4/5) Apa *keunggulan produk/jasa / info promo*-nya?\nContoh: _Respon cepat area ".appProfile()->short_region_name.', siap panggil_ (ketik *-* untuk lewati)',
             'foto' => '📷 (5/5) Silakan *kirim foto produk / foto diri penyedia jasa / foto armada atau tempat kerja* (boleh lebih dari satu), atau *video pendek MP4/MOV* (maks. 20 MB). Jika belum ada media, ketik *SELESAI* (untuk Jasa tanpa foto, kartu info layanan dibuat otomatis).',
             default => 'Silakan lanjutkan.',
         };
@@ -329,7 +329,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
             $rawDesa = trim((string) preg_replace('/^desa\s+/i', '', $rawDesa));
 
             if ($rawDesa === '') {
-                $data['desa'] = trim((string) (appProfile()?->region_name ?: 'Besuk')) ?: 'Besuk';
+                $data['desa'] = appProfile()->short_region_name;
             } else {
                 $matcher = app(DesaMatcherService::class);
                 if ($matcher->hasKnownDesas()) {
@@ -345,7 +345,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
                             'umkm_promo_desa_invalid',
                             "⚠️ Desa *{$rawDesa}* tidak ditemukan dalam daftar desa resmi wilayah kami.{$suggestions}\n\n"
                             ."Mohon ketik ulang dengan nama desa yang benar.\n"
-                            ."Contoh: *{$data['nama_usaha']} - Desa Bago*"
+                            ."Contoh: *{$data['nama_usaha']} - Desa ".(appProfile()->sampleDesaNames(1)[0] ?? 'Sukamaju').'*'
                         );
                     }
                 } else {

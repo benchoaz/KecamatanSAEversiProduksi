@@ -180,7 +180,7 @@ class ComplaintPartnerController extends Controller
     public function testWhatsapp($id)
     {
         $partner = ComplaintPartner::findOrFail($id);
-        $regionName = appProfile()->full_region_name ?? 'Kecamatan Besuk';
+        $regionName = appProfile()->full_region_name ?: 'Kecamatan';
 
         $msg = '*TES KONEKSI MITRA PENGADUAN — '.strtoupper($regionName)."*\n\n".
             "Yth. *{$partner->name}* ({$partner->institution_name}),\n".

@@ -37,24 +37,36 @@
     </style>
 </head>
 <body>
+    @php
+        $profile = appProfile();
+        $parentUpper = strtoupper($profile->parent_region_name);
+        $kecShort = $profile->short_region_name;
+        $kecUpper = strtoupper($kecShort);
+        $kecFullUpper = strtoupper($profile->full_region_name ?: 'KECAMATAN '.$kecShort);
+        $leaderName = $profile->leader_name ?: '..........................';
+        $leaderTitle = strtoupper($profile->leader_title ?: 'CAMAT '.$kecUpper);
+        $officeAddress = $profile->address ?: 'Kantor '.$profile->full_region_name;
+        $officePhone = $profile->phone ?: '-';
+        $officeEmail = $profile->email ?? null;
+    @endphp
     <!-- Page 1: Surat Pengantar -->
     <div class="kop-surat">
-        @if(appProfile()->logo)
-            <img src="{{ public_path('storage/' . appProfile()->logo) }}">
+        @if(!empty($profile->logo_path) && file_exists(public_path('storage/' . $profile->logo_path)))
+            <img src="{{ public_path('storage/' . $profile->logo_path) }}">
         @endif
-        <h2>PEMERINTAH KABUPATEN {{ strtoupper(appProfile()->kabupaten_name ?? 'PROBOLINGGO') }}</h2>
-        <h1>KECAMATAN {{ strtoupper(appProfile()->kecamatan_name ?? 'BESUK') }}</h1>
-        <p>{{ appProfile()->alamat ?? 'Jl. Raya Besuk Nomor 37 Besuk Probolinggo - 67283' }}</p>
-        <p>Telp ({{ appProfile()->telepon ?? '0335' }}) 4514312 e-mail : {{ appProfile()->email ?? 'kecamatanbesuk317@gmail.com' }}</p>
+        <h2>PEMERINTAH {{ $parentUpper }}</h2>
+        <h1>{{ $kecFullUpper }}</h1>
+        <p>{{ $officeAddress }}</p>
+        <p>Telp: {{ $officePhone }}@if($officeEmail) · e-mail: {{ $officeEmail }}@endif</p>
     </div>
 
     <div style="text-align: right; margin-bottom: 20px;">
-        {{ appProfile()->kecamatan_name ?? 'Besuk' }}, {{ date('d F Y') }}
+        {{ $kecShort }}, {{ date('d F Y') }}
     </div>
 
     <div class="nomor-surat">
         <table>
-            <tr><td width="80">Nomor</td><td>: 400.10/ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; /426.413/{{ date('Y') }}</td></tr>
+            <tr><td width="80">Nomor</td><td>: 400.10/ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; /{{ date('Y') }}</td></tr>
             <tr><td>Sifat</td><td>: Penting</td></tr>
             <tr><td>Lampiran</td><td>: 1 (satu) Berkas</td></tr>
             <tr><td>Perihal</td><td>: Rekapitulasi Siltap Bulan {{ date('F Y') }}</td></tr>
@@ -64,22 +76,23 @@
     <div class="tujuan-surat">
         Yth. Sdr. Kepala Dinas Pemberdayaan<br>
         Masyarakat dan Desa<br>
+        {{ $profile->parent_region_name }}<br>
         di -<br>
-        <strong><u>K R A K S A A N</u></strong>
+        <strong><u>T E M P A T</u></strong>
     </div>
 
     <div class="isi-surat">
-        <p>Bersama ini disampaikan dengan hormat Daftar Rekapitulasi Siltap Perangkat Desa Se-Kecamatan {{ appProfile()->kecamatan_name ?? 'Besuk' }} Bulan {{ date('F Y') }} sebagaimana terlampir.</p>
+        <p>Bersama ini disampaikan dengan hormat Daftar Rekapitulasi Siltap Perangkat Desa Se-{{ $profile->full_region_name ?: 'Kecamatan '.$kecShort }} Bulan {{ date('F Y') }} sebagaimana terlampir.</p>
         <p>Demikian untuk menjadi periksa.</p>
     </div>
 
     <div class="ttd-container">
         <div class="ttd-box">
-            <p><strong>CAMAT {{ strtoupper(appProfile()->kecamatan_name ?? 'BESUK') }}</strong></p>
+            <p><strong>{{ $leaderTitle }}</strong></p>
             <div class="ttd-space"></div>
-            <p><strong><u>{{ appProfile()->camat_name ?? '..........................' }}</u></strong></p>
+            <p><strong><u>{{ $leaderName }}</u></strong></p>
             <p>Pembina Tingkat I</p>
-            <p>NIP. {{ appProfile()->camat_nip ?? '..........................' }}</p>
+            <p>NIP. {{ $profile->camat_nip ?? '..........................' }}</p>
         </div>
         <div style="clear: both;"></div>
     </div>
@@ -88,7 +101,7 @@
 
     <!-- Page 2: Tabel Rekapitulasi -->
     <div class="judul-halaman">
-        SILTAP PERANGKAT DESA SE - KEC.{{ strtoupper(appProfile()->kecamatan_name ?? 'BESUK') }}<br>
+        SILTAP PERANGKAT DESA SE - KEC. {{ $kecUpper }}<br>
         BULAN {{ strtoupper(date('F')) }} &nbsp;&nbsp; TAHUN ANGGARAN {{ date('Y') }}
     </div>
 
@@ -140,11 +153,11 @@
     <div class="ttd-container">
         <div class="ttd-box">
             <div class="ttd-space"></div>
-            <p><strong>CAMAT {{ strtoupper(appProfile()->kecamatan_name ?? 'BESUK') }}</strong></p>
+            <p><strong>{{ $leaderTitle }}</strong></p>
             <div class="ttd-space"></div>
-            <p><strong><u>{{ appProfile()->camat_name ?? '..........................' }}</u></strong></p>
+            <p><strong><u>{{ $leaderName }}</u></strong></p>
             <p>Pembina Tingkat I</p>
-            <p>NIP. {{ appProfile()->camat_nip ?? '..........................' }}</p>
+            <p>NIP. {{ $profile->camat_nip ?? '..........................' }}</p>
         </div>
         <div style="clear: both;"></div>
     </div>

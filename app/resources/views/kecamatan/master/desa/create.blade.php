@@ -21,7 +21,7 @@
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label fw-bold">Kode Desa (Kemendagri)</label>
-                            <input type="text" name="kode_desa" class="form-control @error('kode_desa') is-invalid @enderror" value="{{ old('kode_desa') }}" placeholder="Contoh: 35.13.13.2001" required>
+                            <input type="text" name="kode_desa" class="form-control @error('kode_desa') is-invalid @enderror" value="{{ old('kode_desa') }}" placeholder="Contoh: 35.xx.xx.2001" required>
                             @error('kode_desa')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
                         <div class="col-md-6">
@@ -31,11 +31,11 @@
                         </div>
                         <div class="col-md-4">
                             <label class="form-label fw-bold">Kecamatan</label>
-                            <input type="text" name="kecamatan" class="form-control" value="{{ old('kecamatan', appProfile()->region_name ?? 'Besuk') }}" required>
+                            <input type="text" name="kecamatan" class="form-control" value="{{ old('kecamatan', appProfile()->short_region_name) }}" required>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label fw-bold">Kabupaten</label>
-                            <input type="text" name="kabupaten" class="form-control" value="{{ old('kabupaten', 'Probolinggo') }}" required>
+                            <input type="text" name="kabupaten" class="form-control" value="{{ old('kabupaten', appProfile()->short_parent_region_name) }}" required>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label fw-bold">Status</label>

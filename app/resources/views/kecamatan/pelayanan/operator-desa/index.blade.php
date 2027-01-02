@@ -29,7 +29,7 @@
     {{-- Metric Summary Strip --}}
     <div class="row g-3 mb-4">
         @foreach([
-            ['label' => 'OLD Aktif', 'value' => $stats['active_old'], 'sub' => $stats['desa_covered'].' / 17 desa tercakup', 'accent' => '#0f5c4d'],
+            ['label' => 'OLD Aktif', 'value' => $stats['active_old'], 'sub' => $stats['desa_covered'].' / '.($stats['total_desa'] ?? appProfile()->desaCount()).' desa tercakup', 'accent' => '#0f5c4d'],
             ['label' => 'Menunggu OTP', 'value' => $stats['pending_otp'], 'sub' => 'Perlu verifikasi WA', 'accent' => '#b45309'],
             ['label' => 'Menunggu Desa', 'value' => $stats['pending_confirmations'], 'sub' => 'Antrean konfirmasi', 'accent' => '#1d4ed8'],
             ['label' => 'Ditolak OLD', 'value' => $stats['rejected_by_old'], 'sub' => $stats['expired_sla'].' lewat SLA', 'accent' => '#b91c1c'],

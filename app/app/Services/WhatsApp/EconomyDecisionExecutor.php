@@ -9,6 +9,7 @@ use App\Models\UmkmBlastCampaign;
 use App\Models\WaDecisionMessageLink;
 use App\Models\WhatsappSession;
 use App\Models\WorkDirectory;
+use App\Services\ApplicationProfileService;
 use App\Services\UmkmBlastingService;
 use App\Services\UmkmTakedownService;
 use Carbon\Carbon;
@@ -75,7 +76,7 @@ class EconomyDecisionExecutor
 
         // L1 immediate shortcut: defer campaign to web studio
         if ($subjectType === 'umkm_blast_campaign' && $action === 'studio_web') {
-            $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+            $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
 
             return [
                 'success' => true,
@@ -235,7 +236,7 @@ class EconomyDecisionExecutor
                 'is_verified' => true,
             ]);
 
-            $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+            $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
             $portalUrl = "{$baseUrl}/portal-warga/login";
             $etalaseUrl = "{$baseUrl}/go/umkm/".($umkm->slug ?: $umkm->id);
 

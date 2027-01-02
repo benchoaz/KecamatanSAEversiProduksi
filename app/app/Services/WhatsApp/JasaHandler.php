@@ -11,7 +11,12 @@ class JasaHandler
 {
     private const MAX_SEARCHES_PER_HOUR = 15;
 
-    private const DISCLAIMER = '⚠️ _Direktori informasi Kecamatan Besuk. Pastikan kesepakatan harga, identitas & keamanan langsung dengan penyedia jasa._';
+    protected function disclaimerText(): string
+    {
+        $region = appProfile()->full_region_name ?: 'Kecamatan';
+
+        return "⚠️ _Direktori informasi {$region}. Pastikan kesepakatan harga, identitas & keamanan langsung dengan penyedia jasa._";
+    }
 
     /**
      * Interactive menu shown when citizen selects Menu 3 or types "jasa" without keyword.
@@ -32,7 +37,7 @@ class JasaHandler
                 "• ART / Buruh Tani / Harian / Keliling\n\n".
                 "🔎 *Cara mencari:*\n".
                 "Ketik jenis jasa + desa (opsional):\n".
-                "• *jasa tukang desa bago*\n".
+                '• *jasa tukang desa '.mb_strtolower(appProfile()->sampleDesaNames(1)[0] ?? 'sukamaju')."*\n".
                 "• *jasa ojek*\n".
                 "• *service ac*\n\n".
                 "🌐 Direktori web: {$baseUrl}/ekonomi?tab=jasa\n".
@@ -146,7 +151,7 @@ class JasaHandler
                         $parsed['outside_desa'],
                         'Jasa & Tenaga Ahli',
                         $baseUrl.'/ekonomi?tab=jasa',
-                        'tukang, ojek desa bago, atau service ac'
+                        'tukang, ojek desa '.mb_strtolower(appProfile()->sampleDesaNames(1)[0] ?? 'sukamaju').', atau service ac'
                     ),
                     'state_update' => 'MENU_JASA',
                 ];
@@ -157,7 +162,7 @@ class JasaHandler
                 'intent' => 'jasa',
                 'not_found' => true,
                 'reply' => "😔 *Maaf*, belum ditemukan penyedia jasa untuk \"*{$cleanQuery}*\".\n\n".
-                    "• Coba kata kunci lain (contoh: *tukang*, *ojek desa bago*, *service ac*)\n".
+                    '• Coba kata kunci lain (contoh: *tukang*, *ojek desa '.mb_strtolower(appProfile()->sampleDesaNames(1)[0] ?? 'sukamaju')."*, *service ac*)\n".
                     "• Direktori web: {$baseUrl}/ekonomi?tab=jasa\n".
                     "• Mau mendaftarkan jasa Anda? Ketik *DAFTAR JASA*\n\n".
                     'Ketik *MENU* atau *0* untuk kembali.',
@@ -225,7 +230,7 @@ class JasaHandler
         }
 
         $baseUrl = $this->getPublicUrl();
-        $message .= self::DISCLAIMER."\n\n";
+        $message .= $this->disclaimerText()."\n\n";
         $message .= "🌐 Direktori lengkap: {$baseUrl}/ekonomi?tab=jasa\n";
         $message .= '_Ketik kata kunci lain, DAFTAR JASA, atau MENU untuk kembali._';
 

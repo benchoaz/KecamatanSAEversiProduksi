@@ -99,11 +99,12 @@ class ContentModerationGuard
      */
     public function politeWarning(bool $sessionCancelled = false): string
     {
+        $region = appProfile()->full_region_name ?: 'Kecamatan';
         if ($sessionCancelled) {
-            return "Mohon maaf Bapak/Ibu, pesan mengandung kata atau konten yang tidak diizinkan pada layanan resmi Pemerintah Kecamatan Besuk sehingga proses dibatalkan.\n\nSilakan gunakan bahasa yang sopan apabila ingin mengakses layanan kembali.";
+            return "Mohon maaf Bapak/Ibu, pesan mengandung kata atau konten yang tidak diizinkan pada layanan resmi Pemerintah {$region} sehingga proses dibatalkan.\n\nSilakan gunakan bahasa yang sopan apabila ingin mengakses layanan kembali.";
         }
 
-        return "Mohon maaf Bapak/Ibu, pesan mengandung kata yang tidak pantas untuk layanan resmi Pemerintah Kecamatan Besuk.\n\nSilakan gunakan bahasa yang sopan untuk melanjutkan, atau ketik *BATAL* untuk keluar.";
+        return "Mohon maaf Bapak/Ibu, pesan mengandung kata yang tidak pantas untuk layanan resmi Pemerintah {$region}.\n\nSilakan gunakan bahasa yang sopan untuk melanjutkan, atau ketik *BATAL* untuk keluar.";
     }
 
     /**

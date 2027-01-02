@@ -216,7 +216,7 @@ return [
             ],
         ],
         'text_styles' => [
-            'besuk_emerald' => 'Khas Besuk (Emerald & Emas)',
+            'besuk_emerald' => 'Khas Daerah (Emerald & Emas)',
             'kuliner_warm' => 'Kuliner Hangat (Gelap Kontras)',
             'minimal_clean' => 'Minimalis Bersih (Putih)',
         ],

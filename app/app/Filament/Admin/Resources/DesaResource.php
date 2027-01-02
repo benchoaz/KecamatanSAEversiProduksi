@@ -68,10 +68,10 @@ class DesaResource extends Resource
                             ->required()
                             ->maxLength(100),
                         Forms\Components\TextInput::make('kecamatan')
-                            ->default('Besuk')
+                            ->default(fn () => appProfile()->short_region_name)
                             ->required(),
                         Forms\Components\TextInput::make('kabupaten')
-                            ->default('Probolinggo')
+                            ->default(fn () => appProfile()->short_parent_region_name)
                             ->required(),
                         Forms\Components\Select::make('status')
                             ->options([

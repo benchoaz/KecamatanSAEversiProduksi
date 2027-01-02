@@ -68,11 +68,11 @@
                             <div class="row g-2">
                                 <div class="col-12">
                                     <label class="form-label mb-1 small fw-semibold text-slate-600">Hook 0–3 detik <span class="text-slate-400 fw-normal">(maks 48 karakter)</span></label>
-                                    <input type="text" id="vsHookText" maxlength="48" class="form-control form-control-sm rounded-3" placeholder="Cangkarok Renyah Asli Alaskandang!">
+                                    <input type="text" id="vsHookText" maxlength="48" class="form-control form-control-sm rounded-3" placeholder="Keripik Renyah Asli {{ appProfile()->sampleDesaNames(1)[0] ?? 'Desa Lokal' }}!">
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label mb-1 small fw-semibold text-slate-600">Info Harga &amp; Desa <span class="text-slate-400 fw-normal">(tengah)</span></label>
-                                    <input type="text" id="vsInfoText" maxlength="54" class="form-control form-control-sm rounded-3" placeholder="Rp 15.000 · Desa Alaskandang">
+                                    <input type="text" id="vsInfoText" maxlength="54" class="form-control form-control-sm rounded-3" placeholder="Rp 15.000 · Desa {{ appProfile()->sampleDesaNames(1)[0] ?? 'Sukamaju' }}">
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label mb-1 small fw-semibold text-slate-600">CTA Penutup <span class="text-slate-400 fw-normal">(3 detik terakhir)</span></label>

@@ -15,6 +15,7 @@ use App\Models\Umkm;
 use App\Models\UmkmBlastCampaign;
 use App\Models\WaDecisionMessageLink;
 use App\Models\WorkDirectory;
+use App\Services\ApplicationProfileService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -323,7 +324,7 @@ class AiManagerDispatcher
             return 0;
         }
 
-        $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+        $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
         $detailUrl = "{$baseUrl}/kecamatan/pelayanan/pengaduan/{$service->id}";
 
         if ($isSensitive) {
@@ -838,7 +839,7 @@ class AiManagerDispatcher
                 ['type' => $type, 'id' => $id]
             );
         } catch (\Throwable) {
-            $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+            $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
 
             return "{$baseUrl}/kecamatan/pelayanan/{$id}";
         }

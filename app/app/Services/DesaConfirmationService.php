@@ -447,7 +447,7 @@ class DesaConfirmationService
 
         return [
             'success' => true,
-            'message' => "⛔ Permohonan *{$service->tracking_code}* telah *dibatalkan*. Kami telah memberi tahu Operator Layanan Desa dan Kecamatan.\n\nJika merasa data Anda disalahgunakan, silakan lapor ke Kantor Kecamatan Besuk.",
+            'message' => "⛔ Permohonan *{$service->tracking_code}* telah *dibatalkan*. Kami telah memberi tahu Operator Layanan Desa dan Kecamatan.\n\nJika merasa data Anda disalahgunakan, silakan lapor ke Kantor ".(appProfile()->full_region_name ?: 'Kecamatan').'.',
         ];
     }
 

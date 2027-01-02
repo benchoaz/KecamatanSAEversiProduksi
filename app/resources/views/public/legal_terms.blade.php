@@ -6,9 +6,13 @@
     $portalUrl = rtrim($profile->public_url ?: config('app.url', url('/')), '/');
     $portalHost = parse_url($portalUrl, PHP_URL_HOST) ?: request()->getHost();
     $desaCount = \App\Models\Desa::count();
-    $officeAddress = $profile->address ?: "Kantor {$regionFull}, Kabupaten Probolinggo, Jawa Timur";
+    $parentRegion = $profile->parent_region_name;
+    $provinceName = config('services.bapanas.default_province_name', 'Jawa Timur');
+    $officeAddress = $profile->address ?: "Kantor {$regionFull}, {$parentRegion}, {$provinceName}";
     $officePhone = $profile->phone ?: null;
-    $officeEmail = $profile->email ?: 'kecamatanbesukprobolinggokab@gmail.com';
+    $mailFrom = (string) config('mail.from.address', '');
+    $validMailFrom = ($mailFrom !== '' && ! str_ends_with(strtolower($mailFrom), '@example.com')) ? $mailFrom : '';
+    $officeEmail = $profile->email ?: ($validMailFrom ?: "admin@{$portalHost}");
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -38,7 +42,7 @@
 <body>
 <div class="wrap">
     <article class="card">
-        <div class="eyebrow">Pemerintah {{ $regionFull }} &middot; Kabupaten Probolinggo</div>
+        <div class="eyebrow">Pemerintah {{ $regionFull }} &middot; {{ $parentRegion }}</div>
         <h1>Ketentuan Layanan (Terms of Service)</h1>
         <div class="meta">Berlaku untuk portal <strong>{{ $portalHost }}</strong> dan integrasi <strong>{{ $appHubName }}</strong> &middot; Pembaruan terakhir: 31 Desember 2026</div>
 

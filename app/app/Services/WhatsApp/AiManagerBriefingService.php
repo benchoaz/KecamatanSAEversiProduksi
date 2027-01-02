@@ -9,6 +9,7 @@ use App\Models\PublicService;
 use App\Models\TrantibumKejadian;
 use App\Models\Umkm;
 use App\Models\UmkmBlastCampaign;
+use App\Services\ApplicationProfileService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
@@ -83,7 +84,7 @@ class AiManagerBriefingService
             }
         }
 
-        $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+        $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
         $lines[] = '';
         $lines[] = "Dashboard: {$baseUrl}/kecamatan/pelayanan/inbox";
         $lines[] = 'Ketik *#antrean* untuk daftar berkas terbuka atau *#ringkasan* kapan saja.';

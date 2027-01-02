@@ -64,7 +64,7 @@ class ComplaintAiAssistant
         $maskedUraian = $this->maskPii((string) $service->uraian, $service);
         $maskedOperator = $this->maskPii($raw, $service);
         $desaLabel = $service->desa?->nama_desa ? "Desa {$service->desa->nama_desa}" : 'Umum / Kecamatan';
-        $regionName = $profile->full_region_name ?? 'Kecamatan Besuk';
+        $regionName = $profile->full_region_name ?: 'Kecamatan';
 
         $systemPrompt = "Anda adalah Asisten Resmi Operator Pengaduan {$regionName}.\n".
             "Tugas Anda: memahami maksud balasan santai dari Operator Kecamatan dan menyusun draf kalimat jawaban resmi pemerintahan yang santun, netral, jelas, dan aman secara hukum untuk warga.\n".
@@ -78,7 +78,7 @@ class ComplaintAiAssistant
             "   - \"bantu\": jika operator tampak bingung/meminta saran langkah penanganan.\n".
             "   - \"proses\": default jika operator meminta memberi tahu warga bahwa aduan sedang dicek/ditindaklanjuti/dikoordinasikan.\n".
             "4. Gaya draft_reply: sapa 'Bapak/Ibu', ringkas (1-2 paragraf pendek), TANPA emoji, TANPA markdown ** atau ###, gunakan *teks* (1 bintang) jika perlu penekanan. DILARANG mengarang fakta yang tidak disebut operator.\n".
-            "5. Jika action=\"bantu\", isi array suggestions dengan 2-3 opsi langkah konkret singkat untuk operator.";
+            '5. Jika action="bantu", isi array suggestions dengan 2-3 opsi langkah konkret singkat untuk operator.';
 
         $userPrompt = "ADUAN WARGA:\n".
             "- Lokasi: {$desaLabel}\n".

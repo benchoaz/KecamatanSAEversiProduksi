@@ -149,9 +149,8 @@ class UmkmBlastingService
                 : collect([$campaign->umkm])->filter();
 
             if ($umkms->isNotEmpty()) {
-                $profile = AppProfile::first();
-                $rawRegion = trim((string) ($profile?->region_name ?: 'Besuk'));
-                $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
+                $profile = appProfile();
+                $region = $profile->short_region_name;
                 $items = [];
                 foreach ($umkms as $u) {
                     $items[] = [
@@ -249,7 +248,7 @@ class UmkmBlastingService
             ."━━━ *CAPTION INSTAGRAM* ━━━\n".($caps['instagram'] ?? '')."\n\n"
             ."━━━ *CAPTION FACEBOOK* ━━━\n".($caps['facebook'] ?? '')."\n\n"
             ."🎬 *SKRIP VIDEO 15 DETIK*\n".($campaign->tiktok_video_script ?? '')."\n\n"
-            .'_Setelah diunggah, klik "Tandai Tayang" di /kecamatan/umkm/blasting agar rotasi 17 desa berlanjut adil._'
+            .'_Setelah diunggah, klik "Tandai Tayang" di /kecamatan/umkm/blasting agar rotasi '.(appProfile()->desaCount() > 0 ? appProfile()->desaCount().' desa' : 'seluruh desa').' berlanjut adil._'
             .$tiktokCopyNote;
 
         $res = WhatsAppManager::send($phone, $msg);
@@ -335,8 +334,8 @@ class UmkmBlastingService
                 return ['success' => false, 'skipped' => true, 'message' => 'Nomor WA pemilik UMKM tidak tersedia.'];
             }
 
-            $profile = AppProfile::first();
-            $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', (string) ($profile?->region_name ?: 'Besuk'))) ?: 'Besuk';
+            $profile = appProfile();
+            $region = $profile->short_region_name;
             $smartUrl = $this->buildSmartUrl($umkm, $campaign->id, 'whatsapp');
 
             $links = [];
@@ -419,9 +418,8 @@ class UmkmBlastingService
         }
 
         $primary = $picked->first();
-        $profile = AppProfile::first();
-        $rawRegion = trim((string) ($profile?->region_name ?: 'Besuk'));
-        $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
+        $profile = appProfile();
+        $region = $profile->short_region_name;
         $n = $picked->count();
 
         $campaign = UmkmBlastCampaign::create([
@@ -469,7 +467,8 @@ class UmkmBlastingService
         $defaultMentions = trim((string) ($profile?->social_default_mentions ?? ''));
         $allMentions = trim($defaultMentions.' '.implode(' ', array_unique($mentions)));
 
-        $fbCap = "Rekomendasi {$n} Produk UMKM Pilihan Kecamatan {$region}, Kabupaten Probolinggo Minggu Ini!\n\n"
+        $parentRegion = $profile->parent_region_name;
+        $fbCap = "Rekomendasi {$n} Produk UMKM Pilihan Kecamatan {$region}, {$parentRegion} Minggu Ini!\n\n"
             .implode("\n\n", $listLinesFb)."\n\n"
             ."Simpan postingan ini untuk referensi belanja akhir pekan, atau bagikan ke keluarga & tetangga!\n\n"
             .$fbTagStr;

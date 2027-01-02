@@ -170,11 +170,11 @@
                         </div>
                         <div class="col-md-4">
                             <label class="cp-label">Nama Pejabat / Petugas</label>
-                            <input type="text" name="name" value="{{ old('name') }}" class="cp-input" required placeholder="Mis. Bpk. H. Ahmad / Piket Polsek Besuk">
+                            <input type="text" name="name" value="{{ old('name') }}" class="cp-input" required placeholder="Mis. Bpk. H. Ahmad / Piket Polsek {{ appProfile()->short_region_name }}">
                         </div>
                         <div class="col-md-4">
                             <label class="cp-label">Instansi / Unit</label>
-                            <input type="text" name="institution_name" value="{{ old('institution_name') }}" class="cp-input" required placeholder="Mis. Pemdes Bago / Polsek Besuk / Puskesmas">
+                            <input type="text" name="institution_name" value="{{ old('institution_name') }}" class="cp-input" required placeholder="Mis. Pemdes {{ appProfile()->sampleDesaNames(1)[0] ?? 'Sukamaju' }} / Polsek {{ appProfile()->short_region_name }} / Puskesmas">
                         </div>
                         <div class="col-md-2">
                             <label class="cp-label">No. WhatsApp Utama</label>

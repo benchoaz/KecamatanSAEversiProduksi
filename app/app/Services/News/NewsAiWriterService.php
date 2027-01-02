@@ -57,7 +57,7 @@ class NewsAiWriterService
 
         $now = Carbon::now('Asia/Jakarta');
         $dateNow = $now->translatedFormat('l, d F Y');
-        $regionName = $profile?->full_region_name ?? 'Kecamatan, Kabupaten Probolinggo';
+        $regionName = $profile?->full_region_name ?: 'Kecamatan';
         $styleSvc = app(AttractiveCopyStyleService::class);
         $mediaType = in_array($input['media_type'] ?? '', [
             AttractiveCopyStyleService::MEDIA_VIDEO,
@@ -98,7 +98,7 @@ class NewsAiWriterService
     protected function buildOfficialsContext(): string
     {
         $profile = appProfile();
-        $regionName = $profile?->full_region_name ?? 'Kecamatan, Kabupaten Probolinggo';
+        $regionName = $profile?->full_region_name ?: 'Kecamatan';
         $rawRegion = trim((string) ($profile?->region_name ?: ''));
         $shortRegion = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Kecamatan';
 

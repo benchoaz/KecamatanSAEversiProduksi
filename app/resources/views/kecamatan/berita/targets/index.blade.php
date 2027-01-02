@@ -1,5 +1,15 @@
 @extends('layouts.kecamatan')
 
+@php
+    $profile = appProfile();
+    $regionFull = $profile->full_region_name ?: 'Kecamatan';
+    $regionShort = $profile->short_region_name;
+    $regionSlug = strtolower((string) preg_replace('/[^a-z0-9]+/i', '', $regionShort)) ?: 'kecamatan';
+    $parentSlug = strtolower((string) preg_replace('/[^a-z0-9]+/i', '', $profile->short_parent_region_name)) ?: 'kabupaten';
+    $govBaseUrl = rtrim((string) (config('services.app_defaults.gov_website_url') ?: "https://{$regionSlug}.{$parentSlug}kab.go.id"), '/');
+    $govHost = parse_url($govBaseUrl, PHP_URL_HOST) ?: "{$regionSlug}.{$parentSlug}kab.go.id";
+@endphp
+
 @section('title', 'Pengaturan Target Website Berita')
 
 @section('content')
@@ -17,8 +27,8 @@
             </div>
             <div class="d-flex gap-2">
                 <button type="button" class="btn btn-outline-primary rounded-3 fw-bold btn-sm px-3"
-                    onclick="applyBesukPemkabPreset()">
-                    <i class="fas fa-magic me-1"></i> Preset besuk.probolinggokab.go.id
+                    onclick="applyPemkabPreset()">
+                    <i class="fas fa-magic me-1"></i> Preset {{ $govHost }}
                 </button>
             </div>
         </div>
@@ -58,7 +68,7 @@
                             <div class="mb-3">
                                 <label class="form-label small fw-bold text-slate-700">Nama Target</label>
                                 <input type="text" name="name" id="f-name" class="form-control bg-slate-50 border-slate-200"
-                                    placeholder="Contoh: Portal Resmi Besuk Pemkab" value="{{ old('name') }}" required>
+                                    placeholder="Contoh: Portal Resmi {{ $regionFull }} (Pemkab)" value="{{ old('name') }}" required>
                             </div>
 
                             <div class="mb-3">
@@ -76,7 +86,7 @@
                             <div class="mb-3">
                                 <label class="form-label small fw-bold text-slate-700">Base URL Website</label>
                                 <input type="url" name="base_url" id="f-base-url" class="form-control bg-slate-50 border-slate-200"
-                                    placeholder="https://besuk.probolinggokab.go.id" value="{{ old('base_url') }}" required>
+                                    placeholder="{{ $govBaseUrl }}" value="{{ old('base_url') }}" required>
                             </div>
 
                             <div id="cms-paths-group" class="row g-2 mb-3">
@@ -104,7 +114,7 @@
                                 <div class="mb-2">
                                     <label class="form-label small text-slate-600 mb-1">Email / Username Login CMS</label>
                                     <input type="text" name="cred_email" class="form-control form-control-sm"
-                                        placeholder="admin.besuk@probolinggokab.go.id" autocomplete="off">
+                                        placeholder="admin.{{ $regionSlug }}@{{ $parentSlug }}kab.go.id" autocomplete="off">
                                 </div>
                                 <div>
                                     <label class="form-label small text-slate-600 mb-1">Kata Sandi / Application Password</label>
@@ -313,7 +323,7 @@
                         @empty
                             <div class="p-5 text-center text-slate-400">
                                 <i class="fas fa-globe fa-2x mb-2"></i>
-                                <p class="small mb-0">Belum ada target website eksternal. Klik tombol <strong>Preset besuk.probolinggokab.go.id</strong> di atas untuk langsung mengisi konfigurasi.</p>
+                                <p class="small mb-0">Belum ada target website eksternal. Klik tombol <strong>Preset {{ $govHost }}</strong> di atas untuk langsung mengisi konfigurasi.</p>
                             </div>
                         @endforelse
                     </div>
@@ -335,10 +345,10 @@
                 tokenGroup.classList.toggle('d-none', adapter !== 'custom_webhook');
             }
 
-            function applyBesukPemkabPreset() {
-                document.getElementById('f-name').value = 'Portal Resmi Kecamatan Besuk (Pemkab)';
+            function applyPemkabPreset() {
+                document.getElementById('f-name').value = @json("Portal Resmi {$regionFull} (Pemkab)");
                 document.getElementById('f-adapter').value = 'laravel_cms_session';
-                document.getElementById('f-base-url').value = 'https://besuk.probolinggokab.go.id';
+                document.getElementById('f-base-url').value = @json($govBaseUrl);
                 document.getElementById('f-login-path').value = '/cms/login';
                 document.getElementById('f-create-path').value = '/cms/berita-create';
                 document.getElementById('f-store-path').value = '/cms/berita-store';

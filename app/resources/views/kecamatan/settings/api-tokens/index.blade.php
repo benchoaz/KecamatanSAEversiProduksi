@@ -586,7 +586,7 @@
                         <div class="bsk-panel p-4">
                             <h6 class="fw-semibold mb-1">Tambah Tujuan Webhook</h6>
                             <p class="small mb-3" style="color: var(--bsk-muted);">
-                                BesukSAE akan mengirim HTTP POST bertanda tangan <code class="bsk-mono">HMAC-SHA256</code> secara otomatis saat kejadian terpilih berlangsung.
+                                {{ appProfile()->app_name ?: 'Aplikasi' }} akan mengirim HTTP POST bertanda tangan <code class="bsk-mono">HMAC-SHA256</code> secara otomatis saat kejadian terpilih berlangsung.
                             </p>
 
                             <form action="{{ route('kecamatan.settings.webhooks.store') }}" method="POST">
@@ -594,7 +594,7 @@
                                 <div class="mb-3">
                                     <label class="form-label small fw-semibold">Nama Aplikasi Penerima <span class="text-danger">*</span></label>
                                     <input type="text" name="name" class="form-control form-control-sm @error('name') is-invalid @enderror"
-                                        value="{{ old('name') }}" placeholder="Contoh: Website Desa Besuk Kidul" required>
+                                        value="{{ old('name') }}" placeholder="Contoh: Website Desa {{ appProfile()->sampleDesaNames(1)[0] ?? 'Sukamaju' }}" required>
                                     @error('name') <div class="invalid-feedback">{{ $message }}</div> @enderror
                                 </div>
 
@@ -781,7 +781,7 @@
                         <div class="bsk-panel p-4 h-100">
                             <h6 class="fw-semibold mb-1">Cara Menghubungkan Aplikasi Eksternal</h6>
                             <p class="small mb-3" style="color: var(--bsk-muted);">
-                                BesukSAE menyediakan kontrak JSON baku. Aplikasi mitra (Website Desa, Portal Kabupaten, atau n8n) cukup mengirim kunci akses di header HTTP berikut:
+                                {{ appProfile()->app_name ?: 'Aplikasi' }} menyediakan kontrak JSON baku. Aplikasi mitra (Website Desa, Portal Kabupaten, atau n8n) cukup mengirim kunci akses di header HTTP berikut:
                             </p>
 
                             <div class="mb-3">
@@ -825,28 +825,6 @@
                 </div>
             </div>
 
-        </div>
-    </div>
-
-    {{-- Sample JSON Modal --}}
-    <div class="modal fade" id="sampleJsonModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-lg modal-dialog-centered">
-            <div class="modal-content" style="border: 1px solid #e2e8f0; border-radius: 10px;">
-                <div class="modal-header border-bottom py-3">
-                    <div>
-                        <h6 class="modal-title fw-bold mb-0" id="sampleModalTitle">Contoh Respons JSON</h6>
-                        <small class="font-monospace text-muted" id="sampleModalUrl"></small>
-                    </div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
-                </div>
-                <div class="modal-body p-3">
-                    <pre id="sampleModalBody" class="mb-0 p-3 rounded"
-                        style="background: #0f172a; color: #e2e8f0; font-size: 0.8rem; max-height: 360px; overflow: auto;"></pre>
-                </div>
-                <div class="modal-footer border-top py-2">
-                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Tutup</button>
-                </div>
-            </div>
         </div>
     </div>
 
@@ -902,4 +880,28 @@
             }
         </script>
     @endpush
+@endsection
+
+@section('modal')
+    {{-- Sample JSON Modal --}}
+    <div class="modal fade" id="sampleJsonModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content" style="border: 1px solid #e2e8f0; border-radius: 10px;">
+                <div class="modal-header border-bottom py-3">
+                    <div>
+                        <h6 class="modal-title fw-bold mb-0" id="sampleModalTitle">Contoh Respons JSON</h6>
+                        <small class="font-monospace text-muted" id="sampleModalUrl"></small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <pre id="sampleModalBody" class="mb-0 p-3 rounded"
+                        style="background: #0f172a; color: #e2e8f0; font-size: 0.8rem; max-height: 360px; overflow: auto;"></pre>
+                </div>
+                <div class="modal-footer border-top py-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Tutup</button>
+                </div>
+            </div>
+        </div>
+    </div>
 @endsection

@@ -1,6 +1,11 @@
 @extends('layouts.kecamatan')
 
-@section('title', 'Rekapitulasi Siltap 17 Desa')
+@php
+    $totalDesaCount = $desas->count();
+    $desaCountLabel = $totalDesaCount > 0 ? $totalDesaCount.' Desa' : 'Seluruh Desa';
+@endphp
+
+@section('title', 'Rekapitulasi Siltap '.$desaCountLabel)
 
 @section('content')
     <div class="content-header mb-5">
@@ -12,7 +17,7 @@
         </div>
         <div class="d-flex justify-content-between align-items-end">
             <div>
-                <h2 class="fw-bold text-primary-900 mb-1">Rekapitulasi Siltap 17 Desa</h2>
+                <h2 class="fw-bold text-primary-900 mb-1">Rekapitulasi Siltap {{ $desaCountLabel }}</h2>
                 <p class="text-tertiary mb-0">
                     <i class="fas fa-file-invoice-dollar me-1"></i> Konsolidasi data penghasilan tetap perangkat desa se-Kecamatan.
                 </p>
@@ -34,7 +39,7 @@
     <div class="row g-4 mb-5">
         <div class="col-md-6">
             <div class="card border-0 shadow-sm rounded-4 p-4 bg-primary-900 text-white">
-                <div class="small opacity-75 mb-1">Total Pagu Siltap Tahunan (17 Desa)</div>
+                <div class="small opacity-75 mb-1">Total Pagu Siltap Tahunan ({{ $desaCountLabel }})</div>
                 <h3 class="fw-bold mb-0">Rp {{ number_format($desas->sum('pagu_siltap'), 0, ',', '.') }}</h3>
                 <div class="mt-3 x-small">
                     <span class="bg-white bg-opacity-25 px-2 py-1 rounded-pill">Target Anggaran 2026</span>
@@ -46,7 +51,7 @@
                 <div class="small opacity-75 mb-1">Total Siltap Bulanan (Realasi)</div>
                 <h3 class="fw-bold mb-0">Rp {{ number_format($desas->sum('total_siltap'), 0, ',', '.') }}</h3>
                 <div class="mt-3 x-small">
-                    <span class="bg-white bg-opacity-25 px-2 py-1 rounded-pill">Total Akumulasi 17 Desa</span>
+                    <span class="bg-white bg-opacity-25 px-2 py-1 rounded-pill">Total Akumulasi {{ $desaCountLabel }}</span>
                 </div>
             </div>
         </div>

@@ -201,6 +201,6 @@ class OwnerHandler
     {
         $profile = appProfile();
 
-        return $profile?->region_name ?: 'Besuk';
+        return $profile->short_region_name;
     }
 }

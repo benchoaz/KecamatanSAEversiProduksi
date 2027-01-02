@@ -270,10 +270,12 @@ class FacilityBookingBotHandler implements WaBotFlowInterface
 
             $regionName = (string) (appProfile()?->full_region_name ?: 'Kecamatan');
 
+            $sampleDesa = appProfile()->sampleDesaNames(1)[0] ?? 'Sukamaju';
+
             return [
                 'success' => true,
                 'intent' => 'facility_wizard_identity',
-                'reply' => $warnPrefix."(Langkah 3/6) Tulis *Nama Pemohon - Organisasi/Instansi (opsional) - Nama Desa*:\nContoh: *Budi Santoso - Karang Taruna - Desa Bago*\n(Jika perorangan cukup: *Budi Santoso - Desa Bago*)\n_Catatan: Pemohon dari desa wilayah {$regionName} tidak perlu surat izin pinjam._",
+                'reply' => $warnPrefix."(Langkah 3/6) Tulis *Nama Pemohon - Organisasi/Instansi (opsional) - Nama Desa*:\nContoh: *Budi Santoso - Karang Taruna - Desa {$sampleDesa}*\n(Jika perorangan cukup: *Budi Santoso - Desa {$sampleDesa}*)\n_Catatan: Pemohon dari desa wilayah {$regionName} tidak perlu surat izin pinjam._",
                 'state_update' => self::STATE_IDENTITY,
             ];
         }
@@ -284,7 +286,7 @@ class FacilityBookingBotHandler implements WaBotFlowInterface
                 return [
                     'success' => false,
                     'intent' => 'facility_wizard_identity_retry',
-                    'reply' => 'Format belum lengkap. Contoh: *Budi Santoso - Karang Taruna - Desa Bago*',
+                    'reply' => 'Format belum lengkap. Contoh: *Budi Santoso - Karang Taruna - Desa '.(appProfile()->sampleDesaNames(1)[0] ?? 'Sukamaju').'*',
                     'state_update' => self::STATE_IDENTITY,
                 ];
             }

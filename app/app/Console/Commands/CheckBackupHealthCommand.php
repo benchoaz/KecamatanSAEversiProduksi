@@ -57,7 +57,7 @@ class CheckBackupHealthCommand extends Command
 
             $msg = implode("\n", [
                 '*[KRITIS — BACKUP DB TERLAMBAT]*',
-                'Sistem: Kecamatan Besuk (BesukSAE)',
+                'Sistem: '.(appProfile()->full_region_name ?: 'Kecamatan').' ('.(appProfile()->app_name ?: 'Kecamatan SAE').')',
                 "Status: {$reason}",
                 'Waktu Cek: '.now('Asia/Jakarta')->format('d/m/Y H:i').' WIB',
                 '',

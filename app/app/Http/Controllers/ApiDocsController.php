@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AppProfile;
+use App\Services\ApplicationProfileService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\View\View;
 
@@ -13,7 +13,7 @@ class ApiDocsController extends Controller
      */
     public function index(): View
     {
-        $region = AppProfile::first(['region_name'])?->region_name ?: 'Kecamatan Besuk';
+        $region = appProfile()->full_region_name ?: 'Kecamatan';
 
         return view('docs.api', [
             'region' => $region,
@@ -26,19 +26,20 @@ class ApiDocsController extends Controller
      */
     public function spec(): JsonResponse
     {
-        $profile = AppProfile::first(['region_name', 'public_url']);
-        $region = $profile?->region_name ?: 'Kecamatan Besuk';
-        $baseUrl = rtrim($profile?->public_url ?: config('app.url'), '/');
+        $profile = appProfile();
+        $region = $profile->full_region_name ?: 'Kecamatan';
+        $appName = $profile->app_name ?: 'Kecamatan SAE';
+        $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
 
         $spec = [
             'openapi' => '3.1.0',
             'info' => [
-                'title' => "BesukSAE Open & Partner API ({$region})",
+                'title' => "{$appName} Open & Partner API ({$region})",
                 'version' => '1.0.0',
                 'description' => "Dokumentasi resmi integrasi data {$region} berstandar RESTful JSON (SPBE / Satu Data Indonesia). Endpoint `/api/v1/open/*` dapat diakses publik tanpa kunci, sedangkan `/api/v1/partner/*` dan `/api/v1/external/*` memerlukan kunci akses (`Authorization: Bearer bsk_live_...`).",
             ],
             'servers' => [
-                ['url' => $baseUrl, 'description' => 'Server Produksi BesukSAE'],
+                ['url' => $baseUrl, 'description' => "Server Produksi {$appName}"],
             ],
             'tags' => [
                 ['name' => 'Open Data (Publik)', 'description' => 'Data publik terbuka tanpa token (Berita, Layanan, UMKM, Loker, Desa, FAQ, RSS).'],

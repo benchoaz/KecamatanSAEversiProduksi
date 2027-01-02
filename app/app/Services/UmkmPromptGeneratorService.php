@@ -9,6 +9,7 @@ use App\Models\UmkmProduct;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * UMKM Prompt Studio — merakit prompt foto/video produk siap tempel untuk aplikasi AI eksternal
@@ -705,7 +706,7 @@ class UmkmPromptGeneratorService
             }
 
             $ext = strtolower(pathinfo($rel, PATHINFO_EXTENSION) ?: 'jpg');
-            $slug = \Illuminate\Support\Str::slug(($product?->nama_produk ?: $umkm->nama_usaha) ?: 'produk-umkm');
+            $slug = Str::slug(($product?->nama_produk ?: $umkm->nama_usaha) ?: 'produk-umkm');
 
             $studio = null;
             if ($campaign) {
@@ -843,10 +844,11 @@ class UmkmPromptGeneratorService
      */
     protected function buildPromoPosterHeader(array $ctx): string
     {
+        $regionFull = appProfile()->full_region_name ?: 'Kecamatan';
         $prod = $ctx['product_name'] !== '' ? $ctx['product_name'] : 'Produk Lokal UMKM';
-        $brand = $ctx['business_name'] !== '' ? $ctx['business_name'] : 'UMKM Kecamatan Besuk';
+        $brand = $ctx['business_name'] !== '' ? $ctx['business_name'] : 'UMKM '.$regionFull;
         $price = ! empty($ctx['price_label']) ? $ctx['price_label'] : 'Rp 15.000';
-        $desa = ! empty($ctx['desa']) ? "Desa {$ctx['desa']}" : 'Kecamatan Besuk';
+        $desa = ! empty($ctx['desa']) ? "Desa {$ctx['desa']}" : $regionFull;
 
         return "EDIT SECTION (ubah teks di dalam kurung siku jika perlu):\n"
             ."PRODUCT: [{$prod}]\n"

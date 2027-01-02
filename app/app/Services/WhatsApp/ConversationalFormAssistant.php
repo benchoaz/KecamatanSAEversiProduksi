@@ -108,27 +108,35 @@ class ConversationalFormAssistant
      */
     protected function buildPrompts(string $flow, string $currentStep, string $message, string $existingSummary): array
     {
+        $profile = appProfile();
+        $regionFull = $profile->full_region_name ?: 'Kecamatan';
+        $parentRegion = $profile->parent_region_name;
+        $samples = $profile->sampleDesaNames(3);
+        $s1 = $samples[0] ?? 'Sukamaju';
+        $s2 = $samples[1] ?? 'Mekarjaya';
+        $s3 = $samples[2] ?? 'Harapan';
+
         $schemaBlock = match ($flow) {
-            self::FLOW_UMKM => <<<'TXT'
-ALUR: Pendaftaran Promosi Produk UMKM Kecamatan Besuk (100% gratis, tayang di FB/IG/TikTok/Website resmi Kecamatan, foto opsional maks 5 foto bisa ketik LEWATI, bisa ditarik kapan saja).
+            self::FLOW_UMKM => <<<TXT
+ALUR: Pendaftaran Promosi Produk UMKM {$regionFull} (100% gratis, tayang di FB/IG/TikTok/Website resmi Kecamatan, foto opsional maks 5 foto bisa ketik LEWATI, bisa ditarik kapan saja).
 KOLOM EKSTRAKSI (isi null jika tidak disebut):
 - "nama_usaha": string nama usaha/toko/warung
-- "desa": string nama desa saja tanpa kata "Desa" (contoh: "Bago", "Besuk Agung", "Sindetlami")
+- "desa": string nama desa saja tanpa kata "Desa" (contoh: "{$s1}", "{$s2}", "{$s3}")
 - "nama_produk": string nama produk/barang yang dijual
 - "harga": integer rupiah murni tanpa titik/Rp (contoh: "15rb" -> 15000, "10 ribuan" -> 10000, jika tidak disebut/nego -> null)
 - "deskripsi": string keunggulan/keterangan singkat produk
 TXT,
-            self::FLOW_JASA => <<<'TXT'
-ALUR: Pendaftaran Direktori Jasa & Tenaga Ahli Kecamatan Besuk (100% gratis, diverifikasi Desa/Kecamatan, nomor WA tampil publik sesuai izin UU PDP, foto opsional bisa ketik LEWATI, bisa dicabut kapan saja dengan ketik HAPUS JASA).
+            self::FLOW_JASA => <<<TXT
+ALUR: Pendaftaran Direktori Jasa & Tenaga Ahli {$regionFull} (100% gratis, diverifikasi Desa/Kecamatan, nomor WA tampil publik sesuai izin UU PDP, foto opsional bisa ketik LEWATI, bisa dicabut kapan saja dengan ketik HAPUS JASA).
 KOLOM EKSTRAKSI (isi null jika tidak disebut):
 - "display_name": string nama penyedia jasa / orang / bengkel
-- "service_area": string nama desa saja tanpa kata "Desa" (contoh: "Bago", "Besuk Agung")
+- "service_area": string nama desa saja tanpa kata "Desa" (contoh: "{$s1}", "{$s2}")
 - "job_title": string jenis jasa/keahlian (contoh: "Tukang Bangunan", "Servis AC", "Ojek")
 - "price": integer tarif rupiah murni (contoh: "120rb" -> 120000, jika nego/tidak disebut -> null)
 - "short_description": string keterangan singkat keahlian/jam layanan
 TXT,
-            default => <<<'TXT'
-ALUR: Pengaduan Masyarakat Kecamatan Besuk (100% gratis, identitas bisa dirahasiakan/ANONIM, estimasi tindak lanjut awal maks 2x24 jam, mendapat PIN lacak untuk pantau via WA ketik STATUS, foto bukti opsional).
+            default => <<<TXT
+ALUR: Pengaduan Masyarakat {$regionFull} (100% gratis, identitas bisa dirahasiakan/ANONIM, estimasi tindak lanjut awal maks 2x24 jam, mendapat PIN lacak untuk pantau via WA ketik STATUS, foto bukti opsional).
 KOLOM EKSTRAKSI (isi null jika tidak disebut):
 - "nama": string nama lengkap pelapor (null jika tidak disebut atau jika minta anonim)
 - "is_anonim": boolean true jika warga minta identitas dirahasiakan/anonim/tanpa nama, else null
@@ -137,19 +145,21 @@ KOLOM EKSTRAKSI (isi null jika tidak disebut):
 TXT,
         };
 
-        $systemPrompt = "Anda adalah asisten pemahaman bahasa alami untuk Bot WhatsApp layanan publik Kecamatan Besuk, Kabupaten Probolinggo.\n"
+        $s1Lower = mb_strtolower($s1);
+        $s2Lower = mb_strtolower($s2);
+        $systemPrompt = "Anda adalah asisten pemahaman bahasa alami untuk Bot WhatsApp layanan publik {$regionFull}, {$parentRegion}.\n"
             ."Anda memahami Bahasa Indonesia baku & santai, singkatan chat, typo keyboard, Bahasa Jawa, Bahasa Madura, Bahasa Sunda, dan Bahasa Inggris.\n\n"
             ."{$schemaBlock}\n\n"
             ."TUGAS: Analisis pesan warga pada langkah aktif dan kembalikan HANYA JSON VALID tanpa markdown fence:\n"
             ."{\"intent\":\"PROVIDE_DATA|QUESTION|REVISE|CONFIRM|CANCEL|ABUSIVE|UNCLEAR\",\"extracted\":{...},\"reply_to_question\":null,\"confidence\":0.9}\n\n"
             ."ATURAN KETAT:\n"
             ."1. PROVIDE_DATA: warga memberikan data (boleh 1 kolom atau beberapa kolom sekaligus meski tanpa tanda '-', atau campuran bahasa daerah/singkatan).\n"
-            ."2. REVISE: warga mengoreksi/mengubah data yang sudah tercatat sebelumnya (mis. 'harganya salah harusnya 20rb', 'desanya besuk agung bukan bago'). Isi HANYA kolom yang dikoreksi.\n"
+            ."2. REVISE: warga mengoreksi/mengubah data yang sudah tercatat sebelumnya (mis. 'harganya salah harusnya 20rb', 'desanya {$s2Lower} bukan {$s1Lower}'). Isi HANYA kolom yang dikoreksi.\n"
             ."3. QUESTION: warga bertanya tentang layanan/proses (mis. 'ini gratis kan?', 'foto boleh nyusul?'). Jawab singkat, santun (sapa Bapak/Ibu), maksimal 2 kalimat di reply_to_question, TANPA emoji, TANPA markdown **.\n"
             ."4. CANCEL: warga jelas ingin membatalkan/tidak jadi/berhenti/keluar dalam bahasa/typo apa pun (mis. 'gk sido wed', 'lo dhaddi', 'gak jadi ah').\n"
             ."5. CONFIRM: warga menyetujui/konfirmasi YA pada langkah konfirmasi (mis. 'nggih pak', 'enggih', 'iya lanjut', 'sudah benar').\n"
             ."6. ABUSIVE: warga mengirim kata kasar, umpatan, kata porno/vulgar, pelecehan, atau promosi ilegal (judi/narkoba/prostitusi) dalam bahasa/slang/typo apa pun. Kosongkan extracted {}.\n"
-            ."7. DILARANG mengarang data yang tidak disebut warga (biarkan null). Jangan anggap kalimat pertanyaan atau umpatan sebagai nama usaha/orang.";
+            .'7. DILARANG mengarang data yang tidak disebut warga (biarkan null). Jangan anggap kalimat pertanyaan atau umpatan sebagai nama usaha/orang.';
 
         $userPrompt = "Langkah aktif: {$currentStep}\n"
             ."Data yang sudah tercatat: {$existingSummary}\n"

@@ -19,29 +19,32 @@ class SpatialPoiService
     public function searchNearby(string $rawQuery): array
     {
         $profile = appProfile();
-        $regionFull = $profile->full_region_name ?: 'Kecamatan Besuk';
-        $regionShort = trim(preg_replace('/^kecamatan\s+/i', '', $regionFull)) ?: 'Besuk';
+        $regionFull = $profile->full_region_name ?: 'Kecamatan';
+        $regionShort = $profile->short_region_name;
+        $parentFull = $profile->parent_region_name;
+        $parentShort = $profile->short_parent_region_name;
         $lat = $profile->getResolvedMapLatitude();
         $lon = $profile->getResolvedMapLongitude();
 
         $cleanTerm = $this->extractPlaceKeyword($rawQuery);
-        $mapsQuery = trim($cleanTerm.' '.$regionFull.' Probolinggo');
+        $mapsQuery = trim($cleanTerm.' '.$regionFull.' '.$parentShort);
         $googleMapsSearchUrl = 'https://www.google.com/maps/search/?api=1&query='.rawurlencode($mapsQuery);
 
-        $cacheKey = 'spatial_poi_v1:'.md5(mb_strtolower($regionShort.'|'.$cleanTerm));
+        $cacheKey = 'spatial_poi_v1:'.md5(mb_strtolower($regionShort.'|'.$parentShort.'|'.$cleanTerm));
 
-        $places = Cache::remember($cacheKey, 86400, function () use ($cleanTerm, $regionShort, $lat, $lon) {
-            return $this->queryNominatim($cleanTerm, $regionShort, $lat, $lon);
+        $places = Cache::remember($cacheKey, 86400, function () use ($cleanTerm, $regionShort, $parentShort, $lat, $lon) {
+            return $this->queryNominatim($cleanTerm, $regionShort, $parentShort, $lat, $lon);
         });
 
-        $promptBlock = "\n📍 KONTEKS LOKASI FASILITAS UMUM (SEKITAR {$regionFull}, KABUPATEN PROBOLINGGO):\n";
+        $parentUpper = strtoupper($parentFull);
+        $promptBlock = "\n📍 KONTEKS LOKASI FASILITAS UMUM (SEKITAR {$regionFull}, {$parentUpper}):\n";
         if (! empty($places)) {
             foreach ($places as $p) {
                 $dist = $p['distance_km'] !== null ? " (~{$p['distance_km']} km dari pusat {$regionShort})" : '';
                 $promptBlock .= "- {$p['name']} — {$p['address']}{$dist} | Peta: {$p['maps_url']}\n";
             }
         } else {
-            $promptBlock .= "- Data koordinat OpenStreetMap belum mencatat titik spesifik untuk '{$cleanTerm}' di radius dekat; gunakan hasil Google Search untuk wilayah {$regionFull} & Kabupaten Probolinggo.\n";
+            $promptBlock .= "- Data koordinat OpenStreetMap belum mencatat titik spesifik untuk '{$cleanTerm}' di radius dekat; gunakan hasil Google Search untuk wilayah {$regionFull} & {$parentFull}.\n";
         }
         $promptBlock .= "- Tautan Pencarian Google Maps Langsung: {$googleMapsSearchUrl}\n";
 
@@ -64,14 +67,17 @@ class SpatialPoiService
     /**
      * @return array<int, array{name: string, address: string, distance_km: float|null, maps_url: string}>
      */
-    private function queryNominatim(string $term, string $regionShort, float $centerLat, float $centerLon): array
+    private function queryNominatim(string $term, string $regionShort, string $parentShort, float $centerLat, float $centerLon): array
     {
-        // Bounding box ~25km sekitar wilayah + cakupan Kabupaten Probolinggo
+        // Bounding box ~25km sekitar wilayah + cakupan kabupaten induk
         $viewbox = sprintf('%.4f,%.4f,%.4f,%.4f', $centerLon - 0.30, $centerLat + 0.25, $centerLon + 0.30, $centerLat - 0.25);
         $queries = [
-            "{$term} {$regionShort} Probolinggo",
-            "{$term} Probolinggo",
+            "{$term} {$regionShort} {$parentShort}",
+            "{$term} {$parentShort}",
         ];
+        $publicUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
+        $userAgent = $publicUrl !== '' ? "KecamatanSAE-CivicBot/1.0 (+{$publicUrl})" : 'KecamatanSAE-CivicBot/1.0';
+        $parentLower = mb_strtolower($parentShort);
 
         $results = [];
         $seen = [];
@@ -81,7 +87,7 @@ class SpatialPoiService
                 $resp = Http::timeout(4)
                     ->connectTimeout(2)
                     ->withHeaders([
-                        'User-Agent' => 'KecamatanSAE-CivicBot/1.0 (+https://kecamatanbesuk.web.id)',
+                        'User-Agent' => $userAgent,
                         'Accept-Language' => 'id,en;q=0.8',
                     ])
                     ->get('https://nominatim.openstreetmap.org/search', [
@@ -103,7 +109,7 @@ class SpatialPoiService
                         continue;
                     }
                     $display = trim((string) ($item['display_name'] ?? ''));
-                    if ($display === '' || ! str_contains(mb_strtolower($display), 'probolinggo')) {
+                    if ($display === '' || ($parentLower !== '' && ! str_contains(mb_strtolower($display), $parentLower))) {
                         continue;
                     }
                     $name = trim((string) ($item['name'] ?? ''));
@@ -124,7 +130,7 @@ class SpatialPoiService
 
                     $mapsUrl = ($itemLat !== null && $itemLon !== null)
                         ? "https://www.google.com/maps/search/?api=1&query={$itemLat},{$itemLon}"
-                        : 'https://www.google.com/maps/search/?api=1&query='.rawurlencode($name.' Probolinggo');
+                        : 'https://www.google.com/maps/search/?api=1&query='.rawurlencode(trim($name.' '.$parentShort));
 
                     // Ringkas alamat agar tidak terlalu panjang di layar WA
                     $parts = array_slice(array_map('trim', explode(',', $display)), 0, 4);

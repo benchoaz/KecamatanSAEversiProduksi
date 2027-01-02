@@ -22,7 +22,7 @@ class EmbedWidgetController extends Controller
 
     private function regionName(): string
     {
-        return AppProfile::first(['region_name'])?->region_name ?: 'Kecamatan Besuk';
+        return appProfile()->full_region_name ?: 'Kecamatan';
     }
 
     private function renderWidget(string $type, string $title, array $items, string $moreUrl): Response

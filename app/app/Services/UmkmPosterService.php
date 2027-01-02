@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Desa;
 use App\Models\Umkm;
 use App\Models\UmkmProduct;
 use BaconQrCode\Common\ErrorCorrectionLevel;
@@ -383,9 +384,10 @@ class UmkmPosterService
 
         // Contact / CTA line
         $hasPromoWa = ! empty($data['wa']) && $data['wa'] !== '-';
+        $publicHost = parse_url((string) app(ApplicationProfileService::class)->getPublicUrl(), PHP_URL_HOST) ?: 'Portal UMKM '.$data['region'];
         $contactLine = (! $isVertical && $hasPromoWa)
             ? 'Pesan WA: '.$data['wa'].'  |  '.$data['desa']
-            : 'Info & Pesan: kecamatanbesuk.web.id';
+            : 'Info & Pesan: '.$publicHost;
         $this->drawText(
             $img,
             $isVertical ? 28 : 23,
@@ -664,8 +666,7 @@ class UmkmPosterService
         Storage::disk('public')->makeDirectory($dir);
 
         [$sourcePath] = $this->resolveSourceImage($umkm, $product);
-        $rawRegion = trim((string) (appProfile()?->region_name ?: 'Besuk'));
-        $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Besuk';
+        $region = appProfile()->short_region_name;
         $cleanDesa = trim((string) preg_replace('/^desa\s+/iu', '', (string) ($umkm->desa ?: $region)));
         $title = (string) ($product?->nama_produk ?: $umkm->nama_usaha);
         $store = (string) $umkm->nama_usaha;
@@ -889,7 +890,8 @@ class UmkmPosterService
         imagefilledrectangle($img, 64, 820, 1016, 1030, $white);
         $this->drawText($img, 24, 104, 886, $muted, 'WhatsApp Penjual:', 'medium');
         $this->drawText($img, 36, 104, 940, $teal, $wa, 'bold');
-        $this->drawText($img, 22, 104, 994, $dark, "Lokasi: Desa {$desa}, Kecamatan {$region}, Probolinggo", 'medium');
+        $parentShort = appProfile()->short_parent_region_name;
+        $this->drawText($img, 22, 104, 994, $dark, "Lokasi: Desa {$desa}, Kecamatan {$region}, {$parentShort}", 'medium');
 
         // Organic Save/Share CTA box
         imagefilledrectangle($img, 64, 1076, 1016, 1264, $softTeal);
@@ -918,7 +920,13 @@ class UmkmPosterService
         $this->drawText($img, 64, 72, 340, $white, "{$count} Produk UMKM", 'bold');
         $this->drawText($img, 64, 72, 425, $white, 'Pilihan Minggu Ini', 'bold');
 
-        $desaLine = ! empty($desas) ? 'Desa '.implode(' · Desa ', array_slice($desas, 0, 3)) : "17 Desa Kecamatan {$region}";
+        $desaTotal = 0;
+        try {
+            $desaTotal = Desa::count();
+        } catch (\Throwable) {
+        }
+        $fallbackDesaLabel = $desaTotal > 0 ? "{$desaTotal} Desa Kecamatan {$region}" : "Desa Se-Kecamatan {$region}";
+        $desaLine = ! empty($desas) ? 'Desa '.implode(' · Desa ', array_slice($desas, 0, 3)) : $fallbackDesaLabel;
         $desaWrapped = $this->wrapText($desaLine, 34, 2);
         $y = 540;
         foreach ($desaWrapped as $dl) {

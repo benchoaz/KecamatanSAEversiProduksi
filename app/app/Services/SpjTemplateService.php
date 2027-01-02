@@ -57,7 +57,7 @@ class SpjTemplateService
 
         $content = "DRAFT DOKUMEN: {$metadata['doc_name']}\n";
         $content .= "========================================\n\n";
-        $content .= "PEMERINTAH KABUPATEN PROBOLINGGO\n";
+        $content .= 'PEMERINTAH '.strtoupper(appProfile()->parent_region_name)."\n";
         $content .= "KECAMATAN {$data['KECAMATAN']}\n";
         $content .= "DESA {$data['NAMA_DESA']}\n\n";
         $content .= "----------------------------------------\n";

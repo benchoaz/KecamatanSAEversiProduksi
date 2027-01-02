@@ -112,7 +112,7 @@ class WorkDirectoryResource extends Resource
                         Forms\Components\TextInput::make('service_area')
                             ->label('Wilayah Layanan')
                             ->maxLength(255)
-                            ->placeholder('Contoh: Desa Ketompen & sekitar, Seluruh Kecamatan Besuk')
+                            ->placeholder(fn () => 'Contoh: Desa '.(appProfile()->sampleDesaNames(1)[0] ?? 'Sukamaju').' & sekitar, Seluruh '.(appProfile()->full_region_name ?: 'Kecamatan'))
                             ->helperText('Opsional: Sebutkan desa atau wilayah yang dilayani'),
 
                         Forms\Components\TextInput::make('service_time')

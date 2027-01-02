@@ -5,6 +5,7 @@ namespace App\Services\WhatsApp;
 use App\Models\Facility;
 use App\Models\FacilityBooking;
 use App\Models\PublicService;
+use App\Services\ApplicationProfileService;
 use App\Services\Facility\FacilityScheduleService;
 use App\Services\Wilayah\DesaMatcherService;
 use App\Traits\HasWhatsAppNotifications;
@@ -355,7 +356,7 @@ class WebChatFormHandler
 
     protected function getPublicUrl(): string
     {
-        return rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+        return rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
     }
 
     protected function looksLikeExplicitShortComplaint(string $lower): bool
@@ -688,7 +689,7 @@ class WebChatFormHandler
 
         return match ($data['step'] ?? 'ask_name') {
             'ask_name' => "Silakan ketik *Nama Lengkap* Anda (atau ketik *ANONIM* jika ingin identitas dirahasiakan).\n\n_Jika ingin melampirkan foto bukti, Anda juga dapat mengisi langsung melalui formulir resmi web di {$url}/#pengaduan (ketik BATAL untuk keluar)._",
-            'ask_desa' => 'Kejadian/aduan ini berada di *Desa mana*? (contoh: *Bago*, *Besuk Agung*, atau ketik *LEWATI* jika umum/luar desa).',
+            'ask_desa' => 'Kejadian/aduan ini berada di *Desa mana*? (contoh: '.implode(', ', array_map(fn ($d) => "*{$d}*", appProfile()->sampleDesaNames(2))).', atau ketik *LEWATI* jika umum/luar desa).',
             'ask_uraian' => 'Silakan tuliskan *isi pengaduan/laporan Anda* secara jelas agar petugas dapat segera menindaklanjuti.',
             'ask_wa' => 'Terakhir, silakan masukkan *nomor WhatsApp aktif* Anda (contoh: 0812xxxxxxxx) agar petugas dapat mengirim perkembangan & PIN lacak (atau ketik *LEWATI* jika tidak ingin mencantumkan).',
             default => 'Balas *YA* untuk mengirim pengaduan sekarang, atau *BATAL* untuk membatalkan.',

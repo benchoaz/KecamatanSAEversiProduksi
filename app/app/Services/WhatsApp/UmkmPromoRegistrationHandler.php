@@ -78,7 +78,7 @@ class UmkmPromoRegistrationHandler
                     "• Status Promosi Medsos: *{$statusPromo}*\n\n".
                     "Silakan pilih langkah:\n".
                     "1️⃣ Ketik *1* atau *TAMBAH PRODUK* untuk menambah produk baru + foto\n".
-                    "2️⃣ Ketik *2* atau *AJUKAN PROMOSI* untuk mengaktifkan promosi di FB, IG & TikTok resmi Kecamatan Besuk\n".
+                    '2️⃣ Ketik *2* atau *AJUKAN PROMOSI* untuk mengaktifkan promosi di FB, IG & TikTok resmi '.(appProfile()->full_region_name ?: 'Kecamatan')."\n".
                     "3️⃣ Ketik *3* atau *TARIK PROMOSI* untuk menghentikan / menarik produk dari promosi medsos\n\n".
                     '_Ketik MENU atau BATAL untuk keluar._',
                 'state_update' => self::STATE_EXISTING_CHOICE,
@@ -209,7 +209,7 @@ class UmkmPromoRegistrationHandler
                 'success' => true,
                 'intent' => 'umkm_promo_activated',
                 'reply' => "✅ *PROMOSI DIAKTIFKAN*\n\n".
-                    "Usaha *{$umkm->nama_usaha}* (Desa {$umkm->desa}) sudah masuk daftar promosi bergiliran media sosial resmi Kecamatan Besuk (Facebook, Instagram & TikTok).\n\n".
+                    "Usaha *{$umkm->nama_usaha}* (Desa {$umkm->desa}) sudah masuk daftar promosi bergiliran media sosial resmi ".(appProfile()->full_region_name ?: 'Kecamatan')." (Facebook, Instagram & TikTok).\n\n".
                     "Atur profil lengkap atau tambah foto lain di:\n".
                     $this->getPublicUrl()."/portal-warga/masuk\n\n".
                     'Ketik *MENU* untuk kembali.',
@@ -451,7 +451,7 @@ class UmkmPromoRegistrationHandler
                 'success' => true,
                 'intent' => 'umkm_promo_opt_out',
                 'reply' => "✅ *PROMOSI MEDSOS DIHENTIKAN*\n\n"
-                    ."Usaha *{$umkm->nama_usaha}* sudah dikeluarkan dari antrean promosi medsos Kecamatan Besuk"
+                    ."Usaha *{$umkm->nama_usaha}* sudah dikeluarkan dari antrean promosi medsos ".(appProfile()->full_region_name ?: 'Kecamatan')
                     .($res['cancelled_pending'] > 0 ? " ({$res['cancelled_pending']} draf/jadwal dibatalkan)." : '.')
                     ."\n\nKetik *PROMOSI* kapan saja jika ingin mengaktifkan lagi.",
                 'state_update' => null,
@@ -651,10 +651,14 @@ class UmkmPromoRegistrationHandler
             $temp['pending_nama_usaha'] = Str::limit($namaUsaha, 120, '');
             $session->updateState(self::STATE_NAMA_DESA, $temp);
 
+            $samples = appProfile()->sampleDesaNames(2);
+            $sampleA = $samples[0] ?? 'Sukamaju';
+            $sampleB = $samples[1] ?? 'Mekarjaya';
+
             return [
                 'success' => true,
                 'intent' => 'umkm_promo_desa_retry',
-                'reply' => "Nama usaha *{$namaUsaha}* sudah kami simpan. Sekarang cukup balas *nama desanya saja* (contoh: _Bago_ atau _Desa Besuk Agung_).\n\n".
+                'reply' => "Nama usaha *{$namaUsaha}* sudah kami simpan. Sekarang cukup balas *nama desanya saja* (contoh: _{$sampleA}_ atau _Desa {$sampleB}_).\n\n".
                     '_Atau kirim ulang keduanya dengan format: '.$namaUsaha.' - Nama Desa._',
                 'state_update' => self::STATE_NAMA_DESA,
             ];
@@ -941,7 +945,7 @@ class UmkmPromoRegistrationHandler
                 "• Keunggulan: {$desk}\n".
                 "• Media Produk: *{$fotoLabel}*\n".
                 "• Kontak WA: *{$session->phone}*\n\n".
-                "Apakah data di atas benar dan Anda *setuju* produk ini dipromosikan di *Facebook, Instagram, TikTok & Website Resmi Kecamatan Besuk*?\n\n".
+                'Apakah data di atas benar dan Anda *setuju* produk ini dipromosikan di *Facebook, Instagram, TikTok & Website Resmi '.(appProfile()->full_region_name ?: 'Kecamatan')."*?\n\n".
                 'Kirim foto tambahan (maks. 5 foto) jika ada, atau balas *YA* untuk mengirim (*BATAL* untuk membatalkan).',
             'state_update' => self::STATE_CONFIRM,
         ];
@@ -1152,7 +1156,7 @@ class UmkmPromoRegistrationHandler
                     'intent' => 'umkm_promo_product_saved',
                     'reply' => "✅ *PRODUK BERHASIL DITAMBAHKAN*\n\n".
                         "Produk *{$temp['nama_produk']}* sudah ditambahkan ke *{$umkm->nama_usaha}* dan izin promosi media sosial aktif.\n\n".
-                        "Tim Kecamatan Besuk akan memasukkannya ke jadwal promosi FB, IG & TikTok resmi.\n\n".
+                        'Tim '.(appProfile()->full_region_name ?: 'Kecamatan')." akan memasukkannya ke jadwal promosi FB, IG & TikTok resmi.\n\n".
                         "Kelola profil usaha:\n{$baseUrl}/portal-warga/masuk\n\n".
                         'Ketik *MENU* untuk kembali.',
                     'state_update' => null,
@@ -1162,7 +1166,7 @@ class UmkmPromoRegistrationHandler
 
         // Mode B: New UMKM registration (source MUST use ENUM value 'self-service')
         $namaUsaha = (string) ($temp['nama_usaha'] ?? 'Usaha Warga');
-        $desaName = (string) ($temp['desa'] ?? 'Besuk');
+        $desaName = (string) ($temp['desa'] ?? appProfile()->short_region_name);
         $namaPemilik = (string) ($temp['nama_pemilik'] ?? ('Pemilik '.$namaUsaha));
         $jenisUsaha = (string) ($temp['jenis_usaha'] ?? 'Lainnya');
         $namaProduk = (string) ($temp['nama_produk'] ?? $namaUsaha);
@@ -1245,8 +1249,8 @@ class UmkmPromoRegistrationHandler
             'success' => true,
             'intent' => 'umkm_promo_submitted',
             'reply' => "✅ *PENDAFTARAN PROMOSI DITERIMA*\n\n".
-                "Terima kasih! Data usaha *{$umkm->nama_usaha}* (Desa {$umkm->desa}) beserta produk *{$namaProduk}* sudah masuk ke antrean verifikasi Admin Kecamatan Besuk.\n\n".
-                "Setelah diverifikasi, usaha Anda akan otomatis masuk jadwal promosi bergiliran di *Facebook, Instagram & TikTok resmi Kecamatan Besuk*.\n\n".
+                "Terima kasih! Data usaha *{$umkm->nama_usaha}* (Desa {$umkm->desa}) beserta produk *{$namaProduk}* sudah masuk ke antrean verifikasi Admin ".(appProfile()->full_region_name ?: 'Kecamatan').".\n\n".
+                'Setelah diverifikasi, usaha Anda akan otomatis masuk jadwal promosi bergiliran di *Facebook, Instagram & TikTok resmi '.(appProfile()->full_region_name ?: 'Kecamatan')."*.\n\n".
                 "Pantau & lengkapi profil usaha kapan saja di:\n{$baseUrl}/portal-warga/masuk\n\n".
                 'Ketik *MENU* untuk layanan lainnya.',
             'state_update' => null,

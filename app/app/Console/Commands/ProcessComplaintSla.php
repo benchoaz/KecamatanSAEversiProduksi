@@ -6,6 +6,7 @@ use App\Models\AiTrustedNumber;
 use App\Models\ComplaintDisposition;
 use App\Models\PublicService;
 use App\Models\WaComplaintMessageLink;
+use App\Services\ApplicationProfileService;
 use App\Services\WhatsApp\WhatsAppManager;
 use App\Services\WhatsApp\WorkingHoursGuard;
 use App\Support\PhoneNormalizer;
@@ -42,7 +43,7 @@ class ProcessComplaintSla extends Command
 
         $operatorPhones = $this->getComplaintOperatorPhones();
         $pimpinanPhones = $this->getPimpinanPhones();
-        $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+        $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
 
         $reminded = 0;
         $escalated = 0;
@@ -189,7 +190,7 @@ class ProcessComplaintSla extends Command
             return self::SUCCESS;
         }
 
-        $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+        $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
         $waiting = $open->where('status', PublicService::STATUS_MENUNGGU)->count();
         $processing = $open->where('status', PublicService::STATUS_DIPROSES)->count();
 

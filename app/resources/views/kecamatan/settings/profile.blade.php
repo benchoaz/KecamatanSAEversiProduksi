@@ -81,7 +81,7 @@
                                         <div class="col-md-6">
                                             <label class="form-label small fw-semibold">Nama Resmi Wilayah</label>
                                             <input type="text" name="region_name" value="{{ old('region_name', $profile->region_name) }}"
-                                                class="form-control bg-light border-secondary-subtle" placeholder="Contoh: Besuk" required>
+                                                class="form-control bg-light border-secondary-subtle" placeholder="Contoh: Nama Kecamatan" required>
                                             <div class="form-text small">Muncul di sidebar dan kop laporan.</div>
                                         </div>
                                         <div class="col-md-4">

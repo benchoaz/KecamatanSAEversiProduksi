@@ -12,6 +12,7 @@ use App\Models\TrantibumKejadian;
 use App\Models\Umkm;
 use App\Models\UmkmBlastCampaign;
 use App\Models\WaDecisionMessageLink;
+use App\Services\ApplicationProfileService;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -475,7 +476,7 @@ class AiManagerAnalyticsService
         $lines[] = "• Kontrol keamanan aktif: *{$s['active_controls']}*";
         $lines[] = "• Perintah AI: *{$s['commands_total']}* (gagal/ditolak: *{$s['commands_failed']}*)";
 
-        $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+        $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
         $lines[] = '';
         $lines[] = "Audit lengkap: {$baseUrl}/kecamatan/settings/bot/ai-manager-audit";
 
@@ -499,7 +500,7 @@ class AiManagerAnalyticsService
         $ratingText = $p['avg_rating'] !== null ? number_format((float) $p['avg_rating'], 1).'/5' : 'Belum ada';
         $avgCardText = $d['avg_response_minutes'] !== null ? $d['avg_response_minutes'].' menit' : '-';
 
-        $baseUrl = rtrim((string) (appProfile()->public_url ?: config('app.url', 'https://kecamatanbesuk.web.id')), '/');
+        $baseUrl = rtrim((string) app(ApplicationProfileService::class)->getPublicUrl(), '/');
 
         return implode("\n", [
             '*RINGKASAN EKSEKUTIF HARIAN CAMAT*',

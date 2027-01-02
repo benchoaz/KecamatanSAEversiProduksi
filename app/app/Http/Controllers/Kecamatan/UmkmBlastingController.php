@@ -535,23 +535,27 @@ class UmkmBlastingController extends Controller
             'accounts.*.audit_status' => 'nullable|in:ready,manual_pack,inbox_draft,pending,approved',
         ]);
 
+        $profile = appProfile();
+        $regionFull = $profile->full_region_name ?: 'Kecamatan';
+        $regionSlug = strtolower((string) preg_replace('/[^a-z0-9]+/i', '', $profile->short_region_name)) ?: 'kecamatan';
+
         $defaults = [
             'facebook' => [
-                'account_name' => 'Pemerintah Kecamatan Besuk',
-                'url' => 'https://www.facebook.com/profile.php?id=61597927284187',
-                'default_id' => '1584280064762430',
+                'account_name' => 'Pemerintah '.$regionFull,
+                'url' => $profile->facebook_url ?: '',
+                'default_id' => '',
                 'default_audit' => 'ready',
             ],
             'instagram' => [
-                'account_name' => '@kecamatanbesukofficial',
-                'url' => 'https://www.instagram.com/kecamatanbesukofficial/',
-                'default_id' => '17841431194164264',
+                'account_name' => '@kecamatan'.$regionSlug.'official',
+                'url' => $profile->instagram_url ?: '',
+                'default_id' => '',
                 'default_audit' => 'ready',
             ],
             'tiktok' => [
-                'account_name' => '@officialkecamatanbesuk',
-                'url' => 'https://www.tiktok.com/@officialkecamatanbesuk',
-                'default_id' => 'officialkecamatanbesuk',
+                'account_name' => '@officialkecamatan'.$regionSlug,
+                'url' => '',
+                'default_id' => '',
                 'default_audit' => 'manual_pack',
             ],
         ];
@@ -844,8 +848,9 @@ class UmkmBlastingController extends Controller
 
         $account = SocialMediaAccount::firstOrNew(['platform' => 'tiktok']);
         if (! $account->exists) {
-            $account->account_name = '@officialkecamatanbesuk';
-            $account->meta = ['url' => 'https://www.tiktok.com/@officialkecamatanbesuk'];
+            $regionSlug = strtolower((string) preg_replace('/[^a-z0-9]+/i', '', appProfile()->short_region_name)) ?: 'kecamatan';
+            $account->account_name = '@officialkecamatan'.$regionSlug;
+            $account->meta = ['url' => ''];
         }
 
         $creds = $tiktok->getClientCredentials($account);
@@ -928,7 +933,7 @@ class UmkmBlastingController extends Controller
         if ($isManual) {
             $umkm = new Umkm([
                 'id' => 'manual',
-                'nama_usaha' => trim((string) ($validated['manual_business_name'] ?? '')) ?: 'UMKM Kecamatan Besuk',
+                'nama_usaha' => trim((string) ($validated['manual_business_name'] ?? '')) ?: 'UMKM '.(appProfile()->full_region_name ?: 'Kecamatan'),
                 'jenis_usaha' => (string) ($validated['manual_category'] ?? 'lainnya'),
                 'desa' => '',
                 'deskripsi' => trim((string) ($validated['manual_description'] ?? '')),

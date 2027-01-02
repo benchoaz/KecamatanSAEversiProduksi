@@ -615,7 +615,7 @@
                                 </div>
                                 <div class="col-md-4">
                                     <label class="tm-label">Nama Pemegang</label>
-                                    <input type="text" name="name" value="{{ old('name') }}" class="tm-input" placeholder="Mis. Camat Besuk" required>
+                                    <input type="text" name="name" value="{{ old('name') }}" class="tm-input" placeholder="Mis. Camat {{ appProfile()->short_region_name }}" required>
                                 </div>
                                 <div class="col-md-4">
                                     <label class="tm-label">Jabatan (Opsional)</label>

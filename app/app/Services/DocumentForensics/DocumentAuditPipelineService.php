@@ -2045,9 +2045,10 @@ PROMPT;
             }
         }
 
-        // 7. Operational domicile note (Kecamatan Besuk vs outside)
-        if ($kecRaw !== '' && ! str_contains(strtolower($kecRaw), 'besuk')) {
-            $domicileNote = "Pemohon beralamat di Kec. {$kecRaw} (di luar Kec. Besuk) — pastikan jenis layanan dapat diproses lintas kecamatan atau cek surat pindah/domisili.";
+        // 7. Operational domicile note (target Kecamatan vs outside)
+        $targetKec = appProfile()->short_region_name;
+        if ($kecRaw !== '' && $targetKec !== '' && ! str_contains(strtolower($kecRaw), strtolower($targetKec))) {
+            $domicileNote = "Pemohon beralamat di Kec. {$kecRaw} (di luar Kec. {$targetKec}) — pastikan jenis layanan dapat diproses lintas kecamatan atau cek surat pindah/domisili.";
         }
 
         return [

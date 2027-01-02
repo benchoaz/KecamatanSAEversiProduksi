@@ -8,6 +8,7 @@ use App\Models\AiGlobalMemory;
 use App\Models\AiTrustedNumber;
 use App\Models\AppProfile;
 use App\Models\BmkgAlertLog;
+use App\Models\Desa;
 use App\Models\User;
 use App\Models\WaBroadcastDelivery;
 use App\Models\WaBroadcastGroup;
@@ -41,25 +42,12 @@ class BotSettingsController extends Controller
         $recentDeliveries = WaBroadcastDelivery::with('group')->latest()->limit(5)->get();
         $targetRegion = $weatherService->getTargetRegionContext();
 
-        $adm4Presets = [
-            '35.13.13.2001' => 'Bago',
-            '35.13.13.2002' => 'Kecik',
-            '35.13.13.2003' => 'Alasnyiur',
-            '35.13.13.2004' => 'Sindetlami',
-            '35.13.13.2005' => 'Jambangan',
-            '35.13.13.2006' => 'Klampokan',
-            '35.13.13.2007' => 'Matekan',
-            '35.13.13.2008' => 'Krampilan',
-            '35.13.13.2009' => 'Besukagung',
-            '35.13.13.2010' => 'Besukkidul',
-            '35.13.13.2011' => 'Sumurdalam',
-            '35.13.13.2012' => 'Sindetanyar',
-            '35.13.13.2013' => 'Randujalak',
-            '35.13.13.2014' => 'Alastengah',
-            '35.13.13.2015' => 'Alaskandang',
-            '35.13.13.2016' => 'Alassumurlor',
-            '35.13.13.2017' => 'Sumberan',
-        ];
+        $adm4Presets = Desa::query()
+            ->whereNotNull('kode_desa')
+            ->where('kode_desa', '!=', '')
+            ->orderBy('kode_desa')
+            ->pluck('nama_desa', 'kode_desa')
+            ->toArray();
 
         return view('kecamatan.settings.bot', compact(
             'settings',
@@ -242,7 +230,13 @@ class BotSettingsController extends Controller
         }
 
         $profileData['public_url'] = $validated['public_url'] ?? null;
-        $profileData['bmkg_adm4_code'] = $validated['bmkg_adm4_code'] ?? '35.13.13.2012';
+        $submittedAdm4 = trim((string) ($validated['bmkg_adm4_code'] ?? ''));
+        if ($submittedAdm4 !== '') {
+            $profileData['bmkg_adm4_code'] = $submittedAdm4;
+        } else {
+            $profileData['bmkg_adm4_code'] = appProfile()->bmkg_adm4_code
+                ?: Desa::whereNotNull('kode_desa')->where('kode_desa', '!=', '')->orderBy('kode_desa')->value('kode_desa');
+        }
 
         // Save AI Settings to Profile
         if ($request->has('ai_provider')) {

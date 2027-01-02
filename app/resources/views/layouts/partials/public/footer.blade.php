@@ -28,7 +28,7 @@
                 </div>
 
                 <p class="text-sm leading-relaxed text-slate-300 max-w-md">
-                    <span class="text-white font-semibold">{{ $profile->app_name }}</span> — Portal informasi dan layanan administrasi publik resmi Pemerintah {{ $regionFull }}, Kabupaten Probolinggo.
+                    <span class="text-white font-semibold">{{ $profile->app_name }}</span> — Portal informasi dan layanan administrasi publik resmi Pemerintah {{ $regionFull }}, {{ $profile->parent_region_name }}.
                 </p>
 
                 @if($hasSocial)
@@ -131,7 +131,7 @@
                         <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="text-slate-300 shrink-0 mt-0.5" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
                         <div>
                             <div class="text-[11px] uppercase tracking-wider text-slate-300 font-semibold">Alamat Kantor</div>
-                            <div class="text-white leading-relaxed mt-0.5">{{ $profile->address ?: 'Jl. Raya Besuk No. 87, Kecamatan Besuk, Kabupaten Probolinggo' }}</div>
+                            <div class="text-white leading-relaxed mt-0.5">{{ $profile->address ?: "Kantor {$regionFull}, {$profile->parent_region_name}" }}</div>
                         </div>
                     </li>
                     @if($profile->phone)
@@ -170,7 +170,7 @@
         {{-- Bottom Bar Bersih (Tanpa Badge AI Slop) --}}
         <div class="pt-6 pl-0 sm:pl-16 lg:pl-16 flex flex-col lg:flex-row justify-between items-center gap-3 text-xs text-slate-300">
             <div class="flex flex-col sm:flex-row items-center gap-2 sm:gap-4 text-center sm:text-left">
-                <p>&copy; {{ date('Y') }} Pemerintah {{ $regionFull }}, Kabupaten Probolinggo.</p>
+                <p>&copy; {{ date('Y') }} Pemerintah {{ $regionFull }}, {{ $profile->parent_region_name }}.</p>
                 <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
                     <a href="{{ route('legal.privacy') }}" class="text-slate-200 hover:text-white no-underline transition-colors">
                         Kebijakan Privasi (Privacy Policy)

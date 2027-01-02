@@ -359,7 +359,8 @@ class DocumentAuditController extends Controller
         $full = Storage::disk('local')->path($rel);
         $mime = $screening->file_mime ?: mime_content_type($full) ?: 'application/octet-stream';
         $officerName = auth()->user()?->nama_lengkap ?? auth()->user()?->username ?? ('User#'.auth()->id());
-        $wmText = 'AUDIT KEC. BESUK | '.strtoupper(mb_substr($officerName, 0, 24)).' | '.now()->timezone('Asia/Jakarta')->format('d/m/Y H:i');
+        $regionLabel = strtoupper(appProfile()->full_region_name ?: 'KECAMATAN');
+        $wmText = 'AUDIT '.$regionLabel.' | '.strtoupper(mb_substr($officerName, 0, 24)).' | '.now()->timezone('Asia/Jakarta')->format('d/m/Y H:i');
 
         $sourceImagePath = $full;
         $tempToClean = [];

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AppProfile;
+use App\Models\Desa;
 use App\Models\DocumentScreening;
 use App\Models\PublicService;
 use App\Models\PublicServiceAttachment;
@@ -525,22 +526,47 @@ class DocumentScreeningService
         ];
     }
 
+    protected function resolveOwnKecamatanCode(): string
+    {
+        $adm4 = trim((string) (appProfile()->bmkg_adm4_code ?? ''));
+        if ($adm4 === '') {
+            try {
+                $adm4 = trim((string) (Desa::whereNotNull('kode_desa')
+                    ->where('kode_desa', '!=', '')
+                    ->orderBy('kode_desa')
+                    ->value('kode_desa') ?? ''));
+            } catch (\Throwable) {
+                $adm4 = '';
+            }
+        }
+
+        $digits = preg_replace('/\D/', '', $adm4);
+
+        return strlen($digits) >= 6 ? substr($digits, 0, 6) : '';
+    }
+
     protected function describeRegionCode(string $regionCode): string
     {
+        $profile = appProfile();
+        $ownKecCode = $this->resolveOwnKecamatanCode();
+        $ownKabCode = strlen($ownKecCode) >= 4 ? substr($ownKecCode, 0, 4) : '3513';
+        $parentRegion = $profile->parent_region_name;
+
+        if ($ownKecCode !== '' && $regionCode === $ownKecCode) {
+            return "Kode wilayah sesuai {$profile->full_region_name}, {$parentRegion} ({$regionCode}).";
+        }
+
         if (isset(self::PROBOLINGGO_KECAMATAN_CODES[$regionCode])) {
             $kec = self::PROBOLINGGO_KECAMATAN_CODES[$regionCode];
-            if ($regionCode === '351313') {
-                return 'Kode wilayah sesuai Kecamatan Besuk, Kabupaten Probolinggo (351313).';
-            }
 
             return "Kode wilayah Kecamatan {$kec}, Kabupaten Probolinggo ({$regionCode}).";
         }
 
-        if (str_starts_with($regionCode, '3513')) {
-            return "Kode wilayah Kabupaten Probolinggo ({$regionCode}).";
+        if (str_starts_with($regionCode, $ownKabCode)) {
+            return "Kode wilayah {$parentRegion} ({$regionCode}).";
         }
 
-        return "Kode wilayah luar Kabupaten Probolinggo ({$regionCode}).";
+        return "Kode wilayah luar {$parentRegion} ({$regionCode}).";
     }
 
     /**

@@ -11,6 +11,7 @@ use App\Models\PublicServiceAttachment;
 use App\Models\WorkDirectory;
 use App\Services\DesaConfirmationService;
 use App\Services\WhatsApp\WhatsAppManager;
+use App\Support\PhoneNormalizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -197,7 +198,7 @@ class OperatorLayananController extends Controller
         }
 
         $operator = DesaServiceOperator::where('user_id', $user->id)->first();
-        $normalizedWa = \App\Support\PhoneNormalizer::toIndonesian($validated['whatsapp'] ?: $user->no_hp);
+        $normalizedWa = PhoneNormalizer::toIndonesian($validated['whatsapp'] ?: $user->no_hp);
 
         $storedPaths = [];
         try {
@@ -363,7 +364,7 @@ class OperatorLayananController extends Controller
             ]);
             $waMsg = "✅ *JASA ANDA TELAH DIVERIFIKASI*\n\n".
                 "Selamat! Pendaftaran jasa *{$work->display_name}* ({$work->job_title} — Desa {$work->service_area}) telah disetujui oleh Operator Layanan Desa.\n\n".
-                "Kini jasa Anda tampil dengan tanda *✅ Terverifikasi* di pencarian WhatsApp & Website Resmi Kecamatan Besuk.\n\n".
+                'Kini jasa Anda tampil dengan tanda *✅ Terverifikasi* di pencarian WhatsApp & Website Resmi '.(appProfile()->full_region_name ?: 'Kecamatan').".\n\n".
                 'Ketik *LIBUR* / *BUKA* kapan saja untuk mengubah status, atau *HAPUS JASA* untuk menonaktifkan.';
             $flash = "Jasa \"{$work->display_name}\" ({$work->job_title}) disetujui dan tayang dengan status Terverifikasi.";
         } else {
@@ -374,7 +375,7 @@ class OperatorLayananController extends Controller
             ]);
             $note = $reason !== '' ? "\nAlasan: {$reason}\n" : "\n";
             $waMsg = "Mohon maaf, pendaftaran jasa *{$work->display_name}* ({$work->job_title}) belum dapat disetujui oleh Operator Layanan Desa saat ini.{$note}\n".
-                'Silakan periksa kembali kelengkapan data atau hubungi Kantor Desa / Kecamatan Besuk.';
+                'Silakan periksa kembali kelengkapan data atau hubungi Kantor Desa / '.(appProfile()->full_region_name ?: 'Kecamatan').'.';
             $flash = "Pendaftaran jasa \"{$work->display_name}\" ditolak.";
         }
 

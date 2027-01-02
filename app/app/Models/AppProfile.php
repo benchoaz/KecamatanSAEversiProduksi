@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 
 class AppProfile extends Model
 {
@@ -210,7 +211,7 @@ class AppProfile extends Model
     }
 
     /**
-     * Get the full region name, ensuring no double prefixes like "Kecamatan Kecamatan Besuk"
+     * Get the full region name, ensuring no double prefixes like "Kecamatan Kecamatan ..."
      */
     public function getFullRegionNameAttribute()
     {
@@ -227,5 +228,87 @@ class AppProfile extends Model
         }
 
         return trim($level.' '.$name);
+    }
+
+    /**
+     * Short region name without administrative prefix (e.g. "Besuk", "Paiton").
+     */
+    public function getShortRegionNameAttribute(): string
+    {
+        $raw = trim((string) ($this->region_name ?? ''));
+        $cleaned = trim((string) preg_replace('/^(kecamatan|kec\.?|kabupaten|kab\.?|kota)\s+/iu', '', $raw));
+
+        if ($cleaned !== '') {
+            return $cleaned;
+        }
+
+        $fallback = trim((string) config('services.app_defaults.kecamatan_name', 'Kecamatan'));
+
+        return trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $fallback)) ?: 'Kecamatan';
+    }
+
+    /**
+     * Parent regency/city name (e.g. "Kabupaten Probolinggo") from profile or config.
+     */
+    public function getParentRegionNameAttribute(): string
+    {
+        $raw = trim((string) ($this->attributes['region_parent'] ?? ''));
+        if ($raw !== '') {
+            return $raw;
+        }
+
+        $fromConfig = trim((string) (
+            config('services.siskaperbapo.default_area_name')
+            ?: config('services.bapanas.default_city_name')
+            ?: 'Kabupaten'
+        ));
+
+        return $fromConfig !== '' ? $fromConfig : 'Kabupaten';
+    }
+
+    /**
+     * Short parent regency/city name without "Kabupaten"/"Kota" prefix.
+     */
+    public function getShortParentRegionNameAttribute(): string
+    {
+        $cleaned = trim((string) preg_replace('/^(kabupaten|kab\.?|kota)\s+/iu', '', $this->parent_region_name));
+
+        return $cleaned !== '' ? $cleaned : $this->parent_region_name;
+    }
+
+    /**
+     * Cached total village count for the active district (zero hardcoded "17 Desa").
+     */
+    public function desaCount(): int
+    {
+        try {
+            return (int) Cache::remember('app_profile_desa_count', 600, function () {
+                return Desa::count();
+            });
+        } catch (\Throwable) {
+            return 0;
+        }
+    }
+
+    /**
+     * Cached sample village names for dynamic WhatsApp/UI examples (e.g. "Bago", "Kecik").
+     *
+     * @return array<int, string>
+     */
+    public function sampleDesaNames(int $limit = 2): array
+    {
+        try {
+            $all = Cache::remember('app_profile_sample_desas', 600, function () {
+                return Desa::orderBy('id')->limit(5)->pluck('nama_desa')->filter()->values()->all();
+            });
+
+            $slice = array_slice($all, 0, max(1, $limit));
+            if (! empty($slice)) {
+                return $slice;
+            }
+        } catch (\Throwable) {
+        }
+
+        return array_slice(['Sukamaju', 'Mekarjaya', 'Harapan'], 0, max(1, $limit));
     }
 }

@@ -5,9 +5,14 @@
     $appHubName = $regionShort.' Media Hub';
     $portalUrl = rtrim($profile->public_url ?: config('app.url', url('/')), '/');
     $portalHost = parse_url($portalUrl, PHP_URL_HOST) ?: request()->getHost();
-    $officeAddress = $profile->address ?: "Kantor {$regionFull}, Kabupaten Probolinggo, Jawa Timur";
+    $parentRegion = $profile->parent_region_name;
+    $parentShort = $profile->short_parent_region_name;
+    $provinceName = config('services.bapanas.default_province_name', 'Jawa Timur');
+    $officeAddress = $profile->address ?: "Kantor {$regionFull}, {$parentRegion}, {$provinceName}";
     $officePhone = $profile->phone ?: null;
-    $officeEmail = $profile->email ?: 'kecamatanbesukprobolinggokab@gmail.com';
+    $mailFrom = (string) config('mail.from.address', '');
+    $validMailFrom = ($mailFrom !== '' && ! str_ends_with(strtolower($mailFrom), '@example.com')) ? $mailFrom : '';
+    $officeEmail = $profile->email ?: ($validMailFrom ?: "admin@{$portalHost}");
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -37,13 +42,13 @@
 <body>
 <div class="wrap">
     <article class="card">
-        <div class="eyebrow">Pemerintah {{ $regionFull }} &middot; Kabupaten Probolinggo</div>
+        <div class="eyebrow">Pemerintah {{ $regionFull }} &middot; {{ $parentRegion }}</div>
         <h1>Kebijakan Privasi (Privacy Policy)</h1>
         <div class="meta">Berlaku untuk portal <strong>{{ $portalHost }}</strong> dan integrasi <strong>{{ $appHubName }}</strong> &middot; Pembaruan terakhir: 31 Desember 2026</div>
 
         <div class="en-box" lang="en">
             <strong class="en-title">English Summary — Privacy Policy ({{ $appHubName }})</strong>
-            <strong>{{ $appHubName }}</strong> (<a href="{{ $portalUrl }}">{{ $portalUrl }}</a>) is the official public service and local SME (UMKM) media portal operated by the Government of {{ $regionFull }}, Probolinggo Regency, Indonesia. When an authorized administrator connects an official TikTok account via TikTok Login Kit (<code>user.info.basic</code>) and Content Posting API (<code>video.upload</code>), we store the OAuth tokens in encrypted form solely to display the connected profile name and upload approved promotional photo/video drafts to the creator's TikTok App Inbox. We never sell or share user data or OAuth tokens with third parties. Users may revoke TikTok OAuth access at any time from the TikTok app settings or request data deletion (processed within 3 business days) via <a href="mailto:{{ $officeEmail }}">{{ $officeEmail }}</a>.
+            <strong>{{ $appHubName }}</strong> (<a href="{{ $portalUrl }}">{{ $portalUrl }}</a>) is the official public service and local SME (UMKM) media portal operated by the Government of {{ $regionFull }}, {{ $parentShort }} Regency, Indonesia. When an authorized administrator connects an official TikTok account via TikTok Login Kit (<code>user.info.basic</code>) and Content Posting API (<code>video.upload</code>), we store the OAuth tokens in encrypted form solely to display the connected profile name and upload approved promotional photo/video drafts to the creator's TikTok App Inbox. We never sell or share user data or OAuth tokens with third parties. Users may revoke TikTok OAuth access at any time from the TikTok app settings or request data deletion (processed within 3 business days) via <a href="mailto:{{ $officeEmail }}">{{ $officeEmail }}</a>.
         </div>
 
         <p>Pemerintah {{ $regionFull }} berkomitmen melindungi privasi warga, pelaku UMKM, serta petugas yang menggunakan layanan digital kami sesuai Undang-Undang Perlindungan Data Pribadi (UU PDP).</p>

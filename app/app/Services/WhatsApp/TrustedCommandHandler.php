@@ -344,7 +344,8 @@ class TrustedCommandHandler
         $todayServices = PublicService::whereDate('created_at', Carbon::today('Asia/Jakarta'))->count();
         $waitingServices = PublicService::where('status', PublicService::STATUS_MENUNGGU)->count();
 
-        $reply = "*STATUS BOT & MEMORI AI BESUKSAE*\n";
+        $appLabel = strtoupper((string) (appProfile()->app_name ?: 'KECAMATAN SAE'));
+        $reply = "*STATUS BOT & MEMORI AI {$appLabel}*\n";
         $reply .= '- Waktu Server: '.Carbon::now('Asia/Jakarta')->format('d M Y, H:i')." WIB\n";
         $reply .= "- Nomor Khusus Aktif: {$trustedCount}\n";
         $reply .= "- Memori Global Aktif: {$activeMem}/".TrustedMemoryService::MAX_ACTIVE_IN_PROMPT."\n";

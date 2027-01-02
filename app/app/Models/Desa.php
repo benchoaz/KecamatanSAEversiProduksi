@@ -3,12 +3,24 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 
 class Desa extends Model
 {
     protected $table = 'desa';
 
     protected $guarded = ['id'];
+
+    protected static function booted(): void
+    {
+        $clearCache = static function (): void {
+            Cache::forget('app_profile_desa_count');
+            Cache::forget('app_profile_sample_desas');
+        };
+
+        static::saved($clearCache);
+        static::deleted($clearCache);
+    }
 
     const STATUS_AKTIF = 'aktif';
 
