@@ -285,6 +285,11 @@ class AiManagerRouter
             $parts = preg_split('/\s+/', $body, 2);
             $cmd = strtolower($parts[0] ?? '');
 
+            // Teruskan perintah konten/media (#berita, #promo, #video beserta alias /) ke Step 6 (WaBotRouter)
+            if (in_array($cmd, ['berita', 'promo', 'video'], true)) {
+                return null;
+            }
+
             if (in_array($cmd, ['bantuan', 'help'], true)) {
                 return [
                     'success' => true,
@@ -645,69 +650,130 @@ class AiManagerRouter
 
     protected function buildScopedHelp(AiTrustedNumber $trusted): string
     {
+        try {
+            $appName = strtoupper((string) (appProfile()->app_name ?: 'ASISTEN MANAGER'));
+        } catch (\Throwable) {
+            $appName = 'ASISTEN MANAGER';
+        }
+
         $lines = [
-            '*PANDUAN ASISTEN MANAGER BESUKSAE*',
+            "*PANDUAN PERINTAH WHATSAPP ({$appName})*",
             "Halo {$trusted->name} ({$trusted->role_label}).",
+            'Standar awalan perintah petugas: tanda *#* (tanda */* tetap diterima sebagai alias).',
+            'Daftar di bawah otomatis disesuaikan dengan hak akses nomor Anda.',
             '',
             '*Operasional & Antrean:*',
-            '• #bantuan — tampilkan panduan sesuai bidang Anda',
+            '• #bantuan — tampilkan daftar perintah sesuai hak akses Anda',
             '• #ringkasan — ringkasan cepat antrean & walk-in hari ini',
-            '• #antrean — daftar berkas & aduan terbuka',
-            '• #cek <kode> — lacak satu berkas atau aduan',
+            '• #antrean [bidang] — daftar berkas & aduan terbuka (layanan/pengaduan/umkm/berita/trantibum)',
+            '• #cek <kode> — lacak satu berkas atau aduan warga',
             '• #loket <layanan> | <nama> | <desa> | [wa] | [selesai] — catat warga tatap muka',
-            '• #cuti / #aktif — alihkan sementara kartu saat cuti',
+            '• #cuti / #aktif — alihkan sementara kartu keputusan saat cuti',
             '',
             '*Memori & Info AI:*',
             '• #catat <isi> — simpan info baru ke memori AI',
-            '• #daftar — lihat memori AI yang aktif',
-            '• #cari <kata> — cari memori AI',
+            '• #daftar — lihat memori AI yang sedang aktif',
+            '• #cari <kata> — cari informasi dalam memori AI',
         ];
 
-        if ($trusted->role === AiTrustedNumber::ROLE_SUPER_ADMIN || $trusted->hasScope(AiTrustedNumber::SCOPE_CAMAT)) {
-            $lines[] = '• #laporan minggu / #laporan bulan — rekap eksekutif lintas modul (khusus Camat)';
-        }
-
         if ($trusted->canManageGlobalMemories()) {
-            $lines[] = '• #update M-12 <isi baru> — perbarui info lama';
-            $lines[] = '• #hapus M-12 — nonaktifkan memori';
-            $lines[] = '• #perpanjang M-12 7h — perpanjang masa berlaku';
-            $lines[] = '• #setujui M-12 — setujui usulan kontributor';
-            $lines[] = '• #status — ringkasan bot & antrean berkas';
-        }
-
-        if ($trusted->hasScope(AiTrustedNumber::SCOPE_HUMAS_BERITA)
-            || $trusted->hasScope(AiTrustedNumber::SCOPE_CAMAT)
-            || $trusted->hasScope(AiTrustedNumber::SCOPE_SISTEM_KEAMANAN)) {
-            $lines[] = '• #sync — segarkan cache AI, data pejabat & FAQ (konfirmasi YA)';
-        }
-
-        if ($trusted->hasScope(AiTrustedNumber::SCOPE_HUMAS_BERITA) || $trusted->hasScope(AiTrustedNumber::SCOPE_CAMAT)) {
-            $lines[] = '• #banner | TOGGLE BANNER <ID> — kelola 4 slot banner berita';
-            $lines[] = '• #pengumuman | NONAKTIFKAN PENGUMUMAN <ID>';
-        }
-
-        if ($trusted->hasScope(AiTrustedNumber::SCOPE_TRANTIBUM) || $trusted->hasScope(AiTrustedNumber::SCOPE_CAMAT)) {
-            $lines[] = '• #bmkg | BMKG ALERT ON / OFF — kontrol peringatan cuaca';
+            $lines[] = '• #update M-12 <isi baru> — perbarui info lama di memori AI';
+            $lines[] = '• #hapus M-12 — nonaktifkan memori AI tertentu';
+            $lines[] = '• #perpanjang M-12 7h — perpanjang masa berlaku memori';
+            $lines[] = '• #setujui M-12 — setujui usulan memori dari kontributor';
+            $lines[] = '• #status — ringkasan status bot & antrean berkas';
         }
 
         if ($trusted->canModifySystemInstruction()) {
             $lines[] = '• #perintah <aturan> — tambah aturan perilaku AI (wajib PIN)';
         }
 
+        $contentLines = [];
+        if ($trusted->canCreateNews()) {
+            $contentLines[] = '• #berita [cerita] — buat berita via WA (pilih panduan 5W+1H atau cerita bebas AI)';
+        }
+        if ($trusted->canAutoPublishNews()) {
+            $contentLines[] = '• SETUJU #<ID> / TOLAK #<ID> <alasan> — setujui atau tolak draf berita';
+            $contentLines[] = '• TARIK BERITA #<ID> [alasan] — tarik berita yang sudah terbit dari portal & medsos';
+            $contentLines[] = '• SELESAI TARIK BERITA #<ID> — konfirmasi selesai hapus manual (mis. TikTok)';
+        }
+        if ($trusted->canCreateUmkmPromo()) {
+            $contentLines[] = '• #promo [cerita] — buat promosi produk UMKM via WA (panduan 5 langkah / cerita bebas)';
+        }
+        if ($trusted->canAutoPublishUmkmPromo()) {
+            $contentLines[] = '• SETUJU PROMO #<ID> / TOLAK PROMO #<ID> <alasan> — setujui atau tolak promosi UMKM';
+            $contentLines[] = '• TARIK PROMO #<ID> [alasan] — tarik promosi UMKM yang sudah tayang';
+            $contentLines[] = '• SELESAI TARIK #<ID> — konfirmasi selesai hapus manual promosi UMKM';
+        }
+        if (
+            $trusted->canCreateNews()
+            || $trusted->canCreateUmkmPromo()
+            || $trusted->hasScope(AiTrustedNumber::SCOPE_HUMAS_BERITA)
+            || $trusted->hasScope(AiTrustedNumber::SCOPE_UMKM_EKONOMI)
+            || $trusted->hasScope(AiTrustedNumber::SCOPE_CAMAT)
+        ) {
+            $contentLines[] = '• #video — buka wizard video vertikal 9:16 dari berita/UMKM terbaru';
+            $contentLines[] = '• #video berita #<ID> / #video umkm #<ID> — buat video 9:16 untuk konten tertentu (mode, BGM & VO/Voice Note)';
+            $contentLines[] = '• SETUJU BLAST #<ID> / REVISI #<ID>: <catatan> — setujui atau minta revisi video sebelum blast';
+        }
+
+        if ($contentLines !== []) {
+            $lines[] = '';
+            $lines[] = '*Berita, Promosi UMKM & Studio Video 9:16:*';
+            foreach ($contentLines as $line) {
+                $lines[] = $line;
+            }
+        }
+
+        $domainLines = [];
+        if ($trusted->role === AiTrustedNumber::ROLE_SUPER_ADMIN || $trusted->hasScope(AiTrustedNumber::SCOPE_CAMAT)) {
+            $domainLines[] = '• #laporan minggu / #laporan bulan — rekap eksekutif lintas modul (khusus Pimpinan)';
+        }
+        if (
+            $trusted->hasScope(AiTrustedNumber::SCOPE_HUMAS_BERITA)
+            || $trusted->hasScope(AiTrustedNumber::SCOPE_CAMAT)
+            || $trusted->hasScope(AiTrustedNumber::SCOPE_SISTEM_KEAMANAN)
+        ) {
+            $domainLines[] = '• #sync — segarkan cache AI, data pejabat & FAQ layanan (konfirmasi YA)';
+        }
+        if ($trusted->hasScope(AiTrustedNumber::SCOPE_HUMAS_BERITA) || $trusted->hasScope(AiTrustedNumber::SCOPE_CAMAT)) {
+            $domainLines[] = '• #banner | TOGGLE BANNER <ID> — lihat & aktif/nonaktifkan 4 slot banner berita';
+            $domainLines[] = '• #pengumuman | NONAKTIFKAN PENGUMUMAN <ID> — lihat & matikan pengumuman ticker';
+        }
+        if (
+            $trusted->hasScope(AiTrustedNumber::SCOPE_TRANTIBUM)
+            || $trusted->hasScope(AiTrustedNumber::SCOPE_CAMAT)
+            || $trusted->hasScope(AiTrustedNumber::SCOPE_SISTEM_KEAMANAN)
+        ) {
+            $domainLines[] = '• #bmkg | BMKG ALERT ON / OFF — cek & kontrol peringatan cuaca ekstrem BMKG';
+        }
+
+        if ($domainLines !== []) {
+            $lines[] = '';
+            $lines[] = '*Pimpinan, Humas & Trantibum:*';
+            foreach ($domainLines as $line) {
+                $lines[] = $line;
+            }
+        }
+
         if ($trusted->hasScope(AiTrustedNumber::SCOPE_SISTEM_KEAMANAN)) {
             $lines[] = '';
-            $lines[] = '*Perintah Kesehatan & Keamanan VPS:*';
-            $lines[] = '• #server — status RAM, SSD, 12 container, SSL & GOWA';
-            $lines[] = '• #keamanan — ringkasan keamanan 24 jam';
-            $lines[] = '• #reset-ai — reset circuit breaker AI (wajib PIN)';
-            $lines[] = '• BLOKIR IP <ip> [24J/7H] | BUKA BLOKIR IP <ip> (wajib PIN)';
-            $lines[] = '• MODE DARURAT PUBLIK ON / OFF (wajib PIN)';
-            $lines[] = '• KUNCI WEBHOOK GOWA | BUKA WEBHOOK GOWA (wajib PIN)';
-            $lines[] = '• BEKUKAN PETUGAS <nomor_wa> (wajib PIN)';
-            $lines[] = '• PUTUS SESI USER <username> (wajib PIN)';
-            $lines[] = '• BEKUKAN TOKEN API <prefix> (wajib PIN)';
-            $lines[] = '• MATIKAN WEBHOOK <ID> (konfirmasi YA)';
+            $lines[] = '*Kesehatan & Keamanan VPS:*';
+            $lines[] = '• #server — cek status RAM, SSD, container, SSL & GOWA';
+            $lines[] = '• #keamanan — ringkasan kejadian keamanan 24 jam terakhir';
+            $lines[] = '• #reset-ai — reset circuit breaker provider AI (wajib PIN)';
+            $lines[] = '• BLOKIR IP <ip> [24J/7H] | BUKA BLOKIR IP <ip> — blokir/buka akses IP (wajib PIN)';
+            $lines[] = '• MODE DARURAT PUBLIK ON / OFF — aktif/matikan mode darurat portal publik (wajib PIN)';
+            $lines[] = '• KUNCI WEBHOOK GOWA | BUKA WEBHOOK GOWA — kunci/buka webhook WA masuk (wajib PIN)';
+            $lines[] = '• BEKUKAN PETUGAS <nomor_wa> — nonaktifkan petugas WA & putus sesi terkait (wajib PIN)';
+            $lines[] = '• PUTUS SESI USER <username> — keluarkan paksa sesi web pengguna (wajib PIN)';
+            $lines[] = '• BEKUKAN TOKEN API <prefix> — bekukan token API mitra (wajib PIN)';
+            $lines[] = '• MATIKAN WEBHOOK <ID> — nonaktifkan webhook mitra tertentu (konfirmasi YA)';
         }
+
+        $lines[] = '';
+        $lines[] = '*Catatan Balas Kartu:*';
+        $lines[] = 'Balas (Reply/Swipe) langsung kartu keputusan dari bot dengan: *1* (Setuju), *2* (Revisi/Lengkapi), *3* (Tolak/Tarik), *4* (Disposisi), *JADWALKAN*, *SIAP AMBIL*, atau kirim lampiran PDF.';
 
         return implode("\n", $lines);
     }

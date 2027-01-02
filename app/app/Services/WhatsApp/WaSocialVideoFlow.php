@@ -67,10 +67,10 @@ class WaSocialVideoFlow implements WaBotFlowInterface
         }
 
         // 3. Trigger mulai pembuatan video 9:16
-        if (preg_match('/^VIDEO\s+(BERITA|UMKM)\s+#?(\d+)$/i', $trimmed, $m)) {
+        if (preg_match('/^(?:[#\/!]?\s*)?VIDEO\s+(BERITA|UMKM)\s+#?(\d+)$/i', $trimmed, $m)) {
             return $this->startWizard($phone, strtolower($m[1]), (int) $m[2]);
         }
-        if (preg_match('/^(\/video|buat\s+video)$/i', $trimmed)) {
+        if (preg_match('/^([#\/!]video|buat\s+video)$/i', $trimmed)) {
             $latestBerita = Berita::latest('id')->first();
             if ($latestBerita) {
                 return $this->startWizard($phone, 'berita', $latestBerita->id);

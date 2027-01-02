@@ -170,4 +170,20 @@ class WaSocialVideoFlowTest extends TestCase
         $wd = $flow->tryHandle($phone, "TARIK BERITA #{$berita->id} ralat jadwal");
         $this->assertSame('wa_berita_withdrawn', $wd['intent']);
     }
+
+    public function test_video_command_accepts_hash_and_slash_prefixes(): void
+    {
+        $phone = '6281234567892';
+        AiTrustedNumber::create(['name' => 'Humas Prefix', 'phone_number' => $phone, 'is_active' => true]);
+        $berita = Berita::create(['judul' => 'Berita Prefix', 'slug' => 'berita-prefix', 'status' => 'published']);
+
+        $flow = app(WaSocialVideoFlow::class);
+
+        foreach (['#video', '/video', "#video berita #{$berita->id}", "/video berita #{$berita->id}"] as $cmd) {
+            Cache::forget("wa_video_wizard:{$phone}");
+            $resp = $flow->tryHandle($phone, $cmd);
+            $this->assertNotNull($resp, "Expected {$cmd} to start video wizard");
+            $this->assertSame('wa_video_choose_mode', $resp['intent'], "Unexpected intent for {$cmd}");
+        }
+    }
 }

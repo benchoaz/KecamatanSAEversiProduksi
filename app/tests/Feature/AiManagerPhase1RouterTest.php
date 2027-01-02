@@ -200,6 +200,66 @@ class AiManagerPhase1RouterTest extends TestCase
         $this->assertStringContainsString('#reset-ai', $resp['reply']);
     }
 
+    public function test_bantuan_includes_content_commands_and_scopes_contributor(): void
+    {
+        $router = app(AiManagerRouter::class);
+        $adminSession = WhatsappSession::getOrCreate($this->admin->phone_number);
+
+        foreach (['#bantuan', '/bantuan'] as $cmd) {
+            $resp = $router->tryHandleExplicitCommand($this->admin->phone_number, $cmd, $adminSession);
+            $this->assertNotNull($resp);
+            $this->assertStringContainsString('#berita', $resp['reply']);
+            $this->assertStringContainsString('#promo', $resp['reply']);
+            $this->assertStringContainsString('#video', $resp['reply']);
+            $this->assertStringContainsString('#video berita', $resp['reply']);
+            $this->assertStringNotContainsString('`', $resp['reply']);
+            $this->assertStringNotContainsString('**', $resp['reply']);
+            $this->assertStringNotContainsString('###', $resp['reply']);
+        }
+
+        $contrib = AiTrustedNumber::create([
+            'phone_number' => '6281999900001',
+            'name' => 'Kontributor Desa',
+            'role' => AiTrustedNumber::ROLE_CONTRIBUTOR,
+            'scopes' => [],
+            'is_active' => true,
+            'can_create_news' => false,
+            'can_auto_publish_news' => false,
+            'can_create_umkm_promo' => false,
+            'can_auto_publish_umkm_promo' => false,
+        ]);
+        $contribSession = WhatsappSession::getOrCreate($contrib->phone_number);
+        $contribResp = $router->tryHandleExplicitCommand($contrib->phone_number, '#bantuan', $contribSession);
+
+        $this->assertNotNull($contribResp);
+        $this->assertStringNotContainsString('#server', $contribResp['reply']);
+        $this->assertStringNotContainsString('#berita', $contribResp['reply']);
+        $this->assertStringNotContainsString('#promo', $contribResp['reply']);
+        $this->assertStringNotContainsString('#video', $contribResp['reply']);
+        $this->assertStringNotContainsString('#laporan', $contribResp['reply']);
+        $this->assertStringContainsString('#catat', $contribResp['reply']);
+    }
+
+    public function test_explicit_content_prefixes_pass_through_to_wa_bot_router(): void
+    {
+        $router = app(AiManagerRouter::class);
+        $session = WhatsappSession::getOrCreate($this->admin->phone_number);
+
+        foreach ([
+            '#berita',
+            '/berita',
+            '#promo',
+            '/promo',
+            '#video',
+            '/video',
+            '#video berita #5',
+            '/video umkm #3',
+        ] as $cmd) {
+            $resp = $router->tryHandleExplicitCommand($this->admin->phone_number, $cmd, $session);
+            $this->assertNull($resp, "Expected {$cmd} to pass through to WaBotRouter");
+        }
+    }
+
     public function test_sync_requires_l2_ya_and_reset_ai_requires_l3_pin(): void
     {
         $router = app(AiManagerRouter::class);

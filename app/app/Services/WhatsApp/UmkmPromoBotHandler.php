@@ -55,7 +55,7 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         }
 
         $trimmed = trim($message);
-        $isPromoCommand = (bool) preg_match('/^(\/promo|!promo|buat\s+promo|promosi\s+umkm|setuju\s+promo\s+#?\d+|tolak\s+promo\s+#?\d+|tarik\s+promo\s+#?\d+|selesai\s+tarik\s+#?\d+)/i', $trimmed);
+        $isPromoCommand = (bool) preg_match('/^([#\/!]promo|buat\s+promo|promosi\s+umkm|setuju\s+promo\s+#?\d+|tolak\s+promo\s+#?\d+|tarik\s+promo\s+#?\d+|selesai\s+tarik\s+#?\d+)/i', $trimmed);
         $hasActiveSession = WaUmkmPromoSession::where('phone', $phone)
             ->whereIn('state', WaUmkmPromoSession::activeStates())
             ->exists();
@@ -105,8 +105,8 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         // 2. Cek apakah sudah ada sesi promo aktif
         $activeSession = WaUmkmPromoSession::findActiveForPhone($phone);
 
-        // 3. Perintah mulai promo baru: /promo, !promo, buat promo, promosi umkm
-        if (preg_match('/^(\/promo|!promo|buat\s+promo|promosi\s+umkm)\b(.*)$/is', $trimmed, $m)) {
+        // 3. Perintah mulai promo baru: #promo (standar), /promo, !promo, buat promo, promosi umkm
+        if (preg_match('/^([#\/!]promo|buat\s+promo|promosi\s+umkm)\b(.*)$/is', $trimmed, $m)) {
             if (! $trusted->canCreateUmkmPromo()) {
                 return $this->reply(
                     'umkm_promo_unauthorized',

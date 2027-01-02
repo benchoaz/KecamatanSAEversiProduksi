@@ -47,11 +47,11 @@ class NewsCreationBotHandler implements WaBotFlowInterface
         $trimmed = trim($message);
 
         // Jika admin mengetik perintah promo UMKM, serahkan ke UmkmPromoBotHandler
-        if (preg_match('/^(\/promo|!promo|buat\s+promo|promosi\s+umkm|setuju\s+promo\s+#?\d+|tolak\s+promo\s+#?\d+)/i', $trimmed)) {
+        if (preg_match('/^([#\/!]promo|buat\s+promo|promosi\s+umkm|setuju\s+promo\s+#?\d+|tolak\s+promo\s+#?\d+|tarik\s+promo\s+#?\d+|selesai\s+tarik\s+#?\d+)/i', $trimmed)) {
             return null;
         }
 
-        $isNewsCommand = (bool) preg_match('/^(\/berita|!berita|buat\s+berita|kirim\s+berita|setuju\s+#?\d+|tolak\s+#?\d+)/i', $trimmed);
+        $isNewsCommand = (bool) preg_match('/^([#\/!]berita|buat\s+berita|kirim\s+berita|setuju\s+#?\d+|tolak\s+#?\d+)/i', $trimmed);
         $hasActiveSession = WaNewsSession::where('phone', $phone)
             ->whereIn('state', WaNewsSession::activeStates())
             ->exists();
@@ -93,8 +93,8 @@ class NewsCreationBotHandler implements WaBotFlowInterface
         // 2. Cek apakah sudah ada sesi berita aktif untuk nomor ini
         $activeSession = WaNewsSession::findActiveForPhone($phone);
 
-        // 3. Perintah mulai berita baru: /berita, !berita, atau BUAT BERITA
-        if (preg_match('/^(\/berita|!berita|buat\s+berita|kirim\s+berita)\b(.*)$/is', $trimmed, $m)) {
+        // 3. Perintah mulai berita baru: #berita (standar), /berita, !berita, atau BUAT BERITA
+        if (preg_match('/^([#\/!]berita|buat\s+berita|kirim\s+berita)\b(.*)$/is', $trimmed, $m)) {
             if (! $trusted->canCreateNews()) {
                 return $this->reply(
                     'news_unauthorized',

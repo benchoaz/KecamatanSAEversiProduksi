@@ -44,6 +44,11 @@ class TrustedCommandHandler
 
         // 1. Explicit deterministic commands (# or /)
         if (str_starts_with($trimmed, '#') || str_starts_with($trimmed, '/')) {
+            $cmdHead = strtolower(preg_split('/\s+/', ltrim($trimmed, '#/ '), 2)[0] ?? '');
+            if (in_array($cmdHead, ['berita', 'promo', 'video'], true)) {
+                return null;
+            }
+
             return $this->handleExplicitCommand($trusted, $trimmed, $session);
         }
 
