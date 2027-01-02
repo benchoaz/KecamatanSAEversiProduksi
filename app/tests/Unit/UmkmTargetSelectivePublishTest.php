@@ -101,9 +101,9 @@ class UmkmTargetSelectivePublishTest extends TestCase
 
         // Explicit override to Instagram only calls Instagram container + publish (never TikTok/FB)
         Http::fake([
-            'https://graph.facebook.com/v21.0/444555666/media' => Http::response(['id' => 'ig_c_1'], 200),
-            'https://graph.facebook.com/v21.0/444555666/media_publish' => Http::response(['id' => 'ig_m_1'], 200),
-            'https://graph.facebook.com/v21.0/ig_m_1*' => Http::response(['permalink' => 'https://www.instagram.com/p/test/'], 200),
+            'https://graph.facebook.com/v27.0/444555666/media' => Http::response(['id' => 'ig_c_1'], 200),
+            'https://graph.facebook.com/v27.0/444555666/media_publish' => Http::response(['id' => 'ig_m_1'], 200),
+            'https://graph.facebook.com/v27.0/ig_m_1*' => Http::response(['permalink' => 'https://www.instagram.com/p/test/'], 200),
         ]);
         $resIg = $svc->publishCampaignNow($campaign->fresh(['umkm', 'product', 'targets']), null, ['instagram']);
         $this->assertTrue($resIg['success']);

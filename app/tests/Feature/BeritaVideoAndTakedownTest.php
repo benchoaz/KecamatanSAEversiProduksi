@@ -99,10 +99,10 @@ class BeritaVideoAndTakedownTest extends TestCase
         ]);
 
         Http::fake([
-            'https://graph.facebook.com/v21.0/111222*' => Http::response(['access_token' => 'page_tok']),
-            'https://graph.facebook.com/v21.0/999_cmt*' => Http::response(['success' => true]),
-            'https://graph.facebook.com/v21.0/999_post*' => Http::response(['success' => true]),
-            'https://graph.facebook.com/v21.0/888_ig*' => Http::response(['error' => ['code' => 200, 'message' => 'Missing permission instagram_manage_contents']], 400),
+            'https://graph.facebook.com/v27.0/111222*' => Http::response(['access_token' => 'page_tok']),
+            'https://graph.facebook.com/v27.0/999_cmt*' => Http::response(['success' => true]),
+            'https://graph.facebook.com/v27.0/999_post*' => Http::response(['success' => true]),
+            'https://graph.facebook.com/v27.0/888_ig*' => Http::response(['error' => ['code' => 200, 'message' => 'Missing permission instagram_manage_contents']], 400),
         ]);
 
         $berita = Berita::create(['judul' => 'Ralat Berita', 'slug' => 'ralat-berita', 'status' => 'published']);

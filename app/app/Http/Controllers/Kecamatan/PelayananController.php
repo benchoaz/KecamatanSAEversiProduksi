@@ -1135,13 +1135,98 @@ class PelayananController extends Controller
             ]);
         }
 
-        $cleanRel = ltrim(str_replace('\\', '/', (string) $attachment->file_path), '/');
+        $candidate = $this->resolveServiceFilePath((string) $attachment->file_path);
 
-        if ($cleanRel === '' || str_contains($cleanRel, '..') || str_contains($cleanRel, "\0")) {
+        if (! $candidate) {
+            abort(404, 'File lampiran tidak ditemukan.');
+        }
+
+        return response()->file($candidate, [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store, max-age=0',
+        ]);
+    }
+
+    /**
+     * Serve the uploaded digital result PDF securely to authenticated pelayanan staff only.
+     */
+    public function serveResultFile($id)
+    {
+        $service = PublicService::findOrFail($id);
+
+        if ($service->is_sensitive) {
+            if (! auth()->user()?->isSuperAdmin()) {
+                abort(403, 'Dokumen hasil aduan sensitif hanya dapat diakses oleh Pimpinan / Super Admin.');
+            }
+            ComplaintAccessLog::create([
+                'public_service_id' => $service->id,
+                'user_id' => auth()->id(),
+                'action' => 'download_result_file',
+                'ip_address' => request()->ip(),
+                'user_agent' => mb_substr((string) request()->userAgent(), 0, 250),
+                'accessed_at' => now(),
+            ]);
+        }
+
+        $candidate = $this->resolveServiceFilePath((string) ($service->result_file_path ?? ''));
+        if (! $candidate) {
+            abort(404, 'File hasil layanan tidak ditemukan.');
+        }
+
+        return response()->file($candidate, [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store, max-age=0',
+        ]);
+    }
+
+    /**
+     * Serve legacy file_path_1 / file_path_2 attachments securely to authenticated pelayanan staff only.
+     */
+    public function serveLegacyFile($id, string $slot)
+    {
+        if (! in_array($slot, ['1', '2'], true)) {
             abort(404);
         }
 
-        $candidate = null;
+        $service = PublicService::findOrFail($id);
+
+        if ($service->is_sensitive) {
+            if (! auth()->user()?->isSuperAdmin()) {
+                abort(403, 'Lampiran aduan sensitif hanya dapat diakses oleh Pimpinan / Super Admin.');
+            }
+            ComplaintAccessLog::create([
+                'public_service_id' => $service->id,
+                'user_id' => auth()->id(),
+                'action' => 'download_legacy_file_'.$slot,
+                'ip_address' => request()->ip(),
+                'user_agent' => mb_substr((string) request()->userAgent(), 0, 250),
+                'accessed_at' => now(),
+            ]);
+        }
+
+        $field = $slot === '1' ? 'file_path_1' : 'file_path_2';
+        $candidate = $this->resolveServiceFilePath((string) ($service->{$field} ?? ''));
+        if (! $candidate) {
+            abort(404, 'File lampiran tidak ditemukan.');
+        }
+
+        return response()->file($candidate, [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store, max-age=0',
+        ]);
+    }
+
+    /**
+     * Resolve a service file path safely from private storage (with legacy public fallback).
+     */
+    private function resolveServiceFilePath(string $rawPath): ?string
+    {
+        $cleanRel = ltrim(str_replace('\\', '/', trim($rawPath)), '/');
+
+        if ($cleanRel === '' || str_contains($cleanRel, '..') || str_contains($cleanRel, "\0")) {
+            return null;
+        }
+
         $roots = [
             storage_path('app/private') => str_starts_with($cleanRel, 'private/') ? substr($cleanRel, 8) : $cleanRel,
             storage_path('app/public') => $cleanRel,
@@ -1154,19 +1239,11 @@ class PelayananController extends Controller
             }
             $realCandidate = realpath($rootPath.'/'.$rel);
             if ($realCandidate && is_file($realCandidate) && str_starts_with($realCandidate, $realRoot.DIRECTORY_SEPARATOR)) {
-                $candidate = $realCandidate;
-                break;
+                return $realCandidate;
             }
         }
 
-        if (! $candidate) {
-            abort(404, 'File lampiran tidak ditemukan.');
-        }
-
-        return response()->file($candidate, [
-            'X-Content-Type-Options' => 'nosniff',
-            'Cache-Control' => 'private, no-store, max-age=0',
-        ]);
+        return null;
     }
 
     /**

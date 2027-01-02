@@ -114,11 +114,11 @@ class SocialDistributionFixTest extends TestCase
         $this->assertTrue($igRes['success']);
         $this->assertSame(
             'https://kecamatanbesuk.web.id/storage/berita/wa/test.jpg',
-            $capturedPayloads['https://graph.facebook.com/v21.0/1584280064762430/photos']['url'] ?? null
+            $capturedPayloads['https://graph.facebook.com/v27.0/1584280064762430/photos']['url'] ?? null
         );
         $this->assertSame(
             'https://kecamatanbesuk.web.id/storage/berita/wa/test.jpg',
-            $capturedPayloads['https://graph.facebook.com/v21.0/17841431194164264/media']['image_url'] ?? null
+            $capturedPayloads['https://graph.facebook.com/v27.0/17841431194164264/media']['image_url'] ?? null
         );
 
         $ttAcc = new SocialMediaAccount([

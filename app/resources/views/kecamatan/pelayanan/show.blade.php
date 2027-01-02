@@ -687,19 +687,20 @@
                             <div class="mb-0">
                                 <label class="text-[10px] text-slate-400 uppercase fw-bold tracking-wider mb-3 d-block">Lampiran Berkas (Legacy)</label>
                                 <div class="d-flex gap-3">
-                                    @foreach(['file_path_1', 'file_path_2'] as $field)
+                                    @foreach(['1' => 'file_path_1', '2' => 'file_path_2'] as $slot => $field)
                                         @if($complaint->$field)
                                             @php 
                                                 $path = $complaint->$field;
                                                 $isPdf = str_ends_with(strtolower($path), '.pdf');
+                                                $legacyUrl = route('kecamatan.pelayanan.legacy.file', ['id' => $complaint->id, 'slot' => $slot]);
                                             @endphp
-                                            <a href="{{ asset('storage/' . $path) }}" target="_blank"
+                                            <a href="{{ $legacyUrl }}" target="_blank" rel="noopener"
                                                 class="attachment-preview shadow-sm rounded-4 border border-slate-200 overflow-hidden bg-slate-100 d-flex flex-column align-items-center justify-content-center text-decoration-none p-0">
                                                 @if($isPdf)
                                                     <i class="fas fa-file-pdf text-rose-500 fs-2 mb-1"></i>
                                                     <span class="text-[8px] fw-bold text-slate-500 tracking-tighter">LIHAT PDF</span>
                                                 @else
-                                                    <img src="{{ asset('storage/' . $path) }}"
+                                                    <img src="{{ $legacyUrl }}"
                                                         class="object-cover w-100 h-100">
                                                 @endif
                                             </a>
@@ -1032,7 +1033,7 @@
                                             <div class="d-flex align-items-center gap-2">
                                                 <i class="fas fa-file-pdf text-rose-500 fs-5"></i>
                                                 <div>
-                                                    <a href="{{ asset('storage/' . $complaint->result_file_path) }}" target="_blank" class="text-emerald-700 text-[11px] fw-bold text-decoration-none hover:underline">
+                                                    <a href="{{ route('kecamatan.pelayanan.result.file', $complaint->id) }}" target="_blank" rel="noopener" class="text-emerald-700 text-[11px] fw-bold text-decoration-none hover:underline">
                                                         Lihat File Saat Ini
                                                     </a>
                                                 </div>

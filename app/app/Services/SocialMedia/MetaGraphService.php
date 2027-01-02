@@ -8,7 +8,18 @@ use Illuminate\Support\Facades\Log;
 
 class MetaGraphService
 {
-    protected string $graphVersion = 'v21.0';
+    protected string $graphVersion;
+
+    public function __construct(?string $graphVersion = null)
+    {
+        $configured = trim((string) ($graphVersion ?? config('services.meta.graph_version', 'v27.0')));
+        $this->graphVersion = preg_match('/^v\d+\.\d+$/', $configured) === 1 ? $configured : 'v27.0';
+    }
+
+    public function getGraphVersion(): string
+    {
+        return $this->graphVersion;
+    }
 
     protected function client(int $timeout = 20)
     {
@@ -288,6 +299,7 @@ class MetaGraphService
             }
 
             $mediaId = (string) ($pubResp->json('id') ?? '');
+            $this->logConfigIssueIfPresent('publishInstagramPhoto', $mediaId, $pubResp->json());
 
             return [
                 'success' => true,
@@ -368,6 +380,7 @@ class MetaGraphService
             }
 
             $mediaId = (string) ($pubResp->json('id') ?? '');
+            $this->logConfigIssueIfPresent('publishInstagramCarousel', $mediaId, $pubResp->json());
 
             return [
                 'success' => true,
@@ -479,6 +492,7 @@ class MetaGraphService
             }
 
             $mediaId = (string) ($pubResp->json('id') ?? '');
+            $this->logConfigIssueIfPresent('publishInstagramReel', $mediaId, $pubResp->json());
 
             return [
                 'success' => true,
@@ -601,6 +615,20 @@ class MetaGraphService
             Log::warning('[MetaGraph] deleteInstagramMedia exception', ['ig_media_id' => $igMediaId, 'error' => $e->getMessage()]);
 
             return ['success' => false, 'message' => 'Exception hapus IG: '.$e->getMessage()];
+        }
+    }
+
+    /**
+     * Log non-fatal Instagram `config_issue` warnings introduced in Graph API v22+.
+     */
+    protected function logConfigIssueIfPresent(string $operation, string $mediaId, mixed $body): void
+    {
+        if (is_array($body) && ! empty($body['config_issue'])) {
+            Log::warning("[MetaGraph] {$operation} returned config_issue", [
+                'graph_version' => $this->graphVersion,
+                'media_id' => $mediaId,
+                'config_issue' => $body['config_issue'],
+            ]);
         }
     }
 }

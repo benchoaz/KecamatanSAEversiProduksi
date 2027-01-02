@@ -88,6 +88,10 @@ return [
         'base_url' => env('GEMINI_API_BASE_URL'),
     ],
 
+    'meta' => [
+        'graph_version' => env('META_GRAPH_VERSION', 'v27.0'),
+    ],
+
     'tiktok' => [
         'client_key' => env('TIKTOK_CLIENT_KEY', ''),
         'client_secret' => env('TIKTOK_CLIENT_SECRET', ''),

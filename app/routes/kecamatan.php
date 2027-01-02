@@ -155,6 +155,8 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
                 ->middleware('throttle:10,1')
                 ->name('screen-documents');
             Route::post('/{id}/attachments', [PelayananController::class, 'storeAttachment'])->whereNumber('id')->name('attachments.store');
+            Route::get('/{id}/result-file', [PelayananController::class, 'serveResultFile'])->whereNumber('id')->name('result.file');
+            Route::get('/{id}/legacy-file/{slot}', [PelayananController::class, 'serveLegacyFile'])->whereNumber('id')->whereIn('slot', ['1', '2'])->name('legacy.file');
             Route::get('/attachment/{attachmentId}/file', [PelayananController::class, 'serveAttachment'])->name('attachment.file');
             Route::delete('/attachment/{attachmentId}', [PelayananController::class, 'destroyAttachment'])->name('attachment.destroy');
             Route::post('/attachment/{attachmentId}/validate', [PelayananController::class, 'validateAttachment'])
