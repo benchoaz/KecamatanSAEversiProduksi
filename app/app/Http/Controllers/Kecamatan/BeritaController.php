@@ -6,17 +6,21 @@ use App\Helpers\YoutubeHelper;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Berita;
+use App\Models\Desa;
 use App\Models\NewsBanner;
 use App\Models\NewsDistributionLog;
 use App\Models\NewsDistributionTarget;
 use App\Models\SocialMediaAccount;
 use App\Services\News\NewsAiWriterService;
 use App\Services\News\NewsDistributionOrchestrator;
+use App\Services\News\NewsGalleryService;
 use App\Services\News\NewsSocialCopyService;
 use App\Services\SocialMedia\AttractiveCopyStyleService;
+use App\Services\SocialMedia\CombinedChannelAnalyticsService;
 use App\Traits\ImageOptimizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -32,8 +36,12 @@ class BeritaController extends Controller
     {
         $activeTab = $request->get('tab', 'news');
         $sourceFilter = $request->get('source', 'all');
+        $statusFilter = $request->get('status', 'all');
+        $kategoriFilter = trim((string) $request->get('kategori', ''));
+        $search = trim((string) $request->get('q', ''));
+        $desaCount = Desa::count();
 
-        $query = Berita::with(['author', 'desa'])->latest();
+        $query = Berita::with(['author', 'desa', 'distributionLogs', 'latestVideoRender'])->latest();
 
         if ($activeTab === 'news') {
             if ($sourceFilter === 'kecamatan') {
@@ -41,17 +49,42 @@ class BeritaController extends Controller
             } elseif ($sourceFilter === 'desa') {
                 $query->whereNotNull('desa_id');
             }
+            if (in_array($statusFilter, ['published', 'scheduled', 'draft'], true)) {
+                $query->where('status', $statusFilter);
+            }
+            if ($kategoriFilter !== '') {
+                $query->where('kategori', $kategoriFilter);
+            }
+            if ($search !== '') {
+                $like = '%'.addcslashes($search, '%_\\').'%';
+                $query->where(function ($q) use ($like) {
+                    $q->where('judul', 'like', $like)
+                        ->orWhere('ringkasan', 'like', $like);
+                });
+            }
         }
 
-        $berita = $query->paginate(10);
-        $berita->appends(['tab' => $activeTab, 'source' => $sourceFilter]);
+        $berita = $query->paginate(10)->appends([
+            'tab' => $activeTab,
+            'source' => $sourceFilter,
+            'status' => $statusFilter,
+            'kategori' => $kategoriFilter,
+            'q' => $search,
+        ]);
 
         $banners = [];
         if ($activeTab === 'banners') {
             $banners = NewsBanner::with('creator')->latest()->get();
         }
 
-        return view('kecamatan.berita.index', compact('berita', 'banners', 'activeTab', 'sourceFilter'));
+        $combinedChannelStats = $activeTab === 'news'
+            ? app(CombinedChannelAnalyticsService::class)->summary(30)
+            : [];
+
+        return view('kecamatan.berita.index', compact(
+            'berita', 'banners', 'activeTab', 'sourceFilter',
+            'statusFilter', 'kategoriFilter', 'search', 'desaCount', 'combinedChannelStats'
+        ));
     }
 
     public function create()
@@ -66,8 +99,9 @@ class BeritaController extends Controller
         $socialAccounts = SocialMediaAccount::where('is_active', true)
             ->orderBy('platform')
             ->get();
+        $accountHealthMap = $this->buildAccountHealthMap($socialAccounts);
 
-        return view('kecamatan.berita.create', compact('websiteTargets', 'socialAccounts'));
+        return view('kecamatan.berita.create', compact('websiteTargets', 'socialAccounts', 'accountHealthMap'));
     }
 
     /**
@@ -171,8 +205,13 @@ class BeritaController extends Controller
             'thumbnail' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:15360', // foto HP; dikompres otomatis saat disimpan
             'youtube_url' => 'nullable|url|max:255',
             'social_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
-            'status' => 'required|in:draft,published',
+            'gallery_images' => 'nullable|array|max:12',
+            'gallery_images.*' => 'image|mimes:jpeg,png,jpg,webp|max:15360',
+            'video_clips' => 'nullable|array|max:2',
+            'video_clips.*' => 'file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:25600',
+            'status' => 'required|in:draft,scheduled,published',
             'published_at' => 'nullable|date',
+            'scheduled_at' => 'nullable|date',
             'five_w_one_h' => 'nullable|array',
             'social_captions' => 'nullable|array',
             'website_target_ids' => 'nullable|array',
@@ -218,9 +257,31 @@ class BeritaController extends Controller
             $validated['published_at'] = now();
         }
 
-        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories', 'social_video', 'social_only', 'copy_style']);
+        $gallerySvc = app(NewsGalleryService::class);
+        $galleryPaths = $gallerySvc->syncGalleryImages($request);
+        if (! empty($galleryPaths)) {
+            $validated['gallery_images'] = $galleryPaths;
+        }
 
-        $mediaType = app(AttractiveCopyStyleService::class)->detectMediaType(! empty($beritaData['social_video_path']), ! empty($beritaData['thumbnail']) ? 1 : 0);
+        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories', 'social_video', 'gallery_images', 'video_clips', 'social_only', 'copy_style']);
+        if (! empty($galleryPaths)) {
+            $beritaData['gallery_images'] = $galleryPaths;
+        }
+
+        $capsBase = is_array($beritaData['social_captions'] ?? null) ? $beritaData['social_captions'] : [];
+        $capsBase = $gallerySvc->syncVideoClips($request, $capsBase);
+        $beritaData['social_captions'] = $capsBase;
+
+        if ($validated['status'] === 'scheduled' && ! $isSocialOnly) {
+            $beritaData['scheduled_at'] = $request->filled('scheduled_at') ? $request->date('scheduled_at') : now()->addHour();
+            $beritaData['social_captions']['_target_prefs'] = [
+                'publish_internal_web' => true,
+                'website_ids' => array_values(array_map('intval', $request->input('website_target_ids', []))),
+                'social_ids' => array_values(array_map('intval', $request->input('social_account_ids', []))),
+            ];
+        }
+
+        $mediaType = app(AttractiveCopyStyleService::class)->detectMediaType(! empty($beritaData['social_video_path']), (! empty($beritaData['thumbnail']) ? 1 : 0) + count($galleryPaths));
         if (($beritaData['status'] === 'published' || $isSocialOnly) && $request->filled('social_account_ids')) {
             $beritaData['social_captions'] = $this->ensureSocialCaptions($beritaData, allowAi: false, copyStyle: $validated['copy_style'] ?? null, mediaType: $mediaType, socialOnly: $isSocialOnly);
         }
@@ -276,7 +337,7 @@ class BeritaController extends Controller
      */
     public function edit($id)
     {
-        $berita = Berita::with(['distributionLogs'])->findOrFail($id);
+        $berita = Berita::with(['distributionLogs', 'latestVideoRender', 'desa'])->findOrFail($id);
         $this->authorize('update', $berita);
 
         $websiteTargets = NewsDistributionTarget::where('is_active', true)
@@ -287,8 +348,9 @@ class BeritaController extends Controller
         $socialAccounts = SocialMediaAccount::where('is_active', true)
             ->orderBy('platform')
             ->get();
+        $accountHealthMap = $this->buildAccountHealthMap($socialAccounts);
 
-        return view('kecamatan.berita.edit', compact('berita', 'websiteTargets', 'socialAccounts'));
+        return view('kecamatan.berita.edit', compact('berita', 'websiteTargets', 'socialAccounts', 'accountHealthMap'));
     }
 
     /**
@@ -307,8 +369,13 @@ class BeritaController extends Controller
             'thumbnail' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:15360', // foto HP; dikompres otomatis saat disimpan
             'youtube_url' => 'nullable|url|max:255',
             'social_video' => 'nullable|file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:20480',
-            'status' => 'required|in:draft,published',
+            'gallery_images' => 'nullable|array|max:12',
+            'gallery_images.*' => 'image|mimes:jpeg,png,jpg,webp|max:15360',
+            'video_clips' => 'nullable|array|max:2',
+            'video_clips.*' => 'file|mimetypes:video/mp4,video/quicktime|mimes:mp4,mov|max:25600',
+            'status' => 'required|in:draft,scheduled,published',
             'published_at' => 'nullable|date',
+            'scheduled_at' => 'nullable|date',
             'five_w_one_h' => 'nullable|array',
             'social_captions' => 'nullable|array',
             'website_target_ids' => 'nullable|array',
@@ -358,12 +425,29 @@ class BeritaController extends Controller
             $validated['published_at'] = now();
         }
 
+        $gallerySvc = app(NewsGalleryService::class);
+        $galleryPaths = $gallerySvc->syncGalleryImages($request, $berita);
+
         $oldValues = $berita->getOriginal();
-        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories', 'social_video', 'social_only', 'copy_style']);
+        $beritaData = Arr::except($validated, ['website_target_ids', 'social_account_ids', 'target_categories', 'social_video', 'gallery_images', 'video_clips', 'social_only', 'copy_style']);
+        $beritaData['gallery_images'] = $galleryPaths;
+
+        $existingCaps = is_array($berita->social_captions) ? $berita->social_captions : [];
+        $incomingCaps = is_array($beritaData['social_captions'] ?? null) ? $beritaData['social_captions'] : [];
+        $mergedCaps = $gallerySvc->syncVideoClips($request, array_merge($existingCaps, $incomingCaps));
+        $beritaData['social_captions'] = $mergedCaps;
+
+        if ($validated['status'] === 'scheduled' && ! $isSocialOnly) {
+            $beritaData['scheduled_at'] = $request->filled('scheduled_at') ? $request->date('scheduled_at') : ($berita->scheduled_at ?: now()->addHour());
+            $beritaData['social_captions']['_target_prefs'] = [
+                'publish_internal_web' => true,
+                'website_ids' => array_values(array_map('intval', $request->input('website_target_ids', []))),
+                'social_ids' => array_values(array_map('intval', $request->input('social_account_ids', []))),
+            ];
+        }
 
         $hasVid = ! empty($beritaData['social_video_path'] ?? $berita->social_video_path);
-        $photoCount = (! empty($beritaData['thumbnail'] ?? $berita->thumbnail) ? 1 : 0)
-            + count(is_array($berita->gallery_images) ? $berita->gallery_images : []);
+        $photoCount = (! empty($beritaData['thumbnail'] ?? $berita->thumbnail) ? 1 : 0) + count($galleryPaths);
         $mediaType = app(AttractiveCopyStyleService::class)->detectMediaType($hasVid, $photoCount);
 
         if (($beritaData['status'] === 'published' || $isSocialOnly) && $request->filled('social_account_ids')) {
@@ -557,13 +641,39 @@ class BeritaController extends Controller
 
         try {
             Artisan::call('scrape:desa-news');
+            $desaCount = Desa::count();
 
             return redirect()->route('kecamatan.berita.index')
-                ->with('success', 'Sinkronisasi berita dari 17 desa berhasil dijalankan.');
+                ->with('success', "Sinkronisasi berita dari {$desaCount} desa berhasil dijalankan.");
         } catch (\Throwable $e) {
             return redirect()->route('kecamatan.berita.index')
                 ->with('error', 'Gagal menarik berita desa: '.$e->getMessage());
         }
+    }
+
+    /**
+     * Peta status kesehatan token akun medsos (Carbon 3 safe) untuk indikator checkbox form Berita.
+     *
+     * @param  Collection<int, SocialMediaAccount>  $accounts
+     * @return array<int, array{label: string, class: string}>
+     */
+    private function buildAccountHealthMap($accounts): array
+    {
+        $map = [];
+        foreach ($accounts as $acc) {
+            $hasRefresh = strtolower((string) $acc->platform) === 'tiktok' && ! empty($acc->refresh_token);
+            if (empty($acc->access_token)) {
+                $map[$acc->id] = ['label' => 'Belum Konek', 'class' => 'bg-secondary-subtle text-secondary'];
+            } elseif ($acc->token_expires_at && $acc->token_expires_at->isPast() && ! $hasRefresh) {
+                $map[$acc->id] = ['label' => 'Kedaluwarsa', 'class' => 'bg-danger-subtle text-danger'];
+            } elseif (! $hasRefresh && $acc->token_expires_at && (int) now()->diffInDays($acc->token_expires_at, false) <= 7) {
+                $map[$acc->id] = ['label' => 'Segera Habis', 'class' => 'bg-warning-subtle text-warning-emphasis'];
+            } else {
+                $map[$acc->id] = ['label' => 'Aktif', 'class' => 'bg-success-subtle text-success'];
+            }
+        }
+
+        return $map;
     }
 
     /**

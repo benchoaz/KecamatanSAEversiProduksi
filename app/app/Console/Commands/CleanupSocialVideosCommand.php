@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Berita;
+use App\Models\SocialVideoRender;
 use App\Models\UmkmBlastCampaign;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
@@ -52,6 +53,23 @@ class CleanupSocialVideosCommand extends Command
             $c->update([
                 'social_video_path' => null,
                 'social_video_delete_at' => null,
+            ]);
+        }
+
+        // 2b. Video dari SocialVideoRender yang sudah melewati jadwal hapus (+30m pasca tayang)
+        //     (Metadata render & cover thumbnail tetap dipertahankan untuk riwayat; folder social_audio/ TIDAK PERNAH tersentuh)
+        $expiredRenders = SocialVideoRender::whereNotNull('output_video_path')
+            ->whereNotNull('delete_after_at')
+            ->where('delete_after_at', '<=', now())
+            ->get();
+
+        foreach ($expiredRenders as $r) {
+            if ($this->safeDeleteStagingVideo($disk, $r->output_video_path)) {
+                $deletedCount++;
+            }
+            $r->update([
+                'output_video_path' => null,
+                'delete_after_at' => null,
             ]);
         }
 

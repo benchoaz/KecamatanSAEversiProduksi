@@ -76,6 +76,50 @@ class GowaProvider implements WhatsAppProviderInterface
     }
 
     /**
+     * Kirim file video MP4 (melalui URL HTTPS publik) beserta caption ke WhatsApp via GOWA.
+     */
+    public function sendVideo(string $phone, string $videoUrl, string $caption = ''): array
+    {
+        try {
+            if ($this->isBlockedByOutboundRateGuard($phone)) {
+                return [
+                    'success' => false,
+                    'message' => 'Pengiriman video WA ditahan sementara oleh Outbound Rate Guard.',
+                ];
+            }
+
+            $jid = $this->resolveTargetJid($phone);
+            $deviceId = $this->resolveDeviceId();
+
+            $req = $this->client(45)->withOptions(['force_ip_resolve' => 'v4']);
+            if ($deviceId) {
+                $req = $req->withHeaders(['X-Device-Id' => $deviceId]);
+            }
+
+            $response = $req->post("{$this->apiUrl}/send/video", [
+                'phone' => $jid,
+                'video_url' => $videoUrl,
+                'caption' => $caption,
+                'compress' => false,
+            ]);
+
+            if ($response->successful()) {
+                Log::info('[GOWA] Video sent', ['jid' => $jid, 'device_id' => $deviceId]);
+
+                return ['success' => true, 'message' => 'Video berhasil dikirim via GOWA', 'data' => $response->json()];
+            }
+
+            Log::warning('[GOWA] Video send failed', ['jid' => $jid, 'status' => $response->status(), 'body' => $response->body()]);
+
+            return ['success' => false, 'message' => 'Gagal kirim video via GOWA: HTTP '.$response->status()];
+        } catch (\Throwable $e) {
+            Log::error('[GOWA] sendVideo exception', ['error' => $e->getMessage()]);
+
+            return ['success' => false, 'message' => 'Error GOWA sendVideo: '.$e->getMessage()];
+        }
+    }
+
+    /**
      * Fetch joined WhatsApp groups from GOWA (GET /user/my/groups).
      *
      * @return array{success: bool, message?: string, groups: array<int, array{jid: string, name: string, participant_count: int|null}>}

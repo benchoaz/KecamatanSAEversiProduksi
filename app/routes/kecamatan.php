@@ -7,6 +7,8 @@ use App\Http\Controllers\Kecamatan\AnnouncementController;
 use App\Http\Controllers\Kecamatan\AuditLogController;
 use App\Http\Controllers\Kecamatan\BackupController;
 use App\Http\Controllers\Kecamatan\BeritaController;
+use App\Http\Controllers\Kecamatan\BeritaEditorialToolsController;
+use App\Http\Controllers\Kecamatan\BeritaTakedownController;
 use App\Http\Controllers\Kecamatan\BotSettingsController;
 use App\Http\Controllers\Kecamatan\ComplaintPartnerController;
 use App\Http\Controllers\Kecamatan\DashboardController;
@@ -27,6 +29,8 @@ use App\Http\Controllers\Kecamatan\PemerintahanController;
 use App\Http\Controllers\Kecamatan\ReferenceDataController;
 use App\Http\Controllers\Kecamatan\SembakoPriceController;
 use App\Http\Controllers\Kecamatan\ServiceNodeController;
+use App\Http\Controllers\Kecamatan\ShortVideoStudioController;
+use App\Http\Controllers\Kecamatan\SocialAudioLibraryController;
 use App\Http\Controllers\Kecamatan\TrantibumController;
 use App\Http\Controllers\Kecamatan\UmkmBlastingController;
 use App\Http\Controllers\Kecamatan\UserManagementController;
@@ -153,6 +157,31 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::post('/attachment/{attachmentId}/validate', [PelayananController::class, 'validateAttachment'])
                 ->middleware('throttle:10,1')
                 ->name('attachment.validate');
+        });
+    });
+
+    // Unified Social Media Audio Library & Short-Video Studio (Berita & UMKM)
+    Route::middleware(['permission:view_berita|view_umkm|view_seksi_ekbang'])->prefix('social-studio')->name('social-studio.')->group(function () {
+        Route::prefix('audio-library')->name('audio.')->group(function () {
+            Route::get('/', [SocialAudioLibraryController::class, 'index'])->name('index');
+            Route::post('/tracks', [SocialAudioLibraryController::class, 'storeTrack'])->middleware('throttle:20,1')->name('tracks.store');
+            Route::put('/tracks/{id}', [SocialAudioLibraryController::class, 'updateTrack'])->whereNumber('id')->name('tracks.update');
+            Route::patch('/tracks/{id}/toggle', [SocialAudioLibraryController::class, 'toggleTrack'])->whereNumber('id')->name('tracks.toggle');
+            Route::delete('/tracks/{id}', [SocialAudioLibraryController::class, 'destroyTrack'])->whereNumber('id')->name('tracks.destroy');
+            Route::post('/voices', [SocialAudioLibraryController::class, 'storeVoice'])->name('voices.store');
+            Route::put('/voices/{id}', [SocialAudioLibraryController::class, 'updateVoice'])->whereNumber('id')->name('voices.update');
+            Route::delete('/voices/{id}', [SocialAudioLibraryController::class, 'destroyVoice'])->whereNumber('id')->name('voices.destroy');
+            Route::post('/voices/{id}/preview', [SocialAudioLibraryController::class, 'previewVoice'])->whereNumber('id')->middleware('throttle:15,1')->name('voices.preview');
+        });
+
+        Route::prefix('video')->name('video.')->group(function () {
+            Route::get('/{type}/{id}/bootstrap', [ShortVideoStudioController::class, 'bootstrap'])->whereIn('type', ['berita', 'umkm'])->whereNumber('id')->name('bootstrap');
+            Route::post('/{type}/{id}/storyboard', [ShortVideoStudioController::class, 'autoStoryboard'])->whereIn('type', ['berita', 'umkm'])->whereNumber('id')->middleware('throttle:15,1')->name('storyboard');
+            Route::post('/{type}/{id}/vo-preview', [ShortVideoStudioController::class, 'voPreview'])->whereIn('type', ['berita', 'umkm'])->whereNumber('id')->middleware('throttle:15,1')->name('vo-preview');
+            Route::post('/{type}/{id}/bgm-oneoff', [ShortVideoStudioController::class, 'uploadOneOffBgm'])->whereIn('type', ['berita', 'umkm'])->whereNumber('id')->middleware('throttle:15,1')->name('bgm-oneoff');
+            Route::post('/{type}/{id}/render', [ShortVideoStudioController::class, 'render'])->whereIn('type', ['berita', 'umkm'])->whereNumber('id')->middleware('throttle:10,1')->name('render');
+            Route::get('/renders/{renderId}/status', [ShortVideoStudioController::class, 'status'])->whereNumber('renderId')->name('status');
+            Route::post('/renders/{renderId}/send-wa-preview', [ShortVideoStudioController::class, 'sendWaPreview'])->whereNumber('renderId')->middleware('throttle:10,1')->name('send-wa-preview');
         });
     });
 
@@ -479,6 +508,10 @@ Route::middleware(['auth'])->prefix('kecamatan')->name('kecamatan.')->group(func
             Route::post('/ai-compose', [BeritaController::class, 'aiCompose'])->name('ai-compose');
             Route::post('/generate-social-copy', [BeritaController::class, 'generateSocialCopy'])->name('generate-social-copy');
             Route::post('/distribution-logs/{logId}/retry', [BeritaController::class, 'retryDistribution'])->name('distribution.retry');
+            Route::post('/{id}/takedown', [BeritaTakedownController::class, 'withdraw'])->whereNumber('id')->name('takedown');
+            Route::post('/distribution-logs/{logId}/takedown-confirm', [BeritaTakedownController::class, 'confirmManual'])->whereNumber('logId')->name('takedown.confirm');
+            Route::post('/weekly-roundup', [BeritaEditorialToolsController::class, 'createWeeklyRoundup'])->name('weekly-roundup');
+            Route::post('/editorial-prompt', [BeritaEditorialToolsController::class, 'generateEditorialPrompt'])->middleware('throttle:30,1')->name('editorial-prompt');
 
             // Pengaturan Target Website Distribusi Multi-Website
             Route::prefix('targets')->name('targets.')->group(function () {

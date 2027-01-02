@@ -25,6 +25,14 @@ class NewsDistributionLog extends Model
 
     public const STATUS_MANUAL_REQUIRED = 'manual_required';
 
+    public const TAKEDOWN_DELETED_API = 'deleted_api';
+
+    public const TAKEDOWN_MANUAL_REQUIRED = 'manual_takedown_required';
+
+    public const TAKEDOWN_DELETED_MANUAL = 'deleted_manual';
+
+    public const TAKEDOWN_CANCELLED = 'cancelled';
+
     protected $fillable = [
         'berita_id',
         'channel_type',
@@ -32,7 +40,12 @@ class NewsDistributionLog extends Model
         'target_name_snapshot',
         'idempotency_key',
         'status',
+        'takedown_status',
+        'takedown_reason',
+        'takedown_at',
+        'takedown_by',
         'remote_post_id',
+        'first_comment_id',
         'remote_url',
         'payload_snapshot',
         'response_excerpt',
@@ -45,6 +58,7 @@ class NewsDistributionLog extends Model
         'payload_snapshot' => 'array',
         'attempts' => 'integer',
         'published_at' => 'datetime',
+        'takedown_at' => 'datetime',
     ];
 
     public function berita()

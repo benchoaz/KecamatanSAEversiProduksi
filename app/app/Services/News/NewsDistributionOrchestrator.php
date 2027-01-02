@@ -236,7 +236,13 @@ class NewsDistributionOrchestrator
         }
         $captions = is_array($berita->social_captions) ? $berita->social_captions : [];
         $normalizer = app(SocialMediaUrlNormalizer::class);
-        $publicUrl = rtrim($normalizer->resolveBaseUrl(), '/').'/berita/'.$berita->slug;
+        $srcToken = match ($platform) {
+            'facebook' => 'fb',
+            'instagram' => 'ig',
+            'tiktok' => 'tiktok',
+            default => 'other',
+        };
+        $publicUrl = rtrim($normalizer->resolveBaseUrl(), '/').'/berita/'.$berita->slug.'?src='.$srcToken;
         $copyService = app(NewsSocialCopyService::class);
 
         if (empty(trim((string) ($captions[$platform] ?? '')))) {
@@ -309,10 +315,16 @@ class NewsDistributionOrchestrator
 
                 $ok = (bool) ($res['success'] ?? false);
 
+                $firstCommentId = null;
                 if ($ok && $platform === 'facebook' && $fbFirstCommentText !== '' && ! empty($res['external_post_id'])) {
                     try {
                         $commentRes = $meta->postFacebookComment($extId, $token, (string) $res['external_post_id'], $fbFirstCommentText);
-                        if (! ($commentRes['success'] ?? false)) {
+                        if ($commentRes['success'] ?? false) {
+                            $firstCommentId = (string) ($commentRes['comment_id'] ?? '') ?: null;
+                            if ($firstCommentId) {
+                                $log->update(['first_comment_id' => $firstCommentId]);
+                            }
+                        } else {
                             Log::warning('[NewsDistribution] Komentar pertama FB gagal', [
                                 'berita_id' => $berita->id,
                                 'message' => $commentRes['message'] ?? 'unknown',

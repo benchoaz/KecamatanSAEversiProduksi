@@ -95,6 +95,7 @@ class UmkmTakedownService
                             ]);
                             $autoDeleted[] = 'Facebook';
                             $takedownLog['facebook'] = ['status' => 'deleted_api', 'at' => now()->toIso8601String()];
+
                             continue;
                         }
 
@@ -145,6 +146,7 @@ class UmkmTakedownService
                             ]);
                             $autoDeleted[] = 'Instagram';
                             $takedownLog['instagram'] = ['status' => 'deleted_api', 'at' => now()->toIso8601String()];
+
                             continue;
                         }
 
@@ -155,7 +157,7 @@ class UmkmTakedownService
                         ]);
                         $manualRequired[] = [
                             'platform' => 'Instagram',
-                            'url' => $this->safeExternalUrl($target->permalink_url) ?: 'https://www.instagram.com/kecamatanbesukofficial/',
+                            'url' => $this->safeExternalUrl($target->permalink_url) ?: $this->safeExternalUrl($acc->profileUrl()),
                             'note' => $err,
                         ];
                         $takedownLog['instagram'] = ['status' => 'manual_takedown_required', 'error' => $err, 'at' => now()->toIso8601String()];
@@ -166,7 +168,7 @@ class UmkmTakedownService
                         ]);
                         $manualRequired[] = [
                             'platform' => 'Instagram',
-                            'url' => $this->safeExternalUrl($target->permalink_url) ?: 'https://www.instagram.com/kecamatanbesukofficial/',
+                            'url' => $this->safeExternalUrl($target->permalink_url) ?: $this->safeExternalUrl($accounts->get('instagram')?->profileUrl()),
                             'note' => 'Hapus manual di aplikasi Instagram.',
                         ];
                     }
@@ -186,7 +188,7 @@ class UmkmTakedownService
                     ]);
                     $manualRequired[] = [
                         'platform' => 'TikTok',
-                        'url' => $this->safeExternalUrl($target->permalink_url) ?: 'https://www.tiktok.com/@officialkecamatanbesuk',
+                        'url' => $this->safeExternalUrl($target->permalink_url) ?: $this->safeExternalUrl($accounts->get('tiktok')?->profileUrl()),
                         'note' => 'Hapus atau ubah ke Private di aplikasi TikTok.',
                     ];
                     $takedownLog['tiktok'] = ['status' => 'manual_takedown_required', 'at' => now()->toIso8601String()];

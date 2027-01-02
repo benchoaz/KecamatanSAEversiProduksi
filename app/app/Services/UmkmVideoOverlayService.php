@@ -174,8 +174,10 @@ class UmkmVideoOverlayService
 
         $this->drawRoundedRect($im, $boxX, $boxY, $boxX + $boxW, $boxY + $boxH, 22, $bgCol);
         // Pill badge header
-        $this->drawRoundedRect($im, $boxX + 24, $boxY + 16, $boxX + 270, $boxY + 46, 12, $accCol);
-        $this->drawText($im, 'UMKM KECAMATAN BESUK', $boxX + 38, $boxY + 37, 13, $white, $fontBold);
+        $regionLabel = strtoupper(trim((string) (appProfile()?->region_name ?? '')) ?: 'LOKAL');
+        $badgeLabel = Str::limit('UMKM '.$regionLabel, 28, '');
+        $this->drawRoundedRect($im, $boxX + 24, $boxY + 16, $boxX + 280, $boxY + 46, 12, $accCol);
+        $this->drawText($im, $badgeLabel, $boxX + 38, $boxY + 37, 13, $white, $fontBold);
 
         foreach ($lines as $idx => $line) {
             $ty = $boxY + 80 + ($idx * $lineH);
@@ -220,6 +222,8 @@ class UmkmVideoOverlayService
     protected function findFont(bool $bold): ?string
     {
         $candidates = $bold ? [
+            app_path('Services/Fonts/PlusJakartaSans-Bold.ttf'),
+            app_path('Services/Fonts/PlusJakartaSans-SemiBold.ttf'),
             '/usr/share/fonts/ttf-dejavu/DejaVuSans-Bold.ttf',
             '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf',
             '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
@@ -227,6 +231,8 @@ class UmkmVideoOverlayService
             '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf',
             public_path('fonts/Inter-Bold.ttf'),
         ] : [
+            app_path('Services/Fonts/PlusJakartaSans-Medium.ttf'),
+            app_path('Services/Fonts/PlusJakartaSans-SemiBold.ttf'),
             '/usr/share/fonts/ttf-dejavu/DejaVuSans.ttf',
             '/usr/share/fonts/dejavu/DejaVuSans.ttf',
             '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',

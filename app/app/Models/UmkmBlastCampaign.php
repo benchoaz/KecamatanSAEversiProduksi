@@ -80,4 +80,14 @@ class UmkmBlastCampaign extends Model
     {
         return $this->belongsTo(User::class, 'approved_by');
     }
+
+    public function videoRenders()
+    {
+        return $this->morphMany(SocialVideoRender::class, 'renderable')->latest();
+    }
+
+    public function latestVideoRender()
+    {
+        return $this->morphOne(SocialVideoRender::class, 'renderable')->latestOfMany();
+    }
 }

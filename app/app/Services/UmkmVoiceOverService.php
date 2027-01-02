@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\AppProfile;
 use App\Models\UmkmBlastCampaign;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -21,9 +20,10 @@ class UmkmVoiceOverService
         $umkm = $campaign->umkm;
         $product = $campaign->product;
 
+        $region = trim((string) (appProfile()?->region_name ?? '')) ?: 'Wilayah Setempat';
         $namaProduk = trim((string) ($product?->nama_produk ?: $umkm?->nama_usaha ?: $campaign->title));
         $namaUsaha = trim((string) ($umkm?->nama_usaha ?: $campaign->title));
-        $desa = trim((string) ($umkm?->desa ?: 'Besuk'));
+        $desa = trim((string) ($umkm?->desa ?: $region));
         $price = $product?->discount_price ?: $product?->harga;
         $hargaStr = $price ? 'mulai '.number_format((float) $price, 0, ',', '.').' rupiah' : 'harga bersahabat';
 
@@ -32,10 +32,10 @@ class UmkmVoiceOverService
         }
 
         if ($durationSec <= 12) {
-            return "Lagi cari {$namaProduk} yang enak dan terpercaya? Ada {$namaUsaha} dari Desa {$desa}, {$hargaStr}. Yuk dukung UMKM lokal Besuk, klik tautan untuk pesan via WhatsApp sekarang!";
+            return "Lagi cari {$namaProduk} yang enak dan terpercaya? Ada {$namaUsaha} dari Desa {$desa}, {$hargaStr}. Yuk dukung UMKM lokal {$region}, klik tautan untuk pesan via WhatsApp sekarang!";
         }
 
-        return "Kenalkan {$namaProduk} dari {$namaUsaha}, asli buatan warga Desa {$desa}, Kecamatan Besuk. Rasanya mantap dengan {$hargaStr}. Dukung terus ekonomi warga lokal kita. Langsung klik tautan di bio atau kolom komentar untuk pesan via WhatsApp sekarang juga!";
+        return "Kenalkan {$namaProduk} dari {$namaUsaha}, asli buatan warga Desa {$desa}, Kecamatan {$region}. Rasanya mantap dengan {$hargaStr}. Dukung terus ekonomi warga lokal kita. Langsung klik tautan di bio atau kolom komentar untuk pesan via WhatsApp sekarang juga!";
     }
 
     /**
@@ -49,8 +49,9 @@ class UmkmVoiceOverService
         $umkm = $campaign->umkm;
         $product = $campaign->product;
 
+        $region = trim((string) (appProfile()?->region_name ?? '')) ?: 'Wilayah Setempat';
         $namaProduk = trim((string) ($product?->nama_produk ?: $umkm?->nama_usaha ?: $campaign->title));
-        $desa = trim((string) ($umkm?->desa ?: 'Besuk'));
+        $desa = trim((string) ($umkm?->desa ?: $region));
         $price = $product?->discount_price ?: $product?->harga;
         $hargaBadge = $price ? 'Rp '.number_format((float) $price, 0, ',', '.') : ($umkm?->nama_usaha ?: 'Produk Lokal');
 
@@ -75,7 +76,7 @@ class UmkmVoiceOverService
         }
         $cleanScript = Str::limit($cleanScript, 420, '');
 
-        $profile = AppProfile::first();
+        $profile = appProfile();
         if (! $profile || ! $profile->is_umkm_ai_active || empty($profile->umkm_ai_key)) {
             return [
                 'success' => false,

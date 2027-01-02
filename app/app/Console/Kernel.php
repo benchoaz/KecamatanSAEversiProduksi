@@ -45,6 +45,9 @@ class Kernel extends ConsoleKernel
         // Auto-publish scheduled UMKM social media blasts (Facebook Page, Instagram, TikTok Inbox draft)
         $schedule->command('app:publish-umkm-blasts')->everyFiveMinutes()->withoutOverlapping();
 
+        // Auto-publish scheduled Berita & trigger omnichannel social media distribution
+        $schedule->command('app:publish-scheduled-berita')->everyFiveMinutes()->withoutOverlapping();
+
         // Gentle 2h reminder & 12h expiry notice for all guided WhatsApp bot flows (07:00-21:00 WIB)
         $schedule->command('app:process-wa-session-reminders')->everyFifteenMinutes()->withoutOverlapping();
 

@@ -145,6 +145,52 @@ class Berita extends Model
     }
 
     /**
+     * Agregasi klik berita harian per kanal sumber (Zero-PII).
+     */
+    public function socialClicks()
+    {
+        return $this->hasMany(NewsSocialClick::class, 'berita_id');
+    }
+
+    /**
+     * Riwayat render video pendek 9:16 (Mode A/B/C).
+     */
+    public function videoRenders()
+    {
+        return $this->morphMany(SocialVideoRender::class, 'renderable')->latest();
+    }
+
+    /**
+     * Render video pendek terbaru.
+     */
+    public function latestVideoRender()
+    {
+        return $this->morphOne(SocialVideoRender::class, 'renderable')->latestOfMany();
+    }
+
+    /**
+     * Daftar URL publik seluruh foto galeri berita.
+     *
+     * @return array<int, string>
+     */
+    public function galleryImageUrls(): array
+    {
+        $items = is_array($this->gallery_images) ? $this->gallery_images : [];
+        $urls = [];
+        foreach ($items as $item) {
+            $path = is_string($item) ? trim($item) : '';
+            if ($path === '') {
+                continue;
+            }
+            $urls[] = Str::startsWith($path, ['http://', 'https://', 'data:'])
+                ? $path
+                : asset('storage/'.ltrim($path, '/'));
+        }
+
+        return $urls;
+    }
+
+    /**
      * Nomor khusus WA sumber berita (jika berasal dari bot WA).
      */
     public function sourceTrustedNumber()

@@ -616,28 +616,57 @@ class WhatsappController extends Controller
             }
         }
 
-        // 4b. Friendly guidance when citizen sends a Voice Note / Audio PTT (prevent silent drop)
+        // 4b. Izinkan Voice Note / Audio hanya untuk nomor terpercaya yang sedang berada di langkah VO Studio Video
+        //     (cek Redis/Cache O(1) < 1 ms). Warga umum tetap menerima balasan ramah `voice_note_guidance`.
         if ($isVoiceNote && $text === '') {
-            $profile = appProfile();
-            $regionName = $profile->full_region_name ?: 'Kecamatan Besuk';
-            $hoursSummary = app(WorkingHoursGuard::class)->officeHoursSummary();
-            $voiceReply = "Mohon maaf Bapak/Ibu, saat ini layanan otomatis {$regionName} belum dapat mendengarkan *pesan suara (voice note)*.\n\n".
-                "Agar bisa langsung dibantu, silakan ketik pesan singkat seperti:\n".
-                "• *MENU* — Melihat daftar layanan\n".
-                "• *syarat KTP* atau *syarat KK*\n".
-                "• *cek status* — Melacak berkas\n".
-                "• *PENGADUAN* — Menyampaikan laporan warga\n\n".
-                "Atau Bapak/Ibu dapat datang langsung ke Kantor {$regionName} pada jam kerja ({$hoursSummary}).";
+            $audioCandidates = [
+                $request->input('audio'),
+                $request->input('audio.media_path'),
+                $request->input('audio.url'),
+                $request->input('message.audio'),
+                $request->input('message.audio.media_path'),
+                $request->input('message.audio.url'),
+                $request->input('message.audioMessage.media_path'),
+                $request->input('message.audioMessage.url'),
+                $request->input('payload.audio.media_path'),
+                $request->input('payload.audio.url'),
+                $request->input('payload.audio'),
+                $request->input('payload.audioMessage.url'),
+                $request->input('payload.mediaUrl'),
+            ];
+            $audioPath = null;
+            foreach ($audioCandidates as $ac) {
+                if (is_string($ac) && trim($ac) !== '') {
+                    $audioPath = trim($ac);
+                    break;
+                }
+            }
 
-            dispatch(function () use ($replyTarget, $phone, $voiceReply) {
-                WhatsAppManager::send($replyTarget, $voiceReply);
-                WhatsappLog::logInteraction($phone, '[VOICE_NOTE]', 'voice_note_guidance', $voiceReply, true);
-            })->afterResponse();
+            if (Cache::has("wa_video_vo_awaiting:{$phone}") && $audioPath !== null) {
+                $mediaPath = $audioPath;
+                $text = '[AUDIO_UPLOAD]';
+            } else {
+                $profile = appProfile();
+                $regionName = $profile->full_region_name ?: 'Wilayah Setempat';
+                $hoursSummary = app(WorkingHoursGuard::class)->officeHoursSummary();
+                $voiceReply = "Mohon maaf Bapak/Ibu, saat ini layanan otomatis {$regionName} belum dapat mendengarkan *pesan suara (voice note)*.\n\n".
+                    "Agar bisa langsung dibantu, silakan ketik pesan singkat seperti:\n".
+                    "• *MENU* — Melihat daftar layanan\n".
+                    "• *syarat KTP* atau *syarat KK*\n".
+                    "• *cek status* — Melacak berkas\n".
+                    "• *PENGADUAN* — Menyampaikan laporan warga\n\n".
+                    "Atau Bapak/Ibu dapat datang langsung ke Kantor {$regionName} pada jam kerja ({$hoursSummary}).";
 
-            return response()->json([
-                'success' => true,
-                'voice_note_guidance' => true,
-            ]);
+                dispatch(function () use ($replyTarget, $phone, $voiceReply) {
+                    WhatsAppManager::send($replyTarget, $voiceReply);
+                    WhatsappLog::logInteraction($phone, '[VOICE_NOTE]', 'voice_note_guidance', $voiceReply, true);
+                })->afterResponse();
+
+                return response()->json([
+                    'success' => true,
+                    'voice_note_guidance' => true,
+                ]);
+            }
         }
 
         // Extract native WhatsApp Reply metadata (stanzaId & quoted text) from GOWA webhook payload variants

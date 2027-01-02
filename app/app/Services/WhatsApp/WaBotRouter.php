@@ -14,6 +14,7 @@ class WaBotRouter
      * @var array<int, class-string<WaBotFlowInterface>>
      */
     protected array $priorityFlows = [
+        WaSocialVideoFlow::class,
         NewsCreationBotHandler::class,
         UmkmPromoBotHandler::class,
         SembakoPriceBotHandler::class,

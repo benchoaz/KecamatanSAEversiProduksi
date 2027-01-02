@@ -23,6 +23,64 @@ class WaMediaDownloader
 
     public const MAX_PDF_BYTES = 5 * 1024 * 1024; // 5 MB
 
+    public const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB
+
+    /**
+     * Unduh, validasi magic bytes audio (OGG/OPUS, WAV, MP3, M4A, WebM <= 10 MB),
+     * dan simpan ke disk `public` untuk dipakai sebagai Voice Over video.
+     */
+    public function storeAudio(string $mediaInput, string $directory = 'social_videos/vo/wa', string $prefix = 'wa_vo_'): ?string
+    {
+        try {
+            $body = $this->fetchBytes($mediaInput, self::MAX_AUDIO_BYTES);
+            if ($body === null || strlen($body) < 12 || strlen($body) > self::MAX_AUDIO_BYTES) {
+                return null;
+            }
+
+            $ext = $this->detectAudioExtension($body);
+            if ($ext === null) {
+                Log::warning('[WaMediaDownloader] Audio WA ditolak: magic bytes tidak dikenali');
+
+                return null;
+            }
+
+            $dir = trim($directory, '/');
+            Storage::disk('public')->makeDirectory($dir);
+            $relPath = $dir.'/'.$prefix.now()->format('YmdHis').'_'.Str::random(6).'.'.$ext;
+            Storage::disk('public')->put($relPath, $body);
+
+            return $relPath;
+        } catch (\Throwable $e) {
+            Log::warning('[WaMediaDownloader] Gagal memproses audio WA', ['error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    public function detectAudioExtension(string $bytes): ?string
+    {
+        if (str_starts_with($bytes, 'OggS')) {
+            return 'ogg';
+        }
+        if (str_starts_with($bytes, 'RIFF') && substr($bytes, 8, 4) === 'WAVE') {
+            return 'wav';
+        }
+        if (str_starts_with($bytes, 'ID3')) {
+            return 'mp3';
+        }
+        if (ord($bytes[0]) === 0xFF && (ord($bytes[1]) & 0xE0) === 0xE0) {
+            return 'mp3';
+        }
+        if (substr($bytes, 4, 4) === 'ftyp') {
+            return 'm4a';
+        }
+        if (str_starts_with($bytes, "\x1A\x45\xDF\xA3")) {
+            return 'webm';
+        }
+
+        return null;
+    }
+
     /**
      * Unduh, validasi magic header %PDF- (maks 5 MB), tolak skrip berbahaya,
      * simpan ke disk private (`local`), dan jalankan pra-cek verifikasi Dukcapil non-blocking.

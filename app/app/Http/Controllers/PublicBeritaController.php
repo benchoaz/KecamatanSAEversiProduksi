@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Berita;
 use App\Models\Desa;
 use App\Models\NewsBanner;
+use App\Models\NewsSocialClick;
 use App\Services\News\NewsBannerSlotService;
 use Illuminate\Http\Request;
 
@@ -97,6 +98,16 @@ class PublicBeritaController extends Controller
             ->firstOrFail();
 
         $berita->increment('view_count');
+
+        // Catat klik agregasi harian per kanal sumber (Zero-PII: tanpa IP/UA)
+        $src = request()->query('src');
+        if (is_string($src) && trim($src) !== '') {
+            try {
+                NewsSocialClick::record($berita->id, $src);
+            } catch (\Throwable) {
+                // Non-blocking analytics
+            }
+        }
 
         // Fetch popular news and banners for sidebar consistency
         $popularBerita = Berita::published()->orderBy('view_count', 'desc')->take(5)->get();
