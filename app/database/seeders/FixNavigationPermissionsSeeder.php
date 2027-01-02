@@ -34,8 +34,15 @@ class FixNavigationPermissionsSeeder extends Seeder
             Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'web']);
         }
 
-        // Assign to Kecamatan Roles
-        $kecamatanRoles = ['admin_kecamatan', 'verifikator_kecamatan', 'super_admin_kabupaten'];
+        // Assign to Kecamatan Roles (supports both legacy & current production Spatie role names)
+        $kecamatanRoles = [
+            'Super Admin',
+            'Operator Kecamatan',
+            'Verifikator',
+            'admin_kecamatan',
+            'verifikator_kecamatan',
+            'super_admin_kabupaten',
+        ];
         foreach ($kecamatanRoles as $roleName) {
             $role = Role::where('name', $roleName)->first();
             if ($role) {
