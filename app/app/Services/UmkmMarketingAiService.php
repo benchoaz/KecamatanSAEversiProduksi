@@ -138,7 +138,7 @@ class UmkmMarketingAiService
             }
         }
 
-        return $this->buildTemplateCopy($region, $namaUsaha, $namaProduk, $desa, $hargaStr, $wa, $desc, $smartUrl, $tagBundles, $copyStyle, $mediaType);
+        return $this->buildTemplateCopy($region, $namaUsaha, $namaProduk, $desa, $hargaStr, $wa, $desc, $smartUrl, $tagBundles, $copyStyle, $mediaType, (string) $umkm->jenis_usaha);
     }
 
     protected function callIsolatedAi(AppProfile $profile, array $ctx): ?array
@@ -149,10 +149,18 @@ class UmkmMarketingAiService
         $mediaType = (string) ($ctx['media_type'] ?? AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO);
         $copyStyle = (string) ($ctx['copy_style'] ?? AttractiveCopyStyleService::STYLE_ATRAKTIF);
         $styleGuidelines = app(AttractiveCopyStyleService::class)->buildUmkmPromptGuidelines($copyStyle, $mediaType, (string) $ctx['kecamatan']);
+        $isService = Umkm::isServiceCategory(
+            (string) ($ctx['jenis_usaha'] ?? ''),
+            trim(((string) ($ctx['nama_usaha'] ?? '')).' '.((string) ($ctx['nama_produk'] ?? '')))
+        );
+        $serviceRule = $isService
+            ? "- Usaha ini adalah JASA/LAYANAN (bukan makanan/barang). Gunakan sudut pandang layanan siap panggil, kecepatan respon, area layanan, dan tarif transparan; hindari kata kuliner seperti lezat/gurih/wajib dicicipi.\n"
+            : '';
 
         $prompt = "Anda adalah editor promosi UMKM lokal resmi Pemerintah Kecamatan {$ctx['kecamatan']}.\n"
             ."ATURAN WAJIB:\n"
-            ."- Keluarkan HANYA JSON valid tanpa backtick dengan kunci: facebook, instagram, tiktok, whatsapp, tiktok_video_script, video_cover_hook, contextual_hashtags (array 4-6 tagar spesifik produk/rasa/bahan/momen yang faktual).\n\n"
+            ."- Keluarkan HANYA JSON valid tanpa backtick dengan kunci: facebook, instagram, tiktok, whatsapp, tiktok_video_script, video_cover_hook, contextual_hashtags (array 4-6 tagar spesifik produk/rasa/bahan/momen yang faktual).\n"
+            ."{$serviceRule}\n"
             ."{$styleGuidelines}\n\n"
             ."DATA RESMI UMKM:\n"
             ."- Nama Usaha: {$ctx['nama_usaha']}\n"
@@ -292,8 +300,10 @@ class UmkmMarketingAiService
         string $smartUrl,
         array $tagBundles = [],
         string $copyStyle = AttractiveCopyStyleService::STYLE_ATRAKTIF,
-        string $mediaType = AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO
+        string $mediaType = AttractiveCopyStyleService::MEDIA_SINGLE_PHOTO,
+        string $jenisUsaha = ''
     ): array {
+        $isService = Umkm::isServiceCategory($jenisUsaha, trim($namaUsaha.' '.$namaProduk));
         $profile = appProfile();
         $tagKec = preg_replace('/[^a-zA-Z0-9]/', '', $region) ?: 'Kecamatan';
         $tagDesa = preg_replace('/[^a-zA-Z0-9]/', '', $desa);
@@ -320,7 +330,9 @@ class UmkmMarketingAiService
         $igMentionLine = $igMentions !== '' ? "\n{$igMentions}" : '';
         $ttMentionSuffix = $ttMentions !== '' ? " {$ttMentions}" : '';
         $ctaSaveShare = $tagBundles['instagram']['cta_save_share']
-            ?? 'Simpan postingan ini untuk referensi belanja, atau bagikan ke keluarga & tetangga.';
+            ?? ($isService
+                ? 'Simpan postingan ini saat butuh layanan cepat, atau bagikan ke keluarga & tetangga.'
+                : 'Simpan postingan ini untuk referensi belanja, atau bagikan ke keluarga & tetangga.');
 
         $fbUrl = preg_replace('/([?&])src=[^&]+/', '$1src=facebook', $smartUrl);
         $igUrl = preg_replace('/([?&])src=[^&]+/', '$1src=instagram', $smartUrl);
@@ -343,7 +355,12 @@ class UmkmMarketingAiService
             ? $styleSvc->buildDeterministicVideoCoverHook($namaProduk, "Desa {$desa}")
             : '';
 
-        if ($copyStyle === AttractiveCopyStyleService::STYLE_CERITA) {
+        if ($isService) {
+            $fbIntro = $sameName
+                ? "Butuh layanan {$namaUsaha} di Desa {$desa} dan sekitarnya? Siap membantu dengan respon cepat."
+                : "Butuh {$namaProduk} di Desa {$desa} dan sekitarnya? Hubungi {$namaUsaha}, siap melayani Anda.";
+            $igHook = "Butuh {$namaProduk} di Desa {$desa}, Kec. {$region}? Siap dipanggil via WA.";
+        } elseif ($copyStyle === AttractiveCopyStyleService::STYLE_CERITA) {
             $fbIntro = $sameName
                 ? "Bermula dari usaha warga Desa {$desa}, {$namaUsaha} siap menemani kebutuhan Anda sehari-hari."
                 : "Dari Desa {$desa}, {$namaUsaha} menghadirkan {$namaProduk} untuk Anda coba.";
@@ -363,12 +380,18 @@ class UmkmMarketingAiService
             $igHook = "Cari {$namaProduk} asli warga Desa {$desa}, Kecamatan {$region}? Ini rekomendasinya.";
         }
 
-        $facebook = "Dukung Produk Lokal Kecamatan {$region}!\n\n"
+        $headerTitle = $isService
+            ? "Dukung Jasa Lokal Kecamatan {$region}!"
+            : "Dukung Produk Lokal Kecamatan {$region}!";
+        $priceLabel = $isService ? 'Tarif' : 'Harga';
+        $linkLabel = $isService ? 'Info lengkap layanan' : 'Info lengkap & foto produk';
+
+        $facebook = "{$headerTitle}\n\n"
             ."{$fbIntro}\n"
             ."{$desc}{$carouselCue}\n\n"
-            ."Harga: {$hargaStr}\n"
+            ."{$priceLabel}: {$hargaStr}\n"
             ."{$fbContactLine}\n"
-            ."Info lengkap & foto produk: {$fbUrl}\n\n"
+            ."{$linkLabel}: {$fbUrl}\n\n"
             ."{$ctaSaveShare}\n\n"
             .$fbTags;
 
@@ -441,11 +464,18 @@ class UmkmMarketingAiService
         $region = trim((string) preg_replace('/^(kecamatan|kec\.?)\s+/iu', '', $rawRegion)) ?: 'Kecamatan';
         $baseUrl = rtrim((string) ($profile?->public_url ?: config('app.url', '')), '/');
 
+        $inferredJenis = trim((string) ($input['jenis_usaha'] ?? '')) ?: Umkm::inferJenisUsaha(
+            (string) ($input['nama_usaha'] ?? ''),
+            (string) ($input['nama_produk'] ?? ''),
+            (string) ($input['keunggulan'] ?? ''),
+            (string) ($input['raw_notes'] ?? '')
+        );
+
         $fallbackExtracted = [
             'nama_usaha' => trim((string) ($input['nama_usaha'] ?? '')),
             'nama_pemilik' => trim((string) ($input['nama_pemilik'] ?? '')),
             'desa' => trim((string) ($input['desa'] ?? $region)),
-            'jenis_usaha' => trim((string) ($input['jenis_usaha'] ?? 'Kuliner & Produk Lokal')),
+            'jenis_usaha' => $inferredJenis,
             'nama_produk' => trim((string) ($input['nama_produk'] ?? '')),
             'harga' => $this->parsePriceNumber($input['harga'] ?? null),
             'no_wa_penjual' => $this->normalizeWaDigits((string) ($input['no_wa_penjual'] ?? '')),
@@ -560,7 +590,7 @@ class UmkmMarketingAiService
             'tiktok' => $hashtagSvc->build($tempUmkm, $tempProduct, $profile, 'tiktok', null, [], $userTags),
         ];
 
-        $tpl = $this->buildTemplateCopy($region, $namaUsaha, $namaProduk, $fallbackExtracted['desa'], $hargaStr, $wa, $desc, "{$baseUrl}/ekonomi", $tagBundles, $copyStyle, $mediaType);
+        $tpl = $this->buildTemplateCopy($region, $namaUsaha, $namaProduk, $fallbackExtracted['desa'], $hargaStr, $wa, $desc, "{$baseUrl}/ekonomi", $tagBundles, $copyStyle, $mediaType, $fallbackExtracted['jenis_usaha']);
 
         return array_merge(['extracted' => $fallbackExtracted], $tpl);
     }
@@ -597,11 +627,19 @@ class UmkmMarketingAiService
         }
 
         $styleGuidelines = app(AttractiveCopyStyleService::class)->buildUmkmPromptGuidelines($copyStyle, $mediaType, $region);
+        $isService = Umkm::isServiceCategory(
+            (string) ($input['jenis_usaha'] ?? ''),
+            trim(((string) ($input['nama_usaha'] ?? '')).' '.((string) ($input['nama_produk'] ?? '')).' '.((string) ($input['raw_notes'] ?? '')))
+        );
+        $serviceNote = $isService
+            ? "- Usaha ini adalah JASA/LAYANAN (bukan makanan/barang). Gunakan sudut pandang layanan siap panggil, kecepatan respon, area layanan, dan tarif transparan; hindari kata kuliner seperti lezat/gurih/wajib dicicipi.\n"
+            : '';
 
         $prompt = "Anda adalah editor promosi UMKM lokal resmi Pemerintah Kecamatan {$region}.\n"
             ."{$modeNote}\n\n"
             ."{$styleGuidelines}\n\n"
             ."ATURAN KERAS ANTI-HALUSINASI:\n"
+            ."{$serviceNote}"
             ."- DILARANG mengarang harga, diskon, nomor WhatsApp, alamat, atau klaim sertifikasi (Halal/BPOM/PIRT/organik) jika tidak disebut pada input.\n"
             ."- Jika suatu field tidak disebut di input, isi string kosong (atau null untuk harga).\n"
             ."- Keluarkan HANYA JSON valid tanpa markdown backtick dengan struktur:\n"

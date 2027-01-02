@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Api\WhatsappController;
 use App\Jobs\ProcessIncomingWhatsappMessage;
 use App\Models\WahaN8nSetting;
 use App\Support\ModelCache;
@@ -157,5 +158,62 @@ class GowaWebhookFeatureTest extends TestCase
                 'service' => 'whatsapp-bot-brain',
                 'provider' => 'gowa',
             ]);
+    }
+
+    public function test_shared_contact_vcard_extracts_phone_and_dispatches_job(): void
+    {
+        Bus::fake();
+
+        $resp = $this->postSignedGowa([
+            'event' => 'message',
+            'payload' => [
+                'id' => 'MSG_CONTACT_001',
+                'from' => '6282231203765@s.whatsapp.net',
+                'is_from_me' => false,
+                'contact' => [
+                    'display_name' => 'Anakku Meera',
+                    'vcard' => "BEGIN:VCARD\nVERSION:3.0\nFN:Anakku Meera\nTEL;type=CELL;waid=6281299741401:+62 812-9974-1401\nEND:VCARD",
+                ],
+            ],
+        ]);
+
+        $resp->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'queued' => true,
+            ]);
+
+        Bus::assertDispatched(ProcessIncomingWhatsappMessage::class, function (ProcessIncomingWhatsappMessage $job) {
+            return $job->phone === '6282231203765'
+                && $job->text === '6281299741401';
+        });
+    }
+
+    public function test_sanitize_message_for_log_redacts_pin_without_corrupting_normal_text(): void
+    {
+        $this->assertSame(
+            'Paket wa [PIN_REDACTED]',
+            WhatsappController::sanitizeMessageForLog('Paket wa 243411')
+        );
+        $this->assertSame(
+            'YA [PIN_REDACTED]',
+            WhatsappController::sanitizeMessageForLog('YA 135790')
+        );
+        $this->assertSame(
+            'TERBIT TIKTOK SAJA [PIN_REDACTED]',
+            WhatsappController::sanitizeMessageForLog('TERBIT TIKTOK SAJA 654321')
+        );
+        $this->assertSame(
+            '[PIN_REDACTED]',
+            WhatsappController::sanitizeMessageForLog('243411', 'AI_MGR_CONFIRM_L3_PIN')
+        );
+        $this->assertSame(
+            'batal',
+            WhatsappController::sanitizeMessageForLog('batal', 'AI_MGR_CONFIRM_L3_PIN')
+        );
+        $this->assertSame(
+            'Ojek online - 10000',
+            WhatsappController::sanitizeMessageForLog('Ojek online - 10000')
+        );
     }
 }

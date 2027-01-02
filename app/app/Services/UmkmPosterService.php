@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\Umkm;
 use App\Models\UmkmProduct;
+use BaconQrCode\Common\ErrorCorrectionLevel;
+use BaconQrCode\Encoder\Encoder;
 use Illuminate\Support\Facades\Storage;
 
 class UmkmPosterService
@@ -18,6 +20,7 @@ class UmkmPosterService
             'bold' => [
                 app_path('Services/Fonts/PlusJakartaSans-Bold.ttf'),
                 resource_path('fonts/PlusJakartaSans-Bold.ttf'),
+                '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf',
                 '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
                 '/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf',
             ],
@@ -25,11 +28,13 @@ class UmkmPosterService
                 app_path('Services/Fonts/PlusJakartaSans-SemiBold.ttf'),
                 app_path('Services/Fonts/PlusJakartaSans-Bold.ttf'),
                 resource_path('fonts/PlusJakartaSans-SemiBold.ttf'),
+                '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf',
                 '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
             ],
             default => [
                 app_path('Services/Fonts/PlusJakartaSans-Medium.ttf'),
                 resource_path('fonts/PlusJakartaSans-Medium.ttf'),
+                '/usr/share/fonts/dejavu/DejaVuSans.ttf',
                 '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
                 '/usr/share/fonts/truetype/ubuntu/Ubuntu-M.ttf',
             ],
@@ -82,6 +87,22 @@ class UmkmPosterService
         }
 
         if (! $effectivePath || ! is_file($effectivePath)) {
+            $serviceContext = trim((string) ($product?->nama_produk ?? '').' '.(string) $umkm->nama_usaha);
+            if (Umkm::isServiceCategory($umkm->jenis_usaha, $serviceContext)) {
+                $squareOut = Storage::disk('public')->path($squareRel);
+                $verticalOut = Storage::disk('public')->path($verticalRel);
+
+                $this->renderServiceEditorialCard(1080, 1080, $umkm, $product, $squareOut);
+                $this->renderServiceEditorialCard(1080, 1920, $umkm, $product, $verticalOut);
+
+                return [
+                    'square' => $squareRel,
+                    'vertical' => $verticalRel,
+                    'preset' => 'service_editorial_card',
+                    'image_engine' => 'service_editorial_card',
+                ];
+            }
+
             return [
                 'square' => null,
                 'vertical' => null,
@@ -976,15 +997,120 @@ class UmkmPosterService
     }
 
     /**
+     * Render clean Civic Editorial Crisp info card for service-based listings (ojek, tukang, servis, etc.)
+     * when no photo is uploaded yet, so FB/IG/TikTok blasting can still proceed cleanly.
+     */
+    protected function renderServiceEditorialCard(int $w, int $h, Umkm $umkm, ?UmkmProduct $product, string $outPath): void
+    {
+        $isVertical = $h > $w;
+        $img = imagecreatetruecolor($w, $h);
+        imagealphablending($img, true);
+
+        $paper = imagecolorallocate($img, 248, 247, 244); // #F8F7F4
+        $border = imagecolorallocate($img, 226, 224, 216); // #E2E0D8
+        $cardBg = imagecolorallocate($img, 255, 255, 255); // #FFFFFF
+        $cardBorder = imagecolorallocate($img, 229, 231, 235); // #E5E7EB
+        $emerald = imagecolorallocate($img, 15, 81, 50); // #0F5132
+        $pillBg = imagecolorallocate($img, 231, 243, 236); // #E7F3EC
+        $ink = imagecolorallocate($img, 17, 24, 39); // #111827
+        $subInk = imagecolorallocate($img, 55, 65, 81); // #374151
+        $muted = imagecolorallocate($img, 75, 85, 99); // #4B5563
+        $white = imagecolorallocate($img, 255, 255, 255);
+        $mint = imagecolorallocate($img, 209, 250, 229);
+
+        imagefilledrectangle($img, 0, 0, $w, $h, $paper);
+        imagerectangle($img, 18, 18, $w - 19, $h - 19, $border);
+        imagefilledrectangle($img, 0, 0, $w, 18, $emerald);
+
+        $regionLabel = 'Kecamatan';
+        try {
+            $region = trim((string) (appProfile()?->full_region_name ?: appProfile()?->region_name ?: ''));
+            if ($region !== '') {
+                $regionLabel = $region;
+            }
+        } catch (\Throwable) {
+            // Keep safe fallback for isolated unit tests without DB
+        }
+
+        $padX = $isVertical ? 84 : 76;
+        $cursorY = $isVertical ? 190 : 120;
+
+        $desa = trim((string) ($umkm->desa ?: 'Lokal'));
+        $badgeText = mb_strtoupper('JASA LOKAL • DESA '.$desa);
+        $badgeSize = $isVertical ? 24 : 20;
+        $bBox = $this->measureText($badgeSize, $badgeText, 'bold');
+        $bPadX = 24;
+        $bH = $isVertical ? 56 : 48;
+        $bW = min($w - ($padX * 2), $bBox['w'] + ($bPadX * 2));
+        $this->drawRoundedRect($img, $padX, $cursorY, $padX + $bW, $cursorY + $bH, 10, $pillBg);
+        $this->drawText($img, $badgeSize, $padX + $bPadX, $cursorY + (int) round(($bH + $bBox['h']) / 2) - 2, $emerald, $badgeText, 'bold');
+        $cursorY += $bH + ($isVertical ? 76 : 56);
+
+        $title = trim((string) ($product?->nama_produk ?: $umkm->nama_usaha ?: 'Layanan Warga'));
+        $titleSize = $isVertical ? 58 : 48;
+        $titleLines = $this->wrapText($title, $isVertical ? 20 : 24, 3);
+        foreach ($titleLines as $line) {
+            $this->drawText($img, $titleSize, $padX, $cursorY + $titleSize, $ink, $line, 'bold');
+            $cursorY += (int) round($titleSize * 1.28);
+        }
+
+        $storeName = trim((string) $umkm->nama_usaha);
+        if ($storeName !== '' && mb_strtolower($storeName) !== mb_strtolower($title)) {
+            $cursorY += $isVertical ? 18 : 12;
+            $this->drawText($img, $isVertical ? 32 : 26, $padX, $cursorY + 26, $subInk, $storeName, 'semibold');
+            $cursorY += $isVertical ? 60 : 48;
+        } else {
+            $cursorY += $isVertical ? 36 : 24;
+        }
+
+        // Info card (Tarif + Catatan singkat)
+        $priceNum = $product?->discount_price ?: $product?->harga;
+        $priceText = ($priceNum && (float) $priceNum > 0)
+            ? 'Tarif: Rp '.number_format((float) $priceNum, 0, ',', '.')
+            : 'Tarif: Tanya via WhatsApp';
+        $descText = trim((string) ($product?->deskripsi ?: $umkm->deskripsi ?: 'Siap melayani area Desa '.$desa.' dan sekitarnya.'));
+        $descLines = $this->wrapText($descText, $isVertical ? 36 : 42, 3);
+
+        $infoTop = $cursorY + ($isVertical ? 36 : 24);
+        $infoH = ($isVertical ? 110 : 88) + (count($descLines) * ($isVertical ? 48 : 38)) + ($isVertical ? 50 : 38);
+        $this->drawRoundedRect($img, $padX, $infoTop, $w - $padX, $infoTop + $infoH, 16, $cardBg);
+        imagerectangle($img, $padX, $infoTop, $w - $padX, $infoTop + $infoH, $cardBorder);
+
+        $innerX = $padX + ($isVertical ? 44 : 36);
+        $innerY = $infoTop + ($isVertical ? 76 : 62);
+        $this->drawText($img, $isVertical ? 38 : 32, $innerX, $innerY, $emerald, $priceText, 'bold');
+        $innerY += $isVertical ? 62 : 48;
+
+        foreach ($descLines as $dLine) {
+            $this->drawText($img, $isVertical ? 28 : 23, $innerX, $innerY, $muted, $dLine, 'regular');
+            $innerY += $isVertical ? 48 : 38;
+        }
+
+        // Bottom contact CTA block
+        $footerH = $isVertical ? 280 : 210;
+        $footerTop = $h - $footerH - 48;
+        $this->drawRoundedRect($img, $padX, $footerTop, $w - $padX, $footerTop + $footerH, 18, $emerald);
+
+        $rawWa = preg_replace('/[^0-9]/', '', (string) ($umkm->no_wa ?? '')) ?? '';
+        $displayWa = $rawWa !== '' ? (str_starts_with($rawWa, '62') ? '0'.substr($rawWa, 2) : $rawWa) : '-';
+        $this->drawText($img, $isVertical ? 28 : 22, $padX + 44, $footerTop + ($isVertical ? 82 : 64), $mint, 'HUBUNGI VIA WHATSAPP', 'semibold');
+        $this->drawText($img, $isVertical ? 52 : 42, $padX + 44, $footerTop + ($isVertical ? 156 : 124), $white, $displayWa, 'bold');
+        $this->drawText($img, $isVertical ? 24 : 19, $padX + 44, $footerTop + ($isVertical ? 228 : 174), $mint, 'Layanan Informasi UMKM & Jasa • '.$regionLabel, 'regular');
+
+        imagejpeg($img, $outPath, 92);
+        imagedestroy($img);
+    }
+
+    /**
      * Draw a crisp QR code directly onto a GD canvas using BaconQrCode (pure PHP, no Imagick).
      */
     protected function drawQrMatrixOnGd($img, string $url, int $x, int $y, int $size, int $fgColor, int $bgColor): void
     {
         imagefilledrectangle($img, $x, $y, $x + $size, $y + $size, $bgColor);
         try {
-            $qrCode = \BaconQrCode\Encoder\Encoder::encode(
+            $qrCode = Encoder::encode(
                 $url,
-                \BaconQrCode\Common\ErrorCorrectionLevel::M()
+                ErrorCorrectionLevel::M()
             );
             $matrix = $qrCode->getMatrix();
             $mWidth = $matrix->getWidth();

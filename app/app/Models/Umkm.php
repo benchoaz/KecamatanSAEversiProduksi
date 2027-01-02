@@ -31,6 +31,32 @@ class Umkm extends Model
 
     const SOURCE_WHATSAPP = 'whatsapp';
 
+    public const JENIS_JASA = 'Jasa & Layanan';
+
+    public const JENIS_KULINER_LOKAL = 'Kuliner & Produk Lokal';
+
+    public static function isServiceCategory(?string $jenisUsaha, string $contextText = ''): bool
+    {
+        $combined = trim(((string) $jenisUsaha).' '.$contextText);
+        if ($combined === '') {
+            return false;
+        }
+
+        return (bool) preg_match(
+            '/\b(jasa|ojek|ojol|kurir|antar\s*jemput|sopir|supir|driver|travel|rental|sewa|tukang|servis|service|bengkel|las|listrik|ac|pijat|urut|cukur|barber|salon|rias|laundry|londri|jahit|penjahit|fotografer|fotografi|dekorasi|les|privat|mc|sound\s*system|renovasi|bangunan|sedot\s*wc|cuci\s*motor|cuci\s*mobil)\b/iu',
+            $combined
+        );
+    }
+
+    public static function inferJenisUsaha(string ...$texts): string
+    {
+        $combined = trim(implode(' ', array_filter(array_map('trim', $texts))));
+
+        return self::isServiceCategory(null, $combined)
+            ? self::JENIS_JASA
+            : self::JENIS_KULINER_LOKAL;
+    }
+
     protected $fillable = [
         'id',
         'nama_usaha',

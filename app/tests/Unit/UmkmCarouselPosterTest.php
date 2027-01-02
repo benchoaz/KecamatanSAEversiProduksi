@@ -108,4 +108,56 @@ class UmkmCarouselPosterTest extends TestCase
         $this->assertTrue($res['success']);
         $this->assertSame('published_media_99', $res['external_post_id']);
     }
+
+    public function test_infer_jenis_usaha_and_service_editorial_card_fallback(): void
+    {
+        Storage::fake('public');
+
+        $this->assertSame(Umkm::JENIS_JASA, Umkm::inferJenisUsaha('Ojek online pak sumaji', 'wilayah besuk'));
+        $this->assertSame(Umkm::JENIS_JASA, Umkm::inferJenisUsaha('Tukang bangunan'));
+        $this->assertSame(Umkm::JENIS_JASA, Umkm::inferJenisUsaha('Servis AC rumahan'));
+        $this->assertSame(Umkm::JENIS_KULINER_LOKAL, Umkm::inferJenisUsaha('Kerupuk Udang Bu Siti'));
+
+        $posterService = new UmkmPosterService(new UmkmPhotoStudioService);
+
+        $ojek = new Umkm([
+            'id' => 'umkm-jasa-1',
+            'nama_usaha' => 'Ojek Online Pak Sumaji',
+            'jenis_usaha' => Umkm::JENIS_JASA,
+            'desa' => 'Sumur Dalam',
+            'no_wa' => '6281299741401',
+            'deskripsi' => 'Gercep jika ditelepon, wilayah Besuk.',
+        ]);
+        $layanan = new UmkmProduct([
+            'nama_produk' => 'Ojek Online Pak Sumaji',
+            'harga' => 10000,
+            'deskripsi' => 'Antar jemput cepat area Besuk dan sekitarnya.',
+        ]);
+
+        $jasaPosters = $posterService->generatePosters($ojek, $layanan, 99903);
+        $this->assertSame('service_editorial_card', $jasaPosters['image_engine']);
+        $this->assertNotNull($jasaPosters['square']);
+        $this->assertNotNull($jasaPosters['vertical']);
+        Storage::disk('public')->assertExists($jasaPosters['square']);
+        Storage::disk('public')->assertExists($jasaPosters['vertical']);
+
+        $sqInfo = @getimagesize(Storage::disk('public')->path($jasaPosters['square']));
+        $vtInfo = @getimagesize(Storage::disk('public')->path($jasaPosters['vertical']));
+        $this->assertSame([1080, 1080], [$sqInfo[0], $sqInfo[1]]);
+        $this->assertSame([1080, 1920], [$vtInfo[0], $vtInfo[1]]);
+
+        // Physical product without photo must keep no_photo (no rigid green placeholder box)
+        $kuliner = new Umkm([
+            'id' => 'umkm-kuliner-1',
+            'nama_usaha' => 'Kerupuk Bu Siti',
+            'jenis_usaha' => Umkm::JENIS_KULINER_LOKAL,
+            'desa' => 'Bago',
+            'no_wa' => '6281234567890',
+        ]);
+        $kerupuk = new UmkmProduct(['nama_produk' => 'Kerupuk Udang', 'harga' => 15000]);
+        $kulinerPosters = $posterService->generatePosters($kuliner, $kerupuk, 99904);
+        $this->assertSame('no_photo', $kulinerPosters['image_engine']);
+        $this->assertNull($kulinerPosters['square']);
+        $this->assertNull($kulinerPosters['vertical']);
+    }
 }

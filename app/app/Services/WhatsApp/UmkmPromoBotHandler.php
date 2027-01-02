@@ -15,6 +15,7 @@ use App\Services\UmkmBlastingService;
 use App\Services\UmkmMarketingAiService;
 use App\Services\UmkmPhotoStudioService;
 use App\Services\UmkmTakedownService;
+use App\Services\Wilayah\DesaMatcherService;
 use App\Support\PhoneNormalizer;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
@@ -268,11 +269,11 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
     protected function guidedQuestion(string $step): string
     {
         return match ($step) {
-            'usaha_desa' => "(1/5) Apa *Nama Usaha & Desa*-nya?\nFormat: `Nama Usaha - Nama Desa`\nContoh: _Kerupuk Bu Siti - Desa Bago_",
-            'produk_harga' => "(2/5) Apa *Nama Produk & Harga*-nya?\nFormat: `Nama Produk - Harga`\nContoh: _Kerupuk Udang 250gr - 15000_ (tulis `-` jika harga tanya WA)",
-            'wa_penjual' => "(3/5) Berapa *Nomor WhatsApp Penjual* untuk tombol order?\nContoh: _081234567890_ (ketik *-* jika belum ada)",
-            'keunggulan' => "(4/5) Apa *keunggulan produk / info promo*-nya?\nContoh: _Gurih tanpa pengawet, beli 3 gratis ongkir area Besuk_ (ketik *-* untuk lewati)",
-            'foto' => '📷 (5/5) Silakan *kirim foto produk* (boleh lebih dari satu) atau *video pendek MP4/MOV* (maks. 20 MB). Jika sudah selesai atau belum ada media, ketik *SELESAI*.',
+            'usaha_desa' => "(1/5) Apa *Nama Usaha & Desa*-nya?\nFormat: *Nama Usaha - Nama Desa*\nContoh: _Kerupuk Bu Siti - Desa Bago_",
+            'produk_harga' => "(2/5) Apa *Nama Produk/Jasa & Harga/Tarif*-nya?\nFormat: *Nama Produk - Harga*\nContoh: _Kerupuk Udang 250gr - 15000_ atau _Ojek Lokal - 10000_ (tulis *-* jika tanya WA)",
+            'wa_penjual' => "(3/5) Berapa *Nomor WhatsApp Penjual* untuk tombol order?\nContoh: _081234567890_ atau kirim *Kartu Kontak WA* (ketik *-* jika belum ada)",
+            'keunggulan' => "(4/5) Apa *keunggulan produk/jasa / info promo*-nya?\nContoh: _Respon cepat area Besuk, siap panggil_ (ketik *-* untuk lewati)",
+            'foto' => '📷 (5/5) Silakan *kirim foto produk / foto diri penyedia jasa / foto armada atau tempat kerja* (boleh lebih dari satu), atau *video pendek MP4/MOV* (maks. 20 MB). Jika belum ada media, ketik *SELESAI* (untuk Jasa tanpa foto, kartu info layanan dibuat otomatis).',
             default => 'Silakan lanjutkan.',
         };
     }
@@ -324,8 +325,33 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         if ($step === 'usaha_desa') {
             $parts = preg_split('/\s*[-–|]\s*/u', $text, 2);
             $data['nama_usaha'] = trim((string) ($parts[0] ?? $text));
-            $data['desa'] = trim((string) ($parts[1] ?? 'Besuk'));
-            $data['desa'] = trim((string) preg_replace('/^desa\s+/i', '', $data['desa'])) ?: 'Besuk';
+            $rawDesa = trim((string) ($parts[1] ?? ''));
+            $rawDesa = trim((string) preg_replace('/^desa\s+/i', '', $rawDesa));
+
+            if ($rawDesa === '') {
+                $data['desa'] = trim((string) (appProfile()?->region_name ?: 'Besuk')) ?: 'Besuk';
+            } else {
+                $matcher = app(DesaMatcherService::class);
+                if ($matcher->hasKnownDesas()) {
+                    $match = $matcher->match($rawDesa);
+                    if ($match['matched'] && $match['desa']) {
+                        $data['desa'] = (string) $match['desa']->nama_desa;
+                    } else {
+                        $suggestions = ! empty($match['suggested_names'])
+                            ? "\nMungkin maksud Anda: *".implode('*, *', $match['suggested_names']).'*.'
+                            : '';
+
+                        return $this->reply(
+                            'umkm_promo_desa_invalid',
+                            "⚠️ Desa *{$rawDesa}* tidak ditemukan dalam daftar desa resmi wilayah kami.{$suggestions}\n\n"
+                            ."Mohon ketik ulang dengan nama desa yang benar.\n"
+                            ."Contoh: *{$data['nama_usaha']} - Desa Bago*"
+                        );
+                    }
+                } else {
+                    $data['desa'] = $rawDesa;
+                }
+            }
 
             // Cek apakah usaha sudah terdaftar di DB agar WA penjual otomatis terisi
             $existing = Umkm::whereRaw('LOWER(nama_usaha) = ?', [strtolower($data['nama_usaha'])])->first();
@@ -337,12 +363,22 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
                 if (! empty($existing->desa)) {
                     $data['desa'] = $existing->desa;
                 }
+                if (! empty($existing->jenis_usaha)) {
+                    $data['jenis_usaha'] = $existing->jenis_usaha;
+                }
             }
         } elseif ($step === 'produk_harga') {
             $parts = preg_split('/\s*[-–|]\s*/u', $text, 2);
             $data['nama_produk'] = trim((string) ($parts[0] ?? $text));
             $rawHarga = trim((string) ($parts[1] ?? ''));
             $data['harga'] = ($rawHarga === '' || $rawHarga === '-') ? '' : $rawHarga;
+            if (empty($data['jenis_usaha'])) {
+                $data['jenis_usaha'] = Umkm::inferJenisUsaha(
+                    (string) ($data['nama_usaha'] ?? ''),
+                    (string) ($data['nama_produk'] ?? ''),
+                    (string) ($data['keunggulan'] ?? '')
+                );
+            }
         } elseif ($step === 'wa_penjual') {
             $data['no_wa_penjual'] = $text === '-' ? '' : $this->normalizeWa($text);
         } elseif ($step === 'keunggulan') {
@@ -802,10 +838,10 @@ class UmkmPromoBotHandler implements WaBotFlowInterface
         $namaUsaha = trim((string) ($ext['nama_usaha'] ?? '')) ?: 'UMKM Warga '.$regionLabel;
         $namaProduk = trim((string) ($ext['nama_produk'] ?? '')) ?: $namaUsaha;
         $desa = trim((string) ($ext['desa'] ?? '')) ?: $regionLabel;
-        $jenisUsaha = trim((string) ($ext['jenis_usaha'] ?? '')) ?: 'Kuliner & Produk Lokal';
+        $keunggulan = trim((string) ($ext['keunggulan'] ?? ''));
+        $jenisUsaha = trim((string) ($ext['jenis_usaha'] ?? '')) ?: Umkm::inferJenisUsaha($namaUsaha, $namaProduk, $keunggulan);
         $noWa = trim((string) ($ext['no_wa_penjual'] ?? '')) ?: $session->phone;
         $harga = ! empty($ext['harga']) && is_numeric($ext['harga']) ? (int) $ext['harga'] : 0;
-        $keunggulan = trim((string) ($ext['keunggulan'] ?? ''));
 
         $canAutoPublish = $trusted->canAutoPublishUmkmPromo();
 

@@ -276,11 +276,13 @@ class WhatsappController extends Controller
                 $replyPreview = is_string($replyText) ? mb_substr($replyText, 0, 80).'...' : 'Not a string';
             }
 
+            $safeLogMessage = self::sanitizeMessageForLog($message, $stateBefore);
+
             \Log::info('WA_BOT_TRACE', [
                 'ts' => now('Asia/Jakarta')->toIso8601String(),
                 'msg_id' => $msgId !== '' ? $msgId : null,
                 'phone_masked' => $maskedPhone,
-                'text' => mb_substr($message, 0, 120),
+                'text' => mb_substr($safeLogMessage, 0, 120),
                 'state_before' => $stateBefore,
                 'state_after' => $stateAfter,
                 'intent' => $response['intent'] ?? 'N/A',
@@ -297,7 +299,7 @@ class WhatsappController extends Controller
 
             WhatsappLog::logInteraction(
                 $phone,
-                $message,
+                $safeLogMessage,
                 $response['intent'] ?? null,
                 $replyForLog,
                 $response['success'] ?? true
@@ -316,7 +318,7 @@ class WhatsappController extends Controller
             try {
                 WhatsappLog::logInteraction(
                     $phone,
-                    $message,
+                    self::sanitizeMessageForLog($message, $stateBefore ?? null),
                     'error',
                     $e->getMessage(),
                     false
@@ -525,6 +527,14 @@ class WhatsappController extends Controller
             if (is_string($tc) && trim($tc) !== '') {
                 $text = trim($tc);
                 break;
+            }
+        }
+
+        // Dukungan Share Contact (vCard) dari WhatsApp / GOWA
+        if ($text === '') {
+            $contactPhone = $this->extractPhoneFromGowaContact($request);
+            if ($contactPhone !== '') {
+                $text = $contactPhone;
             }
         }
 
@@ -737,6 +747,103 @@ class WhatsappController extends Controller
      * Detect WhatsApp group, newsletter, or status broadcast events across all webhook payload variants.
      * Guarantees the bot NEVER replies inside WhatsApp groups.
      */
+    public static function sanitizeMessageForLog(string $message, ?string $stateBefore = null): string
+    {
+        $trimmed = trim($message);
+        if ($trimmed === '') {
+            return '';
+        }
+
+        if (
+            in_array($stateBefore, ['AI_MGR_CONFIRM_L3_PIN', 'TRUSTED_CONFIRM_PIN'], true)
+            && ! in_array(strtolower($trimmed), ['batal', 'cancel', '0', 'tidak'], true)
+        ) {
+            return '[PIN_REDACTED]';
+        }
+
+        $redacted = preg_replace(
+            '/^((?:ya|terbit|terbitkan|publish|kirim|setuju|paket\s+wa|terbit\s+(?:tiktok|ig|fb)(?:\s+saja)?)\s+)\d{4,10}(\b.*)?$/iu',
+            '$1[PIN_REDACTED]$2',
+            $trimmed
+        );
+
+        return is_string($redacted) ? $redacted : $trimmed;
+    }
+
+    protected function extractPhoneFromGowaContact(Request $request): string
+    {
+        $candidates = [
+            $request->input('payload.contact'),
+            $request->input('contact'),
+            $request->input('message.contact'),
+            $request->input('message.contactMessage'),
+            $request->input('payload.message.contactMessage'),
+            $request->input('payload.contacts.0'),
+            $request->input('contacts.0'),
+            $request->input('data.contact'),
+        ];
+
+        foreach ($candidates as $cand) {
+            if (empty($cand)) {
+                continue;
+            }
+
+            $raw = '';
+            if (is_array($cand)) {
+                foreach (['phone', 'waid', 'number', 'phone_number', 'jid'] as $key) {
+                    if (! empty($cand[$key]) && is_string($cand[$key])) {
+                        $raw = $cand[$key];
+                        break;
+                    }
+                }
+
+                if ($raw === '' && ! empty($cand['vcard']) && is_string($cand['vcard'])) {
+                    $raw = $this->parsePhoneFromVcard($cand['vcard']);
+                }
+            } elseif (is_string($cand)) {
+                $raw = stripos($cand, 'BEGIN:VCARD') !== false
+                    ? $this->parsePhoneFromVcard($cand)
+                    : $cand;
+            }
+
+            $normalized = $this->normalizeContactDigits($raw);
+            if ($normalized !== '') {
+                return $normalized;
+            }
+        }
+
+        return '';
+    }
+
+    private function parsePhoneFromVcard(string $vcard): string
+    {
+        if (preg_match('/waid=(\d{8,15})/i', $vcard, $m)) {
+            return $m[1];
+        }
+
+        if (preg_match('/TEL[^:]*:([+\d\s\-()]{8,20})/i', $vcard, $m)) {
+            return $m[1];
+        }
+
+        return '';
+    }
+
+    private function normalizeContactDigits(string $raw): string
+    {
+        $base = explode(':', explode('@', trim($raw))[0])[0];
+        $digits = preg_replace('/[^0-9]/', '', $base) ?? '';
+        if (str_starts_with($digits, '0')) {
+            $digits = '62'.substr($digits, 1);
+        }
+
+        $len = strlen($digits);
+        if ($len < 9 || $len > 15) {
+            return '';
+        }
+
+        return $digits;
+    }
+
     private function maskPhone(string $phone): string
     {
         $digits = preg_replace('/[^0-9]/', '', $phone);
