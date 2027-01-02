@@ -6,7 +6,7 @@ services:
     image: traefik:v3.3
     container_name: traefik-gateway
     restart: unless-stopped
-    mem_limit: 96m
+    mem_limit: 160m
     pids_limit: 128
     security_opt:
       - no-new-privileges:true

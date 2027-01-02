@@ -39,7 +39,7 @@ http:
         frameDeny: true
         referrerPolicy: "strict-origin-when-cross-origin"
         customResponseHeaders:
-          Permissions-Policy: "camera=(), microphone=(), geolocation=(self)"
+          Permissions-Policy: "camera=(), microphone=(self), geolocation=(self)"
           Content-Security-Policy-Report-Only: "default-src 'self'; img-src 'self' data: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:;"
 
     # --- Rate Limiting ---

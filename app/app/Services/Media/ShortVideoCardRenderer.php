@@ -379,11 +379,13 @@ class ShortVideoCardRenderer
         $candidates = $bold ? [
             app_path('Services/Fonts/PlusJakartaSans-Bold.ttf'),
             app_path('Services/Fonts/PlusJakartaSans-SemiBold.ttf'),
+            '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf',
             '/usr/share/fonts/ttf-dejavu/DejaVuSans-Bold.ttf',
             '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
         ] : [
             app_path('Services/Fonts/PlusJakartaSans-Medium.ttf'),
             app_path('Services/Fonts/PlusJakartaSans-SemiBold.ttf'),
+            '/usr/share/fonts/dejavu/DejaVuSans.ttf',
             '/usr/share/fonts/ttf-dejavu/DejaVuSans.ttf',
             '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
         ];
