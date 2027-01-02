@@ -122,4 +122,29 @@ class Facility extends Model
     {
         return substr((string) $this->open_time, 0, 5).'–'.substr((string) $this->close_time, 0, 5).' WIB';
     }
+
+    /**
+     * Cek apakah desa_id berasal dari daftar desa resmi wilayah kecamatan.
+     */
+    public function isLocalVillageApplicant(?int $desaId): bool
+    {
+        if ($desaId === null || $desaId <= 0) {
+            return false;
+        }
+
+        return Desa::whereKey($desaId)->exists();
+    }
+
+    /**
+     * Tentukan apakah pemohon wajib melampirkan surat izin pinjam / surat permohonan.
+     * Pemohon dari desa resmi wilayah kecamatan dibebaskan dari kewajiban surat.
+     */
+    public function requiresLetterFor(?int $desaId): bool
+    {
+        if (! $this->require_letter) {
+            return false;
+        }
+
+        return ! $this->isLocalVillageApplicant($desaId);
+    }
 }

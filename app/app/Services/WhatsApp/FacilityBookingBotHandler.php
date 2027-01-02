@@ -268,10 +268,12 @@ class FacilityBookingBotHandler implements WaBotFlowInterface
                 ? "⚠️ *Catatan Antrean:* {$check['warnings'][0]}\n\n"
                 : "✅ Slot *{$parsed['start_at']->translatedFormat('l, d M Y H:i')}–{$parsed['end_at']->format('H:i')} WIB* tersedia.\n\n";
 
+            $regionName = (string) (appProfile()?->full_region_name ?: 'Kecamatan');
+
             return [
                 'success' => true,
                 'intent' => 'facility_wizard_identity',
-                'reply' => $warnPrefix."(Langkah 3/6) Tulis *Nama Pemohon - Organisasi/Instansi (opsional) - Nama Desa*:\nContoh: *Budi Santoso - Karang Taruna - Desa Bago*\n(Jika perorangan cukup: *Budi Santoso - Desa Bago*)",
+                'reply' => $warnPrefix."(Langkah 3/6) Tulis *Nama Pemohon - Organisasi/Instansi (opsional) - Nama Desa*:\nContoh: *Budi Santoso - Karang Taruna - Desa Bago*\n(Jika perorangan cukup: *Budi Santoso - Desa Bago*)\n_Catatan: Pemohon dari desa wilayah {$regionName} tidak perlu surat izin pinjam._",
                 'state_update' => self::STATE_IDENTITY,
             ];
         }
@@ -335,10 +337,25 @@ class FacilityBookingBotHandler implements WaBotFlowInterface
 
             $data['event_title'] = $eventTitle;
             $data['estimated_attendees'] = $attendees;
+
+            $desaId = ! empty($data['desa_id']) ? (int) $data['desa_id'] : null;
+            if ($facility->isLocalVillageApplicant($desaId)) {
+                $data['letter_file_path'] = null;
+                $session->updateState(self::STATE_CONFIRM, $data);
+
+                return [
+                    'success' => true,
+                    'intent' => 'facility_wizard_confirm',
+                    'reply' => $this->buildConfirmationSummary($facility, $data, true),
+                    'state_update' => self::STATE_CONFIRM,
+                ];
+            }
+
             $session->updateState(self::STATE_LETTER, $data);
 
-            $letterPrompt = $facility->require_letter
-                ? '(Langkah 5/6) *WAJIB:* Silakan kirim *foto atau file PDF Surat Permohonan* langsung di chat ini (maks 3 MB).'
+            $needsLetter = $facility->requiresLetterFor($desaId);
+            $letterPrompt = $needsLetter
+                ? '(Langkah 5/6) *WAJIB (Pemohon Luar Wilayah):* Silakan kirim *foto atau file PDF Surat Permohonan* langsung di chat ini (maks 3 MB).'
                 : '(Langkah 5/6) *Opsional:* Kirim *foto/PDF Surat Permohonan* di chat ini, atau ketik *LEWATI* jika belum ada.';
 
             return [
@@ -351,6 +368,9 @@ class FacilityBookingBotHandler implements WaBotFlowInterface
 
         if ($session->state === self::STATE_LETTER) {
             $lower = mb_strtolower($message);
+            $desaId = ! empty($data['desa_id']) ? (int) $data['desa_id'] : null;
+            $needsLetter = $facility->requiresLetterFor($desaId);
+
             if ($mediaInput !== null && trim($mediaInput) !== '') {
                 $savedPath = $this->storeIncomingWaLetter($mediaInput);
                 if ($savedPath === null) {
@@ -362,14 +382,14 @@ class FacilityBookingBotHandler implements WaBotFlowInterface
                     ];
                 }
                 $data['letter_file_path'] = $savedPath;
-            } elseif (! $facility->require_letter && in_array($lower, ['lewati', 'skip', '-', 'tidak ada'], true)) {
+            } elseif (! $needsLetter && in_array($lower, ['lewati', 'skip', '-', 'tidak ada'], true)) {
                 $data['letter_file_path'] = null;
             } else {
                 return [
                     'success' => false,
                     'intent' => 'facility_wizard_letter_required',
-                    'reply' => $facility->require_letter
-                        ? "Untuk {$facility->name}, surat permohonan wajib dilampirkan. Silakan kirim foto/PDF surat (atau ketik *BATAL*)."
+                    'reply' => $needsLetter
+                        ? "Untuk {$facility->name}, pemohon di luar wilayah desa wajib melampirkan surat permohonan. Silakan kirim foto/PDF surat (atau ketik *BATAL*)."
                         : 'Silakan kirim foto/PDF surat permohonan, atau ketik *LEWATI* untuk melanjutkan.',
                     'state_update' => self::STATE_LETTER,
                 ];
@@ -377,23 +397,10 @@ class FacilityBookingBotHandler implements WaBotFlowInterface
 
             $session->updateState(self::STATE_CONFIRM, $data);
 
-            $startLbl = Carbon::parse($data['start_at'], 'Asia/Jakarta')->translatedFormat('l, d F Y H:i');
-            $endLbl = Carbon::parse($data['end_at'], 'Asia/Jakarta')->format('H:i');
-
-            $summary = "*RINGKASAN PENGAJUAN (LANGKAH 6/6)*\n"
-                ."• Fasilitas: *{$facility->name}*\n"
-                ."• Jadwal: *{$startLbl}–{$endLbl} WIB*\n"
-                ."• Pemohon: {$data['applicant_name']}".(! empty($data['organization_name']) ? " ({$data['organization_name']})" : '')."\n"
-                .'• Wilayah: '.($data['desa_label'] ?? '-')."\n"
-                ."• Kegiatan: *{$data['event_title']}*".(! empty($data['estimated_attendees']) ? " (±{$data['estimated_attendees']} peserta)" : '')."\n"
-                .'• Surat Permohonan: '.(! empty($data['letter_file_path']) ? 'Terlampir' : 'Tidak ada')."\n\n"
-                ."Dengan membalas *YA*, Anda menyetujui tata tertib kebersihan, ketertiban, dan kesiapan penjadwalan ulang bila ada agenda dinas darurat.\n\n"
-                .'Balas *YA* untuk mengirim pengajuan, atau *BATAL* untuk membatalkan.';
-
             return [
                 'success' => true,
                 'intent' => 'facility_wizard_confirm',
-                'reply' => $summary,
+                'reply' => $this->buildConfirmationSummary($facility, $data, false),
                 'state_update' => self::STATE_CONFIRM,
             ];
         }
@@ -449,6 +456,34 @@ class FacilityBookingBotHandler implements WaBotFlowInterface
             'reply' => 'Balas *YA* untuk mengirim pengajuan, atau *BATAL* untuk membatalkan.',
             'state_update' => self::STATE_CONFIRM,
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    protected function buildConfirmationSummary(Facility $facility, array $data, bool $exemptLocalVillage): string
+    {
+        $startLbl = Carbon::parse($data['start_at'], 'Asia/Jakarta')->translatedFormat('l, d F Y H:i');
+        $endLbl = Carbon::parse($data['end_at'], 'Asia/Jakarta')->format('H:i');
+        $desaName = (string) ($data['desa_label'] ?? '-');
+
+        $letterStatus = ! empty($data['letter_file_path'])
+            ? 'Terlampir'
+            : ($exemptLocalVillage ? "Tidak diperlukan (Bebas surat — Desa {$desaName})" : 'Tidak ada');
+
+        $prefix = $exemptLocalVillage
+            ? "Pemohon dari *Desa {$desaName}* tidak memerlukan surat izin pinjam.\n\n"
+            : '';
+
+        return $prefix."*RINGKASAN PENGAJUAN (KONFIRMASI)*\n"
+            ."• Fasilitas: *{$facility->name}*\n"
+            ."• Jadwal: *{$startLbl}–{$endLbl} WIB*\n"
+            ."• Pemohon: {$data['applicant_name']}".(! empty($data['organization_name']) ? " ({$data['organization_name']})" : '')."\n"
+            ."• Wilayah: {$desaName}\n"
+            ."• Kegiatan: *{$data['event_title']}*".(! empty($data['estimated_attendees']) ? " (±{$data['estimated_attendees']} peserta)" : '')."\n"
+            ."• Surat Permohonan: {$letterStatus}\n\n"
+            ."Dengan membalas *YA*, Anda menyetujui tata tertib kebersihan, ketertiban, dan kesiapan penjadwalan ulang bila ada agenda dinas darurat.\n\n"
+            .'Balas *YA* untuk mengirim pengajuan, atau *BATAL* untuk membatalkan.';
     }
 
     protected function handleTrackingLookup(string $phone, string $code): array

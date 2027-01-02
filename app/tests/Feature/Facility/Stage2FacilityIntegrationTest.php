@@ -9,6 +9,7 @@ use App\Actions\Facility\SubmitFacilityBookingAction;
 use App\Jobs\SendFacilityBookingNotificationJob;
 use App\Models\Agenda;
 use App\Models\AiTrustedNumber;
+use App\Models\Desa;
 use App\Models\Facility;
 use App\Models\FacilityBooking;
 use App\Models\Role;
@@ -20,8 +21,10 @@ use App\Services\WhatsApp\FacilityBookingBotHandler;
 use Carbon\Carbon;
 use Database\Seeders\FacilitySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class Stage2FacilityIntegrationTest extends TestCase
@@ -331,5 +334,104 @@ class Stage2FacilityIntegrationTest extends TestCase
         ]);
         $verified->assertOk();
         $this->assertStringContainsString('Pengajian Pagi', (string) $verified->json('reply'));
+    }
+
+    public function test_local_villages_are_exempt_from_permit_letter_while_outside_applicants_still_require_letter(): void
+    {
+        Queue::fake();
+        Storage::fake('public');
+
+        $desa = Desa::create([
+            'kode_desa' => '35.13.13.2001',
+            'nama_desa' => 'Bago',
+            'is_active' => true,
+        ]);
+
+        $lapangan = Facility::where('slug', 'lapangan-kecamatan')->firstOrFail();
+        $this->assertTrue($lapangan->require_letter);
+        $this->assertFalse($lapangan->requiresLetterFor($desa->id));
+        $this->assertTrue($lapangan->requiresLetterFor(null));
+
+        $date = Carbon::now('Asia/Jakarta')->addDays(11)->toDateString();
+
+        // 1. Pemohon dari desa wilayah setempat mengajukan Lapangan TANPA surat -> BERHASIL
+        $localRes = $this->post(route('public.fasilitas.store'), [
+            'facility_id' => $lapangan->id,
+            'start_date' => $date,
+            'end_date' => $date,
+            'start_time' => '08:00',
+            'end_time' => '11:00',
+            'applicant_type' => 'desa',
+            'applicant_name' => 'Kepala Desa Bago',
+            'organization_name' => 'Pemerintah Desa Bago',
+            'applicant_phone' => '081234500001',
+            'desa_id' => $desa->id,
+            'event_title' => 'Turnamen Sepak Bola Antar Dusun',
+            'agreed_rules' => '1',
+        ]);
+        $localRes->assertRedirect();
+        $this->assertDatabaseHas('facility_bookings', [
+            'facility_id' => $lapangan->id,
+            'desa_id' => $desa->id,
+            'event_title' => 'Turnamen Sepak Bola Antar Dusun',
+            'letter_file_path' => null,
+            'status' => FacilityBooking::STATUS_PENDING,
+        ]);
+
+        // 2. Pemohon luar wilayah (desa_id null) mengajukan Lapangan TANPA surat -> DITOLAK
+        $outsideNoLetter = app(SubmitFacilityBookingAction::class)->execute($lapangan, [
+            'start_at' => "{$date} 13:00",
+            'end_at' => "{$date} 16:00",
+            'applicant_type' => 'organisasi',
+            'applicant_name' => 'Panitia Luar',
+            'applicant_phone' => '081234500002',
+            'desa_id' => null,
+            'event_title' => 'Event Komunitas Luar',
+        ]);
+        $this->assertFalse($outsideNoLetter['success']);
+        $this->assertStringContainsString('wajib melampirkan surat', $outsideNoLetter['message']);
+
+        // 3. Pemohon luar wilayah DENGAN surat -> BERHASIL
+        $fakeLetter = UploadedFile::fake()->create('surat-permohonan.pdf', 120, 'application/pdf');
+        $outsideWithLetter = app(SubmitFacilityBookingAction::class)->execute($lapangan, [
+            'start_at' => "{$date} 13:00",
+            'end_at' => "{$date} 16:00",
+            'applicant_type' => 'organisasi',
+            'applicant_name' => 'Panitia Luar Resmi',
+            'applicant_phone' => '081234500003',
+            'desa_id' => null,
+            'event_title' => 'Event Komunitas Resmi',
+        ], $fakeLetter);
+        $this->assertTrue($outsideWithLetter['success']);
+        $this->assertNotNull($outsideWithLetter['booking']->letter_file_path);
+
+        // 4. WhatsApp Bot: pemohon Desa Bago pinjam Lapangan langsung melompati langkah surat ke KONFIRMASI
+        $handler = app(FacilityBookingBotHandler::class);
+        $waLocalPhone = '6285611112222';
+        $dateWa = Carbon::now('Asia/Jakarta')->addDays(12)->toDateString();
+
+        $w1 = $handler->tryHandle($waLocalPhone, 'mau pinjam lapangan');
+        $this->assertSame(FacilityBookingBotHandler::STATE_DATETIME, $w1['state_update']);
+        $w2 = $handler->tryHandle($waLocalPhone, "{$dateWa} pagi");
+        $this->assertSame(FacilityBookingBotHandler::STATE_IDENTITY, $w2['state_update']);
+        $w3 = $handler->tryHandle($waLocalPhone, 'Slamet - Karang Taruna - Desa Bago');
+        $this->assertSame(FacilityBookingBotHandler::STATE_EVENT, $w3['state_update']);
+        $w4 = $handler->tryHandle($waLocalPhone, 'Senam Massal Warga - 250 orang');
+        $this->assertSame(FacilityBookingBotHandler::STATE_CONFIRM, $w4['state_update']);
+        $this->assertStringContainsString('tidak memerlukan surat izin pinjam', $w4['reply']);
+        $w5 = $handler->tryHandle($waLocalPhone, 'YA');
+        $this->assertTrue($w5['success']);
+        $this->assertStringContainsString('PJM-', $w5['reply']);
+
+        // 5. WhatsApp Bot: pemohon luar wilayah pinjam Lapangan tetap WAJIB surat (LEWATI ditolak)
+        $waOutPhone = '6285611113333';
+        $handler->tryHandle($waOutPhone, 'mau pinjam lapangan');
+        $handler->tryHandle($waOutPhone, "{$dateWa} siang");
+        $handler->tryHandle($waOutPhone, 'Doni - Komunitas Luar - Kecamatan Kraksaan');
+        $o4 = $handler->tryHandle($waOutPhone, 'Pameran Luar - 100 orang');
+        $this->assertSame(FacilityBookingBotHandler::STATE_LETTER, $o4['state_update']);
+        $o5 = $handler->tryHandle($waOutPhone, 'LEWATI');
+        $this->assertFalse($o5['success']);
+        $this->assertSame(FacilityBookingBotHandler::STATE_LETTER, $o5['state_update']);
     }
 }

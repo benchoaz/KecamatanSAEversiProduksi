@@ -26,7 +26,7 @@
                                 <tr>
                                     <td><strong>{{ $f->name }}</strong><div class="text-muted text-[11px]">{{ $f->slug }}</div></td>
                                     <td>{{ $f->operating_hours_label }}<div class="text-muted text-[11px]">Buffer {{ $f->buffer_minutes }}m</div></td>
-                                    <td>Min H-{{ $f->min_lead_days }} · Maks {{ $f->max_duration_days }}h · {{ $f->require_letter ? 'Wajib Surat' : 'Opsional' }}</td>
+                                    <td>Min H-{{ $f->min_lead_days }} · Maks {{ $f->max_duration_days }}h · {{ $f->require_letter ? 'Wajib Surat (Luar Wilayah)' : 'Opsional' }}</td>
                                     <td><span class="badge bg-light text-dark border">{{ $f->status_label }}</span></td>
                                     <td>{{ $f->bookings_count }}</td>
                                 </tr>
@@ -50,7 +50,7 @@
                     <div class="col-md-4"><label class="form-label small fw-bold">Maks Durasi (hari)</label><input type="number" name="max_duration_days" value="1" class="form-control form-control-sm" required></div>
                     <div class="col-md-4"><label class="form-label small fw-bold">Status</label><select name="status" class="form-select form-select-sm">@foreach(\App\Models\Facility::STATUSES as $k => $v)<option value="{{ $k }}">{{ $v }}</option>@endforeach</select></div>
                     <div class="col-12"><label class="form-label small fw-bold">Perlengkapan (pisahkan koma)</label><input type="text" name="amenities_text" class="form-control form-control-sm" placeholder="Kursi, Sound System, Proyektor"></div>
-                    <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="require_letter" value="1" id="reqLetter" checked><label class="form-check-label small fw-bold" for="reqLetter">Wajib unggah surat permohonan</label></div></div>
+                    <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="require_letter" value="1" id="reqLetter" checked><label class="form-check-label small fw-bold" for="reqLetter">Wajib unggah surat permohonan <span class="text-muted fw-normal">(khusus pemohon luar wilayah; desa wilayah kecamatan bebas surat)</span></label></div></div>
                     <div class="col-12 text-end"><button type="submit" class="btn btn-primary btn-sm px-4 fw-bold">Simpan Fasilitas</button></div>
                 </form>
             </div>

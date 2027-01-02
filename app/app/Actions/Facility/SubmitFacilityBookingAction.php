@@ -60,10 +60,14 @@ class SubmitFacilityBookingAction
             $letterPath = Storage::disk('public')->putFileAs($dir, $letterFile, $filename);
         }
 
-        if ($facility->require_letter && empty($letterPath) && ! $isWalkIn) {
+        $desaId = ! empty($data['desa_id']) ? (int) $data['desa_id'] : null;
+
+        if ($facility->requiresLetterFor($desaId) && empty($letterPath) && ! $isWalkIn) {
+            $regionName = (string) (appProfile()?->full_region_name ?: 'Kecamatan');
+
             return [
                 'success' => false,
-                'message' => "Pengajuan {$facility->name} wajib melampirkan surat permohonan (PDF/JPG/PNG maks 3 MB).",
+                'message' => "Pengajuan {$facility->name} untuk pemohon di luar wilayah desa {$regionName} wajib melampirkan surat permohonan (PDF/JPG/PNG maks 3 MB).",
             ];
         }
 

@@ -172,7 +172,9 @@ class SendFacilityBookingNotificationJob implements ShouldQueue
         $dateRange = $booking->start_at->timezone('Asia/Jakarta')->translatedFormat('l, d M Y H:i')
             .'–'.$booking->end_at->timezone('Asia/Jakarta')->format('H:i').' WIB';
         $org = $booking->organization_name ?: ($booking->desa?->nama_desa ? 'Desa '.$booking->desa->nama_desa : 'Perorangan');
-        $letterInfo = $booking->letter_file_path ? 'Terlampir (cek di Dashboard)' : 'Tidak ada lampiran';
+        $letterInfo = $booking->letter_file_path
+            ? 'Terlampir (cek di Dashboard)'
+            : ($booking->desa_id ? 'Bebas surat (Desa wilayah)' : 'Tidak ada lampiran');
         $adminUrl = "{$publicUrl}/kecamatan/fasilitas/bookings/{$booking->id}";
 
         $cardText = "*KARTU KEPUTUSAN — PEMINJAMAN FASILITAS*\n"

@@ -34,8 +34,10 @@
                     <label class="block text-xs font-bold text-slate-700 mb-1">Pilih Fasilitas</label>
                     <select name="facility_id" id="facility_id" class="w-full text-sm rounded-xl border border-slate-300 px-3.5 py-2.5 bg-slate-50 focus:bg-white focus:border-teal-700" required>
                         @foreach($facilities as $f)
-                            <option value="{{ $f->id }}" {{ (int) old('facility_id', $selectedFacility?->id) === $f->id ? 'selected' : '' }}>
-                                {{ $f->name }} ({{ $f->operating_hours_label }} · Min H-{{ $f->min_lead_days }}{{ $f->require_letter ? ' · Wajib Surat' : '' }})
+                            <option value="{{ $f->id }}"
+                                data-require-letter="{{ $f->require_letter ? '1' : '0' }}"
+                                {{ (int) old('facility_id', $selectedFacility?->id) === $f->id ? 'selected' : '' }}>
+                                {{ $f->name }} ({{ $f->operating_hours_label }} · Min H-{{ $f->min_lead_days }}{{ $f->require_letter ? ' · Surat Khusus Luar Wilayah' : '' }})
                             </option>
                         @endforeach
                     </select>
@@ -100,12 +102,13 @@
                     </div>
                     <div>
                         <label class="block text-xs font-bold text-slate-700 mb-1">Asal Desa</label>
-                        <select name="desa_id" class="w-full text-sm rounded-xl border border-slate-300 px-3.5 py-2.5">
+                        <select name="desa_id" id="desa_id" class="w-full text-sm rounded-xl border border-slate-300 px-3.5 py-2.5">
                             <option value="">-- Luar Wilayah / Umum --</option>
                             @foreach($desas as $d)
                                 <option value="{{ $d->id }}" {{ (int) old('desa_id') === $d->id ? 'selected' : '' }}>{{ $d->nama_desa }}</option>
                             @endforeach
                         </select>
+                        <p class="text-[11px] text-teal-700 font-medium mt-1">Desa wilayah {{ appProfile()->full_region_name }} bebas surat izin pinjam.</p>
                     </div>
                     <div>
                         <label class="block text-xs font-bold text-slate-700 mb-1">Estimasi Jumlah Peserta</label>
@@ -118,10 +121,30 @@
                     <input type="text" name="event_title" value="{{ old('event_title') }}" class="w-full text-sm rounded-xl border border-slate-300 px-3.5 py-2.5" placeholder="Contoh: Rapat Koordinasi Karang Taruna" required>
                 </div>
 
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Unggah Surat Permohonan / Proposal (PDF/JPG/PNG, maks 3 MB)</label>
-                    <input type="file" name="letter_file" accept=".pdf,.jpg,.jpeg,.png" class="w-full text-xs rounded-xl border border-slate-300 px-3 py-2 bg-slate-50">
-                    <p class="text-[11px] text-slate-500 mt-1">Wajib untuk fasilitas bertanda <strong>Wajib Surat</strong>. Berkas hanya dapat diakses oleh petugas terotorisasi.</p>
+                <div id="letterUploadSection" class="space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label for="letter_file" class="block text-xs font-bold text-slate-700">Surat Permohonan / Proposal (PDF/JPG/PNG, maks 3 MB)</label>
+                        <span id="letterRequirementBadge" class="inline-flex items-center text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
+                            Opsional
+                        </span>
+                    </div>
+
+                    <div id="letterExemptNotice" class="hidden p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs leading-relaxed">
+                        <div class="flex items-start gap-2.5">
+                            <i class="fas fa-circle-check text-emerald-600 mt-0.5 shrink-0" aria-hidden="true"></i>
+                            <div>
+                                <strong class="font-bold">Bebas Surat Izin Pinjam.</strong>
+                                Pemohon dari desa wilayah {{ appProfile()->full_region_name }} tidak perlu mengunggah surat izin pinjam.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="letterInputWrap">
+                        <input type="file" name="letter_file" id="letter_file" accept=".pdf,.jpg,.jpeg,.png" class="w-full text-xs rounded-xl border border-slate-300 px-3 py-2 bg-slate-50">
+                        <p id="letterHelpText" class="text-[11px] text-slate-500 mt-1">
+                            Wajib untuk pemohon di luar wilayah desa {{ appProfile()->full_region_name }} pada fasilitas bersyarat surat. Berkas hanya dapat diakses oleh petugas terotorisasi.
+                        </p>
+                    </div>
                 </div>
 
                 <label class="flex items-start gap-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
@@ -140,4 +163,60 @@
         </div>
     </div>
 </div>
+
+<script>
+    (function () {
+        var facilityEl = document.getElementById('facility_id');
+        var desaEl = document.getElementById('desa_id');
+        var badgeEl = document.getElementById('letterRequirementBadge');
+        var exemptEl = document.getElementById('letterExemptNotice');
+        var inputWrapEl = document.getElementById('letterInputWrap');
+        var fileEl = document.getElementById('letter_file');
+        var helpEl = document.getElementById('letterHelpText');
+
+        function syncLetterRequirement() {
+            if (!facilityEl || !desaEl || !fileEl) return;
+
+            var selectedOpt = facilityEl.options[facilityEl.selectedIndex];
+            var facilityRequiresLetter = selectedOpt && selectedOpt.getAttribute('data-require-letter') === '1';
+            var isLocalDesa = desaEl.value !== '';
+
+            if (isLocalDesa) {
+                fileEl.required = false;
+                if (exemptEl) exemptEl.classList.remove('hidden');
+                if (inputWrapEl) inputWrapEl.classList.add('hidden');
+                if (badgeEl) {
+                    badgeEl.textContent = 'Bebas Surat (Desa Wilayah)';
+                    badgeEl.className = 'inline-flex items-center text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200';
+                }
+            } else if (facilityRequiresLetter) {
+                fileEl.required = true;
+                if (exemptEl) exemptEl.classList.add('hidden');
+                if (inputWrapEl) inputWrapEl.classList.remove('hidden');
+                if (badgeEl) {
+                    badgeEl.textContent = 'Wajib (Luar Wilayah)';
+                    badgeEl.className = 'inline-flex items-center text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200';
+                }
+                if (helpEl) {
+                    helpEl.textContent = 'Wajib unggah surat permohonan / izin pinjam karena pemohon berasal dari luar wilayah desa. Berkas hanya dapat diakses oleh petugas terotorisasi.';
+                }
+            } else {
+                fileEl.required = false;
+                if (exemptEl) exemptEl.classList.add('hidden');
+                if (inputWrapEl) inputWrapEl.classList.remove('hidden');
+                if (badgeEl) {
+                    badgeEl.textContent = 'Opsional';
+                    badgeEl.className = 'inline-flex items-center text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200';
+                }
+                if (helpEl) {
+                    helpEl.textContent = 'Opsional — Anda tetap dapat melampirkan surat permohonan atau proposal jika tersedia.';
+                }
+            }
+        }
+
+        if (facilityEl) facilityEl.addEventListener('change', syncLetterRequirement);
+        if (desaEl) desaEl.addEventListener('change', syncLetterRequirement);
+        syncLetterRequirement();
+    })();
+</script>
 @endsection

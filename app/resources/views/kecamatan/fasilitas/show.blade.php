@@ -50,6 +50,8 @@
                                 <a href="{{ route('kecamatan.fasilitas.bookings.letter', $booking->id) }}" target="_blank" class="btn btn-sm btn-outline-primary fw-bold">
                                     <i class="fas fa-file-alt me-1"></i> Lihat Surat (Terautentikasi)
                                 </a>
+                            @elseif($booking->desa_id)
+                                <span class="badge bg-success-subtle text-success-emphasis rounded-pill px-2 py-1">Bebas Surat Izin Pinjam (Desa Wilayah)</span>
                             @else
                                 <span class="text-muted">Tidak ada lampiran</span>
                             @endif

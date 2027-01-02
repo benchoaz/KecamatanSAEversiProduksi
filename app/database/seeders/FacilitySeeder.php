@@ -57,7 +57,7 @@ class FacilitySeeder extends Seeder
                 'max_duration_days' => 7,
                 'require_letter' => true,
                 'amenities' => ['Lapangan Utama', 'Area Penonton / Tribun', 'Sumber Listrik', 'Area Parkir Luas'],
-                'rules_text' => "1. Wajib melampirkan surat permohonan resmi dan menjaga keamanan keramaian.\n2. Membersihkan sampah dan mengembalikan kondisi lapangan pasca kegiatan.\n3. Bersedia dijadwalkan ulang apabila terdapat agenda darurat kedinasan.",
+                'rules_text' => "1. Pemohon dari desa wilayah {$regionName} dibebaskan dari surat izin pinjam; pemohon luar wilayah wajib melampirkan surat permohonan resmi serta menjaga keamanan keramaian.\n2. Membersihkan sampah dan mengembalikan kondisi lapangan pasca kegiatan.\n3. Bersedia dijadwalkan ulang apabila terdapat agenda darurat kedinasan.",
                 'status' => Facility::STATUS_AKTIF,
                 'sort_order' => 2,
             ]

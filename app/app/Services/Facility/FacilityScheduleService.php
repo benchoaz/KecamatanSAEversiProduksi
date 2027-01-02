@@ -343,9 +343,12 @@ class FacilityScheduleService
                 return '';
             }
 
+            $regionName = (string) (appProfile()?->full_region_name ?: 'Kecamatan');
             $lines = ["\nFASILITAS PUBLIK & JADWAL PEMAKAIAN RESMI (7 HARI KE DEPAN — ZERO PII):"];
             foreach ($facilities as $fac) {
-                $letterText = $fac->require_letter ? 'Wajib surat permohonan' : 'Surat permohonan opsional';
+                $letterText = $fac->require_letter
+                    ? "Bebas surat izin pinjam untuk pemohon desa wilayah {$regionName}; wajib surat permohonan untuk pemohon luar wilayah"
+                    : 'Surat permohonan opsional';
                 $lines[] = "- *{$fac->name}* ({$fac->operating_hours_label}, min H-{$fac->min_lead_days}, maks {$fac->max_duration_days} hari, {$letterText}) | URL: {$pubUrl}/fasilitas/{$fac->slug}";
 
                 $bookings = FacilityBooking::query()
