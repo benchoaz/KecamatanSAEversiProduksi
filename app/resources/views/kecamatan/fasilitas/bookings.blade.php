@@ -146,7 +146,9 @@
         @endif
     </div>
 </div>
+@endsection
 
+@section('modal')
 {{-- Modal Walk-In --}}
 <div class="modal fade" id="walkInModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg">

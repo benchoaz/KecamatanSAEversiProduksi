@@ -256,6 +256,12 @@
             color: #ffffff !important;
             border-radius: 10px !important;
         }
+
+        /* Prevent .page-content animation transform (forwards) from creating a stacking/fixed containing block that traps Bootstrap modals behind .modal-backdrop */
+        .page-content {
+            animation: none !important;
+            transform: none !important;
+        }
     </style>
     @stack('styles')
     @vite(['resources/css/a11y-fast.css', 'resources/js/fast-ui.js'])
@@ -337,6 +343,15 @@
     <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="{{ asset('js/dashboard.js?v=2.1') }}"></script>
+    <script>
+        // Guard global: pastikan Bootstrap modal selalu menempel di document.body agar tidak pernah tertutup backdrop gelap
+        document.addEventListener('show.bs.modal', function (event) {
+            var modalEl = event.target;
+            if (modalEl && modalEl.parentNode !== document.body && !modalEl.closest('form')) {
+                document.body.appendChild(modalEl);
+            }
+        });
+    </script>
     @stack('scripts')
 
     {{-- Modal Section - Rendered outside of stacked context --}}

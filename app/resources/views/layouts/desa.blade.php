@@ -570,6 +570,13 @@
                 setTimeout(() => flash.remove(), 300);
             });
         }, 5000);
+        // Guard global: pastikan Bootstrap modal selalu menempel di document.body agar tidak pernah tertutup backdrop gelap
+        document.addEventListener('show.bs.modal', function (event) {
+            const modalEl = event.target;
+            if (modalEl && modalEl.parentNode !== document.body && !modalEl.closest('form')) {
+                document.body.appendChild(modalEl);
+            }
+        });
     </script>
 
     @stack('scripts')

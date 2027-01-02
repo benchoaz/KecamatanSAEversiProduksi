@@ -125,7 +125,9 @@
         @endif
     </div>
 </div>
+@endsection
 
+@section('modal')
 {{-- Quick-Add Agenda Modal --}}
 <div class="modal fade" id="quickAddAgendaModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg">

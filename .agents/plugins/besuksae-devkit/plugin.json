@@ -1,6 +1,6 @@
 {
   "name": "besuksae-devkit",
-  "description": "Engineering devkit untuk BesukSAE / KecamatanSAE: aturan arsitektur wajib, modular-architecture-guard, laravel13-filament5-guard, http500-crud-guard, whatsapp-gowa-debugger, umkm-media-pipeline, forensic-doc-tester, safety hooks, dan MCP ops.",
+  "description": "Engineering devkit untuk BesukSAE / KecamatanSAE: aturan arsitektur wajib, modular-architecture-guard, laravel13-filament5-guard, http500-crud-guard, ui-runtime-bug-guard, whatsapp-gowa-debugger, umkm-media-pipeline, forensic-doc-tester, safety hooks, dan MCP ops.",
   "author": {
     "name": "Kecamatan Besuk Engineering Team",
     "url": "https://kecamatanbesuk.web.id"
