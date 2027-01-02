@@ -672,11 +672,11 @@ class IntentHandler
     protected function defaultBotMenu(): array
     {
         return [
-            ['number' => '1', 'label' => 'LAYANAN DAN BERKAS',    'description' => 'Cek Syarat dan Lacak Berkas Anda',    'action' => 'administrasi',   'enabled' => true],
-            ['number' => '2', 'label' => 'PROMOSI UMKM LOKAL',    'description' => 'Kenali Usaha & Produk Unggulan Warga', 'action' => 'umkm_produk',   'enabled' => true],
-            ['number' => '3', 'label' => 'JASA DAN TENAGA AHLI',  'description' => 'Cari Tukang, Ojek, dan Tenaga Harian', 'action' => 'jasa',           'enabled' => true],
-            ['number' => '4', 'label' => 'PENGADUAN DAN ASPIRASI', 'description' => 'Sampaikan Laporan atau Saran Anda',   'action' => 'pengaduan',      'enabled' => true],
-            ['number' => '5', 'label' => 'DAFTARKAN TOKO ATAU JASA', 'description' => 'Kelola Profil Usaha dan Jasa Anda', 'action' => 'kelola_profil',  'enabled' => true],
+            ['number' => '1', 'label' => 'LAYANAN & CEK BERKAS', 'description' => 'Syarat KTP/KK/Surat & Lacak Status Berkas', 'action' => 'administrasi', 'enabled' => true],
+            ['number' => '2', 'label' => 'CARI PRODUK UMKM', 'description' => 'Lihat Etalase & Belanja Produk Warga Lokal', 'action' => 'umkm_produk', 'enabled' => true],
+            ['number' => '3', 'label' => 'CARI JASA & TENAGA KERJA', 'description' => 'Cari Tukang, Ojek, Servis, ART & Buruh Harian', 'action' => 'jasa', 'enabled' => true],
+            ['number' => '4', 'label' => 'PENGADUAN WARGA', 'description' => 'Sampaikan Laporan, Keluhan, atau Aspirasi', 'action' => 'pengaduan', 'enabled' => true],
+            ['number' => '5', 'label' => 'DAFTAR PROMOSI UMKM / JASA', 'description' => 'Daftarkan Usaha/Jasa Anda (Gratis) & Kelola Profil', 'action' => 'kelola_profil', 'enabled' => true],
         ];
     }
 

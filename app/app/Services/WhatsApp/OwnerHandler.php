@@ -2,31 +2,86 @@
 
 namespace App\Services\WhatsApp;
 
+use App\Models\Umkm;
+use App\Models\UmkmLocal;
+use App\Models\WhatsappSession;
+use App\Models\WorkDirectory;
+
 class OwnerHandler
 {
+    public const STATE_OWNER_MENU = 'OWNER_MENU';
+
     /**
-     * Initiate owner toggle flow (request PIN)
+     * Initiate interactive UMKM / Jasa registration & profile menu.
      */
     public function initiate(string $phone): array
     {
-        $baseUrl = $this->getPublicUrl();
         $kecamatan = $this->getRegionName();
 
         return [
             'success' => true,
-            'intent' => 'owner_portal_link',
-            'reply' => "🌟 *Daftarkan Usaha atau Jasa — {$kecamatan}*\n\n".
-                "1️⃣ *Promosi UMKM / Produk (Langsung di WA)*\n".
-                "Ketik *DAFTAR PROMOSI* (4 langkah + kirim foto produk, dibantu tayang di FB, IG & TikTok resmi).\n\n".
-                "2️⃣ *Daftar Jasa & Keahlian (Langsung di WA)*\n".
-                "Ketik *DAFTAR JASA* (tukang, ojek, servis, ART, harian, dll — diverifikasi Desa/Kecamatan).\n\n".
-                "3️⃣ *Kelola Profil Lengkap & Form Web*\n".
-                "• Portal Warga: {$baseUrl}/portal-warga/masuk\n".
-                "• Form Web UMKM: {$baseUrl}/umkm-rakyat/daftar\n".
-                "• Form Web Jasa: {$baseUrl}/ekonomi/daftar\n\n".
-                "💡 _Pintasan pemilik terdaftar: ketik *LIBUR* / *BUKA* saat libur panjang, atau *HAPUS JASA* untuk menarik data jasa._\n".
-                'Ketik *MENU* atau *0* untuk kembali.',
-            'state_update' => null,
+            'intent' => 'owner_menu',
+            'reply' => "🌟 *DAFTAR PROMOSI UMKM / JASA — {$kecamatan}*\n\n".
+                "Silakan pilih layanan dengan membalas angkanya:\n\n".
+                "1. *Daftar Promosi Produk UMKM*\n".
+                "   Gratis tayang di Etalase, FB, IG & TikTok resmi (4 langkah via WA)\n\n".
+                "2. *Daftar Jasa / Tenaga Kerja*\n".
+                "   Ojek, tukang, servis, buruh tani, ART, dll. (masuk direktori pencarian warga)\n\n".
+                "3. *Kelola Profil & Portal Warga*\n".
+                "   Link dashboard web, ubah status BUKA/LIBUR, atau hapus data jasa\n\n".
+                'Balas angka *1*, *2*, atau *3* (ketik *MENU* untuk kembali).',
+            'state_update' => self::STATE_OWNER_MENU,
+        ];
+    }
+
+    /**
+     * Handle user choice inside OWNER_MENU.
+     */
+    public function handleMenuChoice(WhatsappSession $session, string $message): array
+    {
+        $lower = strtolower(trim($message));
+
+        if (
+            in_array($lower, ['1', 'satu'], true)
+            || preg_match('/\b(umkm|produk|promosi)\b/u', $lower)
+        ) {
+            return app(UmkmPromoRegistrationHandler::class)->initiate($session->phone, $session);
+        }
+
+        if (
+            in_array($lower, ['2', 'dua'], true)
+            || preg_match('/\b(jasa|tenaga|ojek|tukang|buruh)\b/u', $lower)
+        ) {
+            return app(JasaRegistrationBotHandler::class)->initiate($session->phone, $session);
+        }
+
+        if (
+            in_array($lower, ['3', 'tiga'], true)
+            || preg_match('/\b(profil|portal|web|kelola)\b/u', $lower)
+        ) {
+            $baseUrl = $this->getPublicUrl();
+            $kecamatan = $this->getRegionName();
+
+            return [
+                'success' => true,
+                'intent' => 'owner_portal_link',
+                'reply' => "📱 *KELOLA PROFIL & PORTAL WARGA — {$kecamatan}*\n\n".
+                    "• Portal Warga: {$baseUrl}/portal-warga/masuk\n".
+                    "• Form Web UMKM: {$baseUrl}/umkm-rakyat/daftar\n".
+                    "• Form Web Jasa: {$baseUrl}/ekonomi/daftar\n\n".
+                    "Pintasan pemilik terdaftar:\n".
+                    "• Ketik *LIBUR* / *BUKA* untuk ubah status operasional\n".
+                    "• Ketik *HAPUS JASA* untuk menarik data jasa dari direktori\n\n".
+                    'Ketik *MENU* atau *0* untuk kembali.',
+                'state_update' => null,
+            ];
+        }
+
+        return [
+            'success' => true,
+            'intent' => 'owner_menu_retry',
+            'reply' => "Mohon balas angka *1* (Daftar Promosi UMKM), *2* (Daftar Jasa / Tenaga Kerja), atau *3* (Kelola Profil & Portal Warga).\n\nKetik *MENU* untuk kembali ke Menu Utama.",
+            'state_update' => self::STATE_OWNER_MENU,
         ];
     }
 
@@ -75,13 +130,13 @@ class OwnerHandler
             return strlen($digits) >= 9 && substr($digits, -10) === $targetSuffix;
         };
 
-        $umkmIds = \App\Models\Umkm::query()->get(['id', 'no_wa'])->filter(fn ($r) => $matchesPhone($r->no_wa))->pluck('id')->all();
-        $jasaIds = \App\Models\WorkDirectory::query()->get(['id', 'contact_phone'])->filter(fn ($r) => $matchesPhone($r->contact_phone))->pluck('id')->all();
-        $localIds = \App\Models\UmkmLocal::query()->get(['id', 'contact_wa'])->filter(fn ($r) => $matchesPhone($r->contact_wa))->pluck('id')->all();
+        $umkmIds = Umkm::query()->get(['id', 'no_wa'])->filter(fn ($r) => $matchesPhone($r->no_wa))->pluck('id')->all();
+        $jasaIds = WorkDirectory::query()->get(['id', 'contact_phone'])->filter(fn ($r) => $matchesPhone($r->contact_phone))->pluck('id')->all();
+        $localIds = UmkmLocal::query()->get(['id', 'contact_wa'])->filter(fn ($r) => $matchesPhone($r->contact_wa))->pluck('id')->all();
 
-        $umkmCount = ! empty($umkmIds) ? \App\Models\Umkm::whereIn('id', $umkmIds)->update(['is_on_holiday' => $isHoliday]) : 0;
-        $jasaCount = ! empty($jasaIds) ? \App\Models\WorkDirectory::whereIn('id', $jasaIds)->update(['is_on_holiday' => $isHoliday]) : 0;
-        $localCount = ! empty($localIds) ? \App\Models\UmkmLocal::whereIn('id', $localIds)->update(['is_on_holiday' => $isHoliday]) : 0;
+        $umkmCount = ! empty($umkmIds) ? Umkm::whereIn('id', $umkmIds)->update(['is_on_holiday' => $isHoliday]) : 0;
+        $jasaCount = ! empty($jasaIds) ? WorkDirectory::whereIn('id', $jasaIds)->update(['is_on_holiday' => $isHoliday]) : 0;
+        $localCount = ! empty($localIds) ? UmkmLocal::whereIn('id', $localIds)->update(['is_on_holiday' => $isHoliday]) : 0;
 
         $total = $umkmCount + $jasaCount + $localCount;
 

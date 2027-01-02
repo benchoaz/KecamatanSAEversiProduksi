@@ -40,12 +40,12 @@ class UmkmHandler
             return [
                 'success' => true,
                 'intent' => 'umkm_featured',
-                'reply' => "📣 *PROMOSI UMKM {$region}*\n\nSaat ini direktori promosi usaha warga sedang diperbarui. Kunjungi halaman etalase resmi kami di:\n👉 {$baseUrl}/ekonomi?tab=produk\n\n➕ *Punya usaha/produk lokal?* Ketik *DAFTAR PROMOSI* untuk dibantu promosi gratis di FB, IG & TikTok resmi {$region}.\n\nKetik *MENU* untuk kembali.",
+                'reply' => "🛍️ *ETALASE PRODUK UMKM {$region}*\n\nBelum ada produk UMKM yang tampil di etalase saat ini. Anda tetap dapat membuka portal ekonomi di:\n{$baseUrl}/ekonomi?tab=produk\n\nPunya usaha atau produk lokal yang ingin dipromosikan gratis?\nKetik *DAFTAR PROMOSI* (atau ketik *MENU* lalu pilih *5*).\n\nKetik *MENU* untuk kembali.",
                 'state_update' => null,
             ];
         }
 
-        $msg = "📣 *PROMOSI USAHA & PRODUK WARGA*\n_{$region}_\n\n";
+        $msg = "🛍️ *ETALASE PRODUK UMKM*\n_{$region}_\n\n";
         $num = 1;
 
         foreach ($umkms as $u) {
@@ -58,7 +58,7 @@ class UmkmHandler
         $msg .= "━━━━━━━━━━━━━━━━━\n";
         $msg .= "🔎 *Cari usaha atau desa lain:*\nKetik nama produk/usaha (contoh: *madu*, *bakso*, *kerupuk*) atau nama desa (contoh: *desa bago*).\n\n";
         $msg .= "🌐 Direktori Promosi: {$baseUrl}/ekonomi?tab=produk\n";
-        $msg .= "➕ _Punya usaha/produk lokal? Ketik *DAFTAR PROMOSI* untuk dibantu promosi gratis di FB, IG & TikTok resmi Kecamatan Besuk._\n";
+        $msg .= "➕ _Punya usaha/produk lokal? Ketik *DAFTAR PROMOSI* (atau *MENU* → *5*) untuk dibantu promosi gratis di FB, IG & TikTok resmi {$region}._\n";
         $msg .= '_Ketik MENU atau 0 untuk kembali._';
 
         return [

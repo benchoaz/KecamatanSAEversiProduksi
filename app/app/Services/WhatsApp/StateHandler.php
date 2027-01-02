@@ -118,6 +118,7 @@ class StateHandler
                 'ADM_SUBMENU', 'MENU_ADMIN' => $this->handleMenuAdmin($session, $messageLower),
                 'MAIN_MENU' => $this->intentHandler->handle($session->phone, $message),
                 'MENU_EKONOMI' => $this->handleMenuEkonomi($session, $messageLower),
+                OwnerHandler::STATE_OWNER_MENU => $this->ownerHandler->handleMenuChoice($session, $message),
                 'WAITING_COMPLAINT_NAME' => $this->complaintHandler->handleName($session, $message),
                 'WAITING_COMPLAINT_CATEGORY' => $this->complaintHandler->handleCategory($session, $message),
                 default => $this->intentHandler->handle($session->phone, $message),
@@ -177,6 +178,7 @@ class StateHandler
             'ADM_SUBMENU', 'MENU_ADMIN' => $this->handleMenuAdmin($session, $messageLower),
             'MAIN_MENU' => $this->intentHandler->handle($session->phone, $message),
             'MENU_EKONOMI' => $this->handleMenuEkonomi($session, $messageLower),
+            OwnerHandler::STATE_OWNER_MENU => $this->ownerHandler->handleMenuChoice($session, $message),
             // Direct WhatsApp complaint flow (Name -> Desa -> Content -> Confirm + optional photo)
             ComplaintHandler::STATE_NAME => $this->complaintHandler->handleName($session, $message),
             ComplaintHandler::STATE_DESA => $this->complaintHandler->handleDesa($session, $message),
@@ -199,7 +201,7 @@ class StateHandler
      */
     protected function matchesActiveStateNumber(?string $state, string $messageLower): bool
     {
-        if (in_array($state, ['KK_SUBMENU', 'ADM_SUBMENU', 'MENU_ADMIN', 'MENU_EKONOMI', 'WAITING_COMPLAINT_CATEGORY'], true)) {
+        if (in_array($state, ['KK_SUBMENU', 'ADM_SUBMENU', 'MENU_ADMIN', 'MENU_EKONOMI', 'WAITING_COMPLAINT_CATEGORY', OwnerHandler::STATE_OWNER_MENU], true)) {
             return $this->isSelection($messageLower, '1')
                 || $this->isSelection($messageLower, '2')
                 || $this->isSelection($messageLower, '3');
